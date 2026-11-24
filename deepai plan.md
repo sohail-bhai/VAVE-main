@@ -261,3 +261,48 @@ Everything codeable in the plan is implemented; 1,521 tests green,
    phone handoff. The eval and latency telemetry are the instruments.
 4. Watch-list: eval phone case flake ("send me the report file");
    remember_fact outside the 16-tool budget for unusual phrasings.
+
+## 10. NEXT BACKLOG - "refine to the finest, then make it daily-usable" (added 2026-11-24)
+
+Reminder automation: DeepAI scheduler task "VAVE daily A/B eval + pending
+reminders" (scheduled-task:a34e128f) runs daily at 20:30 - A/B eval on
+both models, weak spots, and repeats the pending reminders until done.
+
+### Phase A - polish the core until it never embarrasses itself
+
+- A1 Latency instrument, end to end: measure listen->STT->route->reply->TTS
+  per stage; p95 shown in the doctor next to the latency check; then fix
+  the biggest stall. Target: voice p95 < 8 s on the 20 common commands.
+  Also cold-start time of the packaged exe (target < 10 s to tray).
+- A2 Real offline speech: faster-whisper is still not installed on this
+  machine (doctor warns). Wizard already has the button; verify the
+  install flow end to end and make the doctor's warning actionable.
+- A3 Barge-in that always works: global interrupt hotkey exists but is
+  undiscoverable. Add a "how to interrupt" line to the wizard and the
+  settings card; measure stop-latency of speech.
+- A4 Transient-failure resilience: one retry with backoff in the model
+  call path for connection resets; honest network-down fast path that
+  answers only from the fast path + memory while offline.
+- A5 Confirmation consistency audit: one confirmation pattern everywhere
+  (spoken = GUI = API). Currently three-ish styles.
+- A6 Memory quality: relevance ranking before injection; "what do you
+  remember about X" readback command; prune quality check.
+
+### Phase B - features that make it a product people open every day
+
+- B1 Global push-to-talk hotkey (e.g. Ctrl+Alt+Space) usable from any
+  app; tray icon already exists - wire the hotkey to the existing loop.
+- B2 Clipboard voice: "read this aloud", "add this to my notes" acting
+  on the current clipboard.
+- B3 Routines editor in the GUI: create/edit/disable scheduled routines
+  from the settings page instead of JSON.
+- B4 Conversation transcript view: last N exchanges with tool calls,
+  in the activity page.
+- B5 Model manager: pull/delete models, show probe quality and eval
+  rate per model, switch routing from the GUI.
+- B6 Multi-command batching polish: "open notepad and take a
+  screenshot" in one utterance, split with the existing step splitter.
+
+### Gate for everything
+Each item lands with: full suite green, eval not regressed, doctor
+still clean. No feature merges while the eval is under 80%.
