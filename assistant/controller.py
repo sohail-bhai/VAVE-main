@@ -192,6 +192,9 @@ class AssistantController:
         self.events.emit(EVENT_RECOGNIZED_TEXT, command, text=command)
         self.set_state(AssistantState.PROCESSING)
 
+        import time as _time
+        _act_started = _time.time()
+
         try:
             should_continue = execute_command(command)
         except Exception as error:
@@ -215,6 +218,12 @@ class AssistantController:
             self.set_state(AssistantState.IDLE)
         else:
             self.stop()
+
+        try:
+            from assistant import latency
+            latency.record_act(_time.time() - _act_started)
+        except Exception:
+            pass
 
         return should_continue
 
@@ -277,11 +286,21 @@ class AssistantController:
         self.events.emit(EVENT_ASSISTANT_RESPONSE, text, text=text)
 
     def _on_speech_started(self, text):
+        self._speak_started_at = time.time()
         if self.state != AssistantState.SPEAKING:
             self._state_before_speaking = self.state
             self.set_state(AssistantState.SPEAKING)
 
     def _on_speech_finished(self, text):
+        # One speak-stage latency sample; the doctor reads the percentiles.
+        started = getattr(self, "_speak_started_at", None)
+        if started is not None:
+            try:
+                from assistant import latency
+                latency.record_speak(time.time() - started)
+            except Exception:
+                pass
+            self._speak_started_at = None
         if self.state != AssistantState.SPEAKING:
             return
 

@@ -61,6 +61,19 @@ class SettingsPage(ctk.CTkScrollableFrame):
             anchor="w",
         ).pack(anchor="w", pady=(2, 0))
 
+        # One version string, from the same source the doctor reports.
+        try:
+            from assistant.crash_report import app_version
+            ctk.CTkLabel(
+                header,
+                text=f"VAVE {app_version()}",
+                font=theme.font(10),
+                text_color=theme.TEXT_MUTED,
+                anchor="w",
+            ).pack(anchor="w", pady=(1, 0))
+        except Exception:
+            pass
+
         # 2. Section Navigation Tabs
         nav_row = ctk.CTkFrame(self, fg_color="transparent")
         nav_row.pack(fill="x", padx=16, pady=(0, 16))
@@ -844,7 +857,18 @@ class SettingsPage(ctk.CTkScrollableFrame):
             text_color=theme.ON_ACCENT, corner_radius=8, width=120, height=30,
             command=self._run_doctor,
         )
-        self.doctor_button.pack(anchor="w", padx=16, pady=(0, 12))
+        self.doctor_button.pack(side="left", anchor="w", padx=16, pady=(0, 12))
+
+        self.diagnostics_button = ctk.CTkButton(
+            card, text="Export diagnostics", font=theme.font(11, "bold"),
+            fg_color=theme.CARD_BG, hover_color=theme.ACCENT_HOVER,
+            border_width=1, border_color=theme.CARD_BORDER,
+            text_color=theme.TEXT_PRIMARY, corner_radius=8, width=140,
+            height=30,
+            command=self._export_diagnostics,
+        )
+        self.diagnostics_button.pack(side="left", anchor="w", padx=(0, 16),
+                                     pady=(0, 12))
 
         self.doctor_results = ctk.CTkFrame(card, fg_color="transparent")
         self.doctor_results.pack(fill="x", padx=16, pady=(0, 12))
@@ -854,10 +878,35 @@ class SettingsPage(ctk.CTkScrollableFrame):
         )
         self._doctor_hint.pack(fill="x")
 
+    def _export_diagnostics(self):
+        """Write the redacted support zip in a worker, report where it went."""
+        self.diagnostics_button.configure(state="disabled",
+                                          text="Exporting...")
+
+        def work():
+            from assistant import diagnostics
+            try:
+                path = diagnostics.build_bundle()
+                message, ok = f"Saved: {path}", True
+            except Exception as error:
+                message, ok = f"Export failed: {error}", False
+            ui_queue.post_to(self, lambda: self._show_diagnostics(
+                message, ok))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_diagnostics(self, message, ok):
+        try:
+            if self.diagnostics_button.winfo_exists():
+                self.diagnostics_button.configure(state="normal",
+                                                  text="Export diagnostics")
+                self._doctor_hint.configure(text=message)
+        except Exception:
+            pass
+
     def _run_doctor(self):
         self.doctor_button.configure(state="disabled", text="Checking...")
         self._doctor_hint.configure(text="Running checks...")
-
         def work():
             from assistant.doctor import run_checks
             try:

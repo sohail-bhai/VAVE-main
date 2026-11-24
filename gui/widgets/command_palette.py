@@ -9,6 +9,16 @@ from typing import Callable
 from gui import icons, theme
 from gui.store import store
 
+# Fixed examples, shown when there is no history yet.
+_SUGGESTIONS = [
+    ("Continue my project", "play"),
+    ("Find my presentation", "slides"),
+    ("Check my emails", "mail"),
+    ("Research something online", "search"),
+    ("Send this file to my phone", "phone"),
+    ("Find a free time for a meeting tomorrow", "calendar"),
+]
+
 
 class CommandPalette(ctk.CTkToplevel):
     def __init__(self, parent, on_execute: Callable[[str], None]):
@@ -92,6 +102,7 @@ class CommandPalette(ctk.CTkToplevel):
         self.entry.pack(side="left", fill="x", expand=True, padx=12)
         self.entry.focus_set()
         self.entry.bind("<Return>", lambda e: self._submit())
+        self.entry.bind("<KeyRelease>", lambda e: self._refresh_suggestions())
         self.bind("<Escape>", lambda e: self.destroy())
 
         send_glyph = icons.image("send", theme.ICON, theme.ON_ACCENT)
@@ -112,28 +123,55 @@ class CommandPalette(ctk.CTkToplevel):
         submit_btn.pack(side="right", padx=6, pady=5)
 
         # Suggestions list
-        ctk.CTkLabel(
+        self._suggestions_frame = main_frame
+        self._suggestions_label = ctk.CTkLabel(
             main_frame,
             text="Try something like:",
             font=theme.font(11, "bold"),
             text_color=theme.TEXT_MUTED,
             anchor="w",
-        ).pack(fill="x", pady=(0, 8))
+        )
+        self._suggestions_label.pack(fill="x", pady=(0, 8))
 
-        suggestions = [
-            ("Continue my project", "play"),
-            ("Find my presentation", "slides"),
-            ("Check my emails", "mail"),
-            ("Research something online", "search"),
-            ("Send this file to my phone", "phone"),
-            ("Find a free time for a meeting tomorrow", "calendar"),
-        ]
+        self._suggestion_buttons = []
+        self._refresh_suggestions()
 
-        for text, icon_name in suggestions:
+    def _suggestions(self):
+        """Recent commands first, then the fixed examples."""
+        from gui import palette_memory
+        typed = self.entry.get().strip()
+        recents = palette_memory.suggest(typed)
+        if typed:
+            return recents or []
+        return (recents + [s for s, _ in _SUGGESTIONS
+                           if s not in recents])[:8]
+
+    def _refresh_suggestions(self):
+        for btn in self._suggestion_buttons:
+            try:
+                btn.destroy()
+            except Exception:
+                pass
+        self._suggestion_buttons.clear()
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        typed = self.entry.get().strip()
+        if self._suggestions_label:
+            try:
+                self._suggestions_label.configure(
+                    text="Your recent commands:" if typed
+                    else "Try something like:")
+            except Exception:
+                pass
+        for text in self._suggestions():
+            icon_name = next((n for s, n in _SUGGESTIONS if s == text), "sparkle")
             glyph = icons.image(icon_name, theme.ICON_SM, theme.TEXT_MUTED)
             self._glyphs.append(glyph)
             btn = ctk.CTkButton(
-                main_frame,
+                self._suggestions_frame,
                 image=glyph,
                 compound="left",
                 text=f"   {text}" if glyph else f"  {text}",
@@ -147,13 +185,18 @@ class CommandPalette(ctk.CTkToplevel):
                 command=lambda t=text: self._execute_suggestion(t),
             )
             btn.pack(fill="x", pady=2)
+            self._suggestion_buttons.append(btn)
 
     def _submit(self):
         cmd = self.entry.get().strip()
         if cmd:
+            from gui import palette_memory
+            palette_memory.record(cmd)
             self.destroy()
             self.on_execute(cmd)
 
     def _execute_suggestion(self, text: str):
+        from gui import palette_memory
+        palette_memory.record(text)
         self.destroy()
         self.on_execute(text)

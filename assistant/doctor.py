@@ -283,6 +283,48 @@ def check_model_quality() -> Dict[str, str]:
     return _result("Model quality", OK, detail)
 
 
+def check_usefulness() -> Dict[str, str]:
+    """The latest usefulness-eval score, when the eval has been run.
+
+    Optional by design: never run is not a problem, just unmeasured.
+    """
+    from assistant import usefulness_eval
+    summary = usefulness_eval.latest_summary()
+    if not summary:
+        return _result("Usefulness eval", OK,
+                       "not measured (optional)",
+                       "python -m assistant.usefulness_eval")
+    rate = float(summary.get("pass_rate", 0))
+    total = summary.get("total", "?")
+    passed = summary.get("passed", "?")
+    when = str(summary.get("ran_at", ""))[:16].replace("T", " ")
+    status = OK if rate >= 0.7 else (WARN if rate >= 0.5 else WARN)
+    detail = (f"{passed}/{total} real requests handled correctly "
+              f"({rate:.0%}) on {summary.get('model', '?')}, {when}")
+    fix = "" if rate >= 0.7 else (
+        "python -m assistant.usefulness_eval, then look at the failing "
+        "cases in data/usefulness_eval.json")
+    return _result("Usefulness eval", status, detail, fix)
+
+
+def check_latency() -> Dict[str, str]:
+    """Measured per-command latency, when any commands have been timed."""
+    from assistant import latency
+    stats = latency.summary()
+    if not stats:
+        return _result("Voice latency", OK,
+                       "not measured yet (times as commands run)")
+    parts = []
+    for key in sorted(stats):
+        s = stats[key]
+        parts.append(f"{key} median {s['median']:.1f}s, p95 {s['p95']:.1f}s")
+    over = latency.flagged()
+    if over:
+        return _result("Voice latency", WARN, "; ".join(parts),
+                       f"Over the 12s budget: {', '.join(over)}")
+    return _result("Voice latency", OK, "; ".join(parts))
+
+
 def check_cloud_brain() -> Dict[str, str]:
     """The optional free hosted brain. Off is a fine answer, not a warning.
 
@@ -406,6 +448,8 @@ CHECKS = [
     check_ollama,
     check_model_routing,
     check_model_quality,
+    check_usefulness,
+    check_latency,
     check_cloud_brain,
     check_speech_engine,
     check_pending_approvals,
@@ -429,6 +473,13 @@ def run_checks(include_packages: bool = True) -> List[Dict[str, str]]:
             results.extend(check_packages())
         except Exception as error:
             results.append(_result("packages", FAIL, f"check crashed: {error}"))
+    # Cosmetic context, last so index-based expectations about real checks
+    # keep holding.
+    try:
+        from assistant.crash_report import app_version
+        results.append(_result("VAVE version", OK, app_version()))
+    except Exception as error:
+        results.append(_result("VAVE version", OK, f"unknown ({error})"))
     return results
 
 

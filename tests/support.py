@@ -7,6 +7,7 @@ leaky global state across runs.
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -16,6 +17,52 @@ from assistant import audit
 from assistant import memory
 from assistant.workspace import drive_indexer
 from assistant.control import service
+
+
+# Prefixes test helpers and packaging checks use for their scratch space.
+_TEMP_PREFIXES = ("vave_test_data_", "vave-event-test-", "vave-agent-test-",
+                  "vave-api-test-", "vave-auth-test-", "vave-hardening-test-",
+                  "vave-policy-test-", "vave-broker-test-",
+                  "vave-cmd-intel-test-", "vave-shortcut-test-",
+                  "vave-shortcut-cmd-test-", "vave-browser-notes-",
+                  "vave-", "pip-install-")
+_MAX_TEMP_AGE_SECONDS = 24 * 3600
+
+
+def sweep_stale_test_temp(max_age_seconds: int = _MAX_TEMP_AGE_SECONDS,
+                          temp_root=None) -> int:
+    """Delete abandoned vave-* scratch directories older than max_age_seconds.
+
+    teardown uses rmtree(ignore_errors=True) because Windows keeps file handles
+    open past a test's lifetime; over months that leaves thousands of orphaned
+    directories (over a gigabyte) behind. Called once when this module is
+    imported, so every full test run cleans up after earlier ones.
+    """
+    root = Path(temp_root) if temp_root else Path(tempfile.gettempdir())
+    now = time.time()
+    removed = 0
+    try:
+        candidates = list(root.iterdir())
+    except OSError:
+        return 0
+    for entry in candidates:
+        if not entry.is_dir():
+            continue
+        name = entry.name
+        if not any(name.startswith(prefix) for prefix in _TEMP_PREFIXES):
+            continue
+        try:
+            if now - entry.stat().st_mtime < max_age_seconds:
+                continue
+            shutil.rmtree(entry, ignore_errors=True)
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+# Sweep once per interpreter, before any test runs.
+sweep_stale_test_temp()
 
 
 class VaveTestCase(unittest.TestCase):

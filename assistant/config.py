@@ -185,6 +185,10 @@ DEFAULT_CONFIG = {
     "stt_engine": "auto",
     "whisper_model": "base.en",
 
+    # Set true by the first-run setup wizard (or by dismissing it) so it
+    # shows exactly once on a fresh install.
+    "setup_complete": False,
+
     # The local vision model used for pictures and screen crops.
     "vlm_model": "moondream:latest",
     "vlm_timeout_seconds": 120,

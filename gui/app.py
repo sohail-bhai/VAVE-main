@@ -61,6 +61,11 @@ class VaveDashboardApp(ctk.CTk):
         self._reveal_on_start = bool(reveal)
         theme.configure_theme(ctk)
         super().__init__()
+        # A callback that raises must surface as a calm dialog, not a dead
+        # poll loop or a silent console the user never sees.
+        from assistant import crash_report
+        self.report_callback_exception = crash_report.report_callback_exception
+        crash_report.set_dialog_opener(self._open_crash_dialog)
         # Tk maps the window before CustomTkinter has painted its canvas, so a
         # cold start showed a blank white sheet for the length of __init__.
         # Build hidden and reveal after the first real paint.
@@ -123,6 +128,7 @@ class VaveDashboardApp(ctk.CTk):
         # 4. Global Keyboard Shortcuts
         self.bind("<Command-k>", lambda e: self.open_command_palette())
         self.bind("<Control-k>", lambda e: self.open_command_palette())
+        self.bind("<F1>", lambda e: self.open_help_sheet())
 
         # 5. Clean Window Close Handling
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -133,6 +139,14 @@ class VaveDashboardApp(ctk.CTk):
         # 7. Show the finished window, never a half-built one.
         if self._reveal_on_start:
             self.after(120, self._reveal)
+        # 8. First-run setup: one flow that ends with a working VAVE. Runs
+        # once; dismissing it marks setup complete so it never nags.
+        try:
+            from gui.wizard import needs_setup, SetupWizard
+            if self._reveal_on_start and needs_setup():
+                self.after(600, lambda: SetupWizard(self))
+        except Exception:
+            logger.debug("Setup wizard could not start", exc_info=True)
 
     def _reveal(self):
         """Show the dashboard once its theme has actually been drawn."""
@@ -527,6 +541,11 @@ class VaveDashboardApp(ctk.CTk):
     def open_command_palette(self):
         CommandPalette(self, on_execute=self.handle_user_command)
 
+    def open_help_sheet(self):
+        """Searchable cheatsheet generated from the tool registry."""
+        from gui.widgets.help_sheet import HelpSheet
+        HelpSheet(self)
+
     def open_notifications(self):
         store.refresh_approvals()
         NotificationsModal(self, on_navigate=self.navigate_to)
@@ -688,6 +707,53 @@ class VaveDashboardApp(ctk.CTk):
             # Reschedule from a finally block: one failing event must never
             # stop the loop and freeze the whole UI.
             self.after(100, self._poll_events)
+
+    def _open_crash_dialog(self, report_text: str):
+        """Calm, copyable crash dialog. Must never itself raise."""
+        try:
+            import customtkinter as ctk
+            dialog = ctk.CTkToplevel(self)
+            dialog.title("Something went wrong")
+            dialog.geometry("560x360")
+            dialog.transient(self)
+            dialog.grab_set()
+            dialog.configure(fg_color=theme.CARD_BG)
+
+            header = ctk.CTkFrame(dialog, fg_color="transparent")
+            header.pack(fill="x", padx=20, pady=(16, 4))
+            ctk.CTkLabel(header, text="VAVE hit an unexpected error",
+                         font=ctk.CTkFont(size=16, weight="bold")).pack()
+            ctk.CTkLabel(
+                header,
+                text=("The window stayed open and the assistant is still "
+                      "running. Details were written to logs/vave.log."),
+                wraplength=500,
+                justify="center",
+            ).pack(pady=(4, 0))
+
+            box = ctk.CTkTextbox(dialog, fg_color=theme.MAIN_BG,
+                                 font=ctk.CTkFont(family="Consolas", size=11))
+            box.pack(fill="both", expand=True, padx=20, pady=10)
+            box.insert("1.0", report_text)
+            box.configure(state="disabled")
+
+            buttons = ctk.CTkFrame(dialog, fg_color="transparent")
+            buttons.pack(fill="x", padx=20, pady=(0, 14))
+            ctk.CTkButton(buttons, text="Copy details", width=130,
+                          command=lambda: self._copy_crash(report_text)
+                          ).pack(side="left", padx=(0, 8))
+            ctk.CTkButton(buttons, text="Close", width=100,
+                          fg_color=theme.CARD_BG,
+                          command=dialog.destroy).pack(side="right")
+        except Exception:
+            pass
+
+    def _copy_crash(self, report_text: str):
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(report_text)
+        except Exception:
+            pass
 
     def _on_close(self):
         # Closing the window is not quitting while a tray icon is alive: the

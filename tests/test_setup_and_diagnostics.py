@@ -1,0 +1,144 @@
+"""Tests for the redacted diagnostics export and the setup wizard logic."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tests.support import VaveTestCase
+
+
+class DiagnosticsTests(VaveTestCase):
+    def _config(self, tmp, **extra):
+        config = {"user_name": "Sohail", "llm_model": "qwen2.5:3b",
+                  "telegram_chat_id": "12345"}
+        config.update(extra)
+        path = tmp / "config.json"
+        path.write_text(json.dumps(config), encoding="utf-8")
+        return path
+
+    def test_secret_keys_are_dropped_not_redacted(self):
+        from assistant import diagnostics
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._config(Path(tmp),
+                                cloud_api_keys={"groq": "gsk_secret"},
+                                telegram_bot_token="t0k3n")
+            out = diagnostics.redacted_config(path)
+        self.assertEqual("<dropped>", out["cloud_api_keys"])
+        self.assertEqual("<dropped>", out["telegram_bot_token"])
+        self.assertNotIn("gsk_secret", json.dumps(out))
+        self.assertNotIn("t0k3n", json.dumps(out))
+
+    def test_secretish_names_are_redacted(self):
+        from assistant import diagnostics
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._config(Path(tmp), api_password="hunter2")
+            out = diagnostics.redacted_config(path)
+        self.assertNotIn("hunter2", json.dumps(out))
+
+    def test_plain_settings_survive(self):
+        from assistant import diagnostics
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._config(Path(tmp))
+            out = diagnostics.redacted_config(path)
+        self.assertEqual("Sohail", out["user_name"])
+
+    def test_bundle_contains_all_parts(self):
+        from assistant import diagnostics
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._config(root)
+            (root / "logs").mkdir()
+            (root / "logs" / "vave.log").write_text(
+                "\n".join(f"line {i}" for i in range(300)), encoding="utf-8")
+            dest = root / "bundle.zip"
+            with mock.patch.object(diagnostics, "doctor_report",
+                                   return_value='[]'):
+                with mock.patch.object(diagnostics, "last_journal_entries",
+                                       return_value="[]"):
+                    out = diagnostics.build_bundle(destination=dest,
+                                                   project_root=root)
+            self.assertEqual(dest, out)
+            with __import__("zipfile").ZipFile(dest) as zf:
+                names = set(zf.namelist())
+            self.assertIn("versions.txt", names)
+            self.assertIn("doctor.json", names)
+            self.assertIn("config.redacted.json", names)
+            self.assertIn("log-tail.txt", names)
+            self.assertIn("journal-tail.json", names)
+
+    def test_log_tail_is_bounded(self):
+        from assistant import diagnostics
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "vave.log"
+            log.write_text("\n".join(f"line {i}" for i in range(500)))
+            tail = diagnostics.last_log_lines(log)
+            self.assertEqual(200, len(tail.strip().splitlines()))
+            self.assertIn("line 499", tail)
+            self.assertNotIn("line 0\n", tail)
+
+    def test_corrupt_config_reported_not_raised(self):
+        from assistant import diagnostics
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            path.write_text("{not json", encoding="utf-8")
+            out = diagnostics.redacted_config(path)
+        self.assertIn("error", out)
+
+
+class WizardLogicTests(VaveTestCase):
+    def test_needs_setup_false_when_marked(self):
+        from assistant import config
+        from gui import wizard
+        config.update_setting("setup_complete", True)
+        self.assertFalse(wizard.needs_setup())
+        config.update_setting("setup_complete", False)
+        self.assertTrue(wizard.needs_setup())
+
+    def test_check_brain_reports_missing_model(self):
+        from gui import wizard
+        with mock.patch("gui.wizard.urllib.request.urlopen",
+                        side_effect=OSError("refused")):
+            result = wizard.check_brain()
+        self.assertFalse(result["ok"])
+        self.assertIn("not reachable", result["detail"])
+
+    def test_check_brain_detects_pulled_model(self):
+        from gui import wizard
+        payload = json.dumps({"models": [{"name": "qwen2.5:3b"}]}).encode()
+        response = mock.Mock()
+        response.__enter__ = mock.Mock(return_value=mock.Mock(
+            read=lambda: payload))
+        response.__exit__ = mock.Mock(return_value=False)
+        with mock.patch("gui.wizard.urllib.request.urlopen",
+                        return_value=response):
+            result = wizard.check_brain()
+        self.assertTrue(result["ok"])
+
+    def test_choose_speech_persists_engine(self):
+        from assistant import config
+        from gui import wizard
+        wizard.choose_speech("google")
+        self.assertEqual("google", config.get_setting("stt_engine"))
+        wizard.choose_speech("local")
+        self.assertEqual("auto", config.get_setting("stt_engine"))
+
+    def test_install_local_speech_reports_failure(self):
+        from gui import wizard
+        progress = []
+        with mock.patch("subprocess.Popen", side_effect=OSError("no pip")):
+            ok = wizard.install_local_speech(progress=progress.append)
+        self.assertFalse(ok)
+        self.assertTrue(any("Install failed" in p for p in progress))
+
+    def test_live_test_handles_model_failure(self):
+        from gui import wizard
+        with mock.patch("assistant.ai_brain.query_local_llm_chat",
+                        side_effect=OSError("connection refused")):
+            result = wizard.run_live_test("Reply with: ready")
+        self.assertFalse(result["ok"])
+        self.assertIn("failed", result["detail"])
+
+
+if __name__ == "__main__":
+    unittest.main()

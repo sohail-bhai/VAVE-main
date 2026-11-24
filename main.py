@@ -81,6 +81,18 @@ def build_parser():
         help="With --doctor: print the checkup as JSON."
     )
     parser.add_argument(
+        "--diagnostics",
+        action="store_true",
+        help="Write a redacted support bundle (zip): versions, doctor "
+             "checkup, redacted config, log tail and recent journal entries."
+    )
+    parser.add_argument(
+        "--eval",
+        action="store_true",
+        help="Run the usefulness eval: ~20 real requests against the "
+             "installed model, scored and recorded (no tool side effects)."
+    )
+    parser.add_argument(
         "--host",
         default="127.0.0.1",
         help="API bind address for --server. Use 0.0.0.0 for phone access."
@@ -133,6 +145,11 @@ def _pair_args(rest):
 def main(argv=None):
     expanded = _expand_subcommand(argv)
 
+    # Every mode logs crashes with version and platform from here on; a
+    # one-shot command that dies still leaves a traceback in logs/vave.log.
+    from assistant.crash_report import install as install_crash_hooks
+    install_crash_hooks()
+
     if expanded and expanded[0] == "pair":
         # `vave pair` is not an assistant mode; it asks a running server
         # for a pairing code. Route straight to the API entry point.
@@ -153,6 +170,16 @@ def main(argv=None):
         passed = run_smoke_tests()
         return 0 if passed else 1
 
+    if args.diagnostics:
+        logging_setup.configure_logging()
+        from assistant import diagnostics
+        return diagnostics.main()
+
+    if args.eval:
+        logging_setup.configure_logging()
+        from assistant import usefulness_eval
+        return usefulness_eval.main()
+
     if args.doctor:
         from assistant.doctor import main as doctor_main
         doctor_args = ["--json"] if args.json else []
@@ -170,7 +197,7 @@ def main(argv=None):
 
     if args.gui:
         from vave_gui import main as gui_main
-        return gui_main()
+        return gui_main(cli=True)
 
     if args.server:
         try:
