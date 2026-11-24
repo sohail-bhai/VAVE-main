@@ -25,11 +25,12 @@ pystray
 # Windows: `pipwin install pyaudio`. Fedora: `sudo dnf install portaudio-devel`.
 PyAudio==0.2.14
 
-# Optional, not installed here: offline speech recognition. With it, audio
-# never leaves this machine. Without it VAVE uses Google's online recogniser,
-# and the listening status, the doctor and Settings all say so.
-#   pip install faster-whisper
-# faster-whisper
+# Offline speech recognition: with it, audio never leaves this machine.
+# Without it VAVE uses Google's online recogniser, and the listening
+# status, the doctor and Settings all say so. av is pinned because av 16+
+# removed the metadata_errors kwarg faster-whisper 1.2 calls.
+faster-whisper==1.2.1
+av==15.1.0
 
 # Text to speech: online first, local Piper as fallback
 edge-tts
