@@ -61,3 +61,23 @@ class ModelRowsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TieHandlingTests(unittest.TestCase):
+    """A tie must crown nobody: routing flips on dict order otherwise."""
+
+    def test_tied_rates_record_no_winner(self):
+        import tempfile, os
+        from assistant import usefulness_eval as ue
+        doc = {"pass_rate": 0.9, "passed": 9, "total": 10,
+               "reply_shape_passes": 9, "by_class": {}}
+        with mock.patch.object(ue, "run_eval", return_value=doc), \
+                mock.patch.object(ue, "_results_path") as path:
+            tmp = os.path.join(tempfile.gettempdir(), "eval_ab_tie.json")
+            path.return_value = type("P", (), {"with_name": lambda self, n:
+                                                type("Q", (), {"write_text":
+                                                               lambda s, t, **k: None})()})()
+            result = ue.compare_models(["m1", "m2"])
+        self.assertEqual("", result["winner"])
+        self.assertEqual(True, result["tie"])
+        self.assertEqual(["m1", "m2"], result["ranking"])

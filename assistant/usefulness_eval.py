@@ -323,11 +323,16 @@ def compare_models(models, cases_per_run: int | None = None) -> dict:
         }
     ranked = sorted(runs.items(), key=lambda kv: kv[1]["pass_rate"],
                     reverse=True)
+    # A tie must not crown anyone: the point is to route on measured
+    # betterness, and dict order breaking a tie would flip routing on
+    # run-to-run noise. No winner is the honest result.
+    tie = len(ranked) > 1 and ranked[0][1]["pass_rate"] == ranked[1][1]["pass_rate"]
     result = {
         "ran_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "runs": runs,
         "ranking": [name for name, _ in ranked],
-        "winner": ranked[0][0] if ranked else "",
+        "winner": "" if tie else (ranked[0][0] if ranked else ""),
+        "tie": tie,
     }
     try:
         _results_path().with_name("eval_ab.json").write_text(
