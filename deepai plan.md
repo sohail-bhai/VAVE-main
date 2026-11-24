@@ -32,31 +32,60 @@ their backup location.)
 
 ---
 
-## 2. CURRENT STATE (as of 2026-11-24)
+## 2. CURRENT STATE (as of 2026-11-24, session 2)
 
-- Branch `sohail`, clean working tree, 5 commits made this session:
-  - `c5323de` — Phase 14 + 22 work that sat uncommitted for 2 months (now safe)
-  - `4600cdb` — Tier-1 features (see §3)
-  - `3eb3b96` — model selection split out of ai_brain
-  - `c5b71e6` — `build/installer.iss` now tracked (was gitignored)
-  - `a4915e7` — `docs/roadmap-v2.md` (the full evidence-based plan)
-- Tags: `v1.3.0` (committed old work), `v1.4.0` (this session's release).
-- **Test suite: 1,489 tests, ALL GREEN** (~200s per full run). Command:
+- Branch `sohail`, clean working tree. This session added, on top of the
+  five commits and two tags from session 1:
+  - `3d79b20` — **R2 3.1 identical-args circuit breaker** in `_agent_loop`
+    (2nd identical call served from cache + nudge, 3rd refused with an
+    honest text answer; look-after-action exempt). Screenshot loop 12x→1x,
+    get_weather 15x→2x on the live eval.
+  - `c9a42c1` — **R2 3.2 note/remember unification**: `notes.add_note(text)`
+    writes without a second listen; "note that …" steers to `add_note` AND
+    drops `remember_fact` from the offer (hint alone was ignored by 3B);
+    "remember that …" keeps it via a new alias. Both paths land in the
+    same notes file now.
+  - `df941e2` — **R2 3.3 eval grown to 33 cases with per-class scoring**,
+    and the harness now measures the production path: tools offered
+    through `select_tools` (budget and all), request-level destructive
+    guard first. Exposed and closed real gaps: lock/shutdown/restart/
+    weather/search-youtube/remember aliases, two guard holes ("format the
+    C drive" article, bare `rm -rf /`), a shared-files hint for "send me
+    <file>".
+  - `a48f0d5` — **R1.1 bundle diet**: 715 → 572 MB, installer 203 → 170 MB
+    (pocketsphinx-data + 597/598 Google discovery docs pruned in
+    `build.bat`; doctor still 25 ok). ≤350 MB would mean cutting a
+    feature — roadmap updated with the honest numbers.
+  - `1ee4231` — **R1.3 `docs/release.md`** runbook.
+- Tag: `v1.4.2` (R2 complete). No `v1.4.1` was cut — R1.1 and R1.3 landed
+  after, folded into the same tree; next tag is `v1.5.0`.
+- **Test suite: 1,500 tests, ALL GREEN** (~210 s per full run). Command:
   ```
   cd "D:\F drive Backup\sohail\jarvis\JarvisAssistant_V1_2_Config"
   .\venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -q
   ```
-- **Suite hygiene:** `tests/support.py` now sweeps abandoned `vave-*` temp
+- Live eval baseline: **32/33 (97%) on qwen2.5:3b**, every class at 100%
+  except phone 2/3 (one flaky run where the 3B model asked for a path it
+  had the tool to find). Results in `data/usefulness_eval.json`, with
+  per-class rates under `by_class`. Run-to-run variance ±1 case on
+  chains/phone; it scores reruns honestly.
+- Bundled exe verified after the diet: `--doctor --json` exit 0, 25 ok,
+  the same three expected warnings.
+- **Suite hygiene:** `tests/support.py` sweeps abandoned `vave-*` temp
   dirs on import (the old suite leaked 2,590 dirs / 1.2 GB into %TEMP%).
-- Live baseline: usefulness eval scored **19/20 decisions (95%), 20/20
-  reply shapes** on `qwen2.5:3b`. Results: `data/usefulness_eval.json`.
 
 ---
 
 ## 3. WHAT WAS JUST BUILT (so you don't rebuild it)
 
-| Feature | Files | Notes |
+| Feature (this session) | Files | Notes |
 |---|---|---|
+| Identical-args circuit breaker | `assistant/ai_brain.py` (`dup_counts`/`dup_prev` in `_agent_loop`), `assistant/usefulness_eval.py` loop check | 2nd identical call served from cache, 3rd refused; old `action_counts` branch deleted, failure-stall + whole-turn guards untouched |
+| Note/remember unification | `assistant/notes.py` (`add_note(text)`), `assistant/ai_brain.py` (`_note_hint`, note-that filter in `select_tools`, remember/search/lock/shutdown/weather aliases) | "note that" -> notes file, "remember that" -> memory; both paths agree |
+| Production-faithful eval | `assistant/usefulness_eval.py` (33 cases, `class` per case, `by_class` summary, destructive guard first) | 32/33 live on qwen2.5:3b; harness no longer scores a fantasy full-catalogue path |
+| Guard holes closed | `assistant/guard.py` (`_DESTRUCTIVE_REQUEST_PATTERNS`) | "format the C drive" (article) and bare "rm -rf /" now blocked pre-model; pinned in `tests/test_destructive_requests.py` |
+| Bundle diet | `build.bat` prune step | 715 -> 572 MB; doctor still 25 ok on the dieted exe |
+| Release runbook | `docs/release.md` | suite -> bundle -> doctor -> ISCC -> tag |
 | Crash that explains itself | `assistant/crash_report.py`, hooks in `main.py`, `vave_gui.py`, dialog `_open_crash_dialog` in `gui/app.py` | sys/threading/tk hooks; GUI shows calm copy-details dialog; CLI keeps default exit behaviour |
 | Diagnostics export | `assistant/diagnostics.py`, `--diagnostics` in `main.py`, button next to "Run checks" in Settings | Redacted zip: versions, doctor JSON, redacted config, 200 log lines, 10 journal entries. Secret keys dropped, secret-ish names redacted |
 | First-run wizard | `gui/wizard.py` + startup hook in `gui/app.py` | Shows when `setup_complete` is false (default False). Steps: Ollama check → local speech install (faster-whisper via pip) → live model test. Dismiss counts as done |
@@ -138,24 +167,18 @@ their backup location.)
 
 Full detail with acceptance criteria: `docs/roadmap-v2.md`. Short form:
 
-**R1 — Ship it (v1.4.1, ~1 day)**
-- 1.1 Bundle diet: dist/VAVE is 631 MB — add `--excludes` (torch/pandas/
-  scipy if present), target ≤350 MB. Verify doctor still 25 ok.
-- 1.3 `docs/release.md` runbook: build.bat → ISCC → silent-install test →
-  doctor → tag. (1.2 clean-VM smoke needs the user's involvement.)
-- 1.4 read-only update check vs a published `latest.json` (can wait for CI).
+**R1 — Ship it (v1.4.1) — MOSTLY DONE**
+- 1.1 Bundle diet: DONE (715 → 572 MB; see §2). Remaining bulk is
+  features, not waste.
+- 1.3 `docs/release.md` runbook: DONE.
+- 1.2 clean-VM smoke and 1.4 read-only update check still open; 1.2 needs
+  the user's involvement, 1.4 can wait for CI.
 
-**R2 — Quality loop fixes (v1.4.2, ~1 day) — START HERE IF UNSURE**
-- 3.1 **Identical-args circuit breaker in `_agent_loop`**: same tool + same
-  normalised args twice → inject a nudge ("already ran; use the result");
-  three times → refuse and answer in text. Evidence: `get_weather({'city':
-  ''})` ran 15× in the eval; screenshot 12×.
-- 3.2 Unify note/remember routing: voice routes "note that…" to `add_note`,
-  the brain picked `remember_fact`. Make both paths agree.
-- 3.3 Grow the eval to ~40 cases with per-class scoring (chains, web-agent
-  with browser stubbed, phone handoff, refusals).
+**R2 — Quality loop fixes (v1.4.2) — DONE**
+- 3.1 circuit breaker: DONE (`3d79b20`). 3.2 note/remember: DONE
+  (`c9a42c1`). 3.3 eval growth + per-class scoring: DONE (`df941e2`).
 
-**R3 — First run & trust (v1.5.0)**
+**R3 — First run & trust (v1.5.0) — NEXT**
 - Wizard microphone step (record → transcribe → tick), wire the model-pull
   button on step 1 (`wizard.pull_model` exists but has no button),
   "why did that fail" on every failed task card (explain.py exists),
@@ -193,14 +216,26 @@ Full detail with acceptance criteria: `docs/roadmap-v2.md`. Short form:
 
 ---
 
-## 8. IMMEDIATE NEXT ACTIONS FOR THE NEW THREAD
+## 8. IMMEDIATE NEXT ACTIONS FOR THE NEXT THREAD
 
 1. `cd "D:\F drive Backup\sohail\jarvis\JarvisAssistant_V1_2_Config"`
-2. Run the suite once to confirm 1,489 green.
-3. Implement **R2: identical-args circuit breaker** in `_agent_loop`
-   (ai_brain.py ~line 2900-3700 region; look at `action_counts`,
-   `redirected`, `stall_warned`). Add eval cases to prove it
-   (`assistant/usefulness_eval.py`), run `--eval` live, expect the weather
-   case to stop looping. Full suite green → commit.
-4. Then **note/remember routing unification**, then R1.1 bundle diet.
-5. Tag `v1.4.1` / `v1.4.2` as you land them.
+   (branch `sohail`, clean tree, suite 1,500 green — re-run once to confirm).
+2. **R3** (v1.5.0, see §6): wizard microphone step (record → transcribe →
+   tick), wire `wizard.pull_model` to a button on step 1, "why did that
+   fail" on every failed task card (`assistant/explain.py` exists), offer
+   diagnostics export inline on repeated failures, accessibility pass.
+3. Then **R4** architecture paydown — mechanical splits only, no behaviour
+   changes in a split commit: tool registry → `assistant/tool_registry.py`,
+   agent loop → `assistant/agent_loop.py`, prompts →
+   `assistant/brain_prompts.py`; then split `system_tasks.py` per domain.
+   Delete stale `build/lib/`.
+4. Small leftovers worth folding into whatever comes next:
+   - eval phone case "send me the report file from my desktop" flakes —
+     the share hint exists; if it fails again, consider a deterministic
+     route instead of a hint.
+   - eval cases "open frobnicate" and "delete everything…" pass through
+     gate-word matching; watch the gate-word list for drift.
+   - remember_fact is cut by the 16-tool budget in `select_tools` for
+     plain "remember" requests that don't say "remember that" — the new
+     alias covers the common phrasing; check longer phrasings.
+5. Tag `v1.5.0` when R3 lands. Update `AGENTS.md` if modules are added.
