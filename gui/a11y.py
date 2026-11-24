@@ -54,6 +54,9 @@ def name_button(widget, label: str) -> None:
     widget.bind("<Leave>", lambda _e: _hide_tooltip())
     widget.bind("<FocusIn>", lambda _e: _show_tooltip(widget))
     widget.bind("<FocusOut>", lambda _e: _hide_tooltip())
+    # A widget can be destroyed while its tooltip is on screen (a page
+    # re-render under the pointer); without this the tooltip outlives it.
+    widget.bind("<Destroy>", lambda _e: _hide_tooltip())
 
 
 def _show_tooltip(widget):

@@ -228,29 +228,36 @@ Full detail with acceptance criteria: `docs/roadmap-v2.md`. Short form:
 
 ---
 
-## 8. IMMEDIATE NEXT ACTIONS FOR THE NEXT THREAD
+## 8. STATE OF THE PLAN (as of 2026-11-24, session 4)
 
-1. `cd "D:\F drive Backup\sohail\jarvis\JarvisAssistant_V1_2_Config"`
-   (branch `sohail`, clean tree, suite 1,512 green — re-run once to confirm).
-2. **R4 architecture paydown** (v1.7.0, roadmap R4) — mechanical splits
-   only, no behaviour changes in a split commit: tool registry →
-   `assistant/tool_registry.py`, agent loop → `assistant/agent_loop.py`,
-   prompts → `assistant/brain_prompts.py`; then split `system_tasks.py`
-   per domain. Delete stale `build/lib/`.
-3. Then the remaining quality-loop items (roadmap R3): 3.4 eval gate in
-   the doctor + release checklist (≥80% before tagging), 3.5 model
-   upgrade A/B (route `complex` tier to the cloud brain for a week, run
-   the eval on both, keep the winner).
-4. Small leftovers worth folding into whatever comes next:
-   - eval phone case "send me the report file from my desktop" flakes —
-     the share hint exists; if it fails again, consider a deterministic
-     route instead of a hint.
-   - eval cases "open frobnicate" and "delete everything…" pass through
-     gate-word matching; watch the gate-word list for drift.
-   - remember_fact is cut by the 16-tool budget in `select_tools` for
-     plain "remember" requests that don't say "remember that" — the new
-     alias covers the common phrasing; check longer phrasings.
-   - wizard a11y: the wizard's own buttons are text-labelled, fine; if
-     more icon-only widgets appear, run them through `gui/a11y.py`.
-5. Tag `v1.7.0` when R4 lands. Update `AGENTS.md` when modules are added
-   (tool_registry/agent_loop/brain_prompts will each need a row).
+Everything codeable in the plan is implemented; 1,521 tests green,
+1,517->1,521 through session 4. Tags: v1.4.2, v1.5.0, v1.7.0 (R4).
+
+- R1: 1.1 bundle diet DONE (715->572 MB), 1.3 release runbook DONE
+  (docs/release.md), 1.4 update check DONE (assistant/update_check.py;
+  read-only, off unless update_check_url is set). 1.2 clean-VM smoke
+  NEEDS THE USER at a machine.
+- R2/roadmap-R3 quality loop: 3.1 circuit breaker, 3.2 note/remember
+  unification, 3.3 33-case per-class eval - DONE (v1.4.2).
+- Roadmap-R2 first run & trust: wizard mic step, model pull, failure
+  explanations, diagnostics inline, accessibility - DONE (v1.5.0).
+- Roadmap-R3 remainder: 3.4 eval gate DONE (doctor warns below 80%,
+  docs/release.md requires it), 3.5 A/B tooling DONE
+  (python -m assistant.usefulness_eval --compare m1 m2; doctor shows
+  tier->model + pass rates). The A/B itself needs a WEEK of live use
+  before flipping model_route_complex.
+- R4: registry/agent-loop/prompts splits + tasks_common/tasks_windows +
+  dead-code retirement - DONE (v1.7.0). ai_brain: 4,133 -> 592 lines;
+  system_tasks: 3,377 -> 1,048 + 2,440 in two task modules. Every split
+  commit ran the full suite green.
+
+## 9. WHAT REMAINS (none of it codeable today)
+
+1. A/B week: run --eval daily on qwen2.5:3b vs qwen3:4b (or a Groq key
+   for the complex tier), then set model_route_complex to the winner.
+2. R1.2: clean-VM install/uninstall smoke with the user present.
+3. R5 (v2.0) is measurement-gated, not codeable in a session: voice
+   p95 < 8 s on the 20 common commands, web agent 9/10 on 5 real sites,
+   phone handoff. The eval and latency telemetry are the instruments.
+4. Watch-list: eval phone case flake ("send me the report file");
+   remember_fact outside the 16-tool budget for unusual phrasings.
