@@ -390,11 +390,24 @@ def ask_ai(command, auto_confirm=False):
     conversation_history = trim_history(conversation_history)
 
     # 3. Retrieve relevant permanent memories based on current query (RAG)
+    _brain_started = time.time()
     reply = _agent_loop(conversation_history,
                         extra_messages=[_memory_message(clean_command)],
                         tools=select_tools(clean_command),
                         auto_confirm=auto_confirm,
                         return_details=True)
+
+    # One brain-stage sample: the model loop only, so fast-path answers
+    # (which skip the model entirely) do not dilute it.
+    if reply is not None:
+        try:
+            from assistant import latency
+            latency.record_brain(
+                time.time() - _brain_started,
+                used_tools=bool(isinstance(reply, dict)
+                                and reply.get("tools")))
+        except Exception:
+            pass
 
     if reply is None:
         speak("I'm sorry, I couldn't reach my local brain. Please ensure Ollama is running.")

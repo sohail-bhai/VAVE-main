@@ -1,4 +1,9 @@
 import sys
+import time as _time
+
+# Cold-start baseline: taken before anything heavy imports, so the sample
+# covers interpreter start -> dashboard ready.
+_PROCESS_STARTED = _time.time()
 
 
 def main(cli=False):
@@ -36,6 +41,12 @@ def main(cli=False):
         pass
 
     app = VaveDashboardApp()
+    # One cold-start sample per launch (before mainloop blocks).
+    try:
+        from assistant import latency
+        latency.record_cold_start(_time.time() - _PROCESS_STARTED)
+    except Exception:
+        pass
     app.mainloop()
     return 0
 

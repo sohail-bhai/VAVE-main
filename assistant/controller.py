@@ -159,6 +159,7 @@ class AssistantController:
 
     def run_once(self):
         import threading
+        import time
         if not hasattr(self, 'audio_lock'):
             self.audio_lock = threading.Lock()
             
@@ -172,7 +173,16 @@ class AssistantController:
 
             self._listening = True
             try:
+                _stt_started = time.time()
                 command = self._listen_for_command()
+                # One STT sample per listen attempt: how long until text
+                # arrived, or until the listen gave up as empty.
+                try:
+                    from assistant import latency
+                    latency.record_stt(time.time() - _stt_started,
+                                       got_text=bool(command))
+                except Exception:
+                    pass
                 if not command:
                     self.set_state(AssistantState.IDLE)
                     return True

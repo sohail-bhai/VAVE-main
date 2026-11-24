@@ -197,3 +197,45 @@ class LatencyTests(VaveTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LatencyStageTests(VaveTestCase):
+    """A1: the voice round trip is timed per stage, and the stages that
+    include waiting-for-the-user are informed by, not judged by, the
+    budget."""
+
+    def setUp(self):
+        super().setUp()
+        import assistant.latency as latency
+        self.latency = latency
+        self._orig_store_path = latency._store_path
+        latency._store_path = lambda: Path(self.temp_dir) / "latency.json"
+        self.addCleanup(setattr, latency, "_store_path",
+                        self._orig_store_path)
+
+    def test_stt_samples_land_per_outcome(self):
+        self.latency.record_stt(1.2, got_text=True)
+        self.latency.record_stt(8.0, got_text=False)
+        stats = self.latency.summary()
+        self.assertEqual(1, stats["stt:heard"]["count"])
+        self.assertEqual(1, stats["stt:empty"]["count"])
+
+    def test_brain_samples_skip_fast_path_by_construction(self):
+        self.latency.record_brain(3.0, used_tools=True)
+        self.latency.record_brain(1.5, used_tools=False)
+        stats = self.latency.summary()
+        self.assertEqual(1, stats["brain:tools"]["count"])
+        self.assertEqual(1, stats["brain:conversation"]["count"])
+
+    def test_cold_start_recorded(self):
+        self.latency.record_cold_start(6.5)
+        self.assertEqual(1, self.latency.summary()["cold:start"]["count"])
+
+    def test_stt_never_flagged_even_when_slow(self):
+        # A 30 s listen is the user thinking, not VAVE stalling.
+        self.latency.record_stt(30.0, got_text=True)
+        self.assertEqual([], self.latency.flagged(budget_seconds=12.0))
+
+    def test_cold_start_flagged_over_its_budget(self):
+        self.latency.record_cold_start(15.0)
+        self.assertIn("cold:start", self.latency.flagged(budget_seconds=12.0))

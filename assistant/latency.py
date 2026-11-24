@@ -4,6 +4,9 @@ The dashboard already shows model latency; this measures the whole voice
 round trip so "VAVE feels slow" becomes a number you can point at:
 
 - act: recognized text -> reply ready (the controller's execute path)
+- stt: microphone opened -> text recognized (or gave up), per attempt
+- brain: model loop entered -> reply ready (skips fast-path answers)
+- cold: process start -> dashboard ready, one sample per launch
 - speak: TTS start -> TTS finished (from the speech event hooks)
 
 Samples are classified by how the request was served, judged by whether
@@ -46,6 +49,21 @@ def _load() -> dict:
 def record_act(seconds: float, used_tools: bool) -> None:
     """One act-stage sample."""
     _record("act", seconds, "tools" if used_tools else "conversation")
+
+
+def record_stt(seconds: float, got_text: bool) -> None:
+    """One listen-stage sample: how long until text (or silence)."""
+    _record("stt", seconds, "heard" if got_text else "empty")
+
+
+def record_brain(seconds: float, used_tools: bool) -> None:
+    """One brain-stage sample (model loop only, not fast-path answers)."""
+    _record("brain", seconds, "tools" if used_tools else "conversation")
+
+
+def record_cold_start(seconds: float) -> None:
+    """One cold-start sample: process start -> dashboard ready."""
+    _record("cold", seconds, "start")
 
 
 def record_speak(seconds: float) -> None:
@@ -98,6 +116,15 @@ def summary() -> dict:
 
 
 def flagged(budget_seconds: float = 12.0) -> list:
-    """Class keys whose p95 is over budget - the ones users feel."""
+    """Stage keys whose p95 is over budget - the ones users feel.
+
+    Per-stage budgets instead of one flat number: a listen that took 9 s
+    often means the user thought for 9 s, not that VAVE is slow, so the
+    stt stages are never flagged. `stt:empty` and `stt:heard` both include
+    that wait-for-speech wall time; they inform, they do not judge.
+    """
+    budgets = {"act": budget_seconds, "brain": budget_seconds,
+               "speak": 10.0, "cold": 10.0}
     return [key for key, stats in summary().items()
-            if stats.get("p95", 0) > budget_seconds]
+            if key.split(":")[0] in budgets
+            and stats.get("p95", 0) > budgets[key.split(":")[0]]]
