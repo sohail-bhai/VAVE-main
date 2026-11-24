@@ -227,21 +227,22 @@ def check_model_routing() -> Dict[str, str]:
     """Which model each complexity level uses.
 
     Read-only and never loads a model: this is the routing table, not a test.
+    Reads model_selection directly: that is where the routing lives.
     """
-    from assistant import ai_brain
+    from assistant import model_selection
 
-    simple, standard, complex_model = ai_brain._tier_models()
+    simple, standard, complex_model = model_selection._tier_models()
     detail = (f"simple={simple or '-'}, standard={standard or '-'}, "
               f"complex={complex_model or '-'}")
-    if not ai_brain.get_setting("model_routing_enabled", True):
+    if not model_selection.get_setting("model_routing_enabled", True):
         return _result("Model routing", OK, f"off; everything uses {simple}")
     skipped = []
     for label, name in (("standard", standard), ("complex", complex_model)):
         if not name:
             continue
-        if ai_brain._too_slow(name):
+        if model_selection._too_slow(name):
             skipped.append(f"{label}={name} skipped (slow)")
-        elif ai_brain._quality_too_low(name):
+        elif model_selection._quality_too_low(name):
             skipped.append(f"{label}={name} skipped (low quality)")
     if skipped:
         detail += "; " + "; ".join(skipped)

@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import assistant.ai_brain as ai_brain
+import assistant.model_selection as model_selection
 import assistant.model_router as model_router
 
 
@@ -106,17 +107,17 @@ class SelectModelTests(unittest.TestCase):
                 return escalation
             return default
 
-        with mock.patch.object(ai_brain, "_tier_models", return_value=tiers), \
-                mock.patch.object(ai_brain, "_is_installed",
+        with mock.patch.object(model_selection, "_tier_models", return_value=tiers), \
+                mock.patch.object(model_selection, "_is_installed",
                                   side_effect=lambda name: bool(name) and installed), \
-                mock.patch.object(ai_brain, "_can_run_deep", return_value=ram), \
-                mock.patch.object(ai_brain, "_pinned_model",
+                mock.patch.object(model_selection, "_can_run_deep", return_value=ram), \
+                mock.patch.object(model_selection, "_pinned_model",
                                   return_value=pinned), \
-                mock.patch.object(ai_brain, "_too_slow",
+                mock.patch.object(model_selection, "_too_slow",
                                   side_effect=lambda name: name in slow), \
-                mock.patch.object(ai_brain, "_quality_too_low",
+                mock.patch.object(model_selection, "_quality_too_low",
                                   side_effect=lambda name: name in unfit), \
-                mock.patch.object(ai_brain, "get_setting",
+                mock.patch.object(model_selection, "get_setting",
                                   side_effect=fake_setting):
             return ai_brain.select_model(instruction)
 
@@ -180,11 +181,11 @@ class SelectModelTests(unittest.TestCase):
         def fake_installed(name):
             return name == "small"
 
-        with mock.patch.object(ai_brain, "_tier_models",
+        with mock.patch.object(model_selection, "_tier_models",
                                return_value=("small", "mid", "big")), \
-                mock.patch.object(ai_brain, "_is_installed",
+                mock.patch.object(model_selection, "_is_installed",
                                   side_effect=fake_installed), \
-                mock.patch.object(ai_brain, "_pinned_model", return_value=None):
+                mock.patch.object(model_selection, "_pinned_model", return_value=None):
             self.assertEqual(ai_brain.select_model("compare these two laptops"),
                              "small")
         self.assertTrue(ai_brain._is_unserviceable("mid"))
@@ -198,7 +199,7 @@ class SelectModelTests(unittest.TestCase):
             self._select("compare these two laptops", escalation=False), "small")
 
     def test_the_same_route_is_logged_once(self):
-        with self.assertLogs("assistant.ai_brain", level="INFO") as logs:
+        with self.assertLogs("assistant.model_selection", level="INFO") as logs:
             self._select("compare these two laptops")
             self._select("compare these two laptops")
         self.assertEqual(sum("routing" in line for line in logs.output), 1)
@@ -209,7 +210,7 @@ class SelectModelTests(unittest.TestCase):
 
     def test_blank_overrides_fall_back_to_the_tier_settings(self):
         from assistant.config import get_setting
-        with mock.patch.object(ai_brain, "get_setting",
+        with mock.patch.object(model_selection, "get_setting",
                                side_effect=lambda key, default=None: (
                                    "" if key.startswith("model_route_") else
                                    default)):
@@ -234,11 +235,11 @@ class EscalationTests(unittest.TestCase):
                 return True
             return default
 
-        with mock.patch.object(ai_brain, "_tier_models", return_value=tiers), \
-                mock.patch.object(ai_brain, "_is_installed",
+        with mock.patch.object(model_selection, "_tier_models", return_value=tiers), \
+                mock.patch.object(model_selection, "_is_installed",
                                   side_effect=lambda name: bool(name) and installed), \
-                mock.patch.object(ai_brain, "_can_run_deep", return_value=True), \
-                mock.patch.object(ai_brain, "get_setting",
+                mock.patch.object(model_selection, "_can_run_deep", return_value=True), \
+                mock.patch.object(model_selection, "get_setting",
                                   side_effect=fake_setting):
             return ai_brain.next_stronger_model(current)
 
@@ -259,7 +260,7 @@ class EscalationTests(unittest.TestCase):
         self.assertEqual(self._next("small", tiers=("small", "", "big")), "big")
 
     def test_the_chain_has_no_duplicates(self):
-        with mock.patch.object(ai_brain, "_tier_models",
+        with mock.patch.object(model_selection, "_tier_models",
                                return_value=("small", "small", "")):
             self.assertEqual(ai_brain.escalation_chain(), ["small"])
 
@@ -397,7 +398,7 @@ class LatencyStatsTests(unittest.TestCase):
 class RoutingDoctorTests(unittest.TestCase):
     def test_the_doctor_reports_the_routing_table(self):
         from assistant import doctor
-        with mock.patch.object(ai_brain, "_tier_models",
+        with mock.patch.object(model_selection, "_tier_models",
                                return_value=("a:1b", "b:4b", "c:14b")):
             result = doctor.check_model_routing()
         self.assertEqual(result["status"], doctor.OK)
@@ -406,20 +407,20 @@ class RoutingDoctorTests(unittest.TestCase):
 
     def test_the_doctor_says_which_measured_model_is_skipped(self):
         from assistant import doctor
-        with mock.patch.object(ai_brain, "_tier_models",
+        with mock.patch.object(model_selection, "_tier_models",
                                return_value=("a:1b", "b:4b", "")), \
-                mock.patch.object(ai_brain, "_too_slow",
+                mock.patch.object(model_selection, "_too_slow",
                                   side_effect=lambda name: name == "b:4b"), \
-                mock.patch.object(ai_brain, "_quality_too_low",
+                mock.patch.object(model_selection, "_quality_too_low",
                                   return_value=False):
             result = doctor.check_model_routing()
         self.assertIn("b:4b skipped (slow)", result["detail"])
 
     def test_no_standard_model_warns(self):
         from assistant import doctor
-        with mock.patch.object(ai_brain, "_tier_models",
+        with mock.patch.object(model_selection, "_tier_models",
                                return_value=("a:1b", "", "")), \
-                mock.patch.object(ai_brain, "get_setting", return_value=True):
+                mock.patch.object(model_selection, "get_setting", return_value=True):
             result = doctor.check_model_routing()
         self.assertEqual(result["status"], doctor.WARN)
 

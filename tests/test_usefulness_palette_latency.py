@@ -56,7 +56,8 @@ class UsefulnessEvalTests(VaveTestCase):
 
         result = usefulness_eval.capture_call(fake_tool, _tool_name="open_app",
                                               app="notepad")
-        self.assertEqual("[captured open_app]", result)
+        self.assertEqual(
+            "Success: open_app completed and returned its result.", result)
         self.assertEqual("open_app", usefulness_eval.calls_made()[-1]["tool"])
 
     def test_summary_empty_when_never_run(self):

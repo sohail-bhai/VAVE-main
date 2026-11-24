@@ -422,6 +422,7 @@ class ModelEscalationTests(unittest.TestCase):
 
     def setUp(self):
         import assistant.ai_brain as ai_brain
+        import assistant.model_selection as model_selection
         from assistant.config import get_setting
         self.ai_brain = ai_brain
         self.fast = get_setting("llm_model_fast", "qwen2.5:3b")
@@ -430,8 +431,11 @@ class ModelEscalationTests(unittest.TestCase):
         ai_brain._unavailable_models.clear()
         # These tests assert the routing table, not this machine's history.
         # Real latency samples would otherwise reroute them on a slow box.
+        # select_model lives in model_selection, so its helpers are patched
+        # there.
         from unittest import mock
-        self._slow = mock.patch.object(ai_brain, "_too_slow", return_value=False)
+        self._slow = mock.patch.object(model_selection, "_too_slow",
+                                       return_value=False)
         self._slow.start()
 
     def tearDown(self):
@@ -473,15 +477,17 @@ class ModelEscalationTests(unittest.TestCase):
         # rather than counted. This also caught a real crash: the write-off used
         # to call a set method on what is now a dict, so every request on a
         # machine without the big model raised AttributeError.
-        real = self.ai_brain.installed_models
-        self.ai_brain.installed_models = lambda: [self.fast]
+        import assistant.model_selection as model_selection
+        real = model_selection.installed_models
+        # select_model reads the lookup from its own module, so patch there.
+        model_selection.installed_models = lambda: {self.fast}
         try:
             self.assertEqual(
                 self.ai_brain.select_model("research and summarise this"),
                 self.fast)
             self.assertTrue(self.ai_brain._is_unserviceable(self.smart))
         finally:
-            self.ai_brain.installed_models = real
+            model_selection.installed_models = real
 
     def test_a_model_too_big_for_the_machine_is_dropped_on_the_first_refusal(self):
         # Ollama answers a model that will not fit with a 500 whose body says
