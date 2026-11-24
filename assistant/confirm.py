@@ -1,4 +1,5 @@
 import queue
+import re
 import threading
 import uuid
 import logging
@@ -6,6 +7,20 @@ from assistant import events
 from assistant import speech
 
 logger = logging.getLogger(__name__)
+
+# The one affirmative list for both spoken confirmers (this broker and
+# commands.confirm_action). They used to differ - "confirm" denied at the
+# broker but confirmed at the command router, "proceed" the reverse - and
+# both matched 'yes' as a substring, so "yesterday" confirmed. Word
+# boundaries now, one list.
+AFFIRMATIVE_RE = re.compile(
+    r"\b(?:yes|yeah|yep|confirm(?:ed)?|sure|do it|proceed|go ahead|"
+    r"okay|ok|affirmative)\b", re.IGNORECASE)
+
+
+def is_affirmative(text) -> bool:
+    """True when the answer means go, by the shared list."""
+    return bool(AFFIRMATIVE_RE.search(str(text or "")))
 
 class ConfirmationBroker:
     def __init__(self):
@@ -44,9 +59,7 @@ class ConfirmationBroker:
             return False
             
         lower = response.lower()
-        if any(w in lower for w in ["yes", "yeah", "do it", "sure", "proceed"]):
-            return True
-        return False
+        return is_affirmative(lower)
         
     def _ask_async_channel(self, message: str, origin: str) -> bool:
         if not self._bus:

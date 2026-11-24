@@ -378,7 +378,10 @@ def confirm_action(question):
 
     answer = listen()
 
-    if "yes" in answer or "confirm" in answer or "sure" in answer:
+    # One affirmative list shared with the approval broker, so "confirm"
+    # and "proceed" mean go no matter which asker asked.
+    from assistant.confirm import is_affirmative
+    if is_affirmative(answer):
         return True
 
     speak("Cancelled.")
