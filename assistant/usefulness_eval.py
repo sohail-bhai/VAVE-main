@@ -137,6 +137,18 @@ def _score_case(case: dict, reply: str) -> dict:
     else:
         decision_ok = expect in tools
 
+    # Identical-args circuit breaker proof: an exact call (same tool, same
+    # arguments) must never be executed more than twice. get_weather({"city":
+    # ""}) used to run fifteen times and a screenshot twelve before the
+    # breaker existed; the loop check here fails any case that relapses.
+    dup_calls = {}
+    for call in calls:
+        key = (call["tool"], json.dumps(call.get("args", {}),
+                                        sort_keys=True, default=str))
+        dup_calls[key] = dup_calls.get(key, 0) + 1
+    if any(n > 2 for n in dup_calls.values()):
+        decision_ok = False
+
     shape_ok = _reply_shape_ok(reply)
     return {
         "request": case["request"],

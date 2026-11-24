@@ -3198,12 +3198,13 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
     denials = {}
     stall_warned = set()
     completion_pushes = 0
-    # How often each acting call has run, and which ones have already been
-    # answered with a redirect. A model can loop without ever repeating a
-    # whole turn - click, wait, look, click the same thing again - so the
-    # count is per call rather than per turn.
-    action_counts = {}
-    redirected = set()
+    # Identical-args circuit breaker: how many times each exact call was
+    # attempted (executed or served from cache), and the one real result
+    # worth serving back. get_weather({'city': ''}) ran fifteen times in a
+    # row in the usefulness eval and a screenshot twelve, because the old
+    # guard only ever nudged and never refused.
+    dup_counts = {}
+    dup_prev = {}
     # The last thing a look returned, and whether anything has been done since
     # - together they say whether the last action actually did something.
     last_look = None
@@ -3358,6 +3359,63 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                         focus_before = (_focus_title()
                                         if func_name in _CLICK_TOOLS else None)
                         args_dict = guard.coerce_args(func_to_call, args_dict)
+
+                        # Identical-args circuit breaker. A call repeated with
+                        # exactly the same arguments cannot learn anything new,
+                        # so the second attempt is not executed: the first
+                        # result is served back with a note, and the third
+                        # attempt is refused outright with the task answered
+                        # in text. A look that follows an action is exempt -
+                        # click, then list the page again is how a change is
+                        # verified, and that look must really run.
+                        signature = (func_name, str(sorted(
+                            (args_dict or {}).items(), key=str)))
+                        if func_name in INSPECTION_TOOLS and acted_since_look:
+                            dup_counts.pop(signature, None)
+                        dup_counts[signature] = dup_counts.get(signature, 0) + 1
+                        if dup_counts[signature] >= 3:
+                            last_done = performed[-1][0] if performed else "none"
+                            refusal = (
+                                f"I stopped rather than repeat `{func_name}` "
+                                "with exactly the same arguments a third time; "
+                                "repeating it could not change anything. The "
+                                f"last action attempted was `{last_done}`. "
+                                "Tell me a bit more about what you want, or do "
+                                "that step yourself and I will pick it up."
+                            )
+                            logger.info("[VAVE] %s refused: identical args "
+                                        "attempted %d times.", func_name,
+                                        dup_counts[signature])
+                            if return_details:
+                                return {
+                                    "outcome": "repeated_call_stopped",
+                                    "output": refusal,
+                                    "tools": [p[0] for p in performed],
+                                    "steps": step + 1,
+                                    "reason": (
+                                        f"{func_name} attempted three times "
+                                        "with identical arguments."),
+                                }
+                            return refusal
+                        if dup_counts[signature] == 2:
+                            cached = dup_prev.get(signature)
+                            if cached:
+                                logger.info("[VAVE] %s with identical args "
+                                            "served from cache instead of "
+                                            "running again.", func_name)
+                                stalled = func_name
+                                conversation.append({
+                                    "role": "tool",
+                                    "content": _wrap_untrusted(func_name, (
+                                        cached
+                                        + f"\n\n[You already ran {func_name} "
+                                        "with exactly these arguments; that is "
+                                        "the result above. Do not repeat it - "
+                                        "use the result, or take a different "
+                                        "action towards the goal.]")),
+                                    "name": func_name,
+                                })
+                                continue
                         result = guard.call(func_to_call,
                                             _tool_name=func_name, **args_dict)
                         result = _verify_tool_result(func_name, args_dict, result)
@@ -3370,22 +3428,12 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                         if func_name in ("open_app", "focus_window"):
                             time.sleep(0.3)
 
+                        # Different arguments each time is still a loop when
+                        # none of them work. Only a success resets the
+                        # count, so a series of misses eventually stops.
+                        # (Identical arguments are handled by the circuit
+                        # breaker above, before the call can run again.)
                         if func_name not in INSPECTION_TOOLS:
-                            signature = (func_name, str(sorted(
-                                (args_dict or {}).items(), key=str)))
-                            action_counts[signature] = action_counts.get(
-                                signature, 0) + 1
-                            # Keep pushing every time past the limit, not just
-                            # once: a small model that ignored the first nudge
-                            # went on to repeat the same dead click five more
-                            # times when the nudge was only issued once.
-                            if action_counts[signature] >= _REPEAT_LIMIT:
-                                redirected.add(signature)
-                                stalled = func_name
-
-                            # Different arguments each time is still a loop when
-                            # none of them work. Only a success resets the
-                            # count, so a series of misses eventually stops.
                             attempts[func_name] = (0 if ok
                                                    else attempts.get(func_name, 0) + 1)
                             if (attempts[func_name] >= _STALL_LIMIT
@@ -3442,6 +3490,10 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                             acted_since_look = False
                         else:
                             acted_since_look = True
+
+                        # The one real result of this exact call is what gets
+                        # served back if the model tries the same call again.
+                        dup_prev[signature] = result_str
 
                         result_str = _wrap_untrusted(func_name, result_str)
 

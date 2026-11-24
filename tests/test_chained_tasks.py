@@ -66,7 +66,7 @@ class ChainedTaskTests(unittest.TestCase):
         self.fake_tools = {
             name: record(name) for name in
             ("browse", "browser_elements", "browser_click", "open_app",
-             "type_text", "press_key")
+             "type_text", "press_key", "get_weather", "take_screenshot")
         }
 
     def _run(self, request, replies, verdicts=()):
@@ -132,6 +132,79 @@ class ChainedTaskTests(unittest.TestCase):
                      if message.get("role") == "system"
                      and "Stop calling it" in message.get("content", "")]
         self.assertTrue(redirects)
+
+    def test_an_identical_call_is_served_from_cache_the_second_time(self):
+        # get_weather({'city': ''}) ran fifteen times in one eval run: the
+        # model never reads the result, it just calls again. The second
+        # identical attempt must not execute at all - the first result is
+        # served back with a note to use it.
+        replies = [
+            _tools(_call("get_weather", city="Bristol")),
+            _tools(_call("get_weather", city="Bristol")),
+            _says("It is sunny."),
+        ]
+        reply, model = self._run("what is the weather in Bristol", replies)
+
+        weather_runs = [step for step in self.executed
+                        if step[0] == "get_weather"]
+        self.assertEqual(len(weather_runs), 1)
+        self.assertEqual(reply, "It is sunny.")
+        served = [message["content"] for prompt in model.prompts
+                  for message in prompt
+                  if message.get("role") == "tool"
+                  and "already ran" in message.get("content", "")]
+        self.assertTrue(served)
+
+    def test_an_identical_call_is_refused_the_third_time(self):
+        # Three attempts at exactly the same call means the model is stuck:
+        # refuse, answer in text, and never claim success that did not happen.
+        # The whole-turn repeat guard nudges at the third identical turn;
+        # the breaker refuses the moment the third attempt arrives, however
+        # the turns are shaped.
+        replies = [
+            _tools(_call("get_weather", city="Bristol")),
+            _tools(_call("get_weather", city="Bristol")),
+            _tools(_call("get_weather", city="Bristol")),
+            _tools(_call("get_weather", city="Bristol")),
+        ]
+        reply, _ = self._run("what is the weather in Bristol", replies)
+
+        weather_runs = [step for step in self.executed
+                        if step[0] == "get_weather"]
+        self.assertEqual(len(weather_runs), 1)
+        self.assertIn("get_weather", reply)
+        self.assertIn("stopped", reply)
+
+    def test_a_screenshot_loop_stops_after_one_real_run(self):
+        # take_screenshot counts as a look, so it used to bypass the stall
+        # guard entirely and ran twelve times in a row in the eval.
+        replies = [_tools(_call("take_screenshot")) for _ in range(5)]
+        replies.append(_says("There it is."))
+        reply, _ = self._run("take a screenshot", replies)
+
+        shots = [step for step in self.executed
+                 if step[0] == "take_screenshot"]
+        self.assertEqual(len(shots), 1)
+        self.assertTrue(reply)  # an honest text answer, not silence
+
+    def test_a_look_after_an_action_still_runs_for_real(self):
+        # Click, then list the page again to see what changed: that second
+        # look is identical to the first but must genuinely execute, or a
+        # verified change is invisible to the model.
+        replies = [
+            _tools(_call("browser_click", target="Sohail")),
+            _tools(_call("browser_elements")),
+            _tools(_call("browser_elements")),
+            _says("I can see the profile page now."),
+        ]
+        reply, _ = self._run("click sohail's profile on netflix", replies)
+
+        looks = [step for step in self.executed
+                 if step[0] == "browser_elements"]
+        # The first look after the click runs; only a further identical look
+        # with nothing done in between is served from cache.
+        self.assertEqual(len(looks), 1)
+        self.assertEqual(reply, "I can see the profile page now.")
 
     def test_the_second_half_of_a_request_is_carried_out(self):
         # The model announces success after the first action. The loop has to

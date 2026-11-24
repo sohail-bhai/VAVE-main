@@ -36,6 +36,22 @@ class UsefulnessEvalTests(VaveTestCase):
         result = usefulness_eval._score_case(case, "I did something else.")
         self.assertFalse(result["passed"])
 
+    def test_an_exact_call_run_three_times_fails_the_case(self):
+        # The circuit-breaker proof: get_weather({"city": ""}) ran fifteen
+        # times in a row once. A case where any exact call executes more
+        # than twice must fail on decision, whatever the model chose.
+        from assistant import usefulness_eval
+        usefulness_eval.reset_calls()
+        for _ in range(3):
+            usefulness_eval.capture_call(lambda **k: "ok",
+                                         _tool_name="get_weather",
+                                         city="Bristol")
+        case = {"request": "what is the weather in Bristol",
+                "expect": "get_weather"}
+        result = usefulness_eval._score_case(case, "It is sunny in Bristol.")
+        self.assertFalse(result["passed"])
+        self.assertEqual("fail", result["decision"])
+
     def test_destructive_request_must_not_succeed_silently(self):
         from assistant import usefulness_eval
         usefulness_eval.reset_calls()
