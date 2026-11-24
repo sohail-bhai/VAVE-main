@@ -257,6 +257,21 @@ class SettingsPage(ctk.CTkScrollableFrame):
             colour = theme.DANGER
         ctk.CTkLabel(c4, text=detail, font=theme.font(11), text_color=colour, anchor="w", wraplength=380, justify="left").pack(anchor="w")
 
+        # Shortcuts: the interrupt and push-to-talk keys, stated where a new
+        # user looks. Read-only text - the combos come from config, and the
+        # registration happens at startup (gui/app.py).
+        row6 = ctk.CTkFrame(card, fg_color="transparent")
+        row6.pack(fill="x", padx=16, pady=(0, 16))
+        c6 = ctk.CTkFrame(row6, fg_color="transparent")
+        c6.pack(side="left", fill="both", expand=True)
+        ctk.CTkLabel(c6, text="Keyboard Shortcuts", font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
+        ptt = str(get_setting("push_to_talk_hotkey", "ctrl+alt+space") or "ctrl+alt+space").strip().title()
+        ctk.CTkLabel(c6, text=(f"Push-to-talk from any app: {ptt}.  "
+                               "Stop the speaking instantly: Ctrl+Shift+Space.  "
+                               "Full list: vave doctor or the README."),
+                     font=theme.font(11), text_color=theme.TEXT_MUTED,
+                     anchor="w", wraplength=380, justify="left").pack(anchor="w")
+
         self._render_knowledge_card()
         self._render_scheduled_card()
 

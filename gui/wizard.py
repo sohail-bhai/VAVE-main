@@ -241,6 +241,16 @@ class SetupWizard(ctk.CTkToplevel):
                   "Nothing is sent anywhere without saying so."),
             font=theme.font(11), text_color=theme.TEXT_MUTED, justify="left",
         ).pack(anchor="w", pady=(12, 0))
+        ctk.CTkLabel(
+            frame,
+            text=("Two keys to know from day one:\n"
+                  "· Push-to-talk: press Ctrl+Alt+Space from any app and "
+                  "say one command.\n"
+                  "· Make it stop talking: Ctrl+Shift+Space interrupts "
+                  "speech instantly."),
+            font=theme.font(11), text_color=theme.TEXT_MUTED,
+            justify="left",
+        ).pack(anchor="w", pady=(12, 0))
         return "Welcome to VAVE", frame
 
     def _step_brain(self):
