@@ -5,6 +5,7 @@ __pycache__/
 .env
 .pytest_cache/
 build/
+!build/installer.iss
 dist/
 *.spec
 assets/screenshots/*.png

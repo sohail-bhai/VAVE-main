@@ -1,0 +1,48 @@
+; VAVE desktop installer (Inno Setup 6).
+;
+; Build the app first:
+;     build.bat
+; That leaves dist\VAVE\VAVE.exe. Then compile this script:
+;     "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" build\installer.iss
+; and the installer appears in build\output\VAVE-Setup.exe.
+;
+; The installer does not touch config.json, data\ or credentials: those are the
+; user's, and an upgrade must not replace them.
+
+#define AppName "VAVE"
+#define AppVersion "1.4"
+#define AppExe "VAVE.exe"
+
+[Setup]
+AppId={{6B0F3C2A-6B4E-4B7C-9A2E-2F0E6C6D9B21}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppPublisher=VAVE
+DefaultDirName={autopf}\{#AppName}
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+OutputDir=output
+OutputBaseFilename=VAVE-Setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+ArchitecturesInstallIn64BitMode=x64compatible
+UninstallDisplayIcon={app}\{#AppExe}
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
+
+[Files]
+Source: "..\dist\VAVE\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\assets\icon.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
+
+[Icons]
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{group}\VAVE doctor"; Filename: "{app}\{#AppExe}"; Parameters: "--doctor"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
