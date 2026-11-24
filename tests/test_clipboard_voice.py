@@ -73,3 +73,63 @@ class NotesRouteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BatchFastPathTests(unittest.TestCase):
+    """B6: a batched exact request runs without a model call."""
+
+    def _run_sequence(self, instruction, execute_results=None):
+        import assistant.fast_path as fast_path
+        results = iter(execute_results or [])
+        with mock.patch.object(fast_path, "enabled", return_value=True), \
+                mock.patch("assistant.fast_path._execute",
+                           side_effect=lambda t, a: next(results)):
+            return fast_path.run_sequence(instruction)
+
+    def test_two_exact_steps_run_without_a_model(self):
+        with mock.patch("assistant.agent_loop.split_steps",
+                        return_value=["open notepad", "take a screenshot"]), \
+                mock.patch("assistant.fast_path.match",
+                           side_effect=[("open_app", {"app_name": "notepad"}),
+                                        ("take_screenshot", {})]):
+            out = self._run_sequence("open notepad and take a screenshot",
+                                     execute_results=["Notepad is open.",
+                                                      "Screenshot saved."])
+        self.assertIn("open notepad", out)
+        self.assertIn("take a screenshot", out)
+
+    def test_one_unmatched_step_abandons_everything(self):
+        # match() is pure and runs for every step first, so nothing has
+        # executed when the third step turns out to be judgement work.
+        with mock.patch("assistant.agent_loop.split_steps",
+                        return_value=["open notepad", "take a screenshot",
+                                      "explain the error"]), \
+                mock.patch("assistant.fast_path.match",
+                           side_effect=[("open_app", {}),
+                                        ("take_screenshot", {}),
+                                        None]), \
+                mock.patch("assistant.fast_path._execute") as ex:
+            out = self._run_sequence("irrelevant")
+        self.assertIsNone(out)
+        ex.assert_not_called()
+
+    def test_single_step_is_not_a_sequence(self):
+        with mock.patch("assistant.agent_loop.split_steps",
+                        return_value=["open notepad"]):
+            self.assertIsNone(self._run_sequence("open notepad"))
+
+    def test_too_many_steps_go_to_the_brain(self):
+        with mock.patch("assistant.agent_loop.split_steps",
+                        return_value=["a", "b", "c", "d", "e"]):
+            self.assertIsNone(self._run_sequence("irrelevant"))
+
+    def test_ask_ai_tries_sequence_after_single_miss(self):
+        from assistant import ai_brain
+        conv = [{"role": "system", "content": "s"}]
+        with mock.patch("assistant.ai_brain.fast_path" if False else "assistant.fast_path.run", return_value=None), \
+                mock.patch("assistant.fast_path.run_sequence",
+                           return_value="did both") as seq, \
+                mock.patch("assistant.ai_brain.speak") as sp:
+            ai_brain.ask_ai("open notepad and take a screenshot")
+        seq.assert_called_once()
+        sp.assert_called_once_with("did both")

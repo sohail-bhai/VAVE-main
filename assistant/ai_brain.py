@@ -397,6 +397,13 @@ def ask_ai(command, auto_confirm=False):
         quick = fast_path.run(clean_command)
     except Exception:
         quick = None
+    if quick is None:
+        # A batched exact request ("open notepad and take a screenshot")
+        # is two known actions, not a modelling problem.
+        try:
+            quick = fast_path.run_sequence(clean_command)
+        except Exception:
+            quick = None
     if quick is not None:
         speak(quick)
         return quick

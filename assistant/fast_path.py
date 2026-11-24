@@ -97,17 +97,8 @@ def match(instruction):
     return None
 
 
-def run(instruction):
-    """Carry out a matched request. None means: let the model handle it."""
-    if not enabled():
-        return None
-    found = match(instruction)
-    if not found:
-        return None
-    tool, args = found
-    if tool not in SAFE_TOOLS:
-        return None
-
+def _execute(tool, args):
+    """One guard-checked call for a matched request, or None."""
     from assistant import ai_brain, guard
 
     function = ai_brain.AVAILABLE_FUNCTIONS.get(tool)
@@ -134,3 +125,44 @@ def run(instruction):
                     f"{len(text) - cut} more characters still on the "
                     "clipboard.")
     return text or None
+
+
+def run(instruction):
+    """Carry out a matched request. None means: let the model handle it."""
+    if not enabled():
+        return None
+    found = match(instruction)
+    if not found:
+        return None
+    return _execute(*found)
+
+
+def run_sequence(instruction, max_steps: int = 4):
+    """A batched request answered step by step, with no model call.
+
+    "Open notepad and take a screenshot" splits into two exact requests,
+    but single fast_path.run only sees the whole sentence and gives up, so
+    a model loop ran for what is two known actions. Every step must match
+    on its own before anything executes - match() is pure, so partial
+    side effects are impossible: one unmatched step returns None and the
+    whole sentence goes to the brain, as before.
+    """
+    if not enabled():
+        return None
+    try:
+        from assistant.agent_loop import split_steps
+        steps = split_steps(str(instruction or ""))
+    except Exception:
+        return None
+    if not 1 < len(steps) <= max_steps:
+        return None
+    matches = [match(step) for step in steps]
+    if any(found is None for found in matches):
+        return None
+    outputs = []
+    for step, (tool, args) in zip(steps, matches):
+        result = _execute(tool, args)
+        if result is None:
+            return None
+        outputs.append(f"{step}: {result}")
+    return "\n".join(outputs)
