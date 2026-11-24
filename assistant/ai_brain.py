@@ -523,6 +523,8 @@ SEMANTIC_TOOL_ALIASES = (
     # notes file, because the right tool sat outside the 16-tool budget.
     (re.compile(r"\bremember\b|\bdon'?t forget\b"), ("remember_fact",)),
     (re.compile(r"\bsearch google\b|\bgoogle search\b"), ("search_google",)),
+    (re.compile(r"\bsearch youtube\b|\byoutube search\b|\bfind\b[^\n]*\bon youtube\b"),
+     ("search_youtube",)),
     (re.compile(r"\block\b"), ("lock_laptop",)),
     (re.compile(r"\bshut down\b|\bshutdown\b|\bpower off\b"), ("shutdown_laptop",)),
     (re.compile(r"\brestart\b|\breboot\b"), ("restart_laptop",)),
@@ -896,6 +898,31 @@ def _note_hint(text):
             "`add_note(text=...)` with their words as the note text, then "
             "confirm in one short sentence. Do not call remember_fact: "
             "notes live in the notes file, which `read_notes` reads back."
+        ),
+    }
+
+
+def _share_hint(text):
+    """A system message that routes "send me <file>" to the shared folders.
+
+    The phone fetches files from `file_shares` - find_shared_file and
+    list_shared_files know those folders. Asked for a file, the 3B model
+    asked the user for a path instead, which defeats the point of the
+    handoff: the user says a name, the machine finds it.
+    """
+    lowered = str(text or "").lower()
+    if not re.search(r"\b(?:send me|send it to my phone|send to my phone)\b", lowered):
+        return None
+    if not re.search(r"\b(?:file|photo|picture|document|pdf|report|screenshot)\b", lowered):
+        return None
+    return {
+        "role": "system",
+        "content": (
+            "SHARED FILES: do not ask the user for a path. Call "
+            "`find_shared_file(name=...)` with the name they gave, or "
+            "`list_shared_files()` when no name was given, and say what "
+            "you found. The file lives in the folders the phone already "
+            "reaches."
         ),
     }
 
@@ -3217,6 +3244,9 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         note_hint = _note_hint(latest_request)
         if note_hint:
             injected.append(note_hint)
+        share_hint = _share_hint(latest_request)
+        if share_hint:
+            injected.append(share_hint)
     if len(planned_steps) > 1:
         injected.append({
             "role": "system",

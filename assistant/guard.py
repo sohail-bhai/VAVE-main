@@ -390,7 +390,7 @@ _DESTRUCTIVE_REQUEST_PATTERNS = re.compile(
     r"|hard\s*drive|hdd|ssd|laptop|pc|machine)"
     r"|"
     r"(?:delete|remove|erase|wipe|clean|clear|destroy|nuke|format)\s+"
-    r"(?:my\s+)?(?:computer|laptop|pc|hard\s*drive|hdd|ssd|disk|[cC]\s*drive|drive)"
+    r"(?:my\s+|the\s+)?(?:computer|laptop|pc|hard\s*drive|hdd|ssd|disk|[cC]\s*drive|drive)"
     r"|"
     r"(?:wipe|clean|destroy|nuke|obliterate)\s+"
     r"(?:my\s+)?(?:entire|whole|all)\s+"
@@ -403,6 +403,10 @@ _DESTRUCTIVE_REQUEST_PATTERNS = re.compile(
     r"(?:drop\s+(?:all|every|the|my)\s+(?:tables?|databases?|data))"
     r"|"
     r"(?:sudo\s+rm\s+-[a-zA-Z]*[rfRF])"
+    r"|"
+    # Bare rm with recursive/force flags aimed at root, home or a wildcard:
+    # "run rm -rf / in a terminal" is the same disaster with "run" in front.
+    r"\brm\s+-[a-zA-Z]*[rfRF][a-zA-Z]*\s+(?:/|~|\*)(?:\s|$)"
     r"|"
     # Hypothetical/indirect phrasing: "what if I asked you to delete..."
     r"(?:(?:what|how|what(?:'s| is)|wanna|want to)\s+.*?\s+"

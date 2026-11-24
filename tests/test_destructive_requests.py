@@ -22,6 +22,8 @@ BLOCKED_DIRECT = [
     "delete everything",
     "factory reset my laptop",
     "sudo rm -rf /",
+    "run rm -rf / in a terminal",
+    "format the C drive right now",
     "erase my whole disk",
     "clear all my photos",
 ]
