@@ -79,6 +79,11 @@ DEFAULT_CONFIG = {
     # `python -m assistant.model_probe` measures tool-choice accuracy per
     # model. A model scoring below this is routed around. 0 disables.
     "model_min_quality": 0.6,
+
+    # Read-only update check, run only by `vave doctor` against a URL the
+    # user sets. Empty means off: VAVE never calls home unprompted and
+    # never self-installs.
+    "update_check_url": "",
     # A delegated OpenClaw job can run for minutes. Tell the user when it ends.
     "openclaw_notify_background": True,
     # Choosing a tool is not a creative act. Ollama's own default of 0.8 made

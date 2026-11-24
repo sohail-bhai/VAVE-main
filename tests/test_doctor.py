@@ -245,3 +245,54 @@ class RoutingAbTests(unittest.TestCase):
         self.assertEqual(["b", "a"], result["ranking"])
         self.assertEqual("b", result["winner"])
         self.assertEqual("b", saved["winner"])
+
+
+class UpdateCheckTests(unittest.TestCase):
+    """Read-only, off by default, honest in every state."""
+
+    def test_unconfigured_is_ok_and_says_so(self):
+        from assistant import update_check
+        with mock.patch("assistant.config.get_setting", return_value=""):
+            result = update_check.check_for_update()
+        self.assertEqual("unconfigured", result["status"])
+        self.assertIn("no update feed", result["detail"])
+
+    def test_outdated_names_both_versions(self):
+        from assistant import update_check
+        payload = json.dumps({"version": "9.9.9"}).encode()
+        response = mock.Mock()
+        response.__enter__ = mock.Mock(return_value=mock.Mock(
+            read=lambda: payload))
+        response.__exit__ = mock.Mock(return_value=False)
+        with mock.patch("assistant.config.get_setting",
+                        return_value="https://example.com/latest.json"), \
+                mock.patch("assistant.crash_report.app_version",
+                           return_value="1.0.0"), \
+                mock.patch("assistant.update_check.urllib.request.urlopen",
+                           return_value=response):
+            result = update_check.check_for_update()
+        self.assertEqual("outdated", result["status"])
+        self.assertIn("1.0.0", result["detail"])
+        self.assertIn("9.9.9", result["detail"])
+
+    def test_unreachable_feed_is_an_honest_error(self):
+        import urllib.error
+        from assistant import update_check
+        with mock.patch("assistant.config.get_setting",
+                        return_value="https://example.com/latest.json"), \
+                mock.patch("assistant.update_check.urllib.request.urlopen",
+                           side_effect=urllib.error.URLError("down")):
+            result = update_check.check_for_update()
+        self.assertEqual("error", result["status"])
+        self.assertIn("unreachable", result["detail"])
+
+    def test_doctor_check_maps_statuses(self):
+        from assistant import doctor
+        for feed_status, expected in (("ok", "ok"), ("unconfigured", "ok"),
+                                      ("outdated", "warn"), ("error", "warn")):
+            with self.subTest(feed_status=feed_status), \
+                    mock.patch("assistant.update_check.check_for_update",
+                               return_value={"status": feed_status,
+                                             "detail": "d"}):
+                result = doctor.check_update()
+            self.assertEqual(expected, result["status"])

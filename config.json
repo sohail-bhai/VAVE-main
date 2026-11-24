@@ -25,6 +25,7 @@
     "model_route_complex": "",
     "model_slow_seconds": 60,
     "model_min_quality": 0.6,
+    "update_check_url": "",
     "openclaw_notify_background": true,
     "llm_tool_temperature": 0.1,
     "llm_chat_temperature": 0.7,

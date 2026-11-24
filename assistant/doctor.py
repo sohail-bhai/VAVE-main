@@ -458,6 +458,21 @@ def check_knowledge_folders() -> Dict[str, str]:
     return _result("Knowledge folders", OK, f"{len(folders)} folders indexed on demand")
 
 
+def check_update() -> Dict[str, str]:
+    """Read-only update check against the configured feed, if any.
+
+    Unconfigured is fine and stated plainly: VAVE never calls home
+    unprompted, so this check only fetches when the user set a URL.
+    """
+    from assistant.update_check import check_for_update
+    outcome = check_for_update()
+    status = {"ok": OK, "outdated": WARN, "unconfigured": OK,
+              "error": WARN}.get(outcome["status"], WARN)
+    return _result("Update check", status, outcome["detail"],
+                   "" if outcome["status"] in ("ok", "unconfigured")
+                   else "Download the newer release from the release page.")
+
+
 CHECKS = [
     check_python,
     check_venv,
@@ -477,6 +492,7 @@ CHECKS = [
     check_openclaw,
     check_phone_port,
     check_knowledge_folders,
+    check_update,
 ]
 
 
