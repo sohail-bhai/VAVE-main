@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 import assistant.ai_brain as ai_brain
+import assistant.tool_registry as tool_registry
 import assistant.guidance as guidance
 import assistant.system_tasks as system_tasks
 
@@ -35,7 +36,7 @@ class ToolSelectionForRealRequestsTests(unittest.TestCase):
         self.assertIn("browser_click", names)
 
     def test_an_installed_app_is_the_only_route_offered(self):
-        with mock.patch.object(ai_brain, "_has_installed_desktop_app",
+        with mock.patch.object(tool_registry, "_has_installed_desktop_app",
                                return_value=True):
             names = _offered("open netflix and open sohail profile")
         self.assertIn("open_app", names)
@@ -45,9 +46,9 @@ class ToolSelectionForRealRequestsTests(unittest.TestCase):
         self.assertNotIn("browser_click", names)
 
     def test_the_hint_for_an_installed_app_forbids_the_browser(self):
-        with mock.patch.object(ai_brain, "_has_installed_desktop_app",
+        with mock.patch.object(tool_registry, "_has_installed_desktop_app",
                                return_value=True):
-            hint = ai_brain._site_hint("open netflix and play a movie")
+            hint = tool_registry._site_hint("open netflix and play a movie")
         self.assertIsNotNone(hint)
         content = hint["content"]
         self.assertIn("DESKTOP APP ONLY", content)
@@ -58,27 +59,27 @@ class ToolSelectionForRealRequestsTests(unittest.TestCase):
     def test_a_multiword_service_counts_as_one_installed_app(self):
         # "prime video" used to be checked word by word, so it could never be
         # detected as installed and the request quietly went to the browser.
-        with mock.patch.object(ai_brain, "_has_installed_desktop_app",
+        with mock.patch.object(tool_registry, "_has_installed_desktop_app",
                                side_effect=lambda name: name == "prime video"):
             names = _offered("open prime video and play something")
-            hint = ai_brain._site_hint("open prime video and play something")
+            hint = tool_registry._site_hint("open prime video and play something")
         self.assertNotIn("browse", names)
         self.assertIn("DESKTOP APP ONLY", hint["content"])
 
     def test_no_installed_app_keeps_the_browser_route(self):
         # The desktop-only rule is conditional: without the app, the site is
         # the only route the request has and it must still be offered.
-        with mock.patch.object(ai_brain, "_has_installed_desktop_app",
+        with mock.patch.object(tool_registry, "_has_installed_desktop_app",
                                return_value=False):
             names = _offered("open netflix and play a movie")
-            hint = ai_brain._site_hint("open netflix and play a movie")
+            hint = tool_registry._site_hint("open netflix and play a movie")
         self.assertIn("browse", names)
         self.assertNotIn("DESKTOP APP ONLY", hint["content"])
         self.assertIn("browse(", hint["content"])
 
     def test_services_are_taken_in_the_order_they_were_said(self):
         self.assertEqual(
-            ai_brain._named_web_services("open youtube then netflix"),
+            tool_registry._named_web_services("open youtube then netflix"),
             ["youtube", "netflix"])
 
     def test_a_chooser_click_is_offered_for_a_click_request(self):

@@ -20,6 +20,7 @@ from pathlib import Path
 from unittest import mock
 
 import assistant.ai_brain as ai_brain
+import assistant.tool_registry as tool_registry
 import assistant.openclaw as openclaw
 import assistant.system_tasks as system_tasks
 
@@ -31,11 +32,11 @@ def _offered(instruction):
 
 class ServiceResolutionTests(unittest.TestCase):
     def test_earliest_service_wins_over_catalogue_order(self):
-        self.assertEqual(ai_brain._named_web_services("open youtube then netflix"),
+        self.assertEqual(tool_registry._named_web_services("open youtube then netflix"),
                          ["youtube", "netflix"])
 
     def test_google_drive_is_not_reduced_to_google(self):
-        names = ai_brain._named_web_services("open my google drive")
+        names = tool_registry._named_web_services("open my google drive")
         self.assertEqual(names[0], "google drive")
 
     def test_web_service_name_follows_the_sentence(self):
@@ -62,10 +63,10 @@ class SiteResolutionTests(unittest.TestCase):
         def fake_setting(key, default=None):
             return configured if key == "websites" else default
 
-        with mock.patch.object(ai_brain, "get_setting", side_effect=fake_setting), \
-                mock.patch.object(ai_brain, "_has_installed_desktop_app",
+        with mock.patch.object(tool_registry, "get_setting", side_effect=fake_setting), \
+                mock.patch.object(tool_registry, "_has_installed_desktop_app",
                                   side_effect=lambda name: name in installed):
-            return ai_brain._site_for(text)
+            return tool_registry._site_for(text)
 
     def test_a_longer_catalogue_name_beats_a_shorter_configured_site(self):
         # Regression: "open google drive" opened google.com because configured
@@ -98,34 +99,34 @@ class SiteResolutionTests(unittest.TestCase):
 
 class HintEdgeCaseTests(unittest.TestCase):
     def test_installed_app_hint_names_the_chooser_tool(self):
-        with mock.patch.object(ai_brain, "_has_installed_desktop_app",
+        with mock.patch.object(tool_registry, "_has_installed_desktop_app",
                                return_value=True):
-            hint = ai_brain._site_hint("open netflix and pick a profile")
+            hint = tool_registry._site_hint("open netflix and pick a profile")
         self.assertIn("choose_from_list", hint["content"])
 
     def test_explicit_browser_beats_an_installed_app(self):
-        with mock.patch.object(ai_brain, "_has_installed_desktop_app",
+        with mock.patch.object(tool_registry, "_has_installed_desktop_app",
                                return_value=True):
-            hint = ai_brain._site_hint("open netflix in the browser")
+            hint = tool_registry._site_hint("open netflix in the browser")
             names = _offered("open netflix in the browser")
         self.assertNotIn("DESKTOP APP ONLY", hint["content"])
         self.assertIn("browse(", hint["content"])
         self.assertIn("browse", names)
 
     def test_a_request_naming_no_site_gets_no_hint(self):
-        self.assertIsNone(ai_brain._site_hint("open notepad"))
+        self.assertIsNone(tool_registry._site_hint("open notepad"))
 
     def test_a_multiword_service_hint_uses_the_whole_name(self):
-        with mock.patch.object(ai_brain, "_has_installed_desktop_app",
+        with mock.patch.object(tool_registry, "_has_installed_desktop_app",
                                side_effect=lambda name: name == "prime video"):
-            hint = ai_brain._site_hint("open prime video")
+            hint = tool_registry._site_hint("open prime video")
         self.assertIn("prime video", hint["content"])
         self.assertIn("open_app('prime video')", hint["content"])
 
     def test_the_installed_app_wins_when_two_services_are_named(self):
-        with mock.patch.object(ai_brain, "_has_installed_desktop_app",
+        with mock.patch.object(tool_registry, "_has_installed_desktop_app",
                                side_effect=lambda name: name == "netflix"):
-            hint = ai_brain._site_hint("netflix then youtube")
+            hint = tool_registry._site_hint("netflix then youtube")
         self.assertIn("DESKTOP APP ONLY", hint["content"])
         self.assertIn("netflix", hint["content"])
 
@@ -133,14 +134,14 @@ class HintEdgeCaseTests(unittest.TestCase):
 class InstalledAppDetectionTests(unittest.TestCase):
     def _detect(self, name, start_apps, store_apps=None, known=None):
         with mock.patch("assistant.system_tasks.get_os", return_value="windows"), \
-                mock.patch.object(ai_brain, "_WINDOWS_STORE_APPS",
+                mock.patch.object(tool_registry, "_WINDOWS_STORE_APPS",
                                   store_apps or {}), \
-                mock.patch.object(ai_brain, "_WIN32_KNOWN_APPS", known or {}), \
+                mock.patch.object(tool_registry, "_WIN32_KNOWN_APPS", known or {}), \
                 mock.patch("assistant.system_tasks._get_windows_start_apps",
                            return_value=start_apps), \
                 mock.patch("assistant.system_tasks._find_installed_app",
                            return_value=(None, None)):
-            return ai_brain._has_installed_desktop_app(name)
+            return tool_registry._has_installed_desktop_app(name)
 
     def test_a_multiword_app_is_detected(self):
         self.assertTrue(self._detect("prime video",
@@ -169,13 +170,13 @@ class InstalledAppDetectionTests(unittest.TestCase):
 
     def test_a_start_menu_failure_is_not_an_app(self):
         with mock.patch("assistant.system_tasks.get_os", return_value="windows"), \
-                mock.patch.object(ai_brain, "_WINDOWS_STORE_APPS", {}), \
-                mock.patch.object(ai_brain, "_WIN32_KNOWN_APPS", {}), \
+                mock.patch.object(tool_registry, "_WINDOWS_STORE_APPS", {}), \
+                mock.patch.object(tool_registry, "_WIN32_KNOWN_APPS", {}), \
                 mock.patch("assistant.system_tasks._find_installed_app",
                            return_value=(None, None)), \
                 mock.patch("assistant.system_tasks._get_windows_start_apps",
                            side_effect=RuntimeError("no shell")):
-            self.assertFalse(ai_brain._has_installed_desktop_app("netflix"))
+            self.assertFalse(tool_registry._has_installed_desktop_app("netflix"))
 
 
 def _control(name, kind="button", offscreen=False, width=100, height=20):
@@ -340,14 +341,14 @@ class ChooseFromListTests(unittest.TestCase):
 
 class StoreAppCacheTests(unittest.TestCase):
     def setUp(self):
-        ai_brain._STORE_APP_CACHE.clear()
-        self.addCleanup(ai_brain._STORE_APP_CACHE.clear)
+        tool_registry._STORE_APP_CACHE.clear()
+        self.addCleanup(tool_registry._STORE_APP_CACHE.clear)
 
     def test_a_lookup_is_cached(self):
         completed = mock.MagicMock(stdout="Name : Netflix", returncode=0)
         with mock.patch("subprocess.run", return_value=completed) as run:
-            self.assertTrue(ai_brain._store_app_installed("Netflix"))
-            self.assertTrue(ai_brain._store_app_installed("Netflix"))
+            self.assertTrue(tool_registry._store_app_installed("Netflix"))
+            self.assertTrue(tool_registry._store_app_installed("Netflix"))
         self.assertEqual(run.call_count, 1)
 
     def test_a_failed_lookup_is_not_cached_forever(self):
@@ -356,24 +357,24 @@ class StoreAppCacheTests(unittest.TestCase):
         good = mock.MagicMock(stdout="Name : Netflix", returncode=0)
         with mock.patch("subprocess.run",
                         side_effect=[OSError("no powershell"), good]) as run:
-            self.assertFalse(ai_brain._store_app_installed("Netflix"))
-            self.assertTrue(ai_brain._store_app_installed("Netflix"))
+            self.assertFalse(tool_registry._store_app_installed("Netflix"))
+            self.assertTrue(tool_registry._store_app_installed("Netflix"))
         self.assertEqual(run.call_count, 2)
 
     def test_a_non_zero_exit_is_not_cached(self):
         bad = mock.MagicMock(stdout="", returncode=1)
         good = mock.MagicMock(stdout="Name : Netflix", returncode=0)
         with mock.patch("subprocess.run", side_effect=[bad, good]) as run:
-            self.assertFalse(ai_brain._store_app_installed("Netflix"))
-            self.assertTrue(ai_brain._store_app_installed("Netflix"))
+            self.assertFalse(tool_registry._store_app_installed("Netflix"))
+            self.assertTrue(tool_registry._store_app_installed("Netflix"))
         self.assertEqual(run.call_count, 2)
 
     def test_the_cache_expires(self):
         completed = mock.MagicMock(stdout="Name : Netflix", returncode=0)
         with mock.patch("subprocess.run", return_value=completed) as run, \
-                mock.patch.object(ai_brain, "_STORE_APP_CACHE_TTL", -1):
-            ai_brain._store_app_installed("Netflix")
-            ai_brain._store_app_installed("Netflix")
+                mock.patch.object(tool_registry, "_STORE_APP_CACHE_TTL", -1):
+            tool_registry._store_app_installed("Netflix")
+            tool_registry._store_app_installed("Netflix")
         self.assertEqual(run.call_count, 2)
 
 

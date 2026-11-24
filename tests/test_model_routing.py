@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import assistant.ai_brain as ai_brain
+import assistant.tool_registry as tool_registry
 import assistant.model_selection as model_selection
 import assistant.model_router as model_router
 
@@ -301,10 +302,10 @@ class ConfiguredSiteHintTests(unittest.TestCase):
                 return {"docs": "https://example.com/docs"}
             return default
 
-        with mock.patch.object(ai_brain, "get_setting", side_effect=fake_setting), \
-                mock.patch.object(ai_brain, "_has_installed_desktop_app",
+        with mock.patch.object(tool_registry, "get_setting", side_effect=fake_setting), \
+                mock.patch.object(tool_registry, "_has_installed_desktop_app",
                                   side_effect=lambda name: name == "docs"):
-            hint = ai_brain._site_hint("open docs")
+            hint = tool_registry._site_hint("open docs")
         self.assertIn("DESKTOP APP ONLY", hint["content"])
         self.assertIn("docs", hint["content"])
 
@@ -314,10 +315,10 @@ class ConfiguredSiteHintTests(unittest.TestCase):
                 return {"docs": "https://example.com/docs"}
             return default
 
-        with mock.patch.object(ai_brain, "get_setting", side_effect=fake_setting), \
-                mock.patch.object(ai_brain, "_has_installed_desktop_app",
+        with mock.patch.object(tool_registry, "get_setting", side_effect=fake_setting), \
+                mock.patch.object(tool_registry, "_has_installed_desktop_app",
                                   return_value=False):
-            hint = ai_brain._site_hint("open docs")
+            hint = tool_registry._site_hint("open docs")
         self.assertIn("browse(", hint["content"])
 
 
