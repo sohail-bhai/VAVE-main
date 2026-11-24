@@ -40,6 +40,9 @@ def _journal_item(entry):
             bits.append(f"stopped at {str(tools[-1])}")
         else:
             bits.append("stopped before any tool ran")
+    reply = str(entry.get("reply") or "")
+    if reply:
+        bits.append(f"Replied: {reply[:120]}")
     ts = entry.get("ts", 0) or 0
     try:
         import datetime

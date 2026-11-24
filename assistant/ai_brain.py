@@ -461,6 +461,7 @@ def ask_ai(command, auto_confirm=False):
             step_count=steps,
             outcome=outcome,
             reason=reason,
+            reply=str(output or ""),
         )
     except Exception:
         pass

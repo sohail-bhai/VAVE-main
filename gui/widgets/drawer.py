@@ -307,6 +307,9 @@ class DetailDrawer(ctk.CTkFrame):
             ("Found:", data.get("found", "-")),
             ("Time:", data.get("time", "-")),
         ]
+        reply = str(data.get("reply") or "")
+        if reply:
+            items.insert(1, ("Said:", reply))
         if outcome != "completed":
             # The one row a red card exists for. A reason recorded at the
             # time beats anything invented now; with none, the point at the

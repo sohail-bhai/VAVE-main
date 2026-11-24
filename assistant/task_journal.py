@@ -20,6 +20,7 @@ def record_task_attempt(
     outcome: str = "completed",
     reason: str = "",
     task_id: str = "",
+    reply: str = "",
 ) -> str:
     """Records one user request outcome to the audit ledger."""
     clean_tools = [str(t) for t in (tools_run or [])]
@@ -36,6 +37,10 @@ def record_task_attempt(
         "step_count": step_count,
         "outcome": outcome,  # completed, out_of_steps, error, cancelled, stopped_short
         "reason": audit.redact(reason, max_len=200) if reason else "",
+        # What VAVE actually said back, so the transcript answers "what did
+        # it tell me" and not only "what did it run". Redacted like the
+        # request: a tool result quoted in a reply can hold a secret.
+        "reply": audit.redact(str(reply or ""), max_len=400),
     }
     return audit.append(entry)
 

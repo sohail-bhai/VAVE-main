@@ -76,6 +76,10 @@ def journal_items(limit: int = 50) -> List[Dict[str, Any]]:
             else:
                 bits.append("stopped before any tool ran")
 
+        reply = str(entry.get("reply") or "")
+        if reply:
+            bits.append(f"Replied: {reply[:120]}")
+
         ts = float(entry.get("ts") or 0)
         items.append({
             "ts": ts,
@@ -86,6 +90,7 @@ def journal_items(limit: int = 50) -> List[Dict[str, Any]]:
             "tone": "success" if outcome == "completed" else "danger",
             "outcome": outcome,
             "reason": reason,
+            "reply": reply,
         })
     return items
 
