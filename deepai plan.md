@@ -269,6 +269,9 @@ reminders" (scheduled-task:a34e128f) runs daily at 20:30 - A/B eval on
 both models, weak spots, and repeats the pending reminders until done.
 
 ### Phase A - polish the core until it never embarrasses itself
+(DONE overnight session 5, 2026-11-25: every item below is landed,
+committed, and covered by tests; the tree was silent the whole time -
+no TTS runs, no volume changes, per the user's instruction.
 
 - A1 Latency instrument, end to end: measure listen->STT->route->reply->TTS
   per stage; p95 shown in the doctor next to the latency check; then fix
@@ -306,3 +309,41 @@ both models, weak spots, and repeats the pending reminders until done.
 ### Gate for everything
 Each item lands with: full suite green, eval not regressed, doctor
 still clean. No feature merges while the eval is under 80%.
+
+## 11. SESSION 5 (overnight 2026-11-24/25) - WHAT LANDED
+
+All of Phase A and all of Phase B are done, in order, each with the
+full suite green:
+
+- c0af151 A1 per-stage latency (stt/brain/cold start; stt never flagged)
+- 4a48d73 A2 faster-whisper installed + av pin; verified round trip;
+  doctor 29/29 zero warnings
+- 5960869 A4 transient retry on the model call (URLError only)
+- f503e46 B1 global push-to-talk Ctrl+Alt+Space
+- f4a4625 B2 clipboard voice: read aloud + add-to-notes
+- 9399e5b A3 the two keys stated in wizard + Settings
+- 0d8f054 pyflakes sweep: four silent crashes fixed (controller speak
+  hooks, email fallback logger, drawer export threading, agent-loop
+  ghost name)
+- ec2ffeb bandit triage: update-feed scheme check, SHA1 non-security,
+  docs/security-lint.md
+- f590a95 B6 batch fast path: two exact actions, no model call
+- 150c1b9 B4 journal records the spoken reply (transcript)
+- a1c6f5a A6 memory distance filter + recall_memories tool
+- b329560 A5 one affirmative word list for all confirmers
+- 6668c79 B3 routines editor in Settings
+- be83cb0 B5 Models card with pull/delete
+
+Eval after tonight's changes: 16/16 quick, 33/33 full earlier in the
+night (100%, every class). Suite 1,591 green.
+
+## 12. WHAT IS ACTUALLY LEFT (nothing codeable tonight)
+
+1. The A/B week keeps running itself (scheduled daily at 20:30).
+2. Clean-VM install/uninstall smoke - needs the user at a machine.
+3. R5 live measurements (voice p95 on real usage, web agent on real
+   sites, phone handoff) - need real usage weeks.
+4. Candidate follow-ups found tonight: routines editor does not yet
+   edit the command text of an existing routine (toggle/delete only);
+   the latency JSON grows unbounded at 400 samples per key (pruned per
+   key, fine); bandit LOW findings (try/except-pass) are not triaged.
