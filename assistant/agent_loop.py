@@ -722,7 +722,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
 
                     args_dict = _repair_named_path(
                         func_name, args_dict,
-                        latest_request or instruction or "")
+                        latest_request or "")
                     unexpected = _unexpected_arguments(func_name, args_dict)
                     if unexpected:
                         allowed = sorted(_ALLOWED_PARAMS.get(func_name, ()))

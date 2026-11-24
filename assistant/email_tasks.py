@@ -1,7 +1,10 @@
 import imaplib
 import email
+import logging
 from email.header import decode_header
 from assistant.config import get_setting
+
+logger = logging.getLogger(__name__)
 
 def read_unread_emails(limit=5):
     """Connects to Gmail via IMAP and reads unread emails."""

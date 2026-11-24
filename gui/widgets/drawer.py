@@ -4,6 +4,8 @@ Displays unified details for Devices, Files, Tasks, Activities, and Approvals.
 """
 from __future__ import annotations
 
+import threading
+
 import customtkinter as ctk
 from typing import Dict, Any, Callable
 from gui import a11y, icons, scrolling, theme, ui_queue
