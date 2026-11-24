@@ -133,6 +133,27 @@ def _family():
 # One factor here lifts every label at once, so the type stays in proportion.
 FONT_SCALE = 1.15
 
+# The quietest tones, tuned for comfort on a good screen. On a bright office
+# window or a washed-out panel they drop below readable, so `high_contrast`
+# swaps in darker values. Widgets created after `apply_contrast()` runs pick
+# the tone up; already-drawn text follows on the next screen render.
+_COMFORT_MUTED = "#96887A"
+_COMFORT_SECONDARY = "#5A4E43"
+_CONTRAST_MUTED = "#6B5E51"
+_CONTRAST_SECONDARY = "#42382F"
+
+
+def apply_contrast() -> None:
+    """Set the quiet text tones from the `high_contrast` setting."""
+    global TEXT_MUTED, TEXT_SECONDARY
+    from assistant.config import get_setting
+    if get_setting("high_contrast", False):
+        TEXT_MUTED = _CONTRAST_MUTED
+        TEXT_SECONDARY = _CONTRAST_SECONDARY
+    else:
+        TEXT_MUTED = _COMFORT_MUTED
+        TEXT_SECONDARY = _COMFORT_SECONDARY
+
 
 def configure_theme(ctk):
     """Sets CustomTkinter appearance mode and the shared widget palette.
@@ -144,6 +165,8 @@ def configure_theme(ctk):
     """
     ctk.set_appearance_mode("light")
     ctk.set_default_color_theme("blue")
+
+    apply_contrast()
 
     palette = ctk.ThemeManager.theme
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import customtkinter as ctk
 from typing import Callable
-from gui import icons, theme
+from gui import a11y, icons, theme
 from gui.store import store
 
 
@@ -68,7 +68,7 @@ class NotificationsModal(ctk.CTkToplevel):
             command=_mark_all_read,
         ).pack(side="right", padx=(0, 8))
 
-        ctk.CTkButton(
+        close_btn = ctk.CTkButton(
             hdr,
             image=self._close_glyph,
             text="" if self._close_glyph else "X",
@@ -80,7 +80,9 @@ class NotificationsModal(ctk.CTkToplevel):
             text_color=theme.TEXT_SECONDARY,
             corner_radius=13,
             command=self.destroy,
-        ).pack(side="right")
+        )
+        close_btn.pack(side="right")
+        a11y.name_button(close_btn, "Close notifications")
 
         body = ctk.CTkScrollableFrame(
             container, fg_color="transparent",

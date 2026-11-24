@@ -38,11 +38,13 @@ def check_brain(timeout: float = 2.0) -> dict:
             payload = json.loads(r.read().decode("utf-8"))
     except Exception as error:
         return {"ok": False, "detail": f"Ollama not reachable at {base}: {error}",
-                "model": model}
+                "model": model, "reachable": False}
     names = [m.get("name", "") for m in payload.get("models", [])]
     if model in names or any(n.startswith(model + ":") for n in names):
-        return {"ok": True, "detail": f"{model} is ready", "model": model}
-    return {"ok": False, "detail": f"{model} is not pulled yet", "model": model}
+        return {"ok": True, "detail": f"{model} is ready", "model": model,
+                "reachable": True}
+    return {"ok": False, "detail": f"{model} is not pulled yet",
+            "model": model, "reachable": True}
 
 
 def pull_model(model: str, progress=None) -> bool:
@@ -136,13 +138,43 @@ def run_live_test(text: str, timeout: float = 120.0) -> dict:
         return {"ok": False, "detail": f"Model call failed: {error}"}
 
 
+def check_microphone(timeout: float = 6.0) -> dict:
+    """Record one short utterance through the active engine and hear it back.
+
+    The wizard can prove the brain and speech install without ever touching
+    a microphone; this step is the one that cannot be faked, so it comes
+    with an honest failure: whatever the engine could not hear is reported
+    as not heard, never guessed.
+
+    Returns {"ok": bool, "heard": str, "detail": str}.
+    """
+    from assistant import speech
+    try:
+        heard = speech.listen(timeout=timeout, max_phrase_time=timeout,
+                              pause_seconds=1.5)
+    except Exception as error:
+        return {"ok": False, "heard": "",
+                "detail": f"Microphone error: {error}"}
+    heard = str(heard or "").strip()
+    if heard:
+        return {"ok": True, "heard": heard,
+                "detail": f"Heard: \u201c{heard[:80]}\u201d"}
+    return {"ok": False, "heard": "",
+            "detail": ("Did not hear anything. Speak during the check, and "
+                       "make sure the right microphone is the Windows "
+                       "default input.")}
+
+
 def finish_setup() -> None:
     """Mark setup done so the wizard never shows again."""
     update_setting("setup_complete", True)
 
 
 class SetupWizard(ctk.CTkToplevel):
-    """Modal, four-step setup. Steps may be skipped; nothing blocks."""
+    """Modal, five-step setup. Steps may be skipped; nothing blocks."""
+
+    # Index of the last step in the list _render walks; bump together.
+    _LAST_STEP = 4
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -183,13 +215,15 @@ class SetupWizard(ctk.CTkToplevel):
             self._step_welcome,
             self._step_brain,
             self._step_speech,
+            self._step_microphone,
             self._step_test,
         ][self._step]()
         ctk.CTkLabel(self._body, text=title,
                      font=theme.font(17, "bold")).pack(anchor="w", pady=(0, 10))
         body.pack(fill="both", expand=True)
         self._back.configure(state="normal" if self._step else "disabled")
-        self._next.configure(text="Finish" if self._step == 3 else "Next")
+        self._next.configure(
+            text="Finish" if self._step == self._LAST_STEP else "Next")
         self._advance_running = False
 
     def _step_welcome(self):
@@ -215,6 +249,18 @@ class SetupWizard(ctk.CTkToplevel):
                                           font=theme.font(12), anchor="w",
                                           justify="left", wraplength=480)
         self._brain_status.pack(anchor="w")
+        # A reachable Ollama with no model pulled is the one failure the
+        # wizard can fix itself, so the fix gets its own button and a
+        # progress line instead of sending the user to a terminal.
+        self._pull_row = ctk.CTkFrame(frame, fg_color="transparent")
+        self._pull_button = ctk.CTkButton(
+            self._pull_row, width=180, command=self._pull_model_async)
+        self._pull_button.pack(side="left", pady=8)
+        self._pull_status = ctk.CTkLabel(self._pull_row, text="",
+                                         font=theme.font(11), anchor="w",
+                                         justify="left", wraplength=280,
+                                         text_color=theme.TEXT_MUTED)
+        self._pull_status.pack(side="left", padx=(12, 0), fill="x", expand=True)
         ctk.CTkButton(frame, text="Try again", width=110,
                       command=self._check_brain_async).pack(anchor="w", pady=8)
         threading.Thread(target=self._check_brain_sync,
@@ -236,15 +282,61 @@ class SetupWizard(ctk.CTkToplevel):
         except Exception:
             return
         if result["ok"]:
+            self._pull_row.pack_forget()
             self._brain_status.configure(
                 text=f"✔  {result['detail']}",
                 text_color=theme.SUCCESS if hasattr(theme, "SUCCESS")
                 else "#3fb950")
+        elif result.get("reachable"):
+            # Ollama runs; only the model is missing. One click pulls it.
+            self._brain_status.configure(
+                text=("✖  " + result["detail"] +
+                      "\nPull it here - no terminal needed."),
+                text_color=theme.WARNING if hasattr(theme, "WARNING")
+                else "#d29922")
+            self._pull_button.configure(
+                text=f"Pull {result['model']}")
+            self._pull_row.pack(anchor="w", fill="x",
+                                before=self._brain_status)
         else:
+            self._pull_row.pack_forget()
             self._brain_status.configure(
                 text=("✖  " + result["detail"] +
                       "\nStart Ollama, then press Try again. You can also "
                       "skip and configure later."),
+                text_color=theme.WARNING if hasattr(theme, "WARNING")
+                else "#d29922")
+
+    def _pull_model_async(self):
+        self._pull_button.configure(state="disabled")
+        threading.Thread(target=self._pull_model_sync, daemon=True).start()
+
+    def _pull_model_sync(self):
+        ok = pull_model(str(get_setting("llm_model", "qwen2.5:3b")),
+                        progress=lambda t: ui_queue.post_to(
+                            self, lambda: self._pull_progress(t)))
+        ui_queue.post_to(self, lambda: self._pull_done(ok))
+
+    def _pull_progress(self, text):
+        try:
+            if self.winfo_exists():
+                self._pull_status.configure(text=str(text)[:80])
+        except Exception:
+            pass
+
+    def _pull_done(self, ok):
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        self._pull_button.configure(state="normal")
+        if ok:
+            self._pull_status.configure("")
+            self._check_brain_async()
+        else:
+            self._pull_status.configure(
+                text="Pull failed - check Ollama is running, then retry.",
                 text_color=theme.WARNING if hasattr(theme, "WARNING")
                 else "#d29922")
 
@@ -325,6 +417,50 @@ class SetupWizard(ctk.CTkToplevel):
             text="Google will be used for voice input (online). You can "
                  "switch to local later in Settings.")
 
+    def _step_microphone(self):
+        frame = ctk.CTkFrame(self._body, fg_color="transparent")
+        ctk.CTkLabel(
+            frame,
+            text="The wizard can test the model without a microphone, but "
+                 "voice input cannot be faked. Press the button and say "
+                 "anything - it is recorded, transcribed with the engine "
+                 "you chose, and shown back to you.",
+            font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w",
+            justify="left", wraplength=480,
+        ).pack(anchor="w")
+        self._mic_status = ctk.CTkLabel(frame, text="", font=theme.font(12),
+                                        anchor="w", justify="left",
+                                        wraplength=480)
+        self._mic_status.pack(anchor="w", pady=(10, 4))
+        ctk.CTkButton(frame, text="Say something", width=140,
+                      command=self._check_mic_async).pack(anchor="w")
+        return "3. Microphone", frame
+
+    def _check_mic_async(self):
+        self._mic_status.configure(text="Listening... say anything.")
+        self._advance_running = True
+        threading.Thread(target=self._check_mic_sync, daemon=True).start()
+
+    def _check_mic_sync(self):
+        result = check_microphone()
+        ui_queue.post_to(self, lambda: self._show_mic_result(result))
+
+    def _show_mic_result(self, result):
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        self._advance_running = False
+        if result["ok"]:
+            self._mic_status.configure(
+                text=f"✔  {result['detail']}", text_color="#3fb950")
+        else:
+            self._mic_status.configure(
+                text=f"✖  {result['detail']} You can finish anyway - voice "
+                     "input can be checked later in Settings.",
+                text_color="#d29922")
+
     def _step_test(self):
         frame = ctk.CTkFrame(self._body, fg_color="transparent")
         ctk.CTkLabel(
@@ -340,7 +476,7 @@ class SetupWizard(ctk.CTkToplevel):
         self._test_status.pack(anchor="w", pady=(10, 4))
         ctk.CTkButton(frame, text='Say this', width=110,
                       command=self._run_test_async).pack(anchor="w")
-        return "3. Live test", frame
+        return "4. Live test", frame
 
     def _run_test_async(self):
         self._test_status.configure(text="Asking the model...")
@@ -372,7 +508,7 @@ class SetupWizard(ctk.CTkToplevel):
     def _advance(self):
         if self._advance_running:
             return
-        if self._step < 3:
+        if self._step < self._LAST_STEP:
             self._step += 1
             self._render()
         else:

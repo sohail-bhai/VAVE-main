@@ -160,6 +160,10 @@ DEFAULT_CONFIG = {
     "guidance_enabled": True,
     "guidance_highlight": True,
 
+    # Darker quiet text for bright rooms and low-quality screens. A display
+    # preference, nothing else: it changes only text tones.
+    "high_contrast": False,
+
     # Folder knowledge is opt-in: nothing is indexed until a folder is listed
     # here. Caps keep one large folder from filling the vector store.
     "knowledge_folders": [],

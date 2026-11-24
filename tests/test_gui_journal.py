@@ -2,6 +2,7 @@
 
 import importlib.util
 import unittest
+from unittest import mock
 
 from tests.support import VaveTestCase
 
@@ -24,6 +25,47 @@ class ActivityJournalTests(VaveTestCase):
         self.assertIn("what time is it", item["title"])
         self.assertIn("completed", item["detail"])
         self.assertIn("tell_time", item["detail"])
+
+    def test_a_failure_with_no_reason_names_the_tool_that_stopped(self):
+        # Every red card must name what broke; a bare "failed" sends the
+        # user to guess.
+        item = _journal_item({
+            "ts": 0, "request": "open netflix", "tools_run":
+            ["browse", "browser_click"], "outcome": "out_of_steps",
+            "reason": "",
+        })
+        self.assertIn("stopped at browser_click", item["detail"])
+        self.assertEqual("out_of_steps", item["outcome"])
+
+    def test_a_failure_before_any_tool_names_that(self):
+        item = _journal_item({
+            "ts": 0, "request": "open netflix", "tools_run": [],
+            "outcome": "error", "reason": "",
+        })
+        self.assertIn("stopped before any tool ran", item["detail"])
+
+    def test_a_recorded_reason_is_shown_verbatim(self):
+        item = _journal_item({
+            "ts": 0, "request": "open netflix", "tools_run": ["browse"],
+            "outcome": "error", "reason": "browser died",
+        })
+        self.assertIn("browser died", item["detail"])
+        self.assertEqual("browser died", item["reason"])
+
+    def test_activity_module_failed_items_carry_reason_and_outcome(self):
+        from assistant import activity
+        import assistant.task_journal as journal_module
+        entries = [{
+            "ts": 0, "request": "open netflix",
+            "tools_run": ["browse"], "step_count": 1,
+            "outcome": "out_of_steps", "reason": "",
+        }]
+        with mock.patch.object(journal_module, "recent_entries",
+                               return_value=entries):
+            items = activity.journal_items()
+        self.assertEqual(1, len(items))
+        self.assertEqual("out_of_steps", items[0]["outcome"])
+        self.assertIn("stopped at browse", items[0]["detail"])
 
     def test_activity_page_renders_journal_filter(self):
         from pathlib import Path

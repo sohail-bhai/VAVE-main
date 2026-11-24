@@ -12,6 +12,7 @@ import customtkinter as ctk
 
 from gui import icons, theme, ui_queue
 from gui.store import store
+from assistant.config import get_setting, update_setting
 
 
 def _ago(timestamp):
@@ -216,6 +217,20 @@ class SettingsPage(ctk.CTkScrollableFrame):
         switch3.select()
         switch3.pack(side="right")
 
+        # Preference 4: High contrast text. The one preference here that is
+        # wired to a real setting: darker quiet text on the next screens.
+        row5 = ctk.CTkFrame(card, fg_color="transparent")
+        row5.pack(fill="x", padx=16, pady=(0, 16))
+        c5 = ctk.CTkFrame(row5, fg_color="transparent")
+        c5.pack(side="left", fill="both", expand=True)
+        ctk.CTkLabel(c5, text="High Contrast Text", font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(c5, text="Darker secondary text, for bright rooms and low-quality screens", font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w").pack(anchor="w")
+        contrast_switch = ctk.CTkSwitch(row5, text="", onvalue=True, offvalue=False,
+                                        command=self._toggle_high_contrast)
+        if bool(get_setting("high_contrast", False)):
+            contrast_switch.select()
+        contrast_switch.pack(side="right")
+
         # Speech input: the one place the interface answers "does my voice
         # leave this machine?". Read-only, because the answer is whatever is
         # installed, not a preference.
@@ -244,6 +259,13 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
         self._render_knowledge_card()
         self._render_scheduled_card()
+
+    def _toggle_high_contrast(self):
+        """Flip the setting and re-tone the quiet text straight away."""
+        from gui import theme as theme_module
+        current = bool(get_setting("high_contrast", False))
+        update_setting("high_contrast", not current)
+        theme_module.apply_contrast()
 
     def _render_knowledge_card(self):
         """Show which folders are opted in, when they last indexed, refresh now."""

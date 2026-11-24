@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime
 import customtkinter as ctk
 from typing import Callable
-from gui import icons, theme
+from gui import a11y, icons, theme
 from gui.store import store
 
 
@@ -155,6 +155,7 @@ class HomePage(ctk.CTkScrollableFrame):
             command=self._toggle_voice,
         )
         mic_btn.pack(side="right", padx=(0, 6))
+        a11y.name_button(mic_btn, "Voice input")
 
         send_glyph = icons.image("send", theme.ICON, theme.ON_ACCENT)
         self._glyphs.append(send_glyph)
@@ -172,6 +173,7 @@ class HomePage(ctk.CTkScrollableFrame):
             command=self._submit_input,
         )
         arrow_btn.pack(side="right")
+        a11y.name_button(arrow_btn, "Send")
 
     def _submit_input(self):
         text = self.cmd_entry.get().strip()

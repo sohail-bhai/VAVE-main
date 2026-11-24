@@ -67,6 +67,14 @@ def journal_items(limit: int = 50) -> List[Dict[str, Any]]:
         reason = str(entry.get("reason") or "")
         if reason:
             bits.append(reason)
+        elif outcome != "completed":
+            # Every red card must name what broke. When the journal holds no
+            # reason, the last tool that ran is what broke; a card that says
+            # only "failed" sends the user to guess.
+            if tools:
+                bits.append(f"stopped at {str(tools[-1])}")
+            else:
+                bits.append("stopped before any tool ran")
 
         ts = float(entry.get("ts") or 0)
         items.append({
@@ -77,6 +85,7 @@ def journal_items(limit: int = 50) -> List[Dict[str, Any]]:
             "category": "Journal",
             "tone": "success" if outcome == "completed" else "danger",
             "outcome": outcome,
+            "reason": reason,
         })
     return items
 

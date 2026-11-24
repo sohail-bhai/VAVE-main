@@ -31,8 +31,15 @@ def _journal_item(entry):
         bits.append(f"{len(tools)} tool{'s' if len(tools) != 1 else ''}: {shown}{extra}")
     if entry.get("step_count"):
         bits.append(f"{entry['step_count']} steps")
-    if entry.get("reason"):
-        bits.append(str(entry["reason"]))
+    reason = str(entry.get("reason") or "")
+    if reason:
+        bits.append(reason)
+    elif outcome != "completed":
+        # Mirror assistant.activity: a red card always names what broke.
+        if tools:
+            bits.append(f"stopped at {str(tools[-1])}")
+        else:
+            bits.append("stopped before any tool ran")
     ts = entry.get("ts", 0) or 0
     try:
         import datetime
@@ -45,6 +52,8 @@ def _journal_item(entry):
         "detail": " · ".join(bits),
         "category": "Journal",
         "tone": theme.SUCCESS if outcome == "completed" else theme.DANGER,
+        "outcome": outcome,
+        "reason": reason,
     }
 
 

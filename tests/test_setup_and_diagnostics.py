@@ -139,6 +139,47 @@ class WizardLogicTests(VaveTestCase):
         self.assertFalse(result["ok"])
         self.assertIn("failed", result["detail"])
 
+    def test_check_brain_marks_reachable_but_unpulled(self):
+        # The pull button only makes sense when Ollama runs but the model
+        # is missing; "not reachable" needs "start Ollama", not a pull.
+        from gui import wizard
+        payload = json.dumps({"models": [{"name": "other:1b"}]}).encode()
+        response = mock.Mock()
+        response.__enter__ = mock.Mock(return_value=mock.Mock(
+            read=lambda: payload))
+        response.__exit__ = mock.Mock(return_value=False)
+        with mock.patch("gui.wizard.urllib.request.urlopen",
+                        return_value=response):
+            result = wizard.check_brain()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["reachable"])
+
+    def test_check_microphone_passes_what_was_heard(self):
+        from gui import wizard
+        with mock.patch("assistant.speech.listen",
+                        return_value="  hello there "):
+            result = wizard.check_microphone()
+        self.assertTrue(result["ok"])
+        self.assertEqual("hello there", result["heard"])
+        self.assertIn("hello there", result["detail"])
+
+    def test_check_microphone_reports_silence_honestly(self):
+        # Silence must never be reported as a tick: an honest "did not
+        # hear" is the whole point of the microphone step.
+        from gui import wizard
+        with mock.patch("assistant.speech.listen", return_value=""):
+            result = wizard.check_microphone()
+        self.assertFalse(result["ok"])
+        self.assertIn("Did not hear", result["detail"])
+
+    def test_check_microphone_reports_mic_errors(self):
+        from gui import wizard
+        with mock.patch("assistant.speech.listen",
+                        side_effect=OSError("no default input")):
+            result = wizard.check_microphone()
+        self.assertFalse(result["ok"])
+        self.assertIn("Microphone error", result["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,7 +9,7 @@ import threading
 
 import customtkinter as ctk
 
-from gui import icons, theme, ui_queue
+from gui import a11y, icons, theme, ui_queue
 from gui.tasks import preview_plan, start_web_task
 from gui.store import store
 
@@ -115,6 +115,7 @@ class WebPage(ctk.CTkScrollableFrame):
             command=self._submit_web_task,
         )
         arrow_btn.pack(side="right")
+        a11y.name_button(arrow_btn, "Send")
 
         # 3. Suggestions
         chips_row = ctk.CTkFrame(self, fg_color="transparent")

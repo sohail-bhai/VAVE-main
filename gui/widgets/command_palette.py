@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import customtkinter as ctk
 from typing import Callable
-from gui import icons, theme
+from gui import a11y, icons, theme
 from gui.store import store
 
 # Fixed examples, shown when there is no history yet.
@@ -121,6 +121,7 @@ class CommandPalette(ctk.CTkToplevel):
             command=self._submit,
         )
         submit_btn.pack(side="right", padx=6, pady=5)
+        a11y.name_button(submit_btn, "Send")
 
         # Suggestions list
         self._suggestions_frame = main_frame

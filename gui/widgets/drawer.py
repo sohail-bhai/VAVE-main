@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import customtkinter as ctk
 from typing import Dict, Any, Callable
-from gui import icons, scrolling, theme
+from gui import a11y, icons, scrolling, theme, ui_queue
 from gui.store import store
 
 
@@ -53,6 +53,7 @@ class DetailDrawer(ctk.CTkFrame):
             command=self.on_close,
         )
         close_btn.pack(side="right")
+        a11y.name_button(close_btn, "Close details")
 
         # Scrollable content area
         self.content_area = ctk.CTkScrollableFrame(
@@ -298,17 +299,75 @@ class DetailDrawer(ctk.CTkFrame):
         info_card = ctk.CTkFrame(self.content_area, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
         info_card.pack(fill="x", pady=4, padx=2)
 
+        outcome = str(data.get("outcome") or "completed")
         items = [
             ("Used:", data.get("used", "Computer")),
             ("Found:", data.get("found", "-")),
-            ("Reason:", data.get("reason", "-")),
             ("Time:", data.get("time", "-")),
         ]
+        if outcome != "completed":
+            # The one row a red card exists for. A reason recorded at the
+            # time beats anything invented now; with none, the point at the
+            # tool that stopped is the honest line.
+            why = str(data.get("reason") or "")
+            if not why:
+                why = ("No reason was recorded - the detail above names the "
+                       "tool that stopped. Ask me \u201cwhy did that fail\u201d "
+                       "for the full account.")
+            items.insert(1, ("Why:", why))
         for lbl, val in items:
             row = ctk.CTkFrame(info_card, fg_color="transparent")
             row.pack(fill="x", padx=12, pady=6)
             ctk.CTkLabel(row, text=lbl, font=theme.font(11), text_color=theme.TEXT_MUTED, width=60, anchor="w").pack(side="left")
-            ctk.CTkLabel(row, text=val, font=theme.font(11, "bold"), text_color=theme.TEXT_PRIMARY, wraplength=170, justify="left", anchor="w").pack(side="left")
+            ctk.CTkLabel(row, text=val, font=theme.font(11, "bold"), text_color=theme.TEXT_PRIMARY, wraplength=170, justify="left", anchor="w").pack(side="left", fill="x", expand=True)
+
+        if outcome != "completed":
+            # A failure someone cannot explain twice in a row is where the
+            # support zip earns its keep - offer it here, not only in
+            # Settings three screens away.
+            export_btn = ctk.CTkButton(
+                self.content_area,
+                text="Export diagnostics",
+                font=theme.font(11, "bold"),
+                height=30,
+                command=lambda: self._export_diagnostics(export_btn),
+            )
+            export_btn.pack(fill="x", pady=(4, 0))
+            self._diag_note = ctk.CTkLabel(
+                self.content_area, text="", font=theme.font(10),
+                text_color=theme.TEXT_MUTED, wraplength=250, justify="left",
+                anchor="w",
+            )
+            self._diag_note.pack(fill="x", pady=(4, 0))
+
+    def _export_diagnostics(self, button=None):
+        """Write the redacted support zip in a worker; report the path."""
+        if button is not None:
+            try:
+                button.configure(state="disabled", text="Exporting...")
+            except Exception:
+                pass
+
+        def work():
+            from assistant import diagnostics
+            try:
+                path = diagnostics.build_bundle()
+                message = f"Saved: {path}"
+            except Exception as error:
+                message = f"Export failed: {error}"
+            ui_queue.post_to(self, lambda: self._show_diag_note(message))
+
+        threading.Thread(target=work, daemon=True,
+                         name="vave-drawer-diagnostics").start()
+
+    def _show_diag_note(self, message):
+        note = getattr(self, "_diag_note", None)
+        if note is not None:
+            try:
+                if note.winfo_exists():
+                    note.configure(text=message)
+            except Exception:
+                pass
 
     def _render_approval(self, data: Dict[str, Any]):
         self.title_lbl.configure(text="Approval Required")
