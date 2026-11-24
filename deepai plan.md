@@ -71,6 +71,16 @@ their backup location.)
   chains/phone; it scores reruns honestly.
 - Bundled exe verified after the diet: `--doctor --json` exit 0, 25 ok,
   the same three expected warnings.
+- Session 3 (same day) — **R3/roadmap-R2 first run & trust, tagged
+  `v1.5.0`** (`9f66a56`): wizard microphone step (5-step flow, honest
+  silence/error reporting), one-click model pull when Ollama runs but the
+  model is missing (`check_brain` now reports `reachable`), every red
+  journal card names what broke (reason / tool it stopped at / no tool
+  ran), details drawer has a Why row + inline Export diagnostics,
+  `gui/a11y.py` names icon-only controls (hover/tooltip, Tab focus,
+  Enter/Space), and a wired "High contrast text" setting
+  (`high_contrast` in DEFAULT_CONFIG + config.json).
+- Suite after session 3: **1,512 tests, ALL GREEN**.
 - **Suite hygiene:** `tests/support.py` sweeps abandoned `vave-*` temp
   dirs on import (the old suite leaked 2,590 dirs / 1.2 GB into %TEMP%).
 
@@ -178,7 +188,9 @@ Full detail with acceptance criteria: `docs/roadmap-v2.md`. Short form:
 - 3.1 circuit breaker: DONE (`3d79b20`). 3.2 note/remember: DONE
   (`c9a42c1`). 3.3 eval growth + per-class scoring: DONE (`df941e2`).
 
-**R3 — First run & trust (v1.5.0) — NEXT**
+**R3 — First run & trust (v1.5.0) — DONE (2026-11-24, `9f66a56`)**
+- Wizard mic step, model-pull button, why-did-that-fail on red cards,
+  diagnostics inline, accessibility pass: all five landed.
 - Wizard microphone step (record → transcribe → tick), wire the model-pull
   button on step 1 (`wizard.pull_model` exists but has no button),
   "why did that fail" on every failed task card (explain.py exists),
@@ -219,16 +231,16 @@ Full detail with acceptance criteria: `docs/roadmap-v2.md`. Short form:
 ## 8. IMMEDIATE NEXT ACTIONS FOR THE NEXT THREAD
 
 1. `cd "D:\F drive Backup\sohail\jarvis\JarvisAssistant_V1_2_Config"`
-   (branch `sohail`, clean tree, suite 1,500 green — re-run once to confirm).
-2. **R3** (v1.5.0, see §6): wizard microphone step (record → transcribe →
-   tick), wire `wizard.pull_model` to a button on step 1, "why did that
-   fail" on every failed task card (`assistant/explain.py` exists), offer
-   diagnostics export inline on repeated failures, accessibility pass.
-3. Then **R4** architecture paydown — mechanical splits only, no behaviour
-   changes in a split commit: tool registry → `assistant/tool_registry.py`,
-   agent loop → `assistant/agent_loop.py`, prompts →
-   `assistant/brain_prompts.py`; then split `system_tasks.py` per domain.
-   Delete stale `build/lib/`.
+   (branch `sohail`, clean tree, suite 1,512 green — re-run once to confirm).
+2. **R4 architecture paydown** (v1.7.0, roadmap R4) — mechanical splits
+   only, no behaviour changes in a split commit: tool registry →
+   `assistant/tool_registry.py`, agent loop → `assistant/agent_loop.py`,
+   prompts → `assistant/brain_prompts.py`; then split `system_tasks.py`
+   per domain. Delete stale `build/lib/`.
+3. Then the remaining quality-loop items (roadmap R3): 3.4 eval gate in
+   the doctor + release checklist (≥80% before tagging), 3.5 model
+   upgrade A/B (route `complex` tier to the cloud brain for a week, run
+   the eval on both, keep the winner).
 4. Small leftovers worth folding into whatever comes next:
    - eval phone case "send me the report file from my desktop" flakes —
      the share hint exists; if it fails again, consider a deterministic
@@ -238,4 +250,7 @@ Full detail with acceptance criteria: `docs/roadmap-v2.md`. Short form:
    - remember_fact is cut by the 16-tool budget in `select_tools` for
      plain "remember" requests that don't say "remember that" — the new
      alias covers the common phrasing; check longer phrasings.
-5. Tag `v1.5.0` when R3 lands. Update `AGENTS.md` if modules are added.
+   - wizard a11y: the wizard's own buttons are text-labelled, fine; if
+     more icon-only widgets appear, run them through `gui/a11y.py`.
+5. Tag `v1.7.0` when R4 lands. Update `AGENTS.md` when modules are added
+   (tool_registry/agent_loop/brain_prompts will each need a row).
