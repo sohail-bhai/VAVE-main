@@ -554,6 +554,11 @@ SEMANTIC_TOOL_ALIASES = (
     # agrees. "Remember that ..." stays a memory fact on purpose.
     (re.compile(r"\b(?:note|jot|write) (?:this|that|down)\b"), ("add_note",)),
     (re.compile(r"\b(note|notes|remind|memo)\b"), ("add_note", "read_notes", "clear_notes")),
+    # "Add this to my notes" - "this" is the clipboard content. Without
+    # read_clipboard offered, the model could not see what "this" points
+    # at and would invent note text.
+    (re.compile(r"\b(?:add|save|put) (?:this|that|it) (?:to|in) (?:my |the )?notes?\b"),
+     ("add_note", "read_clipboard")),
     # Finding a file by name is a file-tool job, not a click-through-the-Start-
     # menu job. Without this the model opened File Explorer and clicked menus.
     # It comes before the spreadsheet alias on purpose: "find the file named
@@ -1171,6 +1176,15 @@ def select_tools(instruction, tools=None):
         wanted = (list(["add_note"])
                   + [name for name in wanted
                      if name not in ("remember_fact", "add_note")])
+
+    # "Add this to my notes" chains read_clipboard -> add_note. Left to the
+    # budget ordering, 13 mixed-floor tools sat between read_clipboard and
+    # add_note, and the 3B model invented note text instead of looking.
+    # clear_notes is dropped: one right path, no detours.
+    if re.search(r"\b(?:add|save|put) (?:this|that|it) (?:to|in) (?:my |the )?notes?\b", text):
+        wanted = (["add_note", "read_clipboard"]
+                  + [name for name in wanted
+                     if name not in ("remember_fact", "add_note", "clear_notes")])
 
     chosen, seen = [], set()
 

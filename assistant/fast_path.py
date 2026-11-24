@@ -33,6 +33,15 @@ _BATTERY = re.compile(
     r"^(?:please\s+)?(?:what(?:'s| is)\s+)?(?:my\s+)?battery(?:\s+(?:level|percentage|status))?$",
     re.IGNORECASE,
 )
+# B2: the user copies something, then asks for it out loud. "this"/"that"
+# means the clipboard here, because the copy is the thing just done; asking
+# for the screen is "what's on my screen", a different route. Phrasings
+# naming the clipboard directly are unambiguous and included too.
+_READ_ALOUD = re.compile(
+    r"^(?:please\s+)?read\s+(?:this|that|it|my\s+clipboard|the\s+clipboard)"
+    r"(?:\s+(?:(?:out\s+)?(?:aloud|loud)|to\s+me))*$",
+    re.IGNORECASE,
+)
 
 # The aliases `system_tasks.open_app` resolves without searching the disk. Kept
 # here as an explicit list on purpose: sharing the launcher's internal dict
@@ -45,7 +54,11 @@ KNOWN_APPS = frozenset({
     "powerpoint", "spotify", "netflix", "whatsapp", "discord",
 })
 
-SAFE_TOOLS = ("open_app", "take_screenshot", "tell_battery")
+SAFE_TOOLS = ("open_app", "take_screenshot", "tell_battery", "read_clipboard")
+
+# Long clipboards read aloud would run for minutes of TTS. Spoken back is
+# the start of it plus an honest count of what stayed silent.
+_SPOKEN_CLIPBOARD_LIMIT = 450
 
 
 def _known(app):
@@ -79,6 +92,8 @@ def match(instruction):
         return "take_screenshot", {}
     if _BATTERY.match(text):
         return "tell_battery", {}
+    if _READ_ALOUD.match(text):
+        return "read_clipboard", {}
     return None
 
 
@@ -107,4 +122,15 @@ def run(instruction):
     except Exception:
         return None
     text = str(result or "").strip()
+    if tool == "read_clipboard":
+        if not text or text == "Clipboard is empty.":
+            return "The clipboard is empty - nothing to read aloud."
+        if text.startswith("Failed to read clipboard"):
+            return text
+        if len(text) > _SPOKEN_CLIPBOARD_LIMIT:
+            cut = text.rfind(" ", 0, _SPOKEN_CLIPBOARD_LIMIT)
+            cut = cut if cut > 0 else _SPOKEN_CLIPBOARD_LIMIT
+            return (text[:cut] + " ... and "
+                    f"{len(text) - cut} more characters still on the "
+                    "clipboard.")
     return text or None
