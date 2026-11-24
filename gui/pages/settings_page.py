@@ -15,6 +15,36 @@ from gui.store import store
 from assistant.config import get_setting, update_setting
 
 
+def _model_rows():
+    """One honest row per installed model, or None when Ollama is down.
+
+    Kept module-level so tests can verify what the card claims without a
+    Tk window. Every number is measured (model_stats) or reported by
+    Ollama; nothing is invented to fill the card.
+    """
+    from assistant.model_selection import installed_models
+    from assistant import model_stats
+
+    names = installed_models(refresh=True)
+    if names is None:
+        return None
+    stats = {str(row["model"]): row for row in model_stats.table()}
+    rows = []
+    for name in sorted(names):
+        entry = stats.get(name)
+        if entry:
+            detail = (f"{entry['calls']} calls, average "
+                      f"{entry['average']:.1f}s, "
+                      f"{entry['failures']} failed")
+            score = model_stats.probe_score(name)
+            if score is not None:
+                detail += f", tool probe {score:.0%}"
+        else:
+            detail = "never called yet - no measurements"
+        rows.append({"name": name, "detail": detail})
+    return rows
+
+
 def _ago(timestamp):
     """A short "how long ago" for a stored check result."""
     try:
@@ -274,6 +304,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
         self._render_knowledge_card()
         self._render_scheduled_card()
+        self._render_models_card()
 
     def _toggle_high_contrast(self):
         """Flip the setting and re-tone the quiet text straight away."""
@@ -465,6 +496,114 @@ class SettingsPage(ctk.CTkScrollableFrame):
                if not (isinstance(item, dict)
                        and str(item.get("name") or "").strip() == name)]
         self._write_routines(raw)
+
+    def _render_models_card(self):
+        """Model manager (B5): what is installed, how it measures, pull/delete."""
+        card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG,
+                            corner_radius=theme.RADIUS, border_width=1,
+                            border_color=theme.CARD_BORDER)
+        card.pack(fill="x", pady=12)
+
+        ctk.CTkLabel(card, text="Models", font=theme.font(13, "bold"),
+                     text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16,
+                                                         pady=(14, 4))
+
+        rows = _model_rows()
+        if rows is None:
+            detail = ("Ollama is not reachable, so the installed list "
+                      "could not be read.")
+        elif not rows:
+            detail = "No models are installed. Pull one below."
+        else:
+            detail = ""
+        if detail:
+            ctk.CTkLabel(card, text=detail, font=theme.font(11),
+                         text_color=theme.TEXT_MUTED, anchor="w",
+                         wraplength=480, justify="left").pack(
+                fill="x", padx=16, pady=(0, 10))
+
+        routing = {"fast": get_setting("llm_model_fast", "qwen2.5:3b"),
+                   "smart": get_setting("llm_model_smart", "") or "-",
+                   "deep": get_setting("llm_model_deep", "") or "-"}
+        for row in rows:
+            box = ctk.CTkFrame(card, fg_color="transparent")
+            box.pack(fill="x", padx=16, pady=3)
+            text_col = ctk.CTkFrame(box, fg_color="transparent")
+            text_col.pack(side="left", fill="x", expand=True)
+            tiers = [tier for tier, name in routing.items() if name == row["name"]]
+            tier_text = f" · routes {'/'.join(tiers)}" if tiers else ""
+            ctk.CTkLabel(text_col, text=row["name"] + tier_text,
+                         font=theme.font(12, "bold"),
+                         text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
+            ctk.CTkLabel(text_col, text=row["detail"], font=theme.font(10),
+                         text_color=theme.TEXT_MUTED, anchor="w",
+                         justify="left", wraplength=400).pack(anchor="w")
+            if row["name"] == routing["fast"]:
+                continue  # the always-on fallback model is not deletable here
+            del_btn = ctk.CTkButton(
+                box, text="Delete", width=64, height=24,
+                fg_color="transparent", border_width=1,
+                border_color=theme.CARD_BORDER,
+                hover_color=theme.MAIN_BG, text_color=theme.DANGER,
+                command=lambda n=row["name"]: self._delete_model_async(n))
+            del_btn.pack(side="right")
+            a11y.name_button(del_btn, f"Delete model {row['name']}")
+
+        form = ctk.CTkFrame(card, fg_color="transparent")
+        form.pack(fill="x", padx=16, pady=(8, 14))
+        self._pull_name = ctk.CTkEntry(form, width=240,
+                                       placeholder_text="model, e.g. qwen3:4b")
+        self._pull_name.pack(side="left", padx=(0, 6))
+        ctk.CTkButton(form, text="Pull", width=64,
+                      command=self._pull_model_async).pack(side="left")
+        self._pull_note = ctk.CTkLabel(card, text="", font=theme.font(10),
+                                       text_color=theme.TEXT_MUTED,
+                                       anchor="w", wraplength=480)
+        self._pull_note.pack(fill="x", padx=16, pady=(0, 12))
+
+    def _delete_model_async(self, name):
+        import tkinter.messagebox as messagebox
+        if not messagebox.askyesno(
+                "Delete model",
+                f"Delete {name} from Ollama? It can be pulled again later."):
+            return
+
+        def work():
+            from gui.wizard import delete_model
+            ok = delete_model(name)
+            message = (f"Model {name} deleted." if ok else
+                       f"Delete of {name} failed - Ollama refused or could "
+                       "not be reached. Nothing was freed.")
+            ui_queue.post_to(self, lambda: self._show_pull_note(message, ok))
+
+        threading.Thread(target=work, daemon=True,
+                         name="vave-model-delete").start()
+
+    def _pull_model_async(self):
+        name = str(self._pull_name.get() or "").strip()
+        if not name:
+            self._show_pull_note("Type a model name first, e.g. qwen3:4b.", False)
+            return
+        self._show_pull_note(f"Pulling {name}... this can take minutes.", None)
+
+        def work():
+            from gui.wizard import pull_model
+            ok = pull_model(name, progress=lambda text: ui_queue.post_to(
+                self, lambda: self._show_pull_note(f"{name}: {text}", None)))
+            self._show_pull_note(
+                f"{name} pulled. Restart routing checks to pick it up."
+                if ok else f"Pull of {name} failed - see the last line above.", ok)
+
+        threading.Thread(target=work, daemon=True,
+                         name="vave-model-pull").start()
+
+    def _show_pull_note(self, message, ok=None):
+        colour = theme.TEXT_MUTED if ok is None else (
+            theme.SUCCESS if ok else theme.DANGER)
+        try:
+            self._pull_note.configure(text=message, text_color=colour)
+        except Exception:
+            pass
 
     def _render_security(self):
         try:

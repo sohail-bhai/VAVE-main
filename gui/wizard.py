@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import threading
+import urllib.error
 import urllib.request
 
 import customtkinter as ctk
@@ -45,6 +46,27 @@ def check_brain(timeout: float = 2.0) -> dict:
                 "reachable": True}
     return {"ok": False, "detail": f"{model} is not pulled yet",
             "model": model, "reachable": True}
+
+
+def delete_model(model: str) -> bool:
+    """Delete a pulled model from Ollama's store, honestly.
+
+    One DELETE to /api/delete. A refused or failed delete is reported as
+    one, never as silent success - the user just told VAVE to free disk
+    space and a lie here hides gigabytes.
+    """
+    base = str(get_setting("ollama_url", "http://localhost:11434")).rstrip("/")
+    body = json.dumps({"name": model}).encode("utf-8")
+    try:
+        request = urllib.request.Request(
+            f"{base}/api/delete", data=body, method="DELETE",
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status == 200
+    except urllib.error.HTTPError as error:
+        return False
+    except Exception:
+        return False
 
 
 def pull_model(model: str, progress=None) -> bool:
