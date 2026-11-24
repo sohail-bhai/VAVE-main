@@ -80,6 +80,10 @@ DEFAULT_CONFIG = {
     # model. A model scoring below this is routed around. 0 disables.
     "model_min_quality": 0.6,
 
+    # One connection reset on the way to Ollama is often a blip, not a
+    # dead endpoint. This many extra attempts (2s apart) run before the
+    # escalation chain takes over. HTTP errors are never retried.
+    "llm_transient_retries": 1,
     # Push-to-talk: press this key combination from any app and say one
     # command. Set to "" to disable the registration entirely.
     "push_to_talk_hotkey": "ctrl+alt+space",

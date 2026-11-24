@@ -67,3 +67,63 @@ class ConfigTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TransientRetryTests(unittest.TestCase):
+    """A4: one connection blip does not become 'couldn't reach my brain'."""
+
+    def _call(self, urlopen_side_effect, retries=1):
+        import urllib.error
+        from assistant import ai_brain
+        with mock.patch("assistant.config.get_setting",
+                        side_effect=lambda k, d=None:
+                            retries if k == "llm_transient_retries" else d), \
+                mock.patch("assistant.ai_brain.urllib.request.urlopen",
+                           side_effect=urlopen_side_effect), \
+                mock.patch("time.sleep") as sleeper:
+            result = ai_brain.query_local_llm_chat(
+                [{"role": "user", "content": "hi"}],
+                model="qwen2.5:3b", tools=False)
+        return result, sleeper
+
+    def test_blip_is_retried_and_answered(self):
+        import urllib.error
+        calls = []
+
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'{"message": {"role":"assistant","content":"hi"}}'
+
+        def flaky(req, timeout):
+            calls.append(1)
+            if len(calls) == 1:
+                raise urllib.error.URLError("Connection reset by peer")
+            return Resp()
+        result, sleeper = self._call(flaky)
+        self.assertEqual("hi", result["content"])
+        self.assertEqual(2, len(calls))
+        sleeper.assert_called_once_with(2.0)
+
+    def test_dead_endpoint_gives_up_after_budget(self):
+        import urllib.error
+        calls = []
+        def dead(req, timeout):
+            calls.append(1)
+            raise urllib.error.URLError("refused")
+        result, _ = self._call(dead, retries=1)
+        self.assertIsNone(result)
+        self.assertEqual(2, len(calls))
+
+    def test_http_error_is_never_retried(self):
+        import urllib.error
+        calls = []
+        def http500(req, timeout):
+            calls.append(1)
+            raise urllib.error.HTTPError("url", 500, "boom", {}, None)
+        with mock.patch("assistant.ai_brain._looks_like_a_load_failure",
+                        return_value=False), \
+                mock.patch("assistant.ai_brain._write_off_model"):
+            result, _ = self._call(http500)
+        self.assertIsNone(result)
+        self.assertEqual(1, len(calls))

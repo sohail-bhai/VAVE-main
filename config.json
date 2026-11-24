@@ -25,6 +25,7 @@
     "model_route_complex": "",
     "model_slow_seconds": 60,
     "model_min_quality": 0.6,
+    "llm_transient_retries": 1,
     "push_to_talk_hotkey": "ctrl+alt+space",
     "update_check_url": "",
     "openclaw_notify_background": true,

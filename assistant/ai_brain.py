@@ -176,22 +176,51 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
     import time as _time
     _started = _time.monotonic()
 
+    # A connection reset on the way in is often a momentary blip (Ollama
+    # swapping a model out, a network hiccup), not a dead endpoint - and
+    # a single-model setup has nothing to escalate to, so one instant
+    # URLError would turn into "couldn't reach my local brain" for a
+    # request the endpoint would have answered a second later. One short
+    # backoff, only for connection-level errors; HTTP errors are not
+    # retried because a 500 that means out-of-memory stays out-of-memory.
     try:
-        with urllib.request.urlopen(req, timeout=int(get_setting("llm_timeout_seconds", 300))) as response:
-            result = json.loads(response.read().decode('utf-8'))
-        # Measured, not estimated: the Settings latency table reads these back.
+        retries = int(get_setting("llm_transient_retries", 1))
+    except Exception:
+        retries = 1
+    last_error = None
+    for attempt in range(max(1, retries + 1)):
         try:
-            from assistant import model_stats
-            model_stats.record(model, _time.monotonic() - _started, ok=True)
-        except Exception:
-            pass
-        return result.get("message", {})
-    except urllib.error.HTTPError as e:
-        try:
-            from assistant import model_stats
-            model_stats.record(model, _time.monotonic() - _started, ok=False)
-        except Exception:
-            pass
+            with urllib.request.urlopen(req, timeout=int(get_setting("llm_timeout_seconds", 300))) as response:
+                result = json.loads(response.read().decode('utf-8'))
+            # Measured, not estimated: the Settings latency table reads these back.
+            try:
+                from assistant import model_stats
+                model_stats.record(model, _time.monotonic() - _started, ok=True)
+            except Exception:
+                pass
+            return result.get("message", {})
+        except urllib.error.HTTPError as e:
+            last_error = e
+            break  # not transient: a 500 that means out-of-memory stays one
+        except urllib.error.URLError as e:
+            last_error = e
+            if attempt < retries:
+                logger.info("[AI Brain] connection blip on %s (attempt %s); "
+                            "retrying in 2s", model, attempt + 1)
+                _time.sleep(2.0)
+                continue
+            break
+        except Exception as e:
+            last_error = e
+            break
+
+    try:
+        from assistant import model_stats
+        model_stats.record(model, _time.monotonic() - _started, ok=False)
+    except Exception:
+        pass
+    if isinstance(last_error, urllib.error.HTTPError):
+        e = last_error
         # Ollama puts the real reason in the body and throws a bare 500 otherwise.
         # Worth reading: "out-of-memory during startup" is a different problem
         # from a bad request, and the user cannot act on "HTTP Error 500".
@@ -205,22 +234,11 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
             _write_off_model(model, f"{model} cannot be loaded on this machine "
                                     f"right now (out of memory)")
         return None
-    except urllib.error.URLError as e:
-        try:
-            from assistant import model_stats
-            model_stats.record(model, _time.monotonic() - _started, ok=False)
-        except Exception:
-            pass
-        logger.info(f"[AI Brain Error] Could not connect to local LLM: {e}")
+    if isinstance(last_error, urllib.error.URLError):
+        logger.info(f"[AI Brain Error] Could not connect to local LLM: {last_error}")
         return None
-    except Exception as e:
-        try:
-            from assistant import model_stats
-            model_stats.record(model, _time.monotonic() - _started, ok=False)
-        except Exception:
-            pass
-        logger.info(f"[AI Brain Error] {e}")
-        return None
+    logger.info(f"[AI Brain Error] {last_error}")
+    return None
 
 # Model selection moved to its own module; these names are re-exported so
 # `assistant.ai_brain.select_model` keeps working for callers and tests.
