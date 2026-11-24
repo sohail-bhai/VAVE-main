@@ -233,9 +233,22 @@ class VaveDashboardApp(ctk.CTk):
 
         Runs in a worker thread (the hotkey fires on the keyboard
         library's thread); the controller's audio lock makes a press
-        while the continuous loop is listening a harmless no-op.
+        while the continuous loop is listening a harmless no-op. A repeat
+        press while a push-to-talk cycle is already running is dropped
+        instead of piling up worker threads that all end at the same lock.
         """
-        threading.Thread(target=self.controller.run_once, daemon=True).start()
+        if getattr(self, "_push_to_talk_running", False):
+            return
+        self._push_to_talk_running = True
+
+        def work():
+            try:
+                self.controller.run_once()
+            finally:
+                self._push_to_talk_running = False
+
+        threading.Thread(target=work, daemon=True,
+                         name="vave-push-to-talk").start()
 
     def point_at(self):
         """Ctrl+Shift+T: drag a box over the screen and ask about it."""

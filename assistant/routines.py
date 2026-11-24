@@ -145,6 +145,10 @@ def run_due(dispatch: Callable[[str], Any],
             ran.append(routine["name"])
             logger.info("[Routines] Ran %s: %s", routine["name"], routine["command"])
         if ran:
+            # Deleted routines leave timestamps behind; pruned here so the
+            # state file stays keyed to routines that still exist.
+            live = {r["name"] for r in routines}
+            state = {name: ts for name, ts in state.items() if name in live}
             _save_state(state)
     return ran
 

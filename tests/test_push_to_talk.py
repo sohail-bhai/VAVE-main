@@ -42,12 +42,23 @@ class GuiWiringTests(unittest.TestCase):
         from gui import app as app_module
         instance = object.__new__(app_module.VaveDashboardApp)
         instance.controller = mock.Mock()
+        instance._push_to_talk_running = False
         with mock.patch("gui.app.threading.Thread") as thread:
             instance._on_push_to_talk()
-        thread.assert_called_once()
-        self.assertEqual(True, thread.call_args.kwargs["daemon"])
-        thread.call_args.kwargs["target"]()  # the worker calls run_once
+            thread.assert_called_once()
+            self.assertEqual(True, thread.call_args.kwargs["daemon"])
+            thread.call_args.kwargs["target"]()  # the worker calls run_once
         instance.controller.run_once.assert_called_once_with()
+
+    def test_repeat_press_while_running_is_dropped(self):
+        from gui import app as app_module
+        instance = object.__new__(app_module.VaveDashboardApp)
+        instance.controller = mock.Mock()
+        instance._push_to_talk_running = True
+        with mock.patch("gui.app.threading.Thread") as thread:
+            instance._on_push_to_talk()
+        thread.assert_not_called()
+        instance.controller.run_once.assert_not_called()
 
     def test_register_is_skipped_when_setting_empty(self):
         from gui import app as app_module

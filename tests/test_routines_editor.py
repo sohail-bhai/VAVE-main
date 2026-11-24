@@ -133,3 +133,26 @@ class ToggleAndDeleteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StaleStatePruneTests(unittest.TestCase):
+    """Deleting a routine must not leave its timestamp in the state file."""
+
+    def test_state_keys_are_pruned_to_live_routines(self):
+        from assistant import routines
+        state = {"live": 10.0, "deleted": 5.0, "also_deleted": 7.0}
+        with mock.patch.object(routines, "load_routines",
+                               return_value=[{"name": "live", "command": "c",
+                                              "every_minutes": 1}]), \
+                mock.patch.object(routines, "_load_state",
+                                  return_value=dict(state)), \
+                mock.patch.object(routines, "_save_state") as save, \
+                mock.patch("assistant.file_lock.locked",
+                           mock.MagicMock()), \
+                mock.patch.object(routines, "due",
+                                  return_value=[{"name": "live",
+                                                 "command": "c",
+                                                 "every_minutes": 1}]):
+            routines.run_due(lambda command: None, now=100.0)
+        saved = save.call_args[0][0]
+        self.assertEqual({"live"}, set(saved))
