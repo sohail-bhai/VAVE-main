@@ -33,6 +33,28 @@ def setup_guidance_hotkey(callback):
         logger.info(f"[VAVE] Could not register guidance hotkey: {e}")
 
 
+def setup_push_to_talk(callback):
+    """Push-to-talk: press the hotkey from any app, say one command.
+
+    One press = one listen->process cycle, independent of the continuous
+    loop. The controller's audio lock makes the press a no-op while the
+    loop is already listening, so the two can never fight over the
+    microphone. The key combination comes from the
+    `push_to_talk_hotkey` setting.
+    """
+    from assistant.config import get_setting
+    combo = str(get_setting("push_to_talk_hotkey", "ctrl+alt+space")
+                ).strip().lower()
+    if not combo:
+        logger.info("[VAVE] Push-to-talk hotkey disabled by config.")
+        return
+    try:
+        keyboard.add_hotkey(combo, callback)
+        logger.info(f"[VAVE] Push-to-talk hotkey ({combo}) registered.")
+    except Exception as e:
+        logger.info(f"[VAVE] Could not register push-to-talk hotkey: {e}")
+
+
 def setup_interrupter():
     global _listener_started
     if not _listener_started:

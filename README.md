@@ -424,6 +424,7 @@ python main.py --text "what time is it" --no-speech
 
 | Shortcut | Action | Scope |
 | :--- | :--- | :--- |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> | **Push-to-Talk** | From any app: press, say one command, VAVE answers. Set `push_to_talk_hotkey` to `""` in config.json to disable. |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> | **Interrupt Speech** | Instantly silences VAVE TTS speech output. |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> | **GLOBAL KILL-SWITCH** | Freezes all active tasks, revokes temporary tokens, and blocks all tool calls. |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd> | **Next Walkthrough Step** | Advances the running guided walkthrough, if one is active. |

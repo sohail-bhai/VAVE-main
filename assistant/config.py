@@ -80,6 +80,9 @@ DEFAULT_CONFIG = {
     # model. A model scoring below this is routed around. 0 disables.
     "model_min_quality": 0.6,
 
+    # Push-to-talk: press this key combination from any app and say one
+    # command. Set to "" to disable the registration entirely.
+    "push_to_talk_hotkey": "ctrl+alt+space",
     # Read-only update check, run only by `vave doctor` against a URL the
     # user sets. Empty means off: VAVE never calls home unprompted and
     # never self-installs.

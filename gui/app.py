@@ -110,6 +110,7 @@ class VaveDashboardApp(ctk.CTk):
         self._start_tray()
         self._register_presence_hotkey()
         self._register_point_at_hotkey()
+        self._register_push_to_talk()
         self._register_guidance_hotkey()
         self._selector = None
         self._guide_halo = None
@@ -216,6 +217,25 @@ class VaveDashboardApp(ctk.CTk):
             setup_point_at_hotkey(lambda: ui_queue.post(self.point_at))
         except Exception:
             logger.debug("Point-and-ask hotkey was not registered")
+
+    def _register_push_to_talk(self):
+        combo = str(get_setting("push_to_talk_hotkey", "") or "").strip()
+        if not combo:
+            return
+        try:
+            from assistant.interrupter import setup_push_to_talk
+            setup_push_to_talk(self._on_push_to_talk)
+        except Exception:
+            logger.debug("Push-to-talk hotkey was not registered")
+
+    def _on_push_to_talk(self):
+        """One press = one listen->process cycle, from any app.
+
+        Runs in a worker thread (the hotkey fires on the keyboard
+        library's thread); the controller's audio lock makes a press
+        while the continuous loop is listening a harmless no-op.
+        """
+        threading.Thread(target=self.controller.run_once, daemon=True).start()
 
     def point_at(self):
         """Ctrl+Shift+T: drag a box over the screen and ask about it."""
