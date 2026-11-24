@@ -49,6 +49,9 @@ CATALOG = {
     "system.action": (RiskLevel.LOW, "Trigger multimedia or system events"),
     "system.window.manage": (RiskLevel.LOW, "Resize, reposition or snap application windows"),
 
+    # -- Agent workers ----------------------------------------------------
+    "agent.delegate": (RiskLevel.HIGH, "Hand a task to another agent worker (OpenClaw)"),
+
     # -- Cloud (Phase 2 builds on these names) ----------------------------
     "gcp.logging.read": (RiskLevel.MEDIUM, "Read cloud logs"),
     "gcp.storage.read": (RiskLevel.MEDIUM, "Read cloud storage"),
@@ -80,7 +83,10 @@ CATALOG = {
 TOOL_CAPABILITIES = {
     "run_terminal_command": "system.shell.run",
     "write_file": "filesystem.write",
+    "create_spreadsheet": "filesystem.write",
+    "ask_openclaw": "agent.delegate",
     "read_file": "filesystem.read",
+    "analyse_file": "filesystem.read",
     "list_directory": "filesystem.read",
     "shutdown_laptop": "system.power",
     "restart_laptop": "system.power",
@@ -103,6 +109,7 @@ TOOL_CAPABILITIES = {
     "scroll": "system.input.control",
     "drag_and_drop": "system.input.control",
     "find_and_click_text": "system.input.control",
+    "choose_from_list": "system.input.control",
     "media_control": "system.action",
     "snap_window": "system.window.manage",
     "organize_workspace": "system.window.manage",

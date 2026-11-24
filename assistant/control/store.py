@@ -398,6 +398,22 @@ class ControlStore:
         row = self._row("SELECT * FROM devices WHERE id = ?", (device_id,))
         return _to_device(row)
 
+    def delete_device(self, device_id):
+        """Forget a device. Its token hash goes with it, so the row is the
+        only way to keep the credential valid.
+
+        Rows that only exist while the device does are removed too. Tasks and
+        token rotations stay on purpose: they are history, and deleting the
+        audit trail would make a forgotten device look like it never existed.
+        """
+        removed = self._write("DELETE FROM devices WHERE id = ?",
+                              (device_id,)).rowcount > 0
+        if not removed:
+            return False
+        self._write("DELETE FROM helpers WHERE device_id = ?", (device_id,))
+        self._write("DELETE FROM permissions WHERE device_id = ?", (device_id,))
+        return True
+
     def list_devices(self):
         return [_to_device(row) for row in self._rows("SELECT * FROM devices ORDER BY name")]
 

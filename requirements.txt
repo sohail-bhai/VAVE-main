@@ -17,10 +17,19 @@ cairosvg>=2.7.0
 psutil==5.9.8
 customtkinter
 requests
+# Tray icon for the desktop presence pill. Optional: without it the dashboard
+# simply closes as before.
+pystray
 
 # Speech input. PyAudio needs system PortAudio headers.
 # Windows: `pipwin install pyaudio`. Fedora: `sudo dnf install portaudio-devel`.
 PyAudio==0.2.14
+
+# Optional, not installed here: offline speech recognition. With it, audio
+# never leaves this machine. Without it VAVE uses Google's online recogniser,
+# and the listening status, the doctor and Settings all say so.
+#   pip install faster-whisper
+# faster-whisper
 
 # Text to speech: online first, local Piper as fallback
 edge-tts
@@ -50,6 +59,9 @@ python-dateutil
 
 # Documents and long-term vector memory
 PyPDF2==3.0.1
+# Real .xlsx output from create_spreadsheet. Optional: without it a .xlsx
+# request falls back to CSV rather than failing.
+openpyxl>=3.1.0
 chromadb
 
 # Clipboard

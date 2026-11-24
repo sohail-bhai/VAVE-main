@@ -10,6 +10,8 @@ dist/
 assets/screenshots/*.png
 logs/
 temp_speech_*.mp3
+vave_speech_*.mp3
+vave_speech_*.wav
 .freebuff/
 
 # Control plane runtime database
@@ -26,6 +28,8 @@ data/browser_last.png
 
 # What JARVIS learned about sites you visit
 data/site_notes.json
+data/pending_approvals.json
+data/cloud_usage.json
 
 # Google OAuth client secret from the Cloud Console, and the tokens it earns.
 # These identify you to Google. Keep them on the machine that uses them.

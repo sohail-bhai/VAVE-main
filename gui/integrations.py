@@ -101,17 +101,10 @@ def local_ai_status():
             "detail": "Start Ollama to let VAVE think locally."}
 
 
-def featherless_status():
-    """The optional hosted brain. Off unless the switch is on and a key is set."""
-    if not get_setting("featherless_enabled", False):
-        return {"connected": False, "label": "Off",
-                "detail": "VAVE is thinking locally. Turn this on to use Featherless."}
-    if not _has_setting("featherless_api_key"):
-        return {"connected": False, "label": "Needs a key",
-                "detail": "Add your Featherless key in Settings to use it."}
-    model = get_setting("featherless_model", "")
-    return {"connected": True, "label": "On",
-            "detail": f"Thinking with {model} on Featherless."}
+def cloud_brain_status():
+    """The optional free hosted brain. Off is a valid answer."""
+    from assistant import cloud_brain
+    return cloud_brain.status()
 
 
 def computer_status():
@@ -220,7 +213,7 @@ def all_integrations():
         ("Email", gmail_status()),
         ("Phone", phone_status()),
         ("Local AI", local_ai_status()),
-        ("Featherless", featherless_status()),
+        ("Free cloud brain", cloud_brain_status()),
         ("Internet", internet_status()),
         ("Screen reading", screen_reading_status()),
         ("Browser tasks", browser_automation_status()),
@@ -307,7 +300,7 @@ _CHECKS.update({
     "phone": phone_status,
     "internet": internet_status,
     "local_ai": local_ai_status,
-    "featherless": featherless_status,
+    "cloud_brain": cloud_brain_status,
     "computer": computer_status,
     "overwatch": overwatch_status,
     "browser": browser_automation_status,

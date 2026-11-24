@@ -315,7 +315,8 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
         token = bearer_token(request.headers.get("authorization")) or request.query_params.get("token", "")
         if (path in OPEN_PATHS or path.startswith("/docs") or path.startswith("/static")
-                or path.startswith("/m/") or path == "/m"):
+                or path.startswith("/m/") or path == "/m"
+                or path.startswith("/handoff/")):
             # Open to everyone, but a token still names the caller: pairing a
             # second device from a phone depends on knowing who is asking.
             device = guard.device_for_token(token)
@@ -633,6 +634,24 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         plane.record(f"Sent {target.name} to {device.name if device else 'this computer'}.",
                      metadata={"path": str(target)})
         return FileResponse(target, media_type=media_type, filename=target.name)
+
+    @app.get("/handoff/{token}", tags=["files"])
+    def handoff_file(token: str):
+        """One expiring link for one file, created by the desktop app.
+
+        The token is the secret: it is long, random and time-limited, and
+        only files registered in the handoff folder can be served. Nothing
+        outside that folder is reachable through here.
+        """
+        from assistant import file_handoff
+
+        target = file_handoff.resolve(token)
+        if target is None:
+            raise HTTPException(
+                status_code=404,
+                detail="This link has expired or does not exist.")
+        # Name the download for the person, not for the token.
+        return FileResponse(target, filename=file_handoff.resolve_name(token))
 
     @app.post("/api/files/upload", status_code=201, tags=["files"])
     async def upload_file(request: Request, file: UploadFile = File(...),
@@ -1603,8 +1622,12 @@ def main(argv=None):
 
     import uvicorn
 
-    from assistant.bootstrap import bootstrap_safety
+    from assistant.bootstrap import bootstrap_safety, warm_start
     bootstrap_safety()
+    # Only the real server process warms the app index. create_app() is also
+    # used in-process by tests and embedders, where a PowerShell warm-up thread
+    # would compete with the request being served.
+    warm_start()
 
     if args.host not in ("127.0.0.1", "localhost"):
         logger.warning(

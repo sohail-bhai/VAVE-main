@@ -1,6 +1,8 @@
 """
-Central state and mock data store for VAVE desktop interface.
+Central state store for VAVE desktop interface.
 Maintains data for pages, system log, drawer details, and the core demo flow.
+Seeded values are limited to things that are true on this machine; everything
+else starts empty and fills from real events.
 """
 from __future__ import annotations
 
@@ -30,311 +32,56 @@ class AppStore:
         
         # System Log Entries
         # Each: {"time": "3:24 PM", "text": "...", "status": "working"|"completed"|"waiting"|"approval"|"info"}
-        self.system_logs: List[Dict[str, str]] = [
-            {"time": "3:24 PM", "text": "Searching your files for 'Hackwave presentation'", "status": "working"},
-            {"time": "3:24 PM", "text": "Found 3 documents on your computer", "status": "working"},
-            {"time": "3:25 PM", "text": "Also checking Google Drive", "status": "working"},
-            {"time": "3:25 PM", "text": "Downloaded the latest version", "status": "completed"},
-            {"time": "3:26 PM", "text": "Researching latest competitors online", "status": "working"},
-            {"time": "3:27 PM", "text": "Reading and summarizing information", "status": "working"},
-            {"time": "3:28 PM", "text": "Writing a draft for your presentation", "status": "waiting"},
-            {"time": "3:28 PM", "text": "Waiting for next step...", "status": "info"},
-        ]
+        # Starts empty: a log of things that never happened is worse than a
+        # blank panel. Real events fill it from the event bus.
+        self.system_logs: List[Dict[str, str]] = []
         
-        # Current Task
+        # Current Task. Idle until a real task reports progress, so the home
+        # card never claims work that is not running.
         self.current_task: Dict[str, Any] = {
-            "id": "task-project",
-            "title": "Preparing your project",
-            "subtitle": "VAVE is researching, organizing files and writing a draft for you.",
-            "status": "working",
-            "steps": [
-                {"id": 1, "text": "Finding relevant files", "status": "done"},
-                {"id": 2, "text": "Researching on the web", "status": "active"},
-                {"id": 3, "text": "Writing draft", "status": "pending"},
-                {"id": 4, "text": "Finalizing", "status": "pending"},
-            ],
-            "helper": "Handled by VAVE (Research & Writing Helper)",
-            "details": "Searched local drive for project presentation, scraped web for 3 references, compiling summary into Google Slides."
+            "id": "task-idle",
+            "title": "No task running",
+            "subtitle": "Ask VAVE to do something and its progress will appear here.",
+            "status": "idle",
+            "steps": [],
+            "helper": "",
+            "details": "",
         }
         
-        # Notifications
-        self.notifications: List[Dict[str, Any]] = [
-            {
-                "id": "notif-1",
-                "title": "Needs your approval",
-                "message": "VAVE is ready to submit your project changes.",
-                "time": "5m ago",
-                "type": "approval",
-                "unread": True,
-            },
-            {
-                "id": "notif-2",
-                "title": "Task completed",
-                "message": "Your market research summary is ready.",
-                "time": "25m ago",
-                "type": "task",
-                "unread": True,
-            },
-            {
-                "id": "notif-3",
-                "title": "Device connected",
-                "message": "Your phone is now connected via secure sync.",
-                "time": "1h ago",
-                "type": "device",
-                "unread": False,
-            }
-        ]
+        # Notifications start empty; approvals and completions arrive live.
+        self.notifications: List[Dict[str, Any]] = []
         
-        # Connected Environment
-        self.environment = [
-            {"id": "comp", "name": "My Computer", "status": "Online", "color": "blue", "icon": "monitor", "route": "devices"},
-            {"id": "phone", "name": "My Phone", "status": "Connected", "color": "green", "icon": "phone", "route": "devices"},
-            {"id": "drive", "name": "Google Drive", "status": "Connected", "color": "amber", "icon": "folder", "route": "google"},
-            {"id": "net", "name": "Internet", "status": "Ready", "color": "blue", "icon": "globe", "route": "web"},
-        ]
+        # Devices: this computer, plus anything the local control plane
+        # actually reports. No invented hardware.
+        self.devices: List[Dict[str, Any]] = [self._local_device()]
         
-        # Devices Data
-        self.devices: List[Dict[str, Any]] = [
-            {
-                "id": "dev-1",
-                "name": "My Computer",
-                "type": "Primary Desktop",
-                "status": "Online",
-                "icon": "monitor",
-                "capabilities": ["Access your files", "Run local tasks", "Use your browser"],
-                "connected_helpers": ["VAVE Core", "Coding Assistant"],
-                "recent_activity": "Completed project tests & file indexing",
-                "ip": "192.168.1.104",
-                "os": "macOS / Windows 11",
-            },
-            {
-                "id": "dev-2",
-                "name": "My Phone",
-                "type": "Mobile Device",
-                "status": "Connected",
-                "icon": "phone",
-                "capabilities": ["Send and receive files", "Read phone notifications", "Execute remote quick tasks"],
-                "connected_helpers": ["Phone Notification Sync", "Telegram Connector"],
-                "recent_activity": "Synced 2 notifications at 2:15 PM",
-                "ip": "192.168.1.112",
-                "os": "iOS / Android",
-            },
-            {
-                "id": "dev-3",
-                "name": "My Laptop",
-                "type": "Work Laptop",
-                "status": "Online",
-                "icon": "monitor",
-                "capabilities": ["Sync project folders", "Run light test suites", "Read screen context"],
-                "connected_helpers": ["Workspace Mirror"],
-                "recent_activity": "Synchronized 'Hackwave' repo 40m ago",
-                "ip": "192.168.1.140",
-                "os": "macOS Sonoma",
-            },
-            {
-                "id": "dev-4",
-                "name": "My Server",
-                "type": "GPU Workstation",
-                "status": "Online",
-                "icon": "monitor",
-                "capabilities": ["Run heavy tasks", "Train local models", "Host background builds"],
-                "connected_helpers": ["Local LLM Ollama Worker"],
-                "recent_activity": "Processed embeddings for memory store",
-                "ip": "192.168.1.200",
-                "os": "Ubuntu Linux",
-            },
-        ]
+        # Files start empty and fill from real searches. A list of files that
+        # are not on this machine is a lie the user cannot click.
+        self.files: List[Dict[str, Any]] = []
         
-        # Files Data
-        self.files: List[Dict[str, Any]] = [
-            {
-                "id": "f-1",
-                "name": "Hackwave_Final.pptx",
-                "source": "Computer",
-                "folder": "Projects / Hackwave",
-                "modified": "Yesterday",
-                "size": "12 MB",
-                "type": "presentation",
-                "icon": "slides",
-            },
-            {
-                "id": "f-2",
-                "name": "Architecture_Overview.pdf",
-                "source": "Google Drive",
-                "folder": "Drive / Hackwave Docs",
-                "modified": "Aug 31",
-                "size": "4.2 MB",
-                "type": "pdf",
-                "icon": "document",
-            },
-            {
-                "id": "f-3",
-                "name": "Project_Budget_2025.xlsx",
-                "source": "Google Drive",
-                "folder": "Drive / Finance",
-                "modified": "Sep 01",
-                "size": "850 KB",
-                "type": "spreadsheet",
-                "icon": "sheet",
-            },
-            {
-                "id": "f-4",
-                "name": "Cleaned_Dataset.csv",
-                "source": "Server",
-                "folder": "Server / Data / Raw",
-                "modified": "2 days ago",
-                "size": "45 MB",
-                "type": "data",
-                "icon": "sheet",
-            },
-            {
-                "id": "f-5",
-                "name": "Meeting_Notes_Sept.txt",
-                "source": "Computer",
-                "folder": "Documents / Notes",
-                "modified": "Today",
-                "size": "15 KB",
-                "type": "text",
-                "icon": "document",
-            },
-            {
-                "id": "f-6",
-                "name": "Demo_Walkthrough.mp4",
-                "source": "Phone",
-                "folder": "Media / Videos",
-                "modified": "3 days ago",
-                "size": "78 MB",
-                "type": "video",
-                "icon": "file",
-            },
-        ]
+        # Web tasks are added as the user starts them; nothing is invented.
+        self.web_tasks: List[Dict[str, Any]] = []
         
-        # Google Services Data
-        self.google = {
-            "status": "Connected",
-            "account": "user@gmail.com",
-            "overview": {
-                "drive_files": "2,481 files",
-                "unread_emails": "12 unread",
-                "calendar_events": "3 events today",
-                "recent_docs": "18 files",
-            },
-            "drive_items": [
-                {"name": "Hackwave Architecture", "type": "Document", "date": "Updated 2h ago", "icon": "document"},
-                {"name": "Hackwave Final Presentation", "type": "Presentation", "date": "Updated yesterday", "icon": "slides"},
-                {"name": "Project Budget", "type": "Spreadsheet", "date": "Updated Sep 01", "icon": "sheet"},
-                {"name": "College Submission Guidelines", "type": "PDF", "date": "Updated Aug 28", "icon": "file"},
-            ],
-            "emails": [
-                {"sender": "Hackathon Team", "subject": "Final submission details & booth setup", "time": "11:20 AM", "unread": True},
-                {"sender": "Google Cloud", "subject": "Your promotional credits are ready for use", "time": "9:45 AM", "unread": True},
-                {"sender": "College Administration", "subject": "Important notification regarding seminar", "time": "Yesterday", "unread": False},
-                {"sender": "GitHub Notifications", "subject": "Pull request merged: feat(ui): desktop frontend", "time": "Sep 03", "unread": False},
-            ],
-            "calendar": [
-                {"time": "10:00 AM", "title": "Class: Distributed Systems Lecture", "duration": "1h 30m", "tag": "Academic"},
-                {"time": "02:00 PM", "title": "Hackwave Hackathon Project Check-in", "duration": "1h", "tag": "Project"},
-                {"time": "05:30 PM", "title": "Team Sync & Demo Review", "duration": "45m", "tag": "Meeting"},
-            ],
-            "docs": [
-                {"title": "Hackwave Presentation", "app": "Google Slides", "desc": "Final pitch deck slides"},
-                {"title": "System Design Spec", "app": "Google Docs", "desc": "Architecture & API contract notes"},
-                {"title": "Expense Tracker", "app": "Google Sheets", "desc": "Monthly project costs & ledger"},
-            ]
-        }
-        
-        # Web Tasks Data
-        self.web_tasks: List[Dict[str, Any]] = [
-            {"id": "w-1", "query": "Researching React 20 & Vite performance", "status": "Working", "time": "Just now"},
-            {"id": "w-2", "query": "Find GPU prices and cloud availability", "status": "Completed", "time": "1h ago"},
-            {"id": "w-3", "query": "Research hackathon requirements and rubric", "status": "Completed", "time": "3h ago"},
-            {"id": "w-4", "query": "Compare local TTS models (Edge vs Piper)", "status": "Completed", "time": "Yesterday"},
-        ]
-        
-        # Web Browser Stepper
+        # Live browser progress. Empty until a task is actually running.
         self.browser_progress = {
-            "title": "Finding the information you requested",
-            "steps": [
-                {"text": "Opened the website", "done": True},
-                {"text": "Found the relevant page", "done": True},
-                {"text": "Read the information", "done": True},
-                {"text": "Comparing results", "active": True},
-                {"text": "Preparing answer", "done": False},
-            ],
-            "needs_review": False
+            "title": "No web task yet",
+            "steps": [],
+            "needs_review": False,
+            "state": "idle",   # idle | preview | active
         }
         
-        # Activity Timeline Data
-        self.activity_logs: List[Dict[str, Any]] = [
-            {
-                "id": "act-1",
-                "time": "12:42 PM",
-                "category": "Tasks",
-                "title": "Finished checking your project",
-                "detail": "VAVE searched your computer for your Hackwave presentation, verified dependencies, and passed all tests.",
-                "used": "Your Computer · Google Drive",
-                "found": "3 files verified",
-                "reason": "You asked VAVE to continue the project.",
-            },
-            {
-                "id": "act-2",
-                "time": "12:39 PM",
-                "category": "Files",
-                "title": "Opened your Hackwave presentation",
-                "detail": "Retrieved Hackwave_Final.pptx from local drive and synced latest changes.",
-                "used": "My Computer",
-                "found": "Hackwave_Final.pptx (12 MB)",
-                "reason": "You requested to inspect the pitch deck.",
-            },
-            {
-                "id": "act-3",
-                "time": "12:35 PM",
-                "category": "Tasks",
-                "title": "You approved an action",
-                "detail": "Approved merging 14 changed files into the main project branch.",
-                "used": "Local Repository",
-                "found": "14 files committed",
-                "reason": "Confirmation gate for live changes.",
-            },
-            {
-                "id": "act-4",
-                "time": "12:31 PM",
-                "category": "Web",
-                "title": "Started researching your topic",
-                "detail": "Searched technical documentation for benchmark metrics.",
-                "used": "Internet Web Assistant",
-                "found": "4 relevant documentation articles",
-                "reason": "Automated background research.",
-            },
-            {
-                "id": "act-5",
-                "time": "12:28 PM",
-                "category": "Google",
-                "title": "Checked your Google Drive",
-                "detail": "Found matching design specifications and downloaded latest revisions.",
-                "used": "Google Drive",
-                "found": "2 documents",
-                "reason": "Synced external cloud materials.",
-            },
-        ]
-        
-        # Memory / What VAVE Remembers
-        self.memories: List[Dict[str, str]] = [
-            {"id": "m-1", "fact": "You are working on the Hackwave project.", "source": "Your previous task"},
-            {"id": "m-2", "fact": "You prefer concise bullet points and non-technical language.", "source": "Preference setting"},
-            {"id": "m-3", "fact": "Your primary phone is connected via local network sync.", "source": "Device setup"},
-            {"id": "m-4", "fact": "Class schedule: Distributed Systems every Thursday morning.", "source": "Calendar"},
-        ]
+        # Memory / What VAVE Remembers. Filled from the real vector store by
+        # refresh_memories(); the GUI keeps no memory facts of its own.
+        self.memories: List[Dict[str, str]] = []
         
         # Pending Approval State
         self.pending_approval: Optional[Dict[str, Any]] = None
+        # Every approval VAVE asked for this session, newest first. The
+        # Notifications popup shows the inbox; nothing here is seeded.
+        self.approval_history: List[Dict[str, Any]] = []
         
-        # AI Helpers
-        self.ai_helpers = [
-            {"name": "Coding Assistant", "status": "Working", "description": "Handles local code updates and project verification."},
-            {"name": "Research Assistant", "status": "Ready", "description": "Gathers information from documents and web articles."},
-            {"name": "VAVE Web Assistant", "status": "Ready", "description": "Navigates websites and reviews online data safely."},
-        ]
+        # AI Helpers, filled from the control plane by refresh_helpers().
+        self.ai_helpers: List[Dict[str, str]] = []
 
     def subscribe(self, callback: Callable[[str, Any], None]):
         """Subscribe to store state updates."""
@@ -346,6 +93,25 @@ class AppStore:
             self._listeners.remove(callback)
 
     def _notify(self, event: str, data: Any = None):
+        """Tell subscribers about a change, on the thread Tk needs.
+
+        Subscribers are widgets, so delivering from a worker thread makes Tk
+        create or destroy widgets off the main thread; that corrupts its
+        state (seen as an AttributeError deep inside a later destroy). When
+        this runs off the main thread the delivery is queued instead, and the
+        app's existing poll runs it.
+        """
+        if threading.current_thread() is not threading.main_thread():
+            try:
+                from gui import ui_queue
+                ui_queue.post(lambda: self._deliver(event, data))
+            except Exception:
+                # Headless use (tests, scripts) has no UI queue to post to.
+                pass
+            return
+        self._deliver(event, data)
+
+    def _deliver(self, event: str, data: Any = None):
         for cb in list(self._listeners):
             try:
                 cb(event, data)
@@ -388,6 +154,15 @@ class AppStore:
             "on_approve": on_approve,
             "on_reject": on_reject,
         }
+        self.approval_history.insert(0, {
+            "title": title,
+            "description": description,
+            "time": datetime.datetime.now().strftime("%I:%M %p").lstrip("0"),
+            "status": "Waiting",
+            # Session entries survive a merge with persisted history.
+            "session": True,
+        })
+        del self.approval_history[20:]
         self._notify("approval_requested", self.pending_approval)
 
     def resolve_approval(self, approved: bool):
@@ -396,6 +171,9 @@ class AppStore:
         approval = self.pending_approval
         self.pending_approval = None
         
+        if self.approval_history:
+            self.approval_history[0]["status"] = "Approved" if approved else "Postponed"
+
         if approved:
             self.add_system_log("You approved the pending action", "completed")
             if approval.get("on_approve"):
@@ -407,36 +185,227 @@ class AppStore:
                 
         self._notify("approval_resolved", approved)
 
-    def refresh_devices(self):
-        """Fetch live devices from the ControlStore if available."""
+    @staticmethod
+    def _local_device() -> Dict[str, Any]:
+        """The computer VAVE is running on, named from the real machine."""
+        import platform
+        import socket
+
+        try:
+            host = socket.gethostname() or "This Computer"
+        except OSError:
+            host = "This Computer"
+
+        system = " ".join(
+            part for part in (platform.system(), platform.release()) if part
+        ).strip()
+
+        return {
+            "id": "dev-local",
+            "name": host,
+            "type": "This Computer" + (f" · {system}" if system else ""),
+            "status": "Online",
+            "icon": "monitor",
+            "capabilities": ["Access your files", "Run local tasks", "Use your browser"],
+            "connected_helpers": [],
+            "recent_activity": "This is the computer VAVE runs on.",
+        }
+
+    def rename_device(self, device_id: str, name: str) -> bool:
+        """Rename a paired device; blank names are refused by the plane."""
+        try:
+            from assistant.control.service import get_control_plane
+
+            plane = get_control_plane()
+            if not plane.rename_device(device_id, name):
+                return False
+            self.add_system_log(f"Renamed device to {name.strip()}", "completed")
+            self.refresh_devices()
+            return True
+        except Exception as e:
+            logger.warning(f"Failed to rename device: {e}")
+            self.add_system_log(f"Could not rename the device: {e}", "waiting")
+            return False
+
+    def forget_offline_devices(self) -> int:
+        """Drop every offline device except this computer. Returns the count."""
+        try:
+            from assistant.control.service import get_control_plane
+
+            count = get_control_plane().forget_offline_devices()
+        except Exception as e:
+            logger.warning(f"Failed to forget offline devices: {e}")
+            self.add_system_log(f"Could not forget offline devices: {e}", "waiting")
+            return 0
+        if count:
+            self.add_system_log(
+                f"Forgot {count} offline device" + ("s" if count != 1 else ""),
+                "completed")
+        self.refresh_devices()
+        return count
+
+    # -- web tasks: one source of truth --------------------------------------
+
+    _TASK_STATUS_LABELS = {
+        "pending": "Queued", "running": "Working", "active": "Working",
+        "waiting_approval": "Needs you", "completed": "Completed",
+        "done": "Completed", "failed": "Failed", "cancelled": "Stopped",
+        "skipped": "Skipped",
+    }
+
+    @staticmethod
+    def _task_clock(ts: float) -> str:
+        try:
+            value = float(ts)
+        except (TypeError, ValueError):
+            return "Unknown"
+        if value <= 0:
+            return "Unknown"
+        try:
+            return datetime.datetime.fromtimestamp(value).strftime("%I:%M %p").lstrip("0")
+        except (OSError, OverflowError, ValueError):
+            return "Unknown"
+
+    def set_files(self, files: List[Dict[str, Any]]):
+        """Replace the Files list with real search results."""
+        self.files = list(files or [])
+        self._notify("files_updated", self.files)
+
+    def refresh_web_tasks(self):
+        """Rebuild the Web page list from the control plane's real tasks.
+
+        The page used to keep its own list, which drifted from the task the
+        plane was actually running. Both the Web page and the Activity
+        timeline now read this one list.
+        """
+        tasks: List[Dict[str, Any]] = []
         try:
             from assistant.control.service import get_control_plane
             plane = get_control_plane()
-            real_devices = plane.list_devices()
-            if real_devices:
-                live_list = []
-                for d in real_devices:
-                    icon = "phone" if "phone" in (d.kind or "").lower() else "monitor"
-                    live_list.append({
-                        "id": d.id,
-                        "name": d.name,
-                        "type": d.kind.title(),
-                        "status": d.status.value.title(),
-                        "icon": icon,
-                        "capabilities": d.capabilities or ["Access your files", "Run local tasks"],
-                        "token_expires_at": getattr(d, "token_expires_at", 0.0),
-                        "is_expired": getattr(d, "is_expired", False),
-                        "platform": d.platform,
-                        "token_hash": bool(d.token_hash),
-                    })
-                # Preserve default local computer entry if not returned
-                has_comp = any("comp" in str(x.get("id", "")) for x in live_list)
-                if not has_comp and self.devices:
-                    live_list.insert(0, self.devices[0])
-                self.devices = live_list
-                self._notify("devices_updated", self.devices)
+            for task in plane.list_tasks(limit=30):
+                data = task.to_dict() if hasattr(task, "to_dict") else {}
+                status = str(data.get("status") or "pending").lower()
+                ts = float(data.get("created_at") or 0)
+                tasks.append({
+                    "id": task.id,
+                    "query": str(getattr(task, "goal", "") or "Web task")[:120],
+                    "status": self._TASK_STATUS_LABELS.get(status, status.title()),
+                    "ts": ts,
+                    "time": self._task_clock(ts),
+                })
+        except Exception as e:
+            # Keep the list already on screen: a temporary database problem
+            # must not look like the user's task history vanished.
+            logger.debug(f"Could not read web tasks: {e}")
+            return
+        tasks.sort(key=lambda item: item.get("ts") or 0, reverse=True)
+        self.web_tasks = tasks
+        self._notify("web_tasks_updated", self.web_tasks)
+
+    # -- devices -------------------------------------------------------------
+
+    def test_device(self, device_id: str) -> Dict[str, Any]:
+        """Check a pairing locally: token present, not expired, and when seen.
+
+        This is not a network ping. It says exactly what it verified, so a
+        green result never implies the phone is reachable when it is not.
+        """
+        try:
+            from assistant.control.service import get_control_plane
+            plane = get_control_plane()
+            device = plane.store.get_device(device_id)
+        except Exception as error:
+            return {"ok": False, "message": f"Could not read the pairing: {error}"}
+        if device is None:
+            return {"ok": False, "message": "That device is not paired any more."}
+        if getattr(device, "is_expired", False):
+            return {"ok": False,
+                    "message": f"{device.name}'s token has expired; rotate it to reconnect."}
+        if not getattr(device, "token_hash", ""):
+            return {"ok": False, "message": f"{device.name} has no access token."}
+        return {"ok": True,
+                "message": f"{device.name}'s pairing is valid (token not expired)."}
+
+    def refresh_approvals(self):
+        """Merge persisted approvals with anything asked this session.
+
+        The inbox used to disappear on restart because it lived only in this
+        object. The control plane already stores every decision, so read that
+        back; session-only requests stay on top.
+        """
+        try:
+            from assistant.control.service import get_control_plane
+            records = get_control_plane().list_approvals(pending_only=False)
+        except Exception as e:
+            logger.debug(f"Could not read approval history: {e}")
+            return
+
+        status_labels = {"pending": "Waiting", "approved": "Approved",
+                         "declined": "Declined", "expired": "Expired"}
+        persisted = []
+        for record in sorted(records,
+                             key=lambda item: getattr(item, "created_at", 0),
+                             reverse=True)[:15]:
+            status = getattr(record, "status", None)
+            key = status.value if hasattr(status, "value") else str(status)
+            created = float(getattr(record, "created_at", 0) or 0)
+            persisted.append({
+                "title": str(getattr(record, "action", "")
+                             or getattr(record, "question", "") or "Approval")[:80],
+                "description": str(getattr(record, "question", "") or ""),
+                "time": self._task_clock(created),
+                "status": status_labels.get(key.lower(), key.title()),
+                "session": False,
+            })
+
+        session = [entry for entry in self.approval_history
+                   if entry.get("session")]
+        self.approval_history = (session + persisted)[:20]
+        self._notify("approvals_updated", self.approval_history)
+
+    def refresh_devices(self):
+        """Rebuild the device list: this computer plus paired devices."""
+        live_list = [self._local_device()]
+        try:
+            from assistant.control.service import get_control_plane
+            plane = get_control_plane()
+            # The plane has its own row for this machine; the card above
+            # already describes it, so skip the duplicate.
+            local_id = getattr(getattr(plane, "local_device", None), "id", None)
+            for d in plane.list_devices():
+                if local_id and d.id == local_id:
+                    continue
+                icon = "phone" if "phone" in (d.kind or "").lower() else "monitor"
+                live_list.append({
+                    "id": d.id,
+                    "name": d.name,
+                    "type": d.kind.title(),
+                    "status": d.status.value.title(),
+                    "icon": icon,
+                    "capabilities": d.capabilities or ["Access your files", "Run local tasks"],
+                    "connected_helpers": [],
+                    "recent_activity": "Paired with this computer.",
+                    "token_expires_at": getattr(d, "token_expires_at", 0.0),
+                    "is_expired": getattr(d, "is_expired", False),
+                    "platform": d.platform,
+                    "token_hash": bool(d.token_hash),
+                    "last_seen": getattr(d, "last_seen", 0.0),
+                    "last_seen_text": self._seen_text(getattr(d, "last_seen", 0.0)),
+                })
         except Exception as e:
             logger.debug(f"Could not refresh devices from control plane: {e}")
+
+        # Two phones with the same name are indistinguishable on screen, so
+        # number the repeats instead of showing identical cards.
+        seen: Dict[str, int] = {}
+        for dev in live_list:
+            base = dev.get("name") or "Device"
+            seen[base] = seen.get(base, 0) + 1
+            if seen[base] > 1:
+                dev["name"] = f"{base} ({seen[base]})"
+
+        self.devices = live_list
+        self._notify("devices_updated", self.devices)
 
     def rotate_device_token(self, device_id: str) -> Optional[str]:
         """Rotate token for a paired device directly from GUI."""
@@ -471,9 +440,102 @@ class AppStore:
             self.add_system_log(f"Token rotation failed: {e}", "waiting")
             return None
 
+    def forget_device(self, device_id: str, name: str = "device") -> bool:
+        """Remove a paired device and its token from the control plane."""
+        try:
+            from assistant.control.service import get_control_plane
+
+            plane = get_control_plane()
+            if not plane.forget_device(device_id):
+                self.add_system_log(f"Could not forget {name}", "waiting")
+                return False
+            self.add_system_log(f"Forgot {name}. Its access token no longer works.", "completed")
+            self.refresh_devices()
+            return True
+        except Exception as e:
+            logger.warning(f"Failed to forget device: {e}")
+            self.add_system_log(f"Could not forget {name}: {e}", "waiting")
+            return False
+
+    @staticmethod
+    def _seen_text(ts: float) -> str:
+        """How long ago a device was last seen, in plain words."""
+        try:
+            ts = float(ts or 0)
+        except (TypeError, ValueError):
+            return "Never"
+        if ts <= 0:
+            return "Never"
+        seconds = max(0, int(datetime.datetime.now().timestamp() - ts))
+        if seconds < 90:
+            return "Just now"
+        if seconds < 3600:
+            return f"{seconds // 60} min ago"
+        if seconds < 86400:
+            return f"{seconds // 3600} h ago"
+        return f"{seconds // 86400} d ago"
+
+    def refresh_memories(self):
+        """Load what is actually in the vector memory, not a sample list.
+
+        A failed read keeps the list that is already on screen: a temporary
+        vector-store problem must not look like the user's memories vanished.
+        """
+        try:
+            from assistant import memory
+            stored = memory.list_memories()
+        except Exception as e:
+            logger.debug(f"Could not read vector memory: {e}")
+            return
+        self.memories = [
+            {"id": item["id"], "fact": item["fact"],
+             "source": item.get("source") or "Saved memory"}
+            for item in stored
+        ]
+        self._notify("memory_updated", self.memories)
+
     def forget_memory(self, memory_id: str):
+        """Delete one fact from the vector store and the screen."""
+        # Keep the fact so a change of mind can be undone.
+        removed = next((m for m in self.memories if m["id"] == memory_id), None)
+        try:
+            from assistant import memory
+            memory.forget_memory(memory_id)
+        except Exception as e:
+            logger.warning(f"Could not delete memory {memory_id}: {e}")
+        if removed:
+            def _restore(fact=removed["fact"]):
+                from assistant import memory
+                restored = bool(memory.remember_fact(fact, announce=False))
+                if restored:
+                    self.refresh_memories()
+                return restored
+            try:
+                from assistant import undo
+                undo.register(f"forgetting \"{removed['fact'][:60]}\"", _restore)
+            except Exception:
+                pass
         self.memories = [m for m in self.memories if m["id"] != memory_id]
         self._notify("memory_updated", self.memories)
+
+    def refresh_helpers(self):
+        """Load the helpers the control plane actually registered."""
+        helpers: List[Dict[str, str]] = []
+        try:
+            from assistant.control.service import get_control_plane
+
+            for helper in get_control_plane().list_helpers():
+                capabilities = list(getattr(helper, "capabilities", []) or [])
+                status = getattr(helper, "status", None)
+                helpers.append({
+                    "name": helper.name or "Helper",
+                    "status": status.value.title() if hasattr(status, "value") else str(status).title(),
+                    "description": ", ".join(capabilities[:3]) or "No advertised capabilities",
+                })
+        except Exception as e:
+            logger.debug(f"Could not read AI helpers: {e}")
+        self.ai_helpers = helpers
+        self._notify("helpers_updated", self.ai_helpers)
 
     def run_hackwave_demo(self, on_complete: Optional[Callable[[], None]] = None):
         """
@@ -487,6 +549,7 @@ class AppStore:
             # Step 1
             self.current_task["title"] = "Preparing your project"
             self.current_task["subtitle"] = "VAVE is researching your files and the web and preparing everything for you."
+            self.current_task["status"] = "working"
             self.current_task["steps"] = [
                 {"id": 1, "text": "Finding relevant files", "status": "active"},
                 {"id": 2, "text": "Researching on the web", "status": "pending"},

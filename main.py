@@ -35,10 +35,50 @@ def build_parser():
         action="store_true",
         help="Run the control plane API so a paired phone can send remote tasks."
     )
+    mode.add_argument(
+        "--doctor",
+        action="store_true",
+        help="Check this machine read-only and report what needs fixing."
+    )
+    parser.add_argument(
+        "--approvals",
+        action="store_true",
+        help="List the destructive steps a headless run could not get approved.",
+    )
+    parser.add_argument(
+        "--approve",
+        metavar="ID",
+        help="Approve one waiting step and re-run the request behind it.",
+    )
+    parser.add_argument(
+        "--always",
+        action="store_true",
+        help="With --approve: allow that tool for the next hour, not just once.",
+    )
+    parser.add_argument(
+        "--notify",
+        action="store_true",
+        help="With --approvals: also send the waiting list to Telegram.",
+    )
+    parser.add_argument(
+        "--repair",
+        action="store_true",
+        help="With --doctor: create missing folders and clear expired state.",
+    )
+    parser.add_argument(
+        "--deny",
+        metavar="ID",
+        help="Discard one waiting approval.",
+    )
     parser.add_argument(
         "--no-speech",
         action="store_true",
         help="Print responses without using pyttsx3 text-to-speech."
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="With --doctor: print the checkup as JSON."
     )
     parser.add_argument(
         "--host",
@@ -61,6 +101,10 @@ _SUBCOMMANDS = {
     "serve": ["--server"],
     "once": ["--once"],
     "smoke": ["--smoke-test"],
+    "doctor": ["--doctor"],
+    "approvals": ["--approvals"],
+    "approve": ["--approve"],
+    "deny": ["--deny"],
 }
 
 
@@ -97,14 +141,32 @@ def main(argv=None):
 
     args = build_parser().parse_args(expanded)
 
+    # `--json` only means something with --doctor. Silently ignoring it would
+    # start the continuous voice loop, which is a surprising thing to do to
+    # someone who asked for machine-readable output.
+    if args.json and not args.doctor:
+        build_parser().error("--json only works with --doctor")
+
     if args.smoke_test:
         # Configure logging first; the smoke test reports results through logging.
         logging_setup.configure_logging()
         passed = run_smoke_tests()
         return 0 if passed else 1
 
-    from assistant.bootstrap import bootstrap_safety
+    if args.doctor:
+        from assistant.doctor import main as doctor_main
+        doctor_args = ["--json"] if args.json else []
+        if args.repair:
+            doctor_args.append("--repair")
+        return doctor_main(doctor_args)
+
+    from assistant.bootstrap import bootstrap_safety, warm_start
     bus = bootstrap_safety()
+    # Long-lived modes only: a one-shot command exits before a warm-up thread
+    # would ever be useful, and it should not pay for one.
+    if not (getattr(args, "text", None) or getattr(args, "once", False)
+            or args.approvals or args.approve or args.deny):
+        warm_start()
 
     if args.gui:
         from vave_gui import main as gui_main
@@ -129,9 +191,57 @@ def main(argv=None):
 
     controller = AssistantController(event_bus=bus, speech_enabled=not args.no_speech)
 
+    from assistant import approvals as approval_store
+
+    if args.approvals:
+        print(approval_store.format_pending())
+        if args.notify:
+            sent = approval_store.notify_pending()
+            print("Sent to Telegram." if sent
+                  else "Telegram is not configured, or nothing is waiting.")
+        return 0
+
+    if args.deny:
+        denied = approval_store.deny(args.deny)
+        if not denied:
+            print(f"No approval is waiting with id {args.deny}.")
+            return 1
+        print(f"Denied {denied['id']}: {denied['action'][:120]}")
+        return 0
+
+    if args.approve:
+        approved = approval_store.approve(
+            args.approve, "tool" if args.always else "once")
+        if not approved:
+            print(f"No approval is waiting with id {args.approve}.")
+            return 1
+        print(f"Approved {approved['id']}: {approved['action'][:120]}")
+        stored = approved.get("instruction", "")
+        if not stored:
+            print("That approval has no stored request, so nothing was re-run.")
+            return 0
+        # The rerun has no microphone either; the grant is what lets the
+        # same action through, once.
+        from assistant import confirm as confirmation
+        confirmation.set_interactive(False)
+        confirmation.set_instruction(stored)
+        print(f"Re-running: {stored}")
+        controller.handle_text_command(stored)
+        if approval_store.entries():
+            print(approval_store.format_pending())
+        return 0
+
     if args.text:
+        # One-shot text mode has no listener, so a spoken "proceed?" can never
+        # be answered. Say that up front instead of looping on the microphone.
+        from assistant import confirm
+        confirm.set_interactive(False)
+        confirm.set_instruction(args.text)
         print(f"Running text command once: {args.text}")
         controller.handle_text_command(args.text)
+        waiting = approval_store.entries()
+        if waiting:
+            print(approval_store.format_pending())
         return 0
 
     if args.once:
@@ -143,6 +253,15 @@ def main(argv=None):
     # above return before this on purpose.
     from assistant.bootstrap import resume_interrupted_tasks
     resume_interrupted_tasks()
+
+    # Only long-lived modes keep opted-in knowledge folders fresh; this is a
+    # no-op unless knowledge_auto_refresh_minutes and knowledge_folders are set.
+    from assistant import knowledge_refresh
+    knowledge_refresh.start(say=print)
+
+    # Opt-in scheduled routines; empty scheduled_routines means nothing runs.
+    from assistant import routines
+    routines.start(controller.handle_text_command)
 
     controller.run_forever()
     return 0

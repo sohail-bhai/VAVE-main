@@ -19,6 +19,115 @@ const store = {
 
 const $ = (id) => document.getElementById(id);
 
+/* ---------------- offline queue ----------------
+ * A goal typed with no signal used to be lost. Now it is kept on the phone
+ * (localStorage only, never a token, never API data) and sent once the phone
+ * is back online. One failed send stops the flush so order is preserved.
+ */
+
+const QUEUE_KEY = "vave_queue";
+const QUEUE_LIMIT = 20;
+const LAST_SYNC_KEY = "vave_last_sync";
+
+function setSync(text) {
+  const el = $("sync-line");
+  if (el) el.textContent = text || "";
+}
+
+function showLastSync() {
+  let at = "";
+  try { at = localStorage.getItem(LAST_SYNC_KEY) || ""; } catch (e) { return; }
+  if (!at) { setSync("Not synced yet"); return; }
+  const when = new Date(at);
+  setSync("Last sync " + (isNaN(when.getTime()) ? at : when.toLocaleTimeString()));
+}
+
+function markSynced() {
+  try { localStorage.setItem(LAST_SYNC_KEY, new Date().toISOString()); }
+  catch (e) { /* storage full: the time is not critical */ }
+  showLastSync();
+}
+
+function loadQueue() {
+  try {
+    const items = JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]");
+    return Array.isArray(items) ? items : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveQueue(items) {
+  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(items.slice(-QUEUE_LIMIT))); }
+  catch (e) { /* storage full: the goal stays on screen, just not queued */ }
+}
+
+function queueGoal(goal) {
+  const items = loadQueue();
+  items.push({
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    goal: goal,
+    at: new Date().toISOString()
+  });
+  saveQueue(items);
+}
+
+function renderQueue() {
+  const wrap = $("offline-queue");
+  if (!wrap) return;
+  const items = loadQueue();
+  // The Tasks tab badge counts goals still waiting to be sent.
+  setBadge("badge-tasks", items.length);
+  if (!items.length) {
+    wrap.hidden = true; wrap.innerHTML = "";
+    showLastSync();
+    return;
+  }
+  wrap.hidden = false;
+  setSync(items.length + " queued");
+  wrap.innerHTML = `<div class="note">Queued on this phone - sent when it is back online:</div>` +
+    items.map((item) => `<div class="card"><div class="task-head">
+      <span class="task-goal">${esc(item.goal)}</span>
+      <span class="pill pending">Queued</span></div></div>`).join("");
+}
+
+let flushing = false;
+
+async function flushQueue() {
+  // showApp() and the online event both call this; without the guard two
+  // overlapping runs would POST the same goal twice.
+  if (flushing) return;
+  const items = loadQueue();
+  if (!items.length || !store.host || !store.token || !navigator.onLine) return;
+
+  flushing = true;
+  const remaining = items.slice();
+  let sent = 0;
+  try {
+    while (remaining.length) {
+      const item = remaining[0];
+      try {
+        await api("/api/tasks", {
+          method: "POST",
+          body: JSON.stringify({ goal: item.goal, autoplan: true, run: true })
+        });
+      } catch (e) {
+        break;  // keep it queued; try again on the next online event
+      }
+      remaining.shift();
+      sent += 1;
+      saveQueue(remaining);
+    }
+  } finally {
+    flushing = false;
+  }
+  renderQueue();
+  if (sent) {
+    markSynced();
+    refreshTasks().catch(() => {});
+  }
+}
+
 async function api(path, options = {}) {
   const res = await fetch(store.host + path, {
     ...options,
@@ -68,8 +177,12 @@ function showLogin() {
 function showApp() {
   $("view-login").hidden = true;
   $("view-app").hidden = false;
-  setConn(true);
+  setConn(navigator.onLine !== false, navigator.onLine === false ? "Offline" : "Connected");
+  renderQueue();
+  showLastSync();
   refreshAll();
+  // Anything queued while the phone was offline goes out now.
+  flushQueue().catch(() => {});
 }
 
 function logout() {
@@ -137,8 +250,15 @@ let openTaskId = null;
 
 async function refreshTasks() {
   const tasks = await api("/api/tasks?limit=20");
+  renderQueue();
+  const queued = loadQueue().length;
   const list = $("task-list");
-  if (!tasks.length) { list.innerHTML = `<div class="empty">Nothing yet. Send your first goal above.</div>`; return; }
+  if (!tasks.length) {
+    list.innerHTML = queued
+      ? `<div class="empty">Your queued goal is waiting to be sent.</div>`
+      : `<div class="empty">Nothing yet. Send your first goal above.</div>`;
+    return;
+  }
   list.innerHTML = tasks.map(renderTask).join("");
 }
 
@@ -149,16 +269,33 @@ async function submitGoal(ev) {
   if (!goal) return;
   input.value = "";
   input.disabled = true;
+
+  if (navigator.onLine === false) {
+    // No signal: keep the goal instead of losing it.
+    queueGoal(goal);
+    renderQueue();
+    input.disabled = false;
+    input.focus();
+    return;
+  }
+
   try {
     const task = await api("/api/tasks", {
       method: "POST",
       body: JSON.stringify({ goal, autoplan: true, run: true })
     });
     openTaskId = task.id;
+    markSynced();
     await refreshTasks();
   } catch (e) {
-    showError("login-error", ""); // reuse nothing; surface simply
-    alert("Could not send: " + e.message);
+    if (e instanceof TypeError) {
+      // fetch itself failed: the network went away mid-send.
+      queueGoal(goal);
+      renderQueue();
+    } else {
+      showError("login-error", ""); // reuse nothing; surface simply
+      alert("Could not send: " + e.message);
+    }
   } finally {
     input.disabled = false;
     input.focus();
@@ -311,6 +448,9 @@ function switchTab(name) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  window.addEventListener("online", () => { setConn(true); flushQueue().catch(() => {}); });
+  window.addEventListener("offline", () => setConn(false, "Offline"));
+
   $("tab-token").addEventListener("click", () => {
     $("tab-token").classList.add("active"); $("tab-pair").classList.remove("active");
     $("pane-token").hidden = false; $("pane-pair").hidden = true;

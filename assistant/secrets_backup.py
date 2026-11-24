@@ -6,7 +6,10 @@ This tool exports the key together with the encrypted secret rows into one
 passphrase-protected bundle, so a reinstall or a dead drive is recoverable.
 
 Nothing here ever decrypts a secret value. The rows travel in their stored
-(encrypted) form; the bundle only re-keys the package.
+(encrypted) form; the bundle only re-keys the package. The free cloud brain's
+per-provider keys live in `config.local.json` rather than the vault, so they
+are copied into the same encrypted bundle; otherwise a reinstall would lose
+every provider key while the backup claimed to be complete.
 
     python -m assistant.secrets_backup export --out backup.vault --passphrase "..."
     python -m assistant.secrets_backup verify --in backup.vault --passphrase "..."
@@ -37,6 +40,20 @@ def _passphrase_key(passphrase):
     return secrets_module._coerce_key(passphrase)
 
 
+def _cloud_keys():
+    """The cloud brain's per-provider keys, which live outside the vault."""
+    from assistant import config
+    try:
+        data = config.load_config()
+    except Exception:
+        return {}
+    rows = data.get("cloud_api_keys")
+    if not isinstance(rows, dict):
+        return {}
+    return {str(name): str(value) for name, value in rows.items()
+            if str(value or "").strip()}
+
+
 def resolve_data_dir(data_dir=None):
     """The data directory this backup reads from or writes to."""
     override = data_dir or os.environ.get("VAVE_DATA_DIR")
@@ -52,17 +69,24 @@ def export_bundle(out_path, passphrase, data_dir=None):
     if not key_path.exists():
         raise FileNotFoundError(f"No key file at {key_path}; nothing to back up.")
 
-    from assistant.control.store import ControlStore
-    store = ControlStore(base / "control.db")
-    try:
-        rows = store.list_secrets()
-    finally:
-        store.close()
+    # A backup must not create the database it is reading. On a fresh install
+    # there is simply nothing stored yet.
+    db_path = base / "control.db"
+    rows = []
+    if db_path.exists():
+        from assistant.control.store import ControlStore
+        store = ControlStore(db_path)
+        try:
+            rows = store.list_secrets()
+        finally:
+            store.close()
 
+    cloud_keys = _cloud_keys()
     bundle = {
         "version": BACKUP_VERSION,
         "exported_at": time.time(),
         "key": base64.b64encode(key_path.read_bytes()).decode("ascii"),
+        "cloud_keys": cloud_keys,
         "secrets": [
             {
                 "name": row["name"],
@@ -80,7 +104,8 @@ def export_bundle(out_path, passphrase, data_dir=None):
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(payload)
-    return {"path": str(out), "secrets": len(rows)}
+    return {"path": str(out), "secrets": len(rows),
+            "cloud_keys": len(cloud_keys)}
 
 
 def _read_bundle(bundle_path, passphrase):
@@ -103,11 +128,14 @@ def _read_bundle(bundle_path, passphrase):
 def verify_bundle(bundle_path, passphrase):
     """Decrypt and describe a bundle. Never writes anything."""
     bundle = _read_bundle(bundle_path, passphrase)
+    cloud = bundle.get("cloud_keys")
     return {
         "version": bundle["version"],
         "exported_at": bundle.get("exported_at", 0.0),
         "secrets": len(bundle["secrets"]),
         "names": sorted(row["name"] for row in bundle["secrets"]),
+        "cloud_keys": len(cloud) if isinstance(cloud, dict) else 0,
+        "cloud_providers": sorted(cloud) if isinstance(cloud, dict) else [],
         "scopes": {row["name"]: row.get("allowed_capabilities", "")
                    for row in bundle["secrets"]},
     }
@@ -147,7 +175,22 @@ def restore_bundle(bundle_path, passphrase, data_dir=None, yes=False, force=Fals
             restored += 1
     finally:
         store.close()
-    return {"path": str(key_path), "secrets": restored}
+
+    # Cloud keys are plain settings rather than vault rows, so they are merged
+    # back through the config writer that keeps them in config.local.json.
+    cloud = bundle.get("cloud_keys") or {}
+    restored_keys = 0
+    if isinstance(cloud, dict) and cloud:
+        from assistant import config
+        existing = config.load_config().get("cloud_api_keys")
+        merged = dict(existing) if isinstance(existing, dict) else {}
+        for name, value in cloud.items():
+            if str(value or "").strip():
+                merged[str(name)] = str(value)
+                restored_keys += 1
+        config.update_setting("cloud_api_keys", merged)
+    return {"path": str(key_path), "secrets": restored,
+            "cloud_keys": restored_keys}
 
 
 def main(argv=None):
@@ -176,15 +219,19 @@ def main(argv=None):
     try:
         if args.command == "export":
             result = export_bundle(args.out, args.passphrase, args.data_dir or None)
-            print(f"Exported {result['secrets']} secret(s) to {result['path']}.")
+            print(f"Exported {result['secrets']} secret(s) and "
+                  f"{result['cloud_keys']} cloud key(s) to {result['path']}.")
         elif args.command == "verify":
             info = verify_bundle(args.bundle, args.passphrase)
             names = ", ".join(info["names"]) if info["names"] else "(none)"
             print(f"Bundle v{info['version']}: {info['secrets']} secret(s): {names}.")
+            print(f"Cloud keys: {info['cloud_keys']} "
+                  f"({', '.join(info['cloud_providers']) or 'none'}).")
         elif args.command == "restore":
             result = restore_bundle(args.bundle, args.passphrase,
                                     args.data_dir or None, yes=args.yes, force=args.force)
-            print(f"Restored {result['secrets']} secret(s); key at {result['path']}.")
+            print(f"Restored {result['secrets']} secret(s) and "
+                  f"{result['cloud_keys']} cloud key(s); key at {result['path']}.")
     except (FileNotFoundError, ValueError, PermissionError, FileExistsError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

@@ -1,10 +1,15 @@
 import logging
 logger = logging.getLogger(__name__)
 
+import io
 import sys
+import threading
 from assistant.config import get_setting
 
 MIC_CALIBRATED = False
+_whisper_model = None
+_whisper_lock = threading.Lock()
+_google_notice_shown = False
 _speech_enabled = True
 _engine = None
 _recognizer = None
@@ -144,6 +149,7 @@ _speech_thread = None
 def _audio_worker():
     import os
     import asyncio
+    import tempfile
     
     while True:
         item = _speech_queue.get()
@@ -154,10 +160,17 @@ def _audio_worker():
         
         file_id = str(uuid.uuid4())
         
+        # Outside the repository and always removed: a failed playback used to
+        # leave temp_speech_*.mp3 files behind, and a relative name landed them
+        # in whatever directory the app was started from.
+        temp_audio = os.path.join(tempfile.gettempdir(),
+                                  f"vave_speech_{file_id}.mp3")
+        temp_wav = os.path.join(tempfile.gettempdir(),
+                                f"vave_speech_{file_id}.wav")
+
         try:
             import edge_tts
             import pygame
-            temp_audio = f"temp_speech_{file_id}.mp3"
             
             async def _generate():
                 communicate = edge_tts.Communicate(text, "en-US-ChristopherNeural")
@@ -173,10 +186,6 @@ def _audio_worker():
                 pygame.time.Clock().tick(10)
                 
             pygame.mixer.quit()
-            try:
-                os.remove(temp_audio)
-            except:
-                pass
                 
         except Exception as e:
             logger.info(f"[VAVE] Cloud voice unreachable ({e}). Falling back to offline voice...")
@@ -185,15 +194,10 @@ def _audio_worker():
                 if voice:
                     import wave
                     import winsound
-                    temp_wav = f"temp_speech_{file_id}.wav"
                     with wave.open(temp_wav, 'wb') as wav_file:
                         voice.synthesize_wav(text, wav_file)
                         
                     winsound.PlaySound(temp_wav, winsound.SND_FILENAME)
-                    try:
-                        os.remove(temp_wav)
-                    except:
-                        pass
                 else:
                     # Hard fallback to built-in Windows pyttsx3
                     from assistant.config import get_setting
@@ -208,6 +212,11 @@ def _audio_worker():
                 logger.info("Speech output error:", error)
         
         finally:
+            for path in (temp_audio, temp_wav):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
             end_cb(text)
             _speech_queue.task_done()
 
@@ -281,6 +290,65 @@ def speak(text):
         
     _speech_queue.put((text, start_cb, end_cb))
 
+def _stt_engine():
+    return str(get_setting("stt_engine", "auto") or "auto").lower()
+
+
+def _local_stt_available():
+    """Whether an offline recogniser can be used at all."""
+    return active_engine() == "whisper"
+
+
+def active_engine():
+    """The recogniser `listen()` will really use: "whisper", "google" or
+    "unavailable".
+
+    `stt_engine = auto` is not an engine, it is a preference: faster-whisper
+    when installed, Google when not. Runtime, the doctor and the settings card
+    all read this one function, so they cannot disagree about where the audio
+    goes.
+    """
+    engine = _stt_engine()
+    if _stt_engine() == "google":
+        return "google"
+    import importlib.util
+    if importlib.util.find_spec("faster_whisper") is not None:
+        return "whisper"
+    return "google" if engine == "auto" else "unavailable"
+
+
+def _load_whisper():
+    global _whisper_model
+    with _whisper_lock:
+        if _whisper_model is None:
+            from faster_whisper import WhisperModel
+            name = str(get_setting("whisper_model", "base.en") or "base.en")
+            # int8 on the CPU keeps a laptop responsive; a CUDA build is left
+            # to faster-whisper's own auto-detection when it is installed.
+            try:
+                _whisper_model = WhisperModel(name, device="cuda",
+                                              compute_type="float16")
+            except Exception:
+                _whisper_model = WhisperModel(name, device="cpu",
+                                              compute_type="int8")
+    return _whisper_model
+
+
+def transcribe_local(audio) -> str:
+    """Offline transcription of captured audio. Empty string when unavailable."""
+    if not _local_stt_available():
+        return ""
+    try:
+        model = _load_whisper()
+        wav = io.BytesIO(audio.get_wav_data())
+        segments, _info = model.transcribe(wav, language="en", vad_filter=True)
+        return " ".join(str(segment.text or "").strip()
+                        for segment in segments).strip()
+    except Exception as error:
+        logger.info("[VAVE] Local speech recognition unavailable: %s", error)
+        return ""
+
+
 def listen(
     timeout=8,
     max_phrase_time=None,
@@ -295,7 +363,7 @@ def listen(
     - Stops only after you pause for pause_seconds.
     """
 
-    global MIC_CALIBRATED
+    global MIC_CALIBRATED, _google_notice_shown
 
     try:
         sr = _get_speech_recognition_module()
@@ -334,9 +402,31 @@ def listen(
             )
 
         logger.info("Recognizing...")
-        _emit_listen_status("Recognizing", status_callback)
+        engine = active_engine()
+        # The status line names where the audio is going, so a default install
+        # cannot look as private as an offline one.
+        _emit_listen_status(
+            "Recognizing (local)" if engine == "whisper"
+            else "Recognizing (Google, online)", status_callback)
 
-        command = recognizer.recognize_google(audio)
+        # Prefer the offline recogniser when the user has it installed; the
+        # transcript never leaves the machine in that case. Google stays the
+        # fallback for the default install, which has no whisper model - and
+        # the first time that happens the log says so instead of staying quiet.
+        command = transcribe_local(audio) if engine == "whisper" else ""
+        if not command and engine == "google":
+            if _stt_engine() == "auto" and not _google_notice_shown:
+                _google_notice_shown = True
+                logger.warning(
+                    "[VAVE] speech is going to Google's recogniser because "
+                    "faster-whisper is not installed, so audio leaves this "
+                    "machine. `pip install faster-whisper` keeps it local.")
+            command = recognizer.recognize_google(audio)
+        if not command and engine == "unavailable":
+            _emit_listen_status("Local recognition unavailable", status_callback)
+            speak("Local speech recognition is not ready. Install faster-whisper "
+                  "or set stt_engine to auto.")
+            return ""
         command = command.lower().strip()
 
         logger.info(f"You: {command}")

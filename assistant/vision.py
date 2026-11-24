@@ -354,6 +354,13 @@ def analyze_screen(prompt="Describe what is on the screen in detail.", image_pat
     import json
     from assistant.config import get_setting
 
+    # Read the model first: the error paths below mention it, and an error
+    # before this point used to raise UnboundLocalError instead of saying
+    # what actually went wrong.
+    vlm_model = get_setting("vlm_model", "moondream:latest")
+    base_url = str(get_setting("ollama_url", "http://localhost:11434")
+                   ).rstrip("/")
+
     try:
         if image_path:
             screenshot = Image.open(image_path)
@@ -377,23 +384,32 @@ def analyze_screen(prompt="Describe what is on the screen in detail.", image_pat
         buffered = BytesIO()
         screenshot.save(buffered, format="JPEG", quality=80)
         img_str = base64.b64encode(buffered.getvalue()).decode("utf-8")
+
+        # A free hosted vision model reads a screen crop far better than a 2B
+        # local one. Off, spent, or missing a key falls through to moondream.
+        try:
+            from assistant import cloud_brain
+            hosted = cloud_brain.look(img_str, prompt)
+            if hosted:
+                return hosted
+        except Exception as e:
+            logger.info(f"[Vision Error] Cloud vision failed: {e}")
         
-        # 3. Get VLM model name from config (default to moondream:latest)
-        vlm_model = get_setting("vlm_model", "moondream:latest")
-        
-        # 4. Query Ollama API
-        url = "http://localhost:11434/api/generate"
+        # 3. Query the same Ollama instance the brain uses. A second machine's
+        # Ollama is a setting away, and the timeout follows the model size.
+        url = f"{base_url}/api/generate"
         payload = {
             "model": vlm_model,
             "prompt": prompt,
             "images": [img_str],
-            "stream": False
+            "stream": False,
+            "options": {"temperature": 0.2}
         }
         
         data = json.dumps(payload).encode('utf-8')
         req = urllib.request.Request(url, data=data, headers={'Content-Type': 'application/json'})
-        
-        with urllib.request.urlopen(req, timeout=120) as response:
+        timeout = int(get_setting("vlm_timeout_seconds", 120) or 120)
+        with urllib.request.urlopen(req, timeout=timeout) as response:
             result = json.loads(response.read().decode('utf-8'))
             answer = result.get("response", "").strip()
             return answer if answer else "I could not analyze the screen."

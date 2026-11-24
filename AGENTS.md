@@ -43,17 +43,25 @@ Primary user-facing capabilities:
 - `assistant/events.py`: queue-based event bus and event objects for future GUI-safe polling.
 - `assistant/text_utils.py`: conservative recognized-text normalization helpers.
 - `assistant/commands.py`: central natural-language command router. This is where most new voice commands should be added.
-- `assistant/speech.py`: speech recognition and text-to-speech setup. Keeps `speak()` and `listen()` available while lazily initializing microphone/TTS dependencies.
+- `assistant/speech.py`: speech recognition and text-to-speech setup. Keeps `speak()` and `listen()` available while lazily initializing microphone/TTS dependencies. `active_engine()` is the single answer to "where does the audio go" (`whisper`, `google`, `unavailable`); the listen status line, the settings card and `doctor.check_speech_engine()` all read it, because `stt_engine = auto` becomes Google when faster-whisper is missing and that must never be silent.
 - `assistant/smoke_test.py`: safe command-router smoke checks with browser, app, note, screenshot, volume, and destructive system side effects stubbed.
 - `assistant/system_tasks.py`: OS and hardware actions, including app launch, time/date/battery, screenshot, volume, lock, shutdown, and restart.
 - `assistant/config.py`: config defaults, JSON loading/merging, and setting updates.
 - `assistant/notes.py`: note capture, readback, and clearing.
+- `assistant/model_probe.py`: seven unambiguous tool-choice cases per installed model; stores the pass rate (`model_min_quality`), which routing and the doctor read.
+- `assistant/cloud_brain.py`: the one hosted brain behind one OpenAI-compatible call, across every free tier that has a key. `--test` and `--test-vision` are the only live checks; vision is experimental and has not been called against a real provider in this build (Groq, Google AI Studio, Cerebras, Mistral, OpenRouter `:free`, SambaNova, NVIDIA NIM, GitHub Models, Together `-Free`, Hugging Face, Featherless for existing keys, custom endpoint). `chain()` decides the order - picked provider first, then each other keyed provider; per-provider budget and 429 pause live in `data/cloud_usage.json`, so a spent or paused provider is skipped instead of ending the day, and `cloud:<model>` is a route target. Off unless keyed and switched on; always falls back to Ollama. Keys are per provider in `cloud_api_keys` (`set_key`/`stored_keys`); legacy `featherless_*` settings are read only while `cloud_brain_enabled` is off. `test_provider(name)`/`--test <provider>` send one real request to that one provider, ignoring the switch and the local budget, so a key can be checked before it is used; `test_vision(name)`/`--test-vision <provider>` do the same with a generated picture for the vision model, and the Settings row has both buttons plus Test all (sequential, one check in flight). A check has a 15s timeout and its result is stored (`last_check`, in `data/cloud_usage.json`, survives restarts); a 401/403 on a real call marks the key rejected (`rejection`), so `_ready` skips that provider until `set_key` replaces it. `--set-key <provider> [key] [--verify] [--remove]` stores or clears one key, and refuses a key already saved for another provider (`duplicate_of`). Cloud keys travel inside `assistant/secrets_backup.py` bundles. Signup steps per provider: `docs/cloud-keys.md`.
+- `assistant/approvals.py`: headless approval broker. A confirmation no person can answer is stored in `data/pending_approvals.json` instead of lost; `--approvals`, `--approve <id>` (re-runs the stored request), `--approve <id> --always` (that tool for an hour) and `--deny <id>` answer it; `--approvals --notify` sends the list to Telegram. Grant = hash of the tool/tier/redacted-args message, one use 10 minutes, or one tool for an hour.
+- `assistant/shell_guard.py`: blocklist in front of `run_terminal_command` for unambiguous disasters (root/home/drive deletes, formatting, diskpart, boot edits, encoded PowerShell, download-to-shell, fork bombs). Commands are split on `&&`, `||`, `;` and newline, wrappers such as `sudo` are stripped, and rules are anchored per segment, so a harmless first half cannot hide the second and a word that merely appears in an argument is not a command. Recursive deletes are judged by target: absolute/root/home/wildcard refused, relative paths allowed. A guard against accidents, not a sandbox; refusals are returned as text.
+- `assistant/fast_path.py`: exact, safe desktop requests (`open notepad`, screenshot, battery) answered without a model call; every call still goes through `guard.call`. The app name must be in `KNOWN_APPS` or configured in `websites` - anything else goes to the model instead of becoming a guessed `open_app`. `fast_path_enabled` turns it off.
+- `assistant/cloud_plan.py`: manual tool only (`python -m assistant.cloud_plan "goal"`). The cloud explains a short JSON plan once, this machine executes the steps through the guard. Unknown tools are dropped; any refusal stops the plan. Deliberately not called from `ask_ai`: doing so was a second execution path that skipped history, taint clearing and the task journal.
+- `assistant/telemetry.py`: one snapshot (measured model latency, free-provider readiness and today's counts, waiting approvals) for the dashboard's cloud card and the doctor.
+- `assistant/model_router.py`: pure complexity classifier (`simple`/`standard`/`complex`) behind model routing; `ai_brain.select_model` maps a level to an installed model and `next_stronger_model` escalates a stalled task one tier.
 - `assistant/ai_brain.py`: Ollama-backed agent loop (`_agent_loop`, which takes optional `should_continue` and `authorize` hooks), the voice entry point `ask_ai()`, the control plane entry point `run_task_step()`, the tool-calling schema, and the `AVAILABLE_FUNCTIONS` tool registry.
 - `assistant/control/`: the control plane. `models.py` (data model), `store.py` (SQLite), `service.py` (`ControlPlane` coordination logic), `executor.py` (`TaskExecutor`, which runs task steps through `ai_brain.run_task_step`), `capabilities.py` (namespaced capability catalog with risk levels), `policy.py` (`PolicyEngine`: allow, ask or deny), `adapters.py` (`NativeAdapter`, `HttpAdapter`, `AdapterRegistry`), `planner.py` (goal to steps), `notifier.py` (what reaches the phone, and how), `secrets.py` (encrypted credentials, resolved only inside the plane).
 - `assistant/api/`: HTTP + WebSocket boundary over the control plane. `app.py` (routes), `auth.py` (device pairing, tokens, rate limiting), `errors.py` (one error envelope). Run with `python -m assistant.api`.
 - `mobile/`: the separately built Expo/React Native client (another developer's tree; do not restructure it).
 - `mobile/pwa/`: the dependency-free PWA the API serves at `/m` (`index.html`, `styles.css`, `app.js`, `manifest.webmanifest`, `sw.js`, icons). Pages are public; every data call carries the device Bearer token, and SSE uses `?token=` because EventSource cannot set headers. `sw.js` caches the shell only, never `/api/*`. See `docs/mobile.md`.
-- `assistant/memory.py`: persistent vector memory backed by ChromaDB.
+- `assistant/memory.py`: persistent vector memory backed by ChromaDB; `prune_memories()` collapses duplicates and keeps the newest `memory_max_facts` (2,000), with `python -m assistant.memory --prune` on demand. Facts carry an `added` timestamp.
 - `assistant/swarm.py`: parallel sub-agents and actor-critic research.
 - `assistant/browser/`: a real Chromium driven through Playwright. `session.py` (one persistent window, numbered elements), `actions.py` (the tools the model calls). See `docs/web-agent.md`.
 - `assistant/files.py`: the folders in `file_shares` reachable from a paired phone. Every path is resolved before it is checked, so `..` and symlinks out of a share are refused. See `docs/remote-files.md`.
@@ -263,22 +271,24 @@ Known limits in Version 1.2:
 - File access is opt-in per folder and resolved-then-checked. Never add a path
   that skips `files.resolve()`; that function is the boundary.
 - A step is retried three times by default; after that the task fails.
-- Resuming after a restart is not automatic: call `POST /api/tasks/resume` or
-  `executor.resume_interrupted()`.
+- Interrupted tasks are resumed once at startup: `main.py` and the GUI call
+  `assistant/bootstrap.resume_interrupted_tasks()`, which wraps
+  `executor.resume_interrupted()`. `POST /api/tasks/resume` still exists for
+  resuming on demand.
 - Notifications need a connected client or Telegram; there is no push service,
   and notification history is in memory only.
 - Never put a credential in a tool argument, a log or an event message. Store
   it with `plane.secrets.put()` and pass `secret://<name>`; the control plane
   resolves it when the tool runs. `data/secret.key` is not in the database and
   is not recoverable if lost.
-- Agent and device health is swept on read, not by a background timer, and
-  agents have no credential of their own - they call through a paired device.
+- Agent and device health is swept on read, and also by the background
+  `assistant/health_sweep.py` daemon (started from `bootstrap_safety()` on the
+  `health_sweep_seconds` cadence; 0 disables it). Agents still have no
+  credential of their own - they call through a paired device.
 
 Likely future work:
 
-- Resume interrupted tasks automatically on startup instead of on request.
 - Give `system_tasks.py` real cross-platform implementations.
-- Add token expiry and rotation to the API.
 - Make command routing more structured to reduce accidental matches.
 - Add safer abstractions around app launching and destructive system commands.
 

@@ -61,6 +61,7 @@
         <input id="goal-input" type="text" placeholder="Ask VAVE something&hellip;" autocomplete="off">
         <button class="primary" type="submit">Send</button>
       </form>
+      <div id="offline-queue" hidden></div>
       <div id="task-list"></div>
     </section>
 
@@ -78,6 +79,7 @@
 
     <footer class="foot">
       <span class="muted" id="device-line"></span>
+      <span class="muted" id="sync-line"></span>
       <button class="ghost" id="btn-logout">Log out</button>
     </footer>
   </main>

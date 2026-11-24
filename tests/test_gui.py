@@ -24,10 +24,12 @@ class TestVaveGUI(unittest.TestCase):
         self.assertEqual(len(store.system_logs), initial_count + 1)
         self.assertEqual(store.system_logs[-1]["text"], "Test log entry")
         
-        # Test memory
+        # Test memory. The store starts empty now: memories come from the
+        # real vector store, so seed one here and check it can be forgotten.
+        store.memories.append({"id": "mem-test", "fact": "Test fact",
+                               "source": "Test"})
         initial_mem_count = len(store.memories)
-        first_mem_id = store.memories[0]["id"]
-        store.forget_memory(first_mem_id)
+        store.forget_memory("mem-test")
         self.assertEqual(len(store.memories), initial_mem_count - 1)
         
         # Test drawer
@@ -43,7 +45,7 @@ class TestVaveGUI(unittest.TestCase):
 
     def test_app_lifecycle_and_page_switching(self):
         # Instantiate full CustomTkinter dashboard
-        app = VaveDashboardApp()
+        app = VaveDashboardApp(reveal=False)
         
         # Verify initial layout and widgets
         self.assertIsNotNone(app.sidebar)
@@ -73,7 +75,7 @@ class TestVaveGUI(unittest.TestCase):
 
         with mock.patch("assistant.bootstrap.resume_interrupted_tasks",
                         return_value=1) as mock_resume:
-            app = VaveDashboardApp()
+            app = VaveDashboardApp(reveal=False)
             try:
                 deadline = time.monotonic() + 10
                 while mock_resume.call_count == 0 \
@@ -118,7 +120,7 @@ class TestVaveGUI(unittest.TestCase):
         from assistant import events
         from gui.widgets.approval_modal import ApprovalModal
 
-        app = VaveDashboardApp()
+        app = VaveDashboardApp(reveal=False)
         try:
             bus = events.EventBus()
             confirm.configure(bus)

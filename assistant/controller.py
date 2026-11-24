@@ -52,11 +52,17 @@ class AssistantController:
         except ImportError:
             pass
 
-        # Register Wake-Word Engine
+        # Register Wake-Word Engine. The callback is always remembered, but the
+        # worker only starts when hands-free mode is on: its model load pulls in
+        # scikit-learn (~1.5s of CPU) that a paused engine should never pay for.
         try:
-            from assistant.wakeword import start_wakeword_engine, pause_wakeword
-            start_wakeword_engine(self._on_wakeword_detected)
-            if not get_setting("wake_word_enabled", True):
+            from assistant.wakeword import (
+                ensure_started, pause_wakeword, set_callback,
+            )
+            set_callback(self._on_wakeword_detected)
+            if get_setting("wake_word_enabled", True):
+                ensure_started()
+            else:
                 pause_wakeword()
         except ImportError:
             pass
@@ -196,7 +202,7 @@ class AssistantController:
                 error=str(error),
                 command=command,
             )
-            logger.info("Command processing error:", error)
+            logger.info("Command processing error: %s", error)
             traceback.print_exc()
             snippet = str(command or "")[:50]
             if snippet:

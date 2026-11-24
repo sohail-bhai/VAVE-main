@@ -17,12 +17,43 @@ DEFAULT_CONFIG = {
     "voice_rate": 170,
     "voice_volume": 1.0,
     "llm_model": "qwen2.5:3b",
-    # Featherless is an optional hosted brain. It is only used when the
-    # switch in Settings is on and a key is present, so the local Ollama
-    # path stays the default.
+    # Legacy Featherless settings. Featherless is now one provider on the
+    # Free Cloud Brain card (`cloud_provider`), and `cloud_brain` reads these
+    # only while that card's switch is off, so an existing setup keeps working
+    # without a second switch. New setups should set `cloud_*` instead.
     "featherless_enabled": False,
     "featherless_api_key": "",
     "featherless_model": "meta-llama/Meta-Llama-3.1-8B-Instruct",
+    # A free hosted brain, for work the local 3B-9B models cannot do. Groq,
+    # Google AI Studio, OpenRouter's free variants and Cerebras all run a free
+    # tier with no card; see `python -m assistant.cloud_brain`. Off unless the
+    # switch is on and a key is stored, and capped by a local daily budget so
+    # the provider's own free limit is never the thing that stops it.
+    "cloud_brain_enabled": False,
+    "cloud_provider": "groq",
+    # The old single key is still read and is folded into `cloud_api_keys` the
+    # first time a key is saved from the card.
+    "cloud_api_key": "",
+    # One key per provider, so a spent free tier can hand the request to the
+    # next one instead of ending the day. Lives in config.local.json.
+    "cloud_api_keys": {},
+    # Blank keeps the provider's default model and endpoint.
+    "cloud_model": "",
+    "cloud_base_url": "",
+    # 0 = the provider's published free cap, -1 = no local cap.
+    "cloud_daily_limit": 0,
+    "cloud_timeout_seconds": 60,
+    # How long to leave the cloud alone after a 429, in seconds.
+    "cloud_pause_seconds": 60,
+    # EXPERIMENTAL: a hosted multimodal model reading a screen crop. Written
+    # and unit-tested, never exercised against a live provider in this build,
+    # so treat the first real call as a test. Prove it with
+    # `python -m assistant.cloud_brain --test-vision` before relying on it.
+    # Counts against the same per-provider budget as a text call.
+    "cloud_vision_enabled": True,
+    # "Open notepad", "take a screenshot" and battery answered without the
+    # model. Only safe tools, and every call still goes through the guard.
+    "fast_path_enabled": True,
     # Two brains, picked per task. The small one is quick and handles the
     # atomic desktop work well; the large one is for genuine reasoning -
     # planning, research, code, anything with several moving parts. Escalation
@@ -31,10 +62,32 @@ DEFAULT_CONFIG = {
     "llm_model_smart": "qwen3:4b",
     "llm_model_deep": "",
     "model_escalation_enabled": True,
+    # Complexity routing: each request is scored as simple, standard or
+    # complex and sent to the matching model, so a project-scale task never
+    # lands on the 3B model and "close notepad" never waits for a 14B one.
+    # A task that visibly stalls is moved one tier up mid-task.
+    "model_routing_enabled": True,
+    # Optional per-level overrides; blank means the fast/smart/deep models
+    # above. Set these to route a level to any installed model by name.
+    "model_route_simple": "",
+    "model_route_standard": "",
+    "model_route_complex": "",
+    # A model that answers but takes over a minute per call is not usable in a
+    # request. Measured call times (data/model_stats.json) above this many
+    # seconds are routed around; 0 disables the check.
+    "model_slow_seconds": 60,
+    # `python -m assistant.model_probe` measures tool-choice accuracy per
+    # model. A model scoring below this is routed around. 0 disables.
+    "model_min_quality": 0.6,
+    # A delegated OpenClaw job can run for minutes. Tell the user when it ends.
+    "openclaw_notify_background": True,
     # Choosing a tool is not a creative act. Ollama's own default of 0.8 made
     # the same request pick a different action on each run.
     "llm_tool_temperature": 0.1,
     "llm_chat_temperature": 0.7,
+    # Thinking models reason before answering. Useful for prose, expensive for
+    # choosing a tool: measured at minutes per turn on a routed 4B model.
+    "ollama_think": False,
     # Where Ollama is listening. Point this elsewhere for a second instance
     # (a CPU-only one, say) or for Ollama on another machine.
     "ollama_url": "http://localhost:11434",
@@ -75,6 +128,66 @@ DEFAULT_CONFIG = {
     # Disk preservation policy: the GUI flags low free space on the system
     # drive below this many gigabytes.
     "disk_warning_gb": 15.0,
+
+    # Desktop presence. A small always-on-top pill shows what VAVE is doing
+    # while the dashboard is hidden, and a tray icon brings the window back.
+    # Off means neither is created.
+    "presence_enabled": True,
+    # Where the pill sits, as [x, y]; [] means bottom-right. Dragging it
+    # updates this.
+    "presence_position": [],
+    # How long a reply or a heard phrase stays in the pill.
+    "presence_hold_seconds": 8,
+    # The window's X hides the dashboard and leaves VAVE running in the tray
+    # instead of quitting. Off restores plain close.
+    "close_to_tray": True,
+
+    # Point and ask: Ctrl+Shift+T, drag a box over the screen, VAVE reads that
+    # area and answers. It only reads - it never clicks or types there.
+    "point_at_enabled": True,
+    "point_at_question": (
+        "What is this? Explain it in a few sentences and tell me what I "
+        "should do next."),
+
+    # The dashboard once answered a few phrases with canned demo results for
+    # the hackathon stage. Off by default: those replies looked real but no
+    # file was searched and no email was read.
+    "demo_commands_enabled": False,
+
+    # Guided walkthroughs: "walk me through saving a file" reads a curated
+    # step list from data/walkthroughs.json. No model is needed at run time.
+    # guidance_highlight rings the named control on screen.
+    "guidance_enabled": True,
+    "guidance_highlight": True,
+
+    # Folder knowledge is opt-in: nothing is indexed until a folder is listed
+    # here. Caps keep one large folder from filling the vector store.
+    "knowledge_folders": [],
+    "knowledge_max_files": 200,
+    "knowledge_max_file_bytes": 2097152,
+    "knowledge_auto_refresh_minutes": 0,
+    # Semantic memory hygiene: duplicates collapse and the newest N facts are
+    # kept (0 = no cap). `python -m assistant.memory --prune` does it on demand.
+    "memory_max_facts": 2000,
+
+    # Scheduled routines: commands VAVE runs on a timer, independent of the
+    # phrase routines below. Empty means nothing is scheduled. Each entry is
+    # {"name": "...", "command": "...", "every_minutes": 60,
+    #  "enabled": true}; a routine that comes due while VAVE is closed runs
+    # once on the next start rather than every missed turn.
+    "scheduled_routines": [],
+
+    # Speech recognition. "auto" uses faster-whisper offline when it is
+    # installed and falls back to Google's recogniser - which sends audio off
+    # this machine, so the listen status line and `vave doctor` both say which
+    # one is in use. "whisper" stays
+    # offline; "google" skips the local engine entirely.
+    "stt_engine": "auto",
+    "whisper_model": "base.en",
+
+    # The local vision model used for pictures and screen crops.
+    "vlm_model": "moondream:latest",
+    "vlm_timeout_seconds": 120,
 
     # Background health sweep cadence in seconds. 0 disables it.
     "health_sweep_seconds": 60,
@@ -198,7 +311,8 @@ LOCAL_CONFIG_FILE = CONFIG_FILE.parent / "config.local.json"
 # Keys that must never be written back to the shared config.json.
 SECRET_KEYS = frozenset({
     "telegram_bot_token", "email_app_password", "featherless_api_key",
-    "gitlab_token", "openai_api_key", "anthropic_api_key",
+    "cloud_api_key", "cloud_api_keys", "gitlab_token", "openai_api_key",
+    "anthropic_api_key",
 })
 
 _config_cache = None

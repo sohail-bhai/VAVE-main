@@ -1,0 +1,561 @@
+"""Read-only self-checks: what works on this machine, and how to fix the rest.
+
+`vave doctor` answers the questions that normally take a support conversation:
+is the microphone stack installed, can Ollama be reached, is the model that
+config.json names actually pulled, is Chromium there for browser work, is the
+phone port free, is the safety data readable.
+
+Nothing here starts the assistant, opens the microphone, launches a browser or
+writes to any file. A check that cannot run says so instead of guessing.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import socket
+import sqlite3
+import sys
+from pathlib import Path
+from typing import Any, Dict, List
+
+OK = "ok"
+WARN = "warn"
+FAIL = "fail"
+
+MIN_PYTHON = (3, 10)
+
+# Checks must not depend on the shell's working directory: `vave doctor` run
+# from anywhere still has to find the project's own files.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# Packages the assistant cannot do its job without, and what each one powers.
+CORE_PACKAGES = [
+    ("customtkinter", "desktop dashboard"),
+    ("pyttsx3", "spoken replies"),
+    ("speech_recognition", "microphone input"),
+    ("pyautogui", "keyboard and mouse actions"),
+    ("psutil", "battery and system state"),
+]
+
+OPTIONAL_PACKAGES = [
+    ("pyaudio", "microphone capture", "pipwin install pyaudio"),
+    ("playwright", "browser automation", "pip install playwright"),
+    ("chromadb", "semantic memory", "pip install chromadb"),
+    ("pycaw", "exact Windows volume", "pip install pycaw comtypes"),
+]
+
+
+def _result(name: str, status: str, detail: str, fix: str = "") -> Dict[str, str]:
+    return {"name": name, "status": status, "detail": detail, "fix": fix}
+
+
+def check_python() -> Dict[str, str]:
+    version = ".".join(str(part) for part in sys.version_info[:3])
+    if sys.version_info[:2] >= MIN_PYTHON:
+        return _result("Python version", OK, version)
+    return _result(
+        "Python version", FAIL, f"{version} is older than "
+        f"{MIN_PYTHON[0]}.{MIN_PYTHON[1]}",
+        "Install a newer Python and recreate the venv.")
+
+
+def check_venv() -> Dict[str, str]:
+    in_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
+    if in_venv:
+        return _result("Virtual environment", OK, sys.prefix)
+    return _result(
+        "Virtual environment", WARN,
+        "Running on the system Python, not the project venv",
+        "Activate it first: venv\\Scripts\\activate")
+
+
+def _package_check(module: str, purpose: str, fix: str) -> Dict[str, str]:
+    try:
+        found = importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):
+        found = False
+    if found:
+        return _result(f"{module}", OK, f"installed ({purpose})")
+    return _result(f"{module}", WARN, f"missing ({purpose})", fix)
+
+
+def check_packages() -> List[Dict[str, str]]:
+    results = []
+    for module, purpose in CORE_PACKAGES:
+        results.append(_package_check(module, purpose, "pip install -r requirements.txt"))
+    for module, purpose, fix in OPTIONAL_PACKAGES:
+        results.append(_package_check(module, purpose, fix))
+    return results
+
+
+def check_config(path: Path | None = None) -> Dict[str, str]:
+    path = Path(path) if path is not None else PROJECT_ROOT / "config.json"
+    if not path.exists():
+        return _result(
+            "config.json", WARN, f"not found at {path}; defaults are used",
+            "Create config.json next to main.py (or copy the one from your "
+            "working setup) to keep your settings.")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        return _result("config.json", FAIL, f"cannot be read: {error}",
+                       "Fix the JSON, or delete the file to fall back to defaults.")
+    if not isinstance(data, dict):
+        return _result("config.json", FAIL, "top level is not an object",
+                       "Make the file a JSON object of settings.")
+    return _result("config.json", OK, f"{len(data)} settings, valid JSON")
+
+
+def check_data_dir() -> Dict[str, str]:
+    """Read-only: an existing folder gets a probe write; a missing one is
+    reported, not created. A checkup must not change the thing it inspects."""
+    from assistant.memory import get_data_dir
+
+    data_dir = get_data_dir()
+    if not data_dir.exists():
+        return _result("Data folder", OK,
+                       f"{data_dir} not created yet (first run makes it)")
+    probe = data_dir / ".vave_write_probe"
+    try:
+        probe.write_text("ok", encoding="utf-8")
+    except OSError as error:
+        return _result("Data folder", FAIL, f"{data_dir} is not writable: {error}",
+                       "Check folder permissions, or set VAVE_DATA_DIR elsewhere.")
+    finally:
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+    return _result("Data folder", OK, str(data_dir))
+
+
+def check_control_db() -> Dict[str, str]:
+    from assistant.control.store import get_default_db_path
+
+    path = get_default_db_path()
+    if not path.exists():
+        return _result("Control database", OK,
+                       f"{path} not created yet (first launch makes it)")
+    try:
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+        try:
+            row = connection.execute("PRAGMA quick_check").fetchone()
+        finally:
+            connection.close()
+    except sqlite3.Error as error:
+        return _result("Control database", FAIL, f"{path} is unreadable: {error}",
+                       "Back it up, then delete it to start a fresh database.")
+    verdict = (row or ["unknown"])[0]
+    if verdict == "ok":
+        return _result("Control database", OK, str(path))
+    return _result("Control database", WARN, f"integrity check says: {verdict}",
+                   "Back it up, then delete it to start a fresh database.")
+
+
+def check_secret_key() -> Dict[str, str]:
+    from assistant.memory import get_data_dir
+
+    key_path = get_data_dir() / "secret.key"
+    if key_path.exists():
+        return _result("Credential key", OK, str(key_path))
+    return _result(
+        "Credential key", WARN, "not created yet (made on first stored credential)",
+        "Nothing to do until you save a credential; back this file up afterwards.")
+
+
+def check_ollama(timeout: float = 1.5) -> Dict[str, str]:
+    """Reach the model server and confirm the configured model is pulled."""
+    from urllib.error import URLError
+    from urllib.request import urlopen
+
+    from assistant.config import get_setting
+
+    base = str(get_setting("ollama_url", "http://localhost:11434")).rstrip("/")
+    try:
+        with urlopen(f"{base}/api/tags", timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (URLError, OSError, ValueError) as error:
+        return _result("Ollama", WARN, f"not reachable at {base}: {error}",
+                       "Start Ollama (`ollama serve`) for AI tasks.")
+
+    models = [item.get("name", "") for item in payload.get("models", [])]
+    wanted = str(get_setting("llm_model", "") or "")
+    if not wanted:
+        return _result("Ollama", OK, f"{base}, {len(models)} models available")
+    if wanted in models:
+        return _result("Ollama", OK, f"{base}, model {wanted} is pulled")
+
+    # Ollama reports implicit ":latest" tags; compare the bare names too.
+    bare = {name.split(":")[0] for name in models}
+    if wanted.split(":")[0] in bare:
+        return _result("Ollama", OK, f"{base}, model {wanted} is pulled")
+    return _result("Ollama", WARN, f"reachable, but {wanted} is not pulled",
+                   f"Run: ollama pull {wanted}")
+
+
+def check_browser_engine() -> Dict[str, str]:
+    """Is there a Chromium for the browser tools to drive?"""
+    if importlib.util.find_spec("playwright") is None:
+        return _result("Browser engine", WARN, "playwright is not installed",
+                       "pip install playwright && python -m playwright install chromium")
+
+    candidates = []
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        candidates.append(Path(local_app_data) / "ms-playwright")
+    candidates.append(Path.home() / ".cache" / "ms-playwright")
+    candidates.append(Path.home() / "Library" / "Caches" / "ms-playwright")
+
+    for root in candidates:
+        try:
+            if not root.is_dir():
+                continue
+            children = list(root.iterdir())
+        except OSError:
+            # An unreadable cache folder is not a failure, just unhelpful.
+            continue
+        if any(child.is_dir() and "chromium" in child.name.lower()
+               for child in children):
+            return _result("Browser engine", OK, f"Chromium found in {root}")
+    return _result("Browser engine", WARN, "playwright is installed, Chromium is not",
+                   "python -m playwright install chromium")
+
+
+def check_model_routing() -> Dict[str, str]:
+    """Which model each complexity level uses.
+
+    Read-only and never loads a model: this is the routing table, not a test.
+    """
+    from assistant import ai_brain
+
+    simple, standard, complex_model = ai_brain._tier_models()
+    detail = (f"simple={simple or '-'}, standard={standard or '-'}, "
+              f"complex={complex_model or '-'}")
+    if not ai_brain.get_setting("model_routing_enabled", True):
+        return _result("Model routing", OK, f"off; everything uses {simple}")
+    skipped = []
+    for label, name in (("standard", standard), ("complex", complex_model)):
+        if not name:
+            continue
+        if ai_brain._too_slow(name):
+            skipped.append(f"{label}={name} skipped (slow)")
+        elif ai_brain._quality_too_low(name):
+            skipped.append(f"{label}={name} skipped (low quality)")
+    if skipped:
+        detail += "; " + "; ".join(skipped)
+    if not standard:
+        return _result("Model routing", WARN, detail,
+                       "Set llm_model_smart (or model_route_standard) so "
+                       "reasoning tasks do not fall back to the small model.")
+    return _result("Model routing", OK, detail)
+
+
+def check_model_quality() -> Dict[str, str]:
+    """Measured tool-choice scores, when a probe has been run.
+
+    Optional by design: no probe yet is not a problem, just unmeasured.
+    """
+    from assistant import ai_brain, model_stats
+    from assistant.config import get_setting
+
+    scored = []
+    for name in ai_brain.escalation_chain():
+        score = model_stats.probe_score(name)
+        if score is not None:
+            scored.append((name, score))
+    if not scored:
+        return _result("Model quality", OK,
+                       "not measured (optional)",
+                       "python -m assistant.model_probe")
+    try:
+        floor = float(get_setting("model_min_quality", 0.6))
+    except (TypeError, ValueError):
+        floor = 0.6
+    detail = ", ".join(f"{name} {score:.0%}" for name, score in scored)
+    weak = [f"{name} {score:.0%}" for name, score in scored if score < floor]
+    if weak and floor > 0:
+        return _result("Model quality", WARN, detail,
+                       f"Below model_min_quality ({floor:.0%}): "
+                       f"{', '.join(weak)}. Re-run the probe or point "
+                       f"model_route_* at a better model.")
+    return _result("Model quality", OK, detail)
+
+
+def check_cloud_brain() -> Dict[str, str]:
+    """The optional free hosted brain. Off is a fine answer, not a warning.
+
+    Read-only: it reports the provider, the remaining daily budget and whether
+    a key is stored, without spending a request to find out.
+    """
+    from assistant import cloud_brain
+
+    state = cloud_brain.status()
+    if not state["enabled"]:
+        return _result("Free cloud brain", OK, state["detail"],
+                       "Optional: " + cloud_brain.SETUP_HINT)
+    if state["connected"]:
+        if state.get("backups"):
+            return _result("Free cloud brain", OK, state["detail"])
+        return _result("Free cloud brain", OK, state["detail"],
+                       "Only one free provider is set up. Add another key so "
+                       "running out of this one does not end the cloud brain.")
+    return _result("Free cloud brain", WARN, state["detail"],
+                   cloud_brain.SETUP_HINT)
+
+
+def check_speech_engine() -> Dict[str, str]:
+    """Which recogniser will actually be used, and does it stay offline?
+
+    The answer comes from `speech.active_engine()`, the same function the
+    microphone path reads, so the doctor cannot claim offline recognition
+    while `auto` quietly sends audio to Google.
+    """
+    from assistant.config import get_setting
+
+    engine = str(get_setting("stt_engine", "auto") or "auto").lower()
+    try:
+        from assistant import speech
+        active = speech.active_engine()
+    except Exception:
+        active = "google"
+    if engine == "google":
+        return _result("Speech recognition", WARN,
+                       "Google online recogniser only",
+                       "Set stt_engine to auto and install faster-whisper for "
+                       "offline recognition.")
+    if active == "whisper":
+        return _result("Speech recognition", OK,
+                       f"offline faster-whisper ({engine})")
+    return _result("Speech recognition", WARN,
+                   "no offline recogniser; Google is used, so audio leaves "
+                   "this machine",
+                   "pip install faster-whisper so speech stays local. Until "
+                   "then the status line says Google, online.")
+
+
+def check_pending_approvals() -> Dict[str, str]:
+    """Destructive steps a headless run left for a person to answer."""
+    from assistant import approvals
+
+    waiting = approvals.entries()
+    if not waiting:
+        return _result("Pending approvals", OK, "none waiting")
+    ids = ", ".join(str(entry.get("id", "?")) for entry in waiting[:5])
+    more = "" if len(waiting) <= 5 else f" (+{len(waiting) - 5} more)"
+    return _result("Pending approvals", WARN,
+                   f"{len(waiting)} waiting: {ids}{more}",
+                   "python main.py --approvals, then --approve <id> or --deny <id>")
+
+
+def check_openclaw() -> Dict[str, str]:
+    """Is the optional OpenClaw worker installed, and does it run?
+
+    Optional by design: a missing worker is a warning, never a failure.
+    """
+    from assistant import openclaw
+
+    cli = openclaw.find_cli()
+    if cli is None:
+        return _result("OpenClaw worker", WARN,
+                       "not installed (optional worker)",
+                       openclaw.INSTALL_HINT)
+    version = openclaw.version()
+    if version:
+        return _result("OpenClaw worker", OK, f"{version} at {cli}")
+    return _result("OpenClaw worker", WARN, f"found at {cli}, but did not answer",
+                   f"Run \"{cli} --version\" to see the error.")
+
+
+def check_phone_port(host: str = "127.0.0.1", port: int = 8765) -> Dict[str, str]:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.settimeout(0.5)
+        free = sock.connect_ex((host, port)) != 0
+    except OSError as error:
+        return _result("Phone port", WARN, f"could not be checked: {error}")
+    finally:
+        sock.close()
+    if free:
+        return _result("Phone port", OK, f"{host}:{port} is free")
+    return _result("Phone port", OK, f"{host}:{port} is in use (VAVE server may be running)")
+
+
+def check_knowledge_folders() -> Dict[str, str]:
+    from assistant.config import get_setting
+
+    folders = get_setting("knowledge_folders", []) or []
+    if not folders:
+        return _result("Knowledge folders", OK, "none configured (folder indexing off)")
+    missing = [str(folder) for folder in folders if not Path(folder).expanduser().is_dir()]
+    if missing:
+        return _result("Knowledge folders", WARN,
+                       f"{len(missing)} of {len(folders)} do not exist: {', '.join(missing[:3])}",
+                       "Edit knowledge_folders in config.json.")
+    return _result("Knowledge folders", OK, f"{len(folders)} folders indexed on demand")
+
+
+CHECKS = [
+    check_python,
+    check_venv,
+    check_config,
+    check_data_dir,
+    check_control_db,
+    check_secret_key,
+    check_ollama,
+    check_model_routing,
+    check_model_quality,
+    check_cloud_brain,
+    check_speech_engine,
+    check_pending_approvals,
+    check_browser_engine,
+    check_openclaw,
+    check_phone_port,
+    check_knowledge_folders,
+]
+
+
+def run_checks(include_packages: bool = True) -> List[Dict[str, str]]:
+    """Run every check. A check that explodes becomes a failed result."""
+    results: List[Dict[str, str]] = []
+    for check in CHECKS:
+        try:
+            results.append(check())
+        except Exception as error:  # a broken check must not stop the report
+            results.append(_result(check.__name__, FAIL, f"check crashed: {error}"))
+    if include_packages:
+        try:
+            results.extend(check_packages())
+        except Exception as error:
+            results.append(_result("packages", FAIL, f"check crashed: {error}"))
+    return results
+
+
+def summarize(results: List[Dict[str, str]]) -> Dict[str, int]:
+    counts = {OK: 0, WARN: 0, FAIL: 0}
+    for item in results:
+        counts[item["status"]] = counts.get(item["status"], 0) + 1
+    return counts
+
+
+_MARKS = {OK: "[ok]", WARN: "[warn]", FAIL: "[fail]"}
+
+
+def format_report(results: List[Dict[str, str]]) -> str:
+    lines = []
+    for item in results:
+        lines.append(f"{_MARKS.get(item['status'], '[?]'):<7} "
+                     f"{item['name']}: {item['detail']}")
+        if item.get("fix") and item["status"] != OK:
+            lines.append(f"        fix: {item['fix']}")
+    counts = summarize(results)
+    lines.append("")
+    lines.append(f"{counts[OK]} ok, {counts[WARN]} warnings, {counts[FAIL]} failures")
+    return "\n".join(lines)
+
+
+def repair() -> List[str]:
+    """Fix the safe, mechanical things a checkup found. Returns what it did.
+
+    Deliberately narrow: it creates missing folders and a default config,
+    prunes expired approvals, and moves a corrupt usage file aside. It never
+    edits a setting, never touches notes or walkthroughs, and never deletes
+    anything it cannot name. A checkup must stay safe on someone else's
+    machine.
+    """
+    actions: List[str] = []
+    from assistant.memory import get_data_dir
+
+    data_dir = get_data_dir()
+    if not data_dir.exists():
+        try:
+            data_dir.mkdir(parents=True, exist_ok=True)
+            actions.append(f"created {data_dir}")
+        except OSError as error:
+            actions.append(f"could not create {data_dir}: {error}")
+
+    config_path = PROJECT_ROOT / "config.json"
+    if not config_path.exists():
+        try:
+            from assistant.config import create_default_config
+            create_default_config()
+            actions.append("wrote a default config.json")
+        except Exception as error:
+            actions.append(f"could not write config.json: {error}")
+
+    screenshots = PROJECT_ROOT / "assets" / "screenshots"
+    if not screenshots.exists():
+        try:
+            screenshots.mkdir(parents=True, exist_ok=True)
+            actions.append(f"created {screenshots}")
+        except OSError as error:
+            actions.append(f"could not create {screenshots}: {error}")
+
+    try:
+        from assistant import approvals
+        before = len(approvals.entries())
+        data = approvals._prune(approvals._load())
+        after = len(data["entries"])
+        if before != after:
+            approvals._save(data)
+            actions.append(f"pruned {before - after} expired approval(s)")
+    except Exception as error:
+        actions.append(f"could not prune approvals: {error}")
+
+    try:
+        from assistant import cloud_brain
+        usage_path = cloud_brain._path()
+        if usage_path.exists():
+            try:
+                json.loads(usage_path.read_text(encoding="utf-8"))
+            except ValueError:
+                broken = usage_path.with_suffix(".corrupt")
+                os.replace(usage_path, broken)
+                actions.append(f"moved a corrupt {usage_path.name} to {broken.name}")
+    except Exception as error:
+        actions.append(f"could not check the cloud usage file: {error}")
+
+    for tmp_file in data_dir.glob("*.tmp"):
+        try:
+            tmp_file.unlink()
+            actions.append(f"removed a stray {tmp_file.name}")
+        except OSError:
+            pass
+
+    if not actions:
+        actions.append("nothing needed fixing")
+    return actions
+
+
+def main(argv=None) -> int:
+    """`vave doctor` output. ``--json`` is the machine-readable form, so a
+    script or a support ticket can carry the same results without parsing
+    coloured prose. ``--repair`` fixes what can be fixed safely first."""
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="vave doctor",
+                                     description="Read-only checkup")
+    parser.add_argument("--json", action="store_true",
+                        help="Print the same results as JSON.")
+    parser.add_argument("--repair", action="store_true",
+                        help="Fix missing folders and expired state, then check.")
+    args = parser.parse_args(argv)
+
+    repairs = repair() if args.repair else []
+    results = run_checks()
+    if args.json:
+        print(json.dumps({"repairs": repairs, "results": results,
+                          "summary": summarize(results)}, indent=2))
+    else:
+        if repairs:
+            print("Repairs:")
+            for action in repairs:
+                print(f"  {action}")
+            print("")
+        print(format_report(results))
+    return 1 if summarize(results)[FAIL] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

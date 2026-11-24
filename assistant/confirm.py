@@ -16,13 +16,28 @@ class ConfirmationBroker:
     def configure(self, bus: events.EventBus):
         self._bus = bus
         
-    def request_confirmation(self, message: str, origin: str) -> bool:
+    def request_confirmation(self, message: str, origin: str,
+                             tool: str = "", tier: str = "") -> bool:
         if origin == "voice":
-            return self._ask_voice(message)
+            return self._ask_voice(message, tool, tier)
             
         return self._ask_async_channel(message, origin)
-        
-    def _ask_voice(self, message: str) -> bool:
+    
+    def _ask_voice(self, message: str, tool: str = "", tier: str = "") -> bool:
+        if not _interactive:
+            # No mouth to ask. An approval given in an earlier run is used
+            # once; otherwise the question is stored so a person can answer it
+            # from a real terminal instead of the action being lost.
+            from assistant import approvals
+            if approvals.consume_grant(message, tool):
+                logger.info("[VAVE] acting on an approval given in another run")
+                return True
+            entry = approvals.record(message, "voice", _instruction,
+                                     tool=tool, tier=tier)
+            logger.warning("[VAVE] approval %s needed: %s", entry["id"],
+                           message[:120])
+            logger.warning("[VAVE] nothing was run. See: python main.py --approvals")
+            return False
         speech.speak(message)
         response = speech.listen()
         if not response:
@@ -113,13 +128,44 @@ class ConfirmationBroker:
         with self._lock:
             return list(self._pending.keys())
         
+# Whether a person is actually present to answer a spoken yes/no. A one-shot
+# `main.py --text` run has no microphones loop and no listener, so asking was a
+# guaranteed "I could not understand" and every destructive tool looped.
+_interactive = True
+
+# The request this process is working on. `--text` sets it so a stored
+# approval can be re-run later; without it an approval would be an id and a
+# question with no way to act on the original ask.
+_instruction = ""
+
+
+def set_interactive(active: bool) -> None:
+    """Tell the broker whether a spoken confirmation can be answered."""
+    global _interactive
+    _interactive = bool(active)
+
+
+def is_interactive() -> bool:
+    return _interactive
+
+
+def set_instruction(text: str) -> None:
+    """Remember the request behind any confirmation this process asks."""
+    global _instruction
+    _instruction = str(text or "").strip()
+
+
+def instruction() -> str:
+    return _instruction
+
+
 _broker = ConfirmationBroker()
 
 def configure(event_bus: events.EventBus) -> None:
     _broker.configure(event_bus)
 
-def ask(message: str, origin: str) -> bool:
-    return _broker.request_confirmation(message, origin)
+def ask(message: str, origin: str, tool: str = "", tier: str = "") -> bool:
+    return _broker.request_confirmation(message, origin, tool=tool, tier=tier)
 
 def resolve(req_id: str, approved: bool) -> bool:
     return _broker.resolve(req_id, approved)

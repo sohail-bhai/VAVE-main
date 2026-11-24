@@ -94,43 +94,62 @@ def get_weekly_failure_summary(days: int = 7) -> Dict[str, Any]:
     }
 
 
-def recent_entries(limit: int = 50) -> List[Dict[str, Any]]:
-    """Newest task_journal records from the ACTIVE ledger only, newest first.
+def _ledger_files(path: Path, include_backups: bool) -> List[Path]:
+    """The live ledger first, then rotated backups newest to oldest."""
+    files = [path]
+    if include_backups:
+        for index in range(1, max(1, int(audit._backup_count)) + 1):
+            backup = path.with_name(f"{path.name}.{index}")
+            if backup.exists():
+                files.append(backup)
+    return files
 
-    Only the live file is read (never the rotated backups), and only the tail
-    is parsed, so this stays fast enough for a GUI refresh. Used by the
-    desktop Activity page's Journal view.
+
+def recent_entries(limit: int = 50, max_lines: int = 500,
+                   include_backups: bool = False) -> List[Dict[str, Any]]:
+    """Newest task_journal records, newest first.
+
+    Only the tail of each file is parsed, so this stays fast enough for a GUI
+    refresh. ``include_backups`` also reads rotated ledger files, which is what
+    lets Activity and the failure explanation find a task that happened before
+    the last rotation; stuck-task detection deliberately stays on the live
+    file, where a current task lives.
+
+    ``max_lines`` bounds how far back each file is read; the daily brief asks
+    for a larger window so a busy morning does not silently fall off the end.
     """
     entries: List[Dict[str, Any]] = []
     path = audit._audit_path
     if not path or not Path(path).exists():
         return entries
 
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            tail = f.readlines()[-500:]
-    except Exception:
-        return entries
-
-    for line in reversed(tail):
-        line = line.strip()
-        if not line or '"task_journal"' not in line:
-            continue
+    wanted = max(1, int(limit))
+    for ledger in _ledger_files(Path(path), include_backups):
         try:
-            record = json.loads(line)
+            with open(ledger, "r", encoding="utf-8") as f:
+                tail = f.readlines()[-max(1, int(max_lines)):]
         except Exception:
             continue
-        if record.get("event") != "task_journal":
-            continue
-        entries.append({
-            "ts": record.get("ts", 0),
-            "request": record.get("request", ""),
-            "origin": record.get("origin", ""),
-            "tools_run": record.get("tools_run") or [],
-            "step_count": record.get("step_count", 0),
-            "outcome": record.get("outcome", "completed"),
-            "reason": record.get("reason", ""),
-        })
-        if len(entries) >= max(1, limit):
-            break
+
+        for line in reversed(tail):
+            line = line.strip()
+            if not line or '"task_journal"' not in line:
+                continue
+            try:
+                record = json.loads(line)
+            except Exception:
+                continue
+            if record.get("event") != "task_journal":
+                continue
+            entries.append({
+                "ts": record.get("ts", 0),
+                "request": record.get("request", ""),
+                "origin": record.get("origin", ""),
+                "tools_run": record.get("tools_run") or [],
+                "step_count": record.get("step_count", 0),
+                "outcome": record.get("outcome", "completed"),
+                "reason": record.get("reason", ""),
+            })
+            if len(entries) >= wanted:
+                return entries
     return entries

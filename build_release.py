@@ -36,6 +36,13 @@ with zipfile.ZipFile(zip_filename, 'w', zipfile.ZIP_DEFLATED) as zipf:
             arcname = os.path.relpath(file_path, '.')
             zipf.write(file_path, arcname)
 
+    # data/ is skipped above because it holds the local vector store and
+    # credentials, but the bundled walkthrough library lives there and the
+    # guidance feature cannot work without it.
+    walkthroughs = os.path.join('data', 'walkthroughs.json')
+    if os.path.exists(walkthroughs):
+        zipf.write(walkthroughs, walkthroughs)
+
     # Write a default safe config.json
     default_config = '''{
     "user_name": "User",

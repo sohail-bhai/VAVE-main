@@ -302,6 +302,72 @@ class HomePage(ctk.CTkScrollableFrame):
         )
         sync_btn.pack(side="left")
 
+        # 5. Internet: same cached probe the environment cards use, so the
+        # chip cannot disagree with the card above it.
+        from gui import integrations, ui_queue
+
+        def _refresh(_value):
+            ui_queue.post_to(self, self._render_system_health_bar)
+
+        internet = integrations.cached("internet", _refresh)
+        net_box = ctk.CTkFrame(row, fg_color=theme.SURFACE_SUBTLE, corner_radius=theme.RADIUS_SM)
+        net_box.pack(side="left", fill="both", expand=True, padx=3)
+        ctk.CTkLabel(
+            net_box, text=f"Net {internet['label']}",
+            font=theme.font(11, "bold"),
+            text_color=theme.SUCCESS if internet["connected"] else theme.TEXT_MUTED,
+        ).pack(pady=6, padx=8)
+
+        # 6. Health: doctor checks plus recent task outcomes, computed once in
+        # the background rather than freezing the page behind a checkup.
+        health_box = ctk.CTkFrame(row, fg_color=theme.SURFACE_SUBTLE, corner_radius=theme.RADIUS_SM)
+        health_box.pack(side="left", fill="both", expand=True, padx=(3, 0))
+        result = getattr(self, "_health_result", None)
+        failed_report = getattr(self, "_health_error", False)
+        if result:
+            health_text = f"Health {result['score']}"
+            health_colour = (theme.SUCCESS if result["score"] >= 90 else
+                             theme.WARNING if result["score"] >= 70 else
+                             theme.DANGER)
+        elif failed_report:
+            health_text, health_colour = "Health n/a", theme.TEXT_MUTED
+        else:
+            health_text, health_colour = "Health ...", theme.TEXT_MUTED
+        ctk.CTkLabel(
+            health_box, text=health_text, font=theme.font(11, "bold"),
+            text_color=health_colour,
+        ).pack(pady=6, padx=8)
+
+        # The chip is a shortcut to the full report in Settings.
+        for widget in (health_box,):
+            widget.bind("<Button-1>", lambda e: self.on_navigate("settings"))
+        for child in health_box.winfo_children():
+            child.bind("<Button-1>", lambda e: self.on_navigate("settings"))
+
+        if result is None and not getattr(self, "_health_started", False):
+            self._health_started = True
+
+            def work():
+                try:
+                    from assistant import task_journal
+                    from assistant.doctor import run_checks
+                    from assistant.health import score
+                    weekly = task_journal.get_weekly_failure_summary(7)
+                    self._health_result = score(
+                        run_checks(),
+                        sum(weekly.get("failures_by_outcome", {}).values()),
+                        weekly.get("total_tasks", 0))
+                except Exception:
+                    # Say the checkup could not run instead of leaving a
+                    # permanent "Health ..." placeholder.
+                    self._health_result = None
+                    self._health_error = True
+                ui_queue.post_to(self, self._render_system_health_bar)
+
+            import threading
+            threading.Thread(target=work, daemon=True,
+                             name="vave-health").start()
+
     def _build_environment_cards(self):
         self.env_grid = ctk.CTkFrame(self, fg_color="transparent")
         self.env_grid.pack(fill="x", padx=16, pady=(0, 16))

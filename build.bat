@@ -1,1 +1,1 @@
-.\venv\Scripts\pyinstaller --name VAVE --windowed --add-data "venv\Lib\site-packages\customtkinter;customtkinter/" --add-data "assistant;assistant/" --add-data "gui;gui/" --icon "assets\icon.ico" vave_gui.py
+.\venv\Scripts\pyinstaller --name VAVE --windowed --add-data "venv\Lib\site-packages\customtkinter;customtkinter/" --add-data "assistant;assistant/" --add-data "gui;gui/" --add-data "assets;assets/" --add-data "data\walkthroughs.json;data/" --hidden-import pystray._win32 --icon "assets\icon.ico" vave_gui.py

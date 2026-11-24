@@ -16,7 +16,9 @@ class NotificationsModal(ctk.CTkToplevel):
         self.on_navigate = on_navigate
 
         self.title("Notifications")
-        self.geometry("400x340")
+        # Taller, and the body scrolls: a pending approval plus history plus
+        # notifications otherwise ran off the bottom of a fixed window.
+        self.geometry("420x480")
         self.resizable(False, False)
         self.configure(fg_color=theme.CARD_BG)
 
@@ -50,7 +52,7 @@ class NotificationsModal(ctk.CTkToplevel):
             for notif in store.notifications:
                 notif["unread"] = False
             store.unread_notifications_count = 0
-            store.notify("notifications_updated")
+            store._notify("notifications_updated")
             self.destroy()
 
         ctk.CTkButton(
@@ -80,10 +82,70 @@ class NotificationsModal(ctk.CTkToplevel):
             command=self.destroy,
         ).pack(side="right")
 
+        body = ctk.CTkScrollableFrame(
+            container, fg_color="transparent",
+            scrollbar_button_color=theme.CARD_BORDER,
+        )
+        body.pack(fill="both", expand=True)
+
+        # Pending approval first: it is the only thing here that needs an answer.
+        if store.pending_approval:
+            approval = store.pending_approval
+            card = ctk.CTkFrame(
+                body,
+                fg_color=theme.WARNING_LIGHT,
+                border_width=1,
+                border_color=theme.WARNING_BORDER,
+                corner_radius=theme.RADIUS_SM,
+            )
+            card.pack(fill="x", pady=(0, 8))
+            ctk.CTkLabel(
+                card, text=approval.get("title", "Approval needed"),
+                font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY,
+                anchor="w", wraplength=330, justify="left",
+            ).pack(fill="x", padx=10, pady=(8, 2))
+            ctk.CTkLabel(
+                card, text=approval.get("description", ""),
+                font=theme.font(10), text_color=theme.TEXT_SECONDARY,
+                anchor="w", wraplength=330, justify="left",
+            ).pack(fill="x", padx=10, pady=(0, 6))
+
+            btn_row = ctk.CTkFrame(card, fg_color="transparent")
+            btn_row.pack(fill="x", padx=10, pady=(0, 8))
+            ctk.CTkButton(
+                btn_row, text="Deny", font=theme.font(10, "bold"),
+                fg_color=theme.MAIN_BG, hover_color=theme.CARD_BORDER,
+                text_color=theme.TEXT_PRIMARY, corner_radius=8,
+                width=70, height=26,
+                command=lambda: (store.resolve_approval(False), self.destroy()),
+            ).pack(side="left")
+            ctk.CTkButton(
+                btn_row, text="Approve", font=theme.font(10, "bold"),
+                fg_color=theme.ACCENT, hover_color=theme.ACCENT_HOVER,
+                text_color=theme.ON_ACCENT, corner_radius=8,
+                width=80, height=26,
+                command=lambda: (store.resolve_approval(True), self.destroy()),
+            ).pack(side="right")
+
+        # Approval inbox: what was asked and what was decided this session.
+        for entry in store.approval_history[:5]:
+            row = ctk.CTkFrame(body, fg_color=theme.MAIN_BG,
+                               corner_radius=theme.RADIUS_SM)
+            row.pack(fill="x", pady=2)
+            ctk.CTkLabel(
+                row, text=entry.get("title", "Approval"),
+                font=theme.font(10, "bold"), text_color=theme.TEXT_PRIMARY,
+                anchor="w",
+            ).pack(side="left", padx=10, pady=6)
+            ctk.CTkLabel(
+                row, text=entry.get("status", ""),
+                font=theme.font(10), text_color=theme.TEXT_MUTED,
+            ).pack(side="right", padx=10)
+
         # Notification Items
         for notif in store.notifications:
             card = ctk.CTkFrame(
-                container,
+                body,
                 fg_color=theme.MAIN_BG if not notif.get("unread") else theme.INFO_LIGHT,
                 border_width=1,
                 border_color=theme.INFO_BORDER if notif.get("unread") else theme.CARD_BORDER,

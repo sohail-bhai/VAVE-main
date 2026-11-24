@@ -108,3 +108,17 @@ class TaskJournalTests(VaveTestCase):
 
     def test_recent_entries_empty_without_ledger(self):
         self.assertEqual([], task_journal.recent_entries(limit=10))
+
+    def test_recent_entries_can_read_rotated_ledger(self):
+        task_journal.record_task_attempt(request="older", origin="voice",
+                                         outcome="completed")
+        self.audit_file.rename(Path(str(self.audit_file) + ".1"))
+        task_journal.record_task_attempt(request="newer", origin="voice",
+                                         outcome="completed")
+
+        live = task_journal.recent_entries(limit=10)
+        self.assertEqual(["newer"], [entry["request"] for entry in live])
+
+        both = task_journal.recent_entries(limit=10, include_backups=True)
+        self.assertEqual(["newer", "older"],
+                         [entry["request"] for entry in both])

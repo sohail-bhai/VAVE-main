@@ -428,8 +428,14 @@ class ModelEscalationTests(unittest.TestCase):
         self.smart = get_setting("llm_model_smart", "qwen3.5:9b")
         self._unavailable = dict(ai_brain._unavailable_models)
         ai_brain._unavailable_models.clear()
+        # These tests assert the routing table, not this machine's history.
+        # Real latency samples would otherwise reroute them on a slow box.
+        from unittest import mock
+        self._slow = mock.patch.object(ai_brain, "_too_slow", return_value=False)
+        self._slow.start()
 
     def tearDown(self):
+        self._slow.stop()
         self.ai_brain._unavailable_models.clear()
         self.ai_brain._unavailable_models.update(self._unavailable)
 

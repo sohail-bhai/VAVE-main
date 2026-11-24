@@ -36,7 +36,7 @@ class ActivityJournalTests(VaveTestCase):
         audit.configure(Path(self.temp_dir) / "audit.jsonl",
                         max_bytes=1_000_000, backup_count=3)
 
-        app = VaveDashboardApp()
+        app = VaveDashboardApp(reveal=False)
         try:
             task_journal.record_task_attempt(request="gui journal probe",
                                              outcome="completed", tools_run=["tell_time"])

@@ -60,6 +60,15 @@ The service worker (`sw.js`) caches only the static shell. API responses
 are never cached: a stale task list or a cached token-bearing response would
 be wrong and a leak.
 
+## Offline queue
+
+A goal typed with no signal is kept on the phone instead of being lost. It is
+stored in `localStorage` under `vave_queue` (goal text and a timestamp only -
+no token, no API data), shown as **Queued** above the task list, and sent in
+order on the next `online` event, when the app is opened, or after a successful
+reconnect. One failed send stops the flush, so nothing jumps the queue. The
+queue holds at most 20 goals.
+
 ## Live updates
 
 The app opens one `EventSource` to

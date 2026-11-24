@@ -1,0 +1,445 @@
+{
+    "walkthroughs": [
+        {
+            "id": "save-file-notepad",
+            "title": "Save a file in Notepad",
+            "intro": "Here is how to save a file in Notepad, step by step.",
+            "aliases": [
+                "save a file",
+                "save a text file",
+                "save notepad file",
+                "save a document in notepad",
+                "save my notes"
+            ],
+            "tags": ["notepad", "save", "file", "text", "document"],
+            "steps": [
+                {
+                    "say": "First open Notepad. I can do that for you.",
+                    "target": "",
+                    "action": {"tool": "open_app", "args": {"app_name": "notepad"}}
+                },
+                {
+                    "say": "Type or paste what you want to keep.",
+                    "target": ""
+                },
+                {
+                    "say": "Press Ctrl and S together to open the Save dialog.",
+                    "target": "File",
+                    "action": {"tool": "press_hotkey", "args": {"keys": "ctrl+s"}}
+                },
+                {
+                    "say": "Choose a folder on the left, type a name, and press Save. A .txt ending is added for you.",
+                    "target": "Save"
+                }
+            ]
+        },
+        {
+            "id": "take-a-screenshot",
+            "title": "Take a screenshot",
+            "intro": "Windows has a built-in screenshot tool. Here is how to use it.",
+            "aliases": [
+                "take a screenshot",
+                "capture the screen",
+                "screenshot part of the screen",
+                "snip the screen"
+            ],
+            "tags": ["screenshot", "screen", "capture", "snip"],
+            "steps": [
+                {
+                    "say": "Press Windows, Shift and S together.",
+                    "target": "",
+                    "action": {"tool": "press_hotkey", "args": {"keys": "shift+win+s"}}
+                },
+                {
+                    "say": "The screen dims. Drag a box around what you want, or pick a shape from the small toolbar at the top.",
+                    "target": ""
+                },
+                {
+                    "say": "The crop is on the clipboard. Paste it into a chat or a document with Ctrl and V.",
+                    "target": ""
+                }
+            ]
+        },
+        {
+            "id": "connect-to-wifi",
+            "title": "Connect to a Wi-Fi network",
+            "intro": "The quickest way to change Wi-Fi is the taskbar. Follow along.",
+            "aliases": [
+                "connect to wifi",
+                "connect to a wireless network",
+                "join a wifi network",
+                "change wifi network"
+            ],
+            "tags": ["wifi", "network", "wireless", "internet", "connect"],
+            "steps": [
+                {
+                    "say": "Click the network icon at the bottom right of the screen, next to the volume speaker.",
+                    "target": ""
+                },
+                {
+                    "say": "In the Wi-Fi list, click the network you want. The one at the top with the strongest signal is usually the right one.",
+                    "target": ""
+                },
+                {
+                    "say": "Press Connect, then type the password and press Next. Tick Connect automatically so it joins next time.",
+                    "target": ""
+                }
+            ]
+        },
+        {
+            "id": "find-a-file",
+            "title": "Find a file on this computer",
+            "intro": "There are two ways to find a file. Start with the fastest one.",
+            "aliases": [
+                "find a file",
+                "find a document",
+                "search for a file",
+                "locate a document"
+            ],
+            "tags": ["find", "search", "file", "document", "folder"],
+            "steps": [
+                {
+                    "say": "Open File Explorer with Windows and E.",
+                    "target": "",
+                    "action": {"tool": "press_hotkey", "args": {"keys": "win+e"}}
+                },
+                {
+                    "say": "Click the search box at the top right and type part of the file name.",
+                    "target": "Search"
+                },
+                {
+                    "say": "Press Enter and wait. Results appear as you type; the View tab can switch to Details so you can sort by date.",
+                    "target": ""
+                },
+                {
+                    "say": "If you cannot remember the name, open This PC and search a folder one level at a time - it is quicker than searching the whole drive.",
+                    "target": ""
+                }
+            ]
+        },
+        {
+            "id": "preview-a-web-task",
+            "title": "Preview and run a web task",
+            "intro": "You can see the plan before anything runs. Here is how.",
+            "aliases": [
+                "preview a plan",
+                "preview a web task",
+                "plan a web task",
+                "run a web task"
+            ],
+            "tags": ["web", "preview", "plan", "task", "browser"],
+            "steps": [
+                {
+                    "say": "Open the Web page from the sidebar.",
+                    "target": "Web"
+                },
+                {
+                    "say": "Type what you want in the box and press Preview plan. Nothing is created yet.",
+                    "target": "Preview plan"
+                },
+                {
+                    "say": "Read the steps. If they look right, press Run this plan; if not, change the wording and preview again.",
+                    "target": "Run this plan"
+                }
+            ]
+        },
+        {
+            "id": "connect-a-phone",
+            "title": "Connect your phone",
+            "intro": "The phone talks to this computer over your own Wi-Fi.",
+            "aliases": [
+                "connect my phone",
+                "pair my phone",
+                "send something to my phone"
+            ],
+            "tags": ["phone", "connect", "pair", "wifi", "device"],
+            "steps": [
+                {
+                    "say": "Open My Devices and turn on the phone connection.",
+                    "target": "My Devices"
+                },
+                {
+                    "say": "Type the address shown into your phone's browser. Both devices must be on the same Wi-Fi.",
+                    "target": ""
+                },
+                {
+                    "say": "Press Show pairing code on the computer, then enter that code on the phone.",
+                    "target": "Show pairing code"
+                }
+            ]
+        },
+        {
+            "id": "back-up-credentials",
+            "title": "Back up your credentials",
+            "intro": "The key that unlocks saved credentials is not in the database, so a copy matters.",
+            "aliases": [
+                "back up my credentials",
+                "backup credentials",
+                "save my vault",
+                "protect my passwords"
+            ],
+            "tags": ["backup", "credentials", "vault", "security", "key"],
+            "steps": [
+                {
+                    "say": "Open Settings, then Security.",
+                    "target": "Security"
+                },
+                {
+                    "say": "Press Back up credentials and choose where the file goes.",
+                    "target": "Back up credentials"
+                },
+                {
+                    "say": "Choose a passphrase and keep it somewhere safe. Without it the backup cannot be restored.",
+                    "target": ""
+                }
+            ]
+        },
+        {
+            "id": "run-a-checkup",
+            "title": "Run a checkup",
+            "intro": "The checkup only reads: it starts nothing and changes nothing.",
+            "aliases": [
+                "run a checkup",
+                "check this computer",
+                "run the doctor",
+                "is everything working"
+            ],
+            "tags": ["checkup", "doctor", "health", "fix", "diagnose"],
+            "steps": [
+                {
+                    "say": "Open Settings and choose Doctor.",
+                    "target": "Doctor"
+                },
+                {
+                    "say": "Press Run checks and read the list. Anything that needs fixing shows the fix underneath it.",
+                    "target": "Run checks"
+                },
+                {
+                    "say": "The Health line under the results is the summary: it counts failed checks and recent tasks that did not finish.",
+                    "target": ""
+                }
+            ]
+        },
+        {
+            "id": "excel-create-sheet-with-data",
+            "title": "Create a spreadsheet with data in Excel",
+            "intro": "Here is how to start a sheet and fill it with data, step by step.",
+            "aliases": [
+                "create an excel sheet",
+                "create an excel file with data",
+                "create a spreadsheet with random data",
+                "make a spreadsheet with data",
+                "start a new spreadsheet"
+            ],
+            "tags": ["excel", "spreadsheet", "data", "table", "csv", "sheet", "create"],
+            "steps": [
+                {
+                    "say": "I can open Excel for you. A new blank workbook appears; if the start screen stays up, choose Blank workbook.",
+                    "target": "Blank workbook",
+                    "action": {"tool": "open_app", "args": {"app_name": "excel"}}
+                },
+                {
+                    "say": "Click cell A1 and type your column headings, pressing Tab after each one: for example Name, Score, Date.",
+                    "target": ""
+                },
+                {
+                    "say": "Press Enter to go back to column A on the next row, then type the first record. Tab moves across the row, Enter moves down.",
+                    "target": ""
+                },
+                {
+                    "say": "Keep adding rows. To fill a pattern quickly, type the first two values, select both, and drag the small square at the bottom-right corner down.",
+                    "target": ""
+                },
+                {
+                    "say": "Press Ctrl and S, choose a folder, give it a name and press Save. Choose CSV if you want a plain data file instead of an Excel workbook.",
+                    "target": "Save"
+                },
+                {
+                    "say": "Tip: I can also write the file for you. Ask me to create a spreadsheet and I will save a real CSV you can open in Excel.",
+                    "target": ""
+                }
+            ]
+        },
+        {
+            "id": "excel-sort-a-column",
+            "title": "Sort a column in Excel",
+            "intro": "Sorting one column while keeping each row together is the Sort dialog, not the A-Z button. Here is the difference.",
+            "aliases": [
+                "sort a column in excel",
+                "sort my data in excel",
+                "sort by a column",
+                "sort descending in excel",
+                "sort the table"
+            ],
+            "tags": ["excel", "sort", "column", "data", "descending", "ascending", "table"],
+            "steps": [
+                {
+                    "say": "Click any cell inside your data. Pressing Ctrl and A once selects the whole block, which is what tells Excel the rows belong together.",
+                    "target": ""
+                },
+                {
+                    "say": "Open the Data tab on the ribbon, then choose Sort. Do not use the A-Z button yet: it only reorders the selected column and can break the row pairs.",
+                    "target": "Sort"
+                },
+                {
+                    "say": "In the Sort dialog leave the box ticked that says the data has headers, then pick the column you want under Sort by.",
+                    "target": "Sort by"
+                },
+                {
+                    "say": "Under Order choose Largest to Smallest for descending, or A to Z for ascending, and press OK.",
+                    "target": "OK"
+                },
+                {
+                    "say": "To sort by a second column when two values tie, press Add Level in the same dialog and pick the second column.",
+                    "target": "Add Level"
+                }
+            ]
+        },
+        {
+            "id": "excel-save-as-pdf",
+            "title": "Save an Excel sheet as a PDF",
+            "intro": "A PDF keeps the layout readable for anyone. Here is how to make one.",
+            "aliases": [
+                "save excel as pdf",
+                "export a spreadsheet as pdf",
+                "turn my sheet into a pdf"
+            ],
+            "tags": ["excel", "pdf", "save", "export", "spreadsheet"],
+            "steps": [
+                {
+                    "say": "Press Ctrl and P to open the print view. The preview shows exactly what the PDF will contain.",
+                    "target": ""
+                },
+                {
+                    "say": "Set the printer to Microsoft Print to PDF, and choose the page orientation that fits your columns.",
+                    "target": "Microsoft Print to PDF"
+                },
+                {
+                    "say": "Press Print, then give the file a name and a folder in the save dialog.",
+                    "target": "Save"
+                }
+            ]
+        },
+        {
+            "id": "notepad-find-replace",
+            "title": "Find and replace text in Notepad",
+            "intro": "Notepad has find and replace built in. Here is the quick way.",
+            "aliases": [
+                "find and replace text",
+                "replace a word in notepad",
+                "search inside a text file",
+                "change every word in notepad"
+            ],
+            "tags": ["notepad", "find", "replace", "text", "edit"],
+            "steps": [
+                {
+                    "say": "Click in the text, then press Ctrl and H together. The Replace box opens with the cursor already in it.",
+                    "target": "Replace",
+                    "action": {"tool": "press_hotkey", "args": {"keys": "ctrl+h"}}
+                },
+                {
+                    "say": "Type the word to find, press Tab, then type what should take its place.",
+                    "target": ""
+                },
+                {
+                    "say": "Use Find Next to check each match before you replace it, or Replace All to change every one at once.",
+                    "target": "Replace All"
+                },
+                {
+                    "say": "Press Ctrl and S to save. If the file is new, Notepad asks for a name and a folder first.",
+                    "target": "Save",
+                    "action": {"tool": "press_hotkey", "args": {"keys": "ctrl+s"}}
+                }
+            ]
+        },
+        {
+            "id": "vscode-open-folder",
+            "title": "Open a project folder in VS Code",
+            "intro": "Opening the folder, not just a file, is what gives VS Code its file tree and search.",
+            "aliases": [
+                "open a folder in vs code",
+                "open my project in visual studio code",
+                "start a project in code",
+                "open a workspace in vs code"
+            ],
+            "tags": ["vscode", "code", "folder", "project", "workspace"],
+            "steps": [
+                {
+                    "say": "Press Ctrl and K, then Ctrl and O. The Open Folder dialog appears.",
+                    "target": "",
+                    "action": {"tool": "press_hotkey", "args": {"keys": "ctrl+k"}}
+                },
+                {
+                    "say": "Pick the top folder of the project and press Select Folder. Do not open a single file inside it: the tree would be missing.",
+                    "target": "Select Folder"
+                },
+                {
+                    "say": "Press Ctrl and P to jump to any file by name, or Ctrl and Shift and F to search the whole folder.",
+                    "target": ""
+                },
+                {
+                    "say": "If a box asks whether you trust the folder, choose the option that matches where it came from. Trusting an unknown folder lets its tasks run.",
+                    "target": ""
+                }
+            ]
+        },
+        {
+            "id": "chrome-download-file",
+            "title": "Download a file in Chrome",
+            "intro": "Downloads go to a folder you choose, and Chrome keeps a list of them.",
+            "aliases": [
+                "download a file in chrome",
+                "where did my download go",
+                "open my downloads",
+                "change the download folder"
+            ],
+            "tags": ["chrome", "download", "file", "browser", "folder"],
+            "steps": [
+                {
+                    "say": "Click the download link or button on the page. A small arrow appears in the toolbar while it downloads.",
+                    "target": ""
+                },
+                {
+                    "say": "Press Ctrl and J to see the download list. Each row has a folder button that opens the file's location.",
+                    "target": "",
+                    "action": {"tool": "press_hotkey", "args": {"keys": "ctrl+j"}}
+                },
+                {
+                    "say": "To change where files go, open Settings, then Downloads, and press Change next to Location.",
+                    "target": "Change"
+                },
+                {
+                    "say": "If Chrome warns that a file could harm your computer, only keep it when you trust where it came from.",
+                    "target": ""
+                }
+            ]
+        },
+        {
+            "id": "snap-windows-side-by-side",
+            "title": "Put two windows side by side",
+            "intro": "Windows can arrange two windows for you, no dragging corners needed.",
+            "aliases": [
+                "snap windows side by side",
+                "split the screen between two apps",
+                "show two windows at once",
+                "arrange windows side by side"
+            ],
+            "tags": ["windows", "snap", "split", "screen", "windows"],
+            "steps": [
+                {
+                    "say": "Click the first window, then press Windows and the left arrow together. It fills the left half.",
+                    "target": "",
+                    "action": {"tool": "press_hotkey", "args": {"keys": "win+left"}}
+                },
+                {
+                    "say": "Windows offers the other open windows on the opposite half. Click the one you want there.",
+                    "target": ""
+                },
+                {
+                    "say": "To use three or four windows, keep pressing Windows and an arrow: each press moves the window to the next quarter.",
+                    "target": ""
+                }
+            ]
+        }
+    ]
+}

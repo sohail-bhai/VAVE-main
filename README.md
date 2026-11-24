@@ -145,6 +145,39 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - **Direct Workspace Export**: Instant local-to-Drive export and vector indexing (`export_to_google_drive`).
 - **Verified Communication Guard**: RFC email syntax validation, safe drafting (`draft_gmail_message`), zero-trust send approvals, and capability-scoped credential protection (`google.gmail.*`).
 
+### 10. 🔥 Desktop Presence
+- **Always-on-top pill**: a small always-on-top window (`gui/overlay.py`) shows what VAVE is doing - standing by, listening, thinking, speaking, or needing attention - while the dashboard is behind other windows.
+- **Tray residency**: the window's X hides the dashboard to the system tray (`gui/tray.py`) instead of ending the session; the tray menu brings it back, toggles the pill, or quits.
+- **Shortcuts**: `Ctrl+Shift+H` shows or hides the pill; the pill itself is draggable (its position is remembered) with a right-click menu for open, hide and quit.
+- **Settings**: `presence_enabled`, `presence_position`, `presence_hold_seconds`, `close_to_tray` in `config.json`. Set `presence_enabled` to `false` for the old close-and-exit behaviour.
+
+### 11. 🎯 Point and Ask
+- **Drag, don't describe**: press `Ctrl+Shift+T`, drag a box around anything on screen (an error, a form, a chart, a paragraph) and VAVE answers about that box only.
+- **Reads, never acts**: the region's text goes through RapidOCR (Tesseract fallback) and the local brain (`assistant/point_at.py`); a region with no text goes to the local vision model (`moondream`). There is no click or type path in this feature at all.
+- **Answer lands in the pill**: spoken, written to the system log, and shown on the presence pill.
+- **Settings**: `point_at_enabled`, `point_at_question` in `config.json`.
+
+### 12. 🧭 Guided Walkthroughs
+- **Curated, not generated**: "walk me through saving a file" reads a fixed step list from `data/walkthroughs.json` (`assistant/guidance.py`). Because nothing is planned at run time, the steps are the same every time and work with no model running.
+- **One step at a time**: say "next", "back", "repeat" or "stop guidance", or press `Ctrl+Shift+G` to advance. Each step is spoken and written to the System Log.
+- **Points at the control**: when a step names a button, the OCR/UIA search finds it and a ring is drawn around it on screen (`gui/guidance_halo.py`). The halo never takes focus and never clicks.
+- **Safe replay**: deterministic steps (`open_app`, a keyboard shortcut) can run through the normal tools, so they pass the same Guard policy and confirmation gate as any other action. A denied step says so and leaves the action to the user.
+- **Add your own**: append an entry to `data/walkthroughs.json` with a title, aliases and steps. Settings: `guidance_enabled`, `guidance_highlight`.
+
+### 13. 📚 Folder Knowledge (opt-in)
+- **Nothing indexed by default**: list a folder in `knowledge_folders` in `config.json`, then say "index my knowledge folders". Text formats only, with a 200-file and 2 MB-per-file cap (`knowledge_max_files`, `knowledge_max_file_bytes`).
+- **Bounded and revisitable**: dependency and build directories are skipped, and re-indexing replaces the folder's chunks rather than duplicating them. Ask "what folders do you know" for the current list.
+
+### 14. 🧪 Demo Content
+- **Off by default**: the dashboard starts with an empty system log, no notifications, and a "No task running" card. My Devices lists only this computer (its real hostname) until a phone is actually paired, and My Files stays empty until you search a name - it only looks in folders you added to `file_shares` or `knowledge_folders`. Early hackathon demo replies ("found your presentation", canned email summaries) are gated behind `demo_commands_enabled` in `config.json`; with it off, every command reaches the real assistant.
+- **Paired devices are yours to manage**: each paired card shows its token lifetime, with Rotate (new token) and Forget (delete the device and its token, so it must pair again). This computer itself cannot be forgotten.
+- **Why**: a canned success looks exactly like a real one. Nothing claims work that did not happen unless you explicitly turn the demo on.
+
+### 15. 🩺 Checkup & Plan Preview
+- **`vave doctor`** (or `python main.py --doctor`, or Settings → Doctor) runs read-only checks: Python version, virtualenv, `config.json` validity, the data folder, control-database integrity, the credential key, Ollama plus whether the model named in `config.json` is pulled, the Chromium browser work needs, whether port 8765 is free, and that configured knowledge folders exist. It starts nothing and changes nothing; the only write is a temp probe file that is deleted immediately.
+- **Preview plan**: the Web page's **Preview plan** button asks the planner what steps a task would take and shows them in the progress card without creating or running anything. The same thing is available as `POST /api/tasks/plan`.
+- **Why**: most setup problems are one missing piece. A checkup that names the missing piece beats a failed run that only says something went wrong.
+
 ---
 
 ## ⏱️ The 3-Minute Demo Workflow
@@ -223,6 +256,7 @@ vave gui                   # dashboard
 vave serve --host 0.0.0.0  # API server for the phone
 vave once                  # one microphone command
 vave pair --port 8765      # pairing code from a running server
+vave doctor                # read-only checkup of this machine
 ```
 Every `vave <word>` above also works as `python main.py --<flag>`. Note:
 an installed copy reads its config next to the installed package, so keep
@@ -392,6 +426,7 @@ python main.py --text "what time is it" --no-speech
 | :--- | :--- | :--- |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> | **Interrupt Speech** | Instantly silences VAVE TTS speech output. |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> | **GLOBAL KILL-SWITCH** | Freezes all active tasks, revokes temporary tokens, and blocks all tool calls. |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd> | **Next Walkthrough Step** | Advances the running guided walkthrough, if one is active. |
 
 ---
 
@@ -455,6 +490,76 @@ python main.py --text "what time is it" --no-speech
   - Background health sweep thread (`assistant/health_sweep.py`, `health_sweep_seconds` setting).
   - Encrypted secrets backup tool (`python -m assistant.secrets_backup export|verify|restore`). See `docs/secrets-backup.md`.
   - GUI Activity page "Journal" filter over the redacted task ledger.
+- [x] **Phase 14: Everyday Refinements**:
+  - One timeline and one task list: the Web page and Activity page both read the control plane's real tasks, ordered by recorded time, with "Show more" paging and a real Undo for reversible actions.
+  - Preview then run: a plan preview has a "Run this plan" button, and the task list no longer drifts from the task that is actually running.
+  - Doctor chip in Settings and `vave doctor --json` for machine-readable results; a Health score built from check failures and recent task outcomes.
+  - Settings additions: type a memory directly, refresh knowledge folders on demand with the last-run time, back up the credential vault with a passphrase, and a measured model-speed table.
+  - Devices show platform and last-seen time, plus a Check button that verifies the pairing locally (token present and not expired - it is not a network ping).
+  - My Files searches real file names in the folders you opted into (`file_shares` and `knowledge_folders`), in a worker thread; it no longer offers Phone/Server sources it cannot read.
+  - The approval inbox survives a restart: pending and decided approvals are read back from the control plane, with this session's requests kept on top.
+  - Journal history, the daily brief and "why did that fail" also read rotated ledger files, not only the live one.
+  - Four more walkthroughs: preview a web task, connect a phone, back up credentials, run a checkup.
+  - PWA shows a queued-goal badge and the last successful sync time; offline goals are still queued and sent in order.
+- [x] **Phase 22: Follow-up Hardening**:
+  - **Free cloud brain, spread across providers.** Eleven free OpenAI-compatible tiers ship as presets, each with its own key (`cloud_api_keys`) and its own daily count, and a request that finds a provider spent, paused after a 429 or broken moves to the next. Only a fully spent chain hands the turn back to Ollama. Keys are stored per provider in `config.local.json`; the settings card shows the live failover order, gives every provider its own Save/Test/Get key/Remove row with its last check and today's count, and the same steps exist in a terminal (`--set-key <provider>`, `--test <provider>`, `--set-key <provider> --remove`). One click of **Test all** walks every saved key in order. A key its provider rejects is remembered and skipped until it is replaced, so a rotated key stops costing a failed round trip on every turn. Signup steps for every provider are in [docs/cloud-keys.md](docs/cloud-keys.md).
+  - **Cloud vision for screen work (experimental).** Gemini, Groq and GitHub Models read a screen crop when one of them is keyed and `cloud_vision_enabled` is on; anything else falls through to the local moondream model. A hosted look costs one request from that provider's budget. It is written and unit-tested but has never been called against a live provider in this build, so the first real look is a test: `python -m assistant.cloud_brain --test-vision` sends a generated picture and prints the answer or the honest failure, `--test-vision <provider>` checks one provider's vision model, and the **Vision** button on a vision-capable row does the same from Settings.
+  - **`vave doctor --repair`.** Fixes what can be fixed mechanically: creates the data, config and screenshot folders, prunes expired approvals, moves a corrupt `cloud_usage.json` aside and clears stray `.tmp` files. It never edits settings or touches notes, and it prints what it did.
+  - **Approvals that can be scoped.** `python main.py --approve <id> --always` allows that tool for an hour instead of one exact action (still one tool, still audited, still expiring). `--approvals --notify` sends the waiting list to Telegram, and the phone bridge answers the same queue with `/approvals`, `/approve <id>` (which re-runs the stored request) and `/deny <id>`.
+  - **Shell blocklist, anchored.** `run_terminal_command` cuts a command into the segments a shell runs (`&&`, `||`, `;`, newline), strips wrappers such as `sudo` and `cmd /c`, then matches each segment from the start. `ls && rm -rf /` is refused; `echo halt` and `grep "rm -rf /" notes.txt` are not, because a word is not a command. Recursive deletes are judged by their target: root, home, wildcard and absolute drive paths are refused, `rm -rf ./build` is allowed. A guard against accidents, not a sandbox.
+  - **Speed without guessing.** `assistant/fast_path.py` answers `open notepad`, a screenshot and the battery without a model call, through the guard like any other call. The app rule is an allowlist: only names the launcher already resolves, plus websites in `websites`, are answered here, so "open my project folder" still goes to the brain rather than becoming `open_app("my project folder")`. `assistant/cloud_plan.py` remains as a manual tool (`python -m assistant.cloud_plan "goal"`); it is deliberately not wired into `ask_ai`, because a second execution path that skips the conversation history, taint clearing and task journal was more complexity than the request it saved.
+  - **Memory hygiene.** A repeated fact is stored once and the newest `memory_max_facts` (2,000) are kept; `python -m assistant.memory --prune` runs it on demand. New facts carry a timestamp.
+  - **Telemetry, more playbooks, packaging.** The cloud card shows measured local calls, provider readiness and waiting approvals in one line. Four new walkthroughs (Notepad find/replace, VS Code folders, Chrome downloads, snapping windows). `build/installer.iss` builds a real Windows installer over the PyInstaller output. The probe now measures eleven tool choices, and the doctor reports whether speech recognition is staying offline.
+  - **Speech input says where the audio goes.** `stt_engine = auto` uses faster-whisper when it is installed and Google's online recogniser when it is not. That fallback is no longer silent: the listening status reads `Recognizing (Google, online)`, the doctor names the active engine, Settings shows it, and the log warns once that audio leaves the machine. `pip install faster-whisper` (optional - deliberately not in `requirements.txt`, since it downloads a model) keeps recognition local; `stt_engine = whisper` refuses to fall back instead of quietly using Google.
+- [x] **Phase 20: Headless Approvals**:
+  - A run with no microphone - `python main.py --text "..."`, a cron job - used to deny every destructive step outright and stop. `assistant/approvals.py` now stores the question, prints its id and exits with nothing run. Answer it from a terminal: `python main.py --approvals`, then `python main.py --approve <id>` (which re-runs the stored request) or `--deny <id>`.
+  - An approval is one exact action, not a blank cheque: the grant is a hash of the confirmation message (tool, tier and redacted arguments), it is consumed by the first matching call and expires in ten minutes. If the re-run picks different arguments, the grant does not match and a fresh question is recorded. Hard-deny invariants still win over any approval.
+  - A retrying agent records one question, not seven: an identical pending action refreshes the existing entry and returns its id. Unanswered questions expire after a day; at most 20 are kept, in `data/pending_approvals.json` (same trust boundary as `config.json`, redacted arguments only).
+  - `vave doctor` lists any waiting approvals, so a cron job that stopped for approval does not go unnoticed.
+- [x] **Phase 19: A Free Cloud Brain**:
+  - `assistant/cloud_brain.py` puts the free hosted tiers that need no card behind one OpenAI-compatible path: Groq (`gpt-oss-120b`, 1,000 requests/day), Google AI Studio (Gemini Flash), Cerebras, Mistral, OpenRouter's `:free` variants, SambaNova, NVIDIA NIM, GitHub Models, Together's `-Free` models and Hugging Face's router. Featherless became one more provider on that path, so there is one hosted-brain code path and one settings card; an old `featherless_enabled`/`featherless_api_key` config still works until the new switch is used. Off by default; used only when the switch is on and a key is stored, so the local engine stays the default.
+  - Every provider keeps its own key (`cloud_api_keys`, in `config.local.json`) and its own daily count, and a request walks a chain: the picked provider first, then every other provider with a key. A provider that is spent, paused after a 429, or simply broken is skipped and the next one answers, so one free tier running dry no longer ends the day. Only when the whole chain is spent does the local model take over.
+  - A local daily budget (`cloud_daily_limit`, per-provider by default, tracked in `data/cloud_usage.json`) stops a busy day from burning a provider's own cap, and a 429 pauses only that provider instead of the whole cloud brain. Every miss falls back to Ollama, so a spent free tier or a dropped connection never leaves a request unanswered.
+  - A cloud model is a routing target by name: `"model_route_complex": "cloud:groq"` sends only project-scale work to the cloud and leaves clicking and typing on the 3B model. A cloud model is never gated on installed Ollama tags or free RAM.
+  - Settings > Free cloud brain: provider picker, switch, the live failover order with each provider's count and reset note, and one row per provider with a masked key field, Save, Test, Vision where the provider has a vision model, Get key and a two-step Remove, plus Test all. Rows show today's count, a 429 pause, a rejected key and when it was last checked; the card shows keyed providers first and expands with Show all. `python -m assistant.cloud_brain` prints the provider table, the chain and the status, `--set-key <provider>` stores one key (a hidden prompt when the key is not an argument, `--verify` checks it immediately), `--test <provider>` sends one real request to that provider alone, `--test` walks one live text round trip across the chain, `--test-vision` does one live picture round trip, and the doctor reports it without spending a request. A key check is not counted against the daily budget, so it keeps working on a day the budget has already stopped. Getting a key for each provider: [docs/cloud-keys.md](docs/cloud-keys.md). A named model (`cloud_model` or `cloud:<model>`) pins the call to the picked provider, because model ids differ between providers.
+  - The catch is on the card, not in fine print: free plans are rate limited and may use prompts to improve the provider's models, so this is opt-in.
+- [x] **Phase 18: Complexity Routing**:
+  - Every request is classified before a model is chosen: `simple` (one or two mechanical steps), `standard` (reasoning, several steps, prose) or `complex` (code, schemas, architecture, test suites). The evidence is logged and shown in the doctor. `assistant/model_router.py` holds the classifier; `select_model` maps each level to a real installed model and falls back towards the small one when a larger model is absent or will not fit.
+  - A task that visibly stalls (a tool failing repeatedly, the same dead click) is moved one tier up mid-task instead of being asked to try harder on a model that cannot see the problem.
+  - Mapping is configurable: `model_routing_enabled`, `model_route_simple`, `model_route_standard`, `model_route_complex` (blank means `llm_model_fast`/`smart`/`deep`).
+  - Routing is gated on measured speed, not size: a tier whose recorded calls average over `model_slow_seconds` (60 by default, 0 disables) is routed around and the skip is logged. Measured here, `qwen3:4b` averaged 107s a call while `qwen2.5:3b` averaged 9s, so every "standard" request sat for minutes before.
+  - A file the user names by path is a file job: `write_file`/`read_file` are offered first (not window clicks or typing), a folder the model drops from a path is put back, and arguments a tool does not declare are refused with its real argument list instead of silently swallowed.
+  - `main.py --text` states plainly that a destructive step needs approval it cannot ask for, rather than prompting a microphone that is not being listened to.
+  - Counting questions have a measuring tool: `analyse_file` reports size, lines, headings and the longest/shortest Markdown sections, plus real row/column stats for `.csv`/`.tsv` and key/list stats for `.json`. Binary files (a workbook, an image) are refused instead of decoded into zip noise.
+ Asked which section was longest, the 3B model read the whole file and guessed wrong; a counting question now offers only `analyse_file`, and the right answer comes back in ~19s.
+  - Writes are verified on disk: `write_file`/`create_spreadsheet` re-read the file and report a size/content mismatch as a failure instead of "successfully saved".
+  - Model quality is measurable: `python -m assistant.model_probe` runs seven unambiguous tool-choice cases per model and stores the pass rate. Routing skips a model scoring below `model_min_quality` (0.6 default, 0 disables), and the doctor shows measured scores and names any tier being skipped (for example `standard=qwen3:4b skipped (slow)`).
+  - One request logs one routing line; the repeat inside a turn is no longer duplicated.
+  - `openclaw_notify_background` shows a desktop notification when a delegated background job ends, instead of leaving the result only in the journal.
+  - Start-menu listing is warmed in the background at startup, so the first app-aware request does not pay ~1.7s for it.
+- [x] **Phase 17: Installed Apps First, OpenClaw Worker**:
+  - An installed desktop app is the only route offered for that service: Netflix, Spotify and friends open in their own app and the browser tools are not given to the model at all. The hint, the tool list and the empty-elements fallback all say the same thing, so a chained request no longer leaves the app for a website halfway through.
+  - Installed-app detection is exact. It used to substring-match any word, so "play lofi hip hop" counted as a desktop app request ("hop" lived inside an unrelated shortcut name) and took the browser away from a web task.
+  - When no app is installed the same request keeps its browser route, so "desktop app only" never leaves a service with nowhere to go.
+  - `choose_from_list` clicks the closest row on a chooser screen (a profile, a menu), and every click now reports whether the focused window changed, so a dead click reads as dead instead of as progress.
+  - OpenClaw is installed at `E:\programs\openclaw` and reachable as `ask_openclaw`: it runs one embedded agent turn (local Ollama, no API key) and hands the reply back. Guarded as `agent.delegate` (sensitive), with a doctor line. VAVE still works with OpenClaw absent, as CLAUDE.md requires. A long job can run with `background=true`: the turn returns at once and the outcome is written to the task journal.
+  - `create_spreadsheet` writes a real `.xlsx` workbook when openpyxl is installed (now in `requirements.txt`), and still falls back to CSV without it.
+  - A multi-word service name counts as one app ("prime video" used to be checked word by word and could never be detected as installed).
+  - `find_and_click_text` looks twice in a Store app that was just focused, so a first-frame screenshot no longer reads as "text not found".
+- [x] **Phase 16: Chained-Task Quality**:
+  - Tool selection puts the domain's own tools first, so a website request always reaches `browse`/`browser_click` and a file request always reaches `find_shared_file`. A named site whose desktop app is installed stays in that app.
+  - A step only counts as done when its action actually succeeded, and "done" is never claimed when nothing that ran worked.
+  - A tool that keeps failing stops the task with an honest report instead of clicking around, and a silent tool result is spelled out as `FAILED:`.
+  - OCR fallback clicks are scoped to the window in focus, so a same-named word in another window is never clicked.
+  - `create_spreadsheet` writes a real CSV (Excel opens it) instead of typing a table key by key.
+  - Three Excel walkthroughs: create a sheet with data, sort a column properly, save as PDF. A "walk me through …" request with no curated walkthrough is taught by the local model instead of dead-ending.
+- [x] **Phase 15: Voice/Text Additions**:
+  - "daily brief" / "what happened today" counts only today's journal records.
+  - "why did that fail" reads the last non-completed record, including its tools and recorded reason.
+  - "undo" reverses the most recent reversible action, and says so when nothing can be undone.
+  - "are you online" refreshes the connectivity probe instead of reading a stale card.
+  - "my routines" reads back opted-in scheduled routines. Add them under `scheduled_routines` in `config.json`; empty means none run.
+  - Files page "Send a file to phone" creates a real expiring link at `/handoff/<token>` while the phone connection is on.
 
 ---
 

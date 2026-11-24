@@ -188,7 +188,11 @@ class FindAndClickTextTests(unittest.TestCase):
                 with mock.patch("assistant.system_tasks._find_window", return_value=win):
                     self.assertFalse(self.st.find_and_click_text("Sohail", window_title="Netflix"))
         mock_act.assert_called_once_with(1234)
-        mock_ocr.assert_called_once_with("Sohail", within=(0, 0, 800, 600))
+        # A scoped miss is looked for twice before it is reported: a Store app
+        # that was just focused has not painted its first frame yet.
+        self.assertEqual(mock_ocr.call_count, 2)
+        for call in mock_ocr.call_args_list:
+            self.assertEqual(call, mock.call("Sohail", within=(0, 0, 800, 600)))
 
 
 if __name__ == "__main__":

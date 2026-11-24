@@ -2,6 +2,7 @@ import logging
 import re
 logger = logging.getLogger(__name__)
 
+import functools
 import json
 import time
 import urllib.request
@@ -14,6 +15,7 @@ from assistant.speech import speak
 from assistant.config import get_setting, update_setting
 import assistant.system_tasks as system_tasks
 import assistant.notes as notes
+import assistant.openclaw as openclaw_worker
 import assistant.memory as memory
 import assistant.email_tasks as email_tasks
 import assistant.dev_tools as dev_tools
@@ -24,52 +26,68 @@ import assistant.github_agent as github_agent
 import assistant.home as home_agent
 import assistant.web_api as web_api
 import assistant.site_memory as site_memory
+import assistant.model_router as model_router
+import assistant.cloud_brain as cloud_brain
 import assistant.files as shared_files
 import assistant.workspace as workspace
 import webbrowser
 import urllib.parse
 
+
 def search_google_drive(query: str, limit: int = 5) -> str:
     return str(workspace.search_drive(query, limit=int(limit)))
+
 
 def read_google_drive_file(file_id: str) -> str:
     return str(workspace.read_drive_file(file_id))
 
+
 def upload_google_drive_file(name: str, content: str) -> str:
     return str(workspace.upload_drive_file(name, content))
+
 
 def sync_google_drive(full_reindex: bool = False) -> str:
     return str(workspace.sync_drive_index(full_reindex=bool(full_reindex)))
 
+
 def semantic_search_google_drive(query: str, limit: int = 5) -> str:
     return str(workspace.semantic_search_drive(query=query, limit=int(limit)))
+
 
 def export_to_google_drive(name: str, content: str, mime_type: str = "text/plain") -> str:
     return str(workspace.export_to_drive(name=name, content=content, mime_type=mime_type))
 
+
 def summarize_gmail_inbox(limit: int = 5) -> str:
     return workspace.summarize_emails(limit=int(limit))
+
 
 def draft_gmail_message(to: str, subject: str, body: str) -> str:
     return str(workspace.draft_email(to, subject, body))
 
+
 def create_google_calendar_event(summary: str, start_time_iso: str = None, duration_minutes: int = 60, description: str = None) -> str:
     return str(workspace.create_calendar_event(summary, start_time_iso, int(duration_minutes), description))
+
 
 def create_google_doc(title: str, content: str = "") -> str:
     return str(workspace.create_google_doc(title, content))
 
+
 def create_google_slides(title: str, slides=None) -> str:
     return str(workspace.create_google_slides(title, slides))
+
 
 def open_website(url: str):
     success = webbrowser.open(url)
     return "Website opened in browser. To interact with it use: browse(url) then browser_elements() then browser_click(index)." if success else "Failed to open website."
 
+
 def search_google(query: str):
     url = f"https://www.google.com/search?q={urllib.parse.quote_plus(query)}"
     webbrowser.open(url)
     return f"Google search opened. Now call browse('{url}') to read the results and browser_click(index) to open a result."
+
 
 def search_youtube(query: str):
     url = f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(query)}"
@@ -108,6 +126,7 @@ AVAILABLE_FUNCTIONS = {
     "search_youtube": search_youtube,
     "click_at": system_tasks.click_at,
     "click_element": system_tasks.click_element,
+    "choose_from_list": system_tasks.choose_from_list,
     "double_click_at": system_tasks.double_click_at,
     "right_click_at": system_tasks.right_click_at,
     "find_and_click_text": system_tasks.find_and_click_text,
@@ -144,7 +163,10 @@ AVAILABLE_FUNCTIONS = {
     "run_terminal_command": system_tasks.run_terminal_command,
     "list_directory": system_tasks.list_directory,
     "read_file": system_tasks.read_file,
+    "analyse_file": system_tasks.analyse_file,
     "write_file": system_tasks.write_file,
+    "create_spreadsheet": system_tasks.create_spreadsheet,
+    "ask_openclaw": openclaw_worker.ask_openclaw,
     "get_clickable_elements": system_tasks.get_clickable_elements,
     "spawn_parallel_agents": __import__('assistant.swarm', fromlist=['']).spawn_parallel_agents,
     "run_actor_critic_research": __import__('assistant.swarm', fromlist=['']).run_actor_critic_research,
@@ -212,6 +234,7 @@ AVAILABLE_FUNCTIONS = {
 
 }
 
+
 def _tool(name, description, properties, required=None):
     """Shorthand for one entry in the schema the model is given."""
     return {
@@ -223,7 +246,6 @@ def _tool(name, description, properties, required=None):
                            "required": required or []},
         },
     }
-
 
 # Browsing and GitLab. These are written out with the same shape as the rest,
 # just built by a helper because there are a lot of them.
@@ -390,7 +412,6 @@ WEB_TOOLS = [
           ["entity_id", "action"]),
 ]
 
-
 # Handing a small model every tool at once is expensive: the whole schema is
 # re-read on every turn, and on a CPU that is the difference between a step
 # taking half a minute and taking two. So each request gets the tools it
@@ -444,7 +465,8 @@ TOOL_GROUPS = {
          "write", "press", "key", "battery", "charge", "time", "clock", "date", "today",
          "lock", "shutdown", "restart", "file", "folder", "directory",
          "clipboard", "window", "windows",
-         "scroll", "scroll down", "scroll up", "double click", "right click", "drag", "drop", "find text"),
+         "scroll", "scroll down", "scroll up", "double click", "right click", "drag", "drop", "find text",
+         "spreadsheet", "excel", "csv", "worksheet"),
         ("open_app", "close_app", "tell_battery", "tell_time", "tell_date",
          "set_volume", "mute_volume", "take_screenshot",
          "type_text", "press_key", "press_hotkey",
@@ -477,14 +499,33 @@ TOOL_GROUPS = {
 }
 
 # Direct semantic tool mappings: query intents mapped straight to exact tools
+# Counting/aggregation questions about a named file: measure, do not guess.
+_ANALYSIS_RE = re.compile(
+    r"\b(?:longest|largest|biggest|shortest|smallest)\b.{0,40}"
+    r"\b(?:section|chapter|part|heading)\b"
+    r"|\b(?:section|chapter|part|heading)\b.{0,40}"
+    r"\b(?:longest|largest|biggest|shortest|smallest)\b"
+    r"|\b(?:word|line|character) count\b"
+    r"|\bfile (?:stats|statistics|structure)\b"
+    r"|\bhow many (?:lines|words|characters)\b")
+
+# A concrete file the user named, e.g. build/notes.md or budget.xlsx.
+_NAMED_FILE_RE = re.compile(
+    r"[\w./\\-]+\.(?:py|txt|md|json|csv|xlsx|tsv|js|ts|html|css|sh|ya?ml|"
+    r"toml|ini|log)\b")
+
 SEMANTIC_TOOL_ALIASES = (
+    # OpenClaw is a worker the user names, never a tool the model picks by
+    # accident: nothing else in a request looks like this.
+    (re.compile(r"\b(openclaw|open claw|claw agent|second agent)\b"),
+     ("ask_openclaw",)),
     (re.compile(r"\b(battery|charge|percentage|power level)\b"), ("tell_battery",)),
     (re.compile(r"\b(time|clock|current time)\b"), ("tell_time",)),
     (re.compile(r"\b(date|today|current date|what day)\b"), ("tell_date",)),
     (re.compile(r"\b(screenshot|capture screen|snapshot)\b"), ("take_screenshot",)),
     (re.compile(r"\b(volume|mute|unmute|sound|louder|quieter)\b"), ("set_volume", "mute_volume")),
     (re.compile(r"\b(notepad|calculator|calc|paint|cmd|terminal|explorer|launch|open app)\b"), ("open_app", "close_app")),
-    (re.compile(r"\b(click|press button|tap|select)\b"), ("click_element", "find_and_click_text", "click_at", "get_clickable_elements")),
+    (re.compile(r"\b(click|press button|tap|select)\b"), ("click_element", "choose_from_list", "find_and_click_text", "click_at", "get_clickable_elements")),
     (re.compile(r"\b(double click|double tap)\b"), ("double_click_at", "click_element")),
     (re.compile(r"\b(turn on the|turn off the|switch on the|switch off the)\s+"
                 r"(?:bedroom|bathroom|kitchen|living room|hall|porch|garage|office)\b"),
@@ -495,6 +536,40 @@ SEMANTIC_TOOL_ALIASES = (
     (re.compile(r"\b(find and click|find text|click text|profile)\b"), ("find_and_click_text", "click_element")),
     (re.compile(r"\b(type|write|typing|press|key|enter|shortcut)\b"), ("type_text", "press_key")),
     (re.compile(r"\b(note|notes|remind|memo)\b"), ("add_note", "read_notes", "clear_notes")),
+    # Finding a file by name is a file-tool job, not a click-through-the-Start-
+    # menu job. Without this the model opened File Explorer and clicked menus.
+    # It comes before the spreadsheet alias on purpose: "find the file named
+    # budget.xlsx" names a file to open, not a sheet to create.
+    (re.compile(r"\b(?:find|locate|search for|where did i put|look for)\b[^.\n]*?"
+                r"\b(?:file|document|folder|pdf|photo|picture)\b"
+                r"|\b(?:file|document|folder)\s+named\b"),
+     ("find_shared_file", "list_shared_files", "shared_folders",
+      "list_directory")),
+    (re.compile(r"\b(excel|spreadsheet|csv|worksheet|xlsx)\b"),
+     ("create_spreadsheet", "write_file", "read_file")),
+    # Writing a file is a file job, not a screen-typing job. Without this,
+    # "write a python function into data/x.py" matched the generic "write"
+    # alias, was offered type_text/open_app and no file tool at all, and the
+    # 3B model opened an editor in a browser instead of writing anything.
+    (re.compile(r"\b(?:write|save|create|put|store)\b[^\n]{0,80}?"
+                r"[\w./\\-]+\.(?:py|txt|md|json|csv|xlsx|tsv|js|ts|html|css|"
+                r"sh|ya?ml|toml|ini|log)\b"),
+     ("write_file", "read_file", "list_directory")),
+    # Same for reading: "read build/notes.md and tell me ..." was offered the
+    # screen tools only, so the small model clicked random windows (a live
+    # WhatsApp chat) and never opened the file.
+    (re.compile(r"\b(?:read|open|show|check|review|summari[sz]e|analyse|analyze|"
+                r"inspect|look at|search)\b[^\n]{0,80}?"
+                r"[\w./\\-]+\.(?:py|txt|md|json|csv|xlsx|tsv|js|ts|html|css|"
+                r"sh|ya?ml|toml|ini|log)\b"),
+     ("read_file", "list_directory", "write_file")),
+    # Counting is not a reasoning task. Asked for the longest section, the 3B
+    # model read the whole file and guessed wrong; this tool measures it.
+    (_ANALYSIS_RE, ("analyse_file",)),
+    # "list the files in data" offered list_windows and the model chose it.
+    (re.compile(r"\b(?:list|show|what(?:'s| is)|whats)\b.{0,25}"
+                r"\b(?:files|folders|folder|directory|directories)\b"),
+     ("list_directory",)),
     (re.compile(r"\b(search|google for|look up online|find online)\b"), ("search_web", "browse")),
     (re.compile(r"\b(window|windows|switch window|minimize)\b"), ("list_windows", "focus_window", "close_window")),
     (re.compile(r"\b(email|mail|inbox|gmail)\b"), ("read_unread_emails", "send_email", "summarize_gmail_inbox")),
@@ -524,11 +599,17 @@ CORE_TOOL_NAMES = (
 )
 
 # Tools that work on windows and pixels.
+# Tools that only make sense on a window or on pixels. Anything listed here
+# is left out of a website request, so the model cannot answer a page task by
+# typing into whatever window happens to be focused. type_text and press_key
+# belong here too: the browser has browser_type and browser_press.
 DESKTOP_ONLY_TOOLS = frozenset({
     "open_app", "close_app", "focus_window", "list_windows", "close_window",
-    "get_clickable_elements", "click_element", "click_at", "double_click_at", "right_click_at",
-    "move_mouse", "drag_and_drop", "find_and_click_text", "press_hotkey",
-    "media_control", "snap_window", "organize_workspace",
+    "get_clickable_elements", "click_element", "click_at", "double_click_at",
+    "right_click_at", "move_mouse", "drag_and_drop", "find_and_click_text",
+    "choose_from_list",
+    "press_hotkey", "media_control", "snap_window", "organize_workspace",
+    "type_text", "press_key", "read_screen", "scroll", "write_to_screen_line",
 })
 
 # Tools that work in web browser.
@@ -557,12 +638,10 @@ def _trigger_regex(trigger):
         pattern = pattern + r"\b"
     return re.compile(pattern)
 
-
 _COMPILED_GROUPS = {
     group: ([_trigger_regex(trigger) for trigger in triggers], names)
     for group, (triggers, names) in TOOL_GROUPS.items()
 }
-
 
 # Services people name by brand rather than by address. Asked to "open
 # netflix", a small model reaches for the Run dialog and win+r, which on a
@@ -591,33 +670,111 @@ WEB_SERVICES = {
     "wikipedia": "https://www.wikipedia.org",
 }
 
-
 COMMON_APP_STOPWORDS = frozenset({
     "open", "close", "play", "stop", "start", "search", "browse", "for", "and",
     "the", "with", "from", "into", "onto", "that", "this", "then", "also",
     "please", "some", "any", "all", "what", "how", "why", "when", "where", "a", "an"
 })
 
+# Windows apps that ship with the OS or are installed as ordinary programs.
+# These are looked up by name and are safe to treat as present.
+_WIN32_KNOWN_APPS = frozenset({
+    "notepad", "calculator", "calc", "chrome", "vscode", "code", "paint",
+    "cmd", "terminal", "powershell", "word", "excel", "powerpoint", "edge",
+    "microsoft edge", "google chrome",
+})
+
+# Store apps have no .exe on PATH, so they need their own check. Kept as a
+# fragment of the package name, matched case-insensitively by PowerShell.
+_WINDOWS_STORE_APPS = {
+    "netflix": "Netflix",
+    "spotify": "SpotifyMusic",
+    "whatsapp": "WhatsAppDesktop",
+    "discord": "Discord",
+}
+
+# A Store lookup spawns PowerShell (~0.6s), so its answer is kept for ten
+# minutes. Failures are NOT cached: lru_cache used to keep a single PowerShell
+# timeout forever, which sent Netflix to the browser for the rest of the
+# session after one bad lookup.
+_STORE_APP_CACHE = {}
+_STORE_APP_CACHE_TTL = 600
+
+
+def _store_app_installed(fragment):
+    """True when a Microsoft Store package matching `fragment` is installed.
+
+    Any failure answers False, which routes to the browser - a wrong guess
+    there is recoverable, a wrong "installed" is not.
+    """
+    import subprocess
+    import time
+
+    now = time.time()
+    cached = _STORE_APP_CACHE.get(fragment)
+    if cached and now - cached[0] < _STORE_APP_CACHE_TTL:
+        return cached[1]
+
+    try:
+        completed = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "Get-AppxPackage -Name *%s*" % fragment],
+            capture_output=True, text=True, timeout=8)
+    except Exception:
+        return False
+
+    if completed.returncode not in (0, None):
+        return False
+    answer = bool((completed.stdout or "").strip())
+    _STORE_APP_CACHE[fragment] = (now, answer)
+    return answer
+
+# Spellings people use for an app whose real name differs. Each value is the
+# name Windows itself uses, because matching is against Start-menu names: an
+# alias that normalises to a different token ("vscode" for "Visual Studio
+# Code") can never match anything and makes the app look uninstalled.
+_APP_NAME_ALIASES = {
+    "vs code": "visual studio code",
+    "ms edge": "microsoft edge",
+    "word document": "word",
+}
+
+
+def _normalized_name(value):
+    """Letters and digits only, so "Prime Video" and "primevideo" agree."""
+    return "".join(ch for ch in str(value or "").lower() if ch.isalnum())
+
 
 def _has_installed_desktop_app(name):
-    """Check if a native application is installed locally before considering browser fallback."""
+    """True when this exact app is installed on the machine.
+
+    Matching is deliberately exact. The launcher may guess (asking for "play"
+    opens something plausible), but routing must not: a request for
+    "open youtube and play lofi hip hop" used to be treated as a desktop task
+    because the word "hop" appeared inside an unrelated shortcut name, which
+    took the browser away from a web request. A wrong "installed" also sends
+    an app-only request chasing a window that will never appear.
+    """
     clean = str(name or "").lower().strip()
     if not clean or clean in COMMON_APP_STOPWORDS or len(clean) <= 1:
         return False
+    clean = _APP_NAME_ALIASES.get(clean, clean)
+    wanted = _normalized_name(clean)
     try:
-        from assistant.system_tasks import _find_installed_app, get_os
+        from assistant.system_tasks import (
+            _find_installed_app, _get_windows_start_apps, get_os,
+        )
         system = get_os()
-        # Fast check common aliases
         if system == "windows":
-            known_windows = {
-                "netflix", "spotify", "whatsapp", "discord", "notepad", "calculator",
-                "calc", "chrome", "vscode", "paint", "cmd", "terminal", "word",
-                "excel", "powerpoint", "edge"
-            }
-            if clean in known_windows:
+            if clean in _WINDOWS_STORE_APPS:
+                return _store_app_installed(_WINDOWS_STORE_APPS[clean])
+            if clean in _WIN32_KNOWN_APPS:
                 return True
-        path, _ = _find_installed_app(clean, system)
-        return bool(path)
+            for item in _get_windows_start_apps():
+                if _normalized_name(item.get("Name")) == wanted:
+                    return True
+        path, display = _find_installed_app(clean, system)
+        return bool(path) and _normalized_name(display) == wanted
     except Exception:
         return False
 
@@ -636,18 +793,27 @@ def _site_for(text):
         ".com", ".org", ".net", ".io", "http://", "https://"
     ))
 
-    # A site the user configured wins over the built-in guess
+    # Every site the request could mean, best first. A configured site and a
+    # built-in one can both match ("google" inside "google drive"), so the
+    # choice is made by where the name starts and then by specificity - the
+    # longer name - instead of by whichever dictionary happens to be read
+    # first. "open google drive" used to open google.com.
+    candidates = []
     for name, url in (get_setting("websites", {}) or {}).items():
-        if re.search(r"\b" + re.escape(str(name).lower()) + r"\b", lowered):
-            if not explicit_web and _has_installed_desktop_app(name):
-                return None
-            return str(name), str(url)
+        match = re.search(r"\b" + re.escape(str(name).lower()) + r"\b", lowered)
+        if match:
+            candidates.append((match.start(), -len(str(name)),
+                               str(name), str(url), str(name)))
+    for name in _named_web_services(text):
+        candidates.append((lowered.find(name), -len(name),
+                           name, WEB_SERVICES[name], name))
 
-    for name, url in WEB_SERVICES.items():
-        if re.search(r"\b" + re.escape(name) + r"\b", lowered):
-            if not explicit_web and _has_installed_desktop_app(name):
-                return None
-            return name, url
+    if candidates:
+        candidates.sort(key=lambda item: (item[0], item[1], item[2]))
+        _position, _specificity, name, url, owner = candidates[0]
+        if not explicit_web and _has_installed_desktop_app(owner):
+            return None
+        return name, url
 
     match = re.search(r"\b((?:www\.)?[a-z0-9-]+\.(?:com|org|net|io|in|co))\b",
                       lowered)
@@ -657,29 +823,79 @@ def _site_for(text):
     return None
 
 
+def _named_web_services(text):
+    """The known services this request names, in catalogue order.
+
+    Whole-name matching, so a multi-word service stays one service. The
+    per-word scan this replaces treated "prime video" as two words and could
+    never see it as installed.
+    """
+    lowered = str(text or "").lower()
+    named = [name for name in WEB_SERVICES
+             if re.search(r"\b" + re.escape(name) + r"\b", lowered)]
+    # Earliest mention first: "open youtube then netflix" is about YouTube,
+    # and catalogue order would have answered with Netflix.
+    return sorted(named, key=lowered.find)
+
+
+def _named_site_names(text):
+    """Site names the request uses - configured or known - best match first.
+
+    A configured website (config.json `websites`) can have a desktop app too,
+    and routing has to see it. Without this the desktop hint only knew the
+    built-in catalogue, so an installed app behind a custom site name got no
+    "stay in the app" instruction at all.
+    """
+    lowered = str(text or "").lower()
+    named = []
+    for name in (get_setting("websites", {}) or {}):
+        key = str(name)
+        pattern = r"\b" + re.escape(key.lower()) + r"\b"
+        match = re.search(pattern, lowered)
+        if match:
+            named.append((match.start(), -len(key), key))
+    for name in _named_web_services(text):
+        named.append((lowered.find(name), -len(name), name))
+    named.sort()
+    return list(dict.fromkeys(entry[2] for entry in named))
+
+
 def _site_hint(text):
-    """A system message pointing the request at the right tools (Native App first, Browser second)."""
+    """A system message pointing the request at the right tools.
+
+    Native app first, and for an installed app, native only: the user's rule
+    is that a requested service with a desktop app is driven in that app, not
+    in the browser. With no app installed the same request keeps its browser
+    route - that is the only route it has, so it is never left without one.
+    """
     lowered = str(text or "").lower()
     explicit_web = any(w in lowered for w in (
         "in browser", "on web", "website", "web page", "browser", "site",
         ".com", ".org", ".net", ".io", "http://", "https://"
     ))
 
-    # Native App Priority: Check if a native desktop app exists for any named service
-    for name in WEB_SERVICES:
-        if re.search(r"\b" + re.escape(name) + r"\b", lowered):
-            if not explicit_web and _has_installed_desktop_app(name):
-                return {
-                    "role": "system",
-                    "content": (
-                        f"Native application for '{name}' is installed on this machine. "
-                        f"NATIVE APP PRIORITY: Use `open_app('{name}')` to open the desktop application. "
-                        "Then use `get_clickable_elements` or `read_screen` to inspect the app window, "
-                        "and `click_element`, `type_text`, or `press_key` to interact with it. "
-                        "Do NOT use browser tools since native app is installed."
-                    ),
-                }
-            break
+    if not explicit_web:
+        for name in _named_site_names(text):
+            if not _has_installed_desktop_app(name):
+                continue
+            return {
+                "role": "system",
+                "content": (
+                    f"DESKTOP APP ONLY: the {name} desktop app is "
+                    f"installed. Drive it with `open_app('{name}')`, then "
+                    f"`get_clickable_elements()` to list what is on "
+                    f"screen, `click_element()` to choose from that list, "
+                    f"`choose_from_list(name)` when the screen is a chooser "
+                    f"of similar rows (profiles, tiles, menu entries), and "
+                    f"`read_screen()` or `find_and_click_text(text)` when the "
+                    f"app exposes few or no readable controls. Do not open "
+                    f"the website and do not use browse or browser tools for "
+                    f"this request. If the app refuses to respond to any of "
+                    f"those, say plainly what blocked you instead of switching "
+                    f"to the browser. Never type a password - if the app asks "
+                    f"you to sign in, stop and ask the user to do it."
+                ),
+            }
 
     found = _site_for(text)
     if not found:
@@ -770,7 +986,12 @@ def select_tools(instruction, tools=None):
         "in browser", "on web", "website", "web page", "browser", "site",
         ".com", ".org", ".net", ".io", "http://", "https://"
     ))
-    has_installed_app_named = not explicit_web and any(_has_installed_desktop_app(word) for word in text.split() if len(word) > 2)
+    # Service names are matched whole, never word by word: "prime video" is
+    # one app, and splitting it meant a multi-word service could not count as
+    # installed at all. It also stops a per-word Start-menu scan on every turn.
+    has_installed_app_named = (not explicit_web
+                               and any(_has_installed_desktop_app(name)
+                                       for name in _named_web_services(text)))
     is_web = bool(_site_for(text)) or (not has_installed_app_named and any(g[1] == "web" for g in scored if g[0] > 0))
     has_desktop_specifics = has_installed_app_named or any(w in text for w in (
         "notepad", "calculator", "calc", "paint", "cmd", "terminal", "powershell",
@@ -788,20 +1009,93 @@ def select_tools(instruction, tools=None):
 
     desktop_primitives = (
         "list_windows", "get_clickable_elements", "read_screen", "focus_window",
-        "close_window", "click_element", "click_at", "type_text", "press_key", "scroll", "wait"
+        "close_window", "click_element", "choose_from_list", "click_at",
+        "type_text", "press_key", "scroll", "wait"
     )
     desktop_core = ("open_app", "focus_window", "type_text", "press_key", "wait", "click_element", "click_at", "get_clickable_elements", "list_windows", "close_app", "close_window")
-    web_core = ("browser_elements", "browser_click", "browser_type", "browser_press", "browser_wait_for", "browser_wait_for_login", "browser_read", "wait")
+    web_core = ("browse", "browser_elements", "browser_click",
+                "browser_type", "browser_press", "browser_wait_for",
+                "browser_wait_for_login", "browser_read", "wait")
 
-    # Filter wanted tools by domain BEFORE offering to avoid crowding out slots
-    if is_desktop and not is_web:
+    # The domain's own tools go first. The budget below is small, and a tool
+    # that was cut off cannot be used however willing the model is. Measured:
+    # "open youtube and play lofi hip hop" was offered 16 desktop primitives
+    # and not one browser tool, so it tried to drive YouTube by typing into
+    # whatever window it could focus.
+    # The desktop floor is the set a desktop request must always have to be
+    # able to act at all. Named intent goes right after it, never after the
+    # long tail, so a name the user said cannot be cut by the budget.
+    # find_and_click_text is the fallback for windows that expose no usable
+    # UIA controls: it clicks by OCR text instead, which is how a Store app
+    # like Netflix has to be driven at all.
+    desktop_floor = (("open_app",) + tuple(desktop_primitives)
+                     + ("find_and_click_text", "close_window"))
+
+    # A file request is a file request first: without this, "read
+    # build/notes.md" was offered the generic desktop primitives ahead of
+    # read_file, and the small model clicked whatever window was open instead
+    # of opening the file.
+    _FILE_INTENT_TOOLS = ("write_file", "read_file", "analyse_file",
+                          "create_spreadsheet", "list_directory",
+                          "find_shared_file", "list_shared_files",
+                          "shared_folders", "read_clipboard")
+    file_first = [name for name in semantic_wanted if name in _FILE_INTENT_TOOLS]
+    # A concrete file makes this a file request, whatever domain the rest of the
+    # sentence scored as. Offering window clicks here made the 3B model ignore
+    # a successful read_file and click around a Settings window instead of
+    # answering, so the offer is the file tools plus what could open one.
+    file_only = None
+    if _NAMED_FILE_RE.search(text):
+        if _ANALYSIS_RE.search(text):
+            # One right way beats five plausible ones for a 3B model: offered
+            # read_file beside analyse_file, it read the file and guessed the
+            # answer wrongly twice.
+            file_only = ["analyse_file"]
+        else:
+            file_only = list(dict.fromkeys(
+                file_first
+                + ["read_file", "write_file", "list_directory",
+                   "open_app", "list_windows", "wait"]))
+
+    if file_only:
+        wanted = list(file_only)
+    elif is_desktop and not is_web:
         clean_wanted = [name for name in wanted if name not in BROWSER_ONLY_TOOLS]
-        wanted = list(dict.fromkeys(list(desktop_primitives) + clean_wanted + list(desktop_core)))
+        named_first = list(dict.fromkeys(
+            file_first + [name for name in semantic_wanted
+                          if name not in desktop_floor and name not in file_first]))[:4]
+        if file_first:
+            # A named file is the subject of the request, so its tools and the
+            # rest of the named intent come before the generic window actions.
+            # Keeping the floor first pushed find_shared_file off the budget.
+            ordered = (list(named_first)
+                       + [name for name in semantic_wanted
+                          if name not in desktop_floor and name not in named_first]
+                       + list(desktop_floor) + clean_wanted)
+        else:
+            ordered = (list(named_first) + list(desktop_floor) + clean_wanted)
+        # An installed desktop app is the only route offered, even when the
+        # request names a site that also exists on the web. Offering browse
+        # here gave the model a browser it was told not to use, and it took
+        # it: a Netflix chain ended up clicking unrelated desktop windows.
+        wanted = list(dict.fromkeys(ordered))
     elif is_web and not is_desktop:
         clean_wanted = [name for name in wanted if name not in DESKTOP_ONLY_TOOLS]
-        wanted = list(dict.fromkeys(clean_wanted + list(web_core)))
+        wanted = list(dict.fromkeys(list(semantic_wanted) + list(web_core)
+                                    + clean_wanted))
     else:
-        wanted = list(dict.fromkeys(list(desktop_primitives) + wanted + list(CORE_TOOL_NAMES)))
+        # Neither domain was clear (a question, or a request with no desktop
+        # or web signal). Offer one working set from each side so the model is
+        # never left without the atomic actions these requests turn out to need.
+        mixed_floor = (
+            "press_key", "type_text", "click_at", "click_element",
+            "get_clickable_elements", "focus_window", "list_windows",
+            "close_window", "wait", "open_app", "browse", "browser_elements",
+            "browser_click",
+        )
+        wanted = list(dict.fromkeys(file_first + list(mixed_floor)
+                                    + list(semantic_wanted)
+                                    + wanted + list(desktop_primitives)))
 
     chosen, seen = [], set()
 
@@ -824,7 +1118,6 @@ def select_tools(instruction, tools=None):
     # prefill on every turn of a 3B model. No tools means a plain answer,
     # which the loop already handles.
     return chosen
-
 
 # The JSON schema describing our tools to the LLM
 LLM_TOOLS = WEB_TOOLS + [
@@ -1286,6 +1579,24 @@ LLM_TOOLS = WEB_TOOLS + [
     {
         "type": "function",
         "function": {
+            "name": "analyse_file",
+            "description": (
+                "Measured structure of a text or Markdown file: size, line "
+                "count, headings, and the longest/shortest sections. Use "
+                "this instead of guessing which section is biggest."),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Path to the file"},
+                    "top": {"type": "integer", "description": "How many sections to list (default 5)"}
+                },
+                "required": ["path"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "write_file",
             "description": "Writes text content to a local file.",
             "parameters": {
@@ -1295,6 +1606,55 @@ LLM_TOOLS = WEB_TOOLS + [
                     "content": {"type": "string", "description": "Content to write"}
                 },
                 "required": ["path", "content"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "create_spreadsheet",
+            "description": (
+                "Creates a real spreadsheet file (CSV, which Excel opens) from "
+                "rows of data. Use this instead of typing into Excel: it is "
+                "exact, verified, and leaves a file you can name."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Where to save it, e.g. 'budget.csv', 'data/report.xlsx' or 'data/report.csv'"},
+                    "headers": {"type": "array", "items": {"type": "string"},
+                                "description": "Optional column headings, e.g. ['Name','Score']"},
+                    "rows": {"type": "array", "items": {"type": "array", "items": {}},
+                             "description": "The data: a list of rows, each a list of cell values"}
+                },
+                "required": ["path", "rows"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "ask_openclaw",
+            "description": (
+                "Hands a task to the installed OpenClaw agent worker and "
+                "returns its reply. Use it only when the user names OpenClaw, "
+                "or asks for a second agent or a long background job."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task": {"type": "string",
+                             "description": "The whole task, in plain language"},
+                    "model": {"type": "string",
+                              "description": "Optional model override, e.g. 'ollama/qwen2.5:3b'"},
+                    "background": {
+                        "type": "boolean",
+                        "description": ("True for a long job: the run continues on "
+                                        "its own and its result is written to "
+                                        "the task journal instead of waiting here.")
+                    }
+                },
+                "required": ["task"]
             }
         }
     },
@@ -1556,6 +1916,27 @@ LLM_TOOLS = WEB_TOOLS + [
                 "type": "object",
                 "properties": {
                     "name": {"type": "string", "description": "The visible label of the element, e.g. 'Save', 'Rename', 'OK'"},
+                    "window_title": {"type": "string", "description": "Optional: the window to look in. Defaults to the window in focus."}
+                },
+                "required": ["name"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "choose_from_list",
+            "description": (
+                "Clicks the closest single match for a label when the screen "
+                "shows many similar rows - a profile tile, a menu entry, a "
+                "poster. Unlike click_element it does not ask which one when "
+                "labels are close; it picks the best match and names it. "
+                "Use it for chooser screens."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "The label of the row to choose, e.g. 'Sohail'"},
                     "window_title": {"type": "string", "description": "Optional: the window to look in. Defaults to the window in focus."}
                 },
                 "required": ["name"]
@@ -1935,6 +2316,9 @@ def get_system_prompt():
         "CRITICAL RULE: NEVER ask for permission to use tools. When the user asks you to do something, IMMEDIATELY output the JSON tool call to execute it! Do NOT ask 'shall I proceed?'. Just DO IT.\n\n"
         "NATIVE APPS (Notepad, File Explorer, VS Code, etc): Use `open_app`, `read_screen`, `type_text`, `press_key`, `scroll`, `run_terminal_command`. "
         "For clicking buttons inside native Windows apps, use `get_clickable_elements` then `click_element` with the button's label.\n\n"
+        "INSTALLED DESKTOP APP? STAY IN IT. When the request names a service whose desktop app is installed (Netflix, Spotify, WhatsApp, Edge), drive that app and never open the website. "
+        "Pick the single element that matches the user's words and click it once: a chooser or list (a Who's watching? profile row, a playlist, a chat) needs one click on the name, not Manage, Edit or Settings first. "
+        "If a click changes nothing, call `get_clickable_elements` again instead of repeating it.\n\n"
         "BROWSER WINDOWS AND WEB-BASED APPS (Edge, Chrome, Netflix, Spotify, PWAs): UI Automation only sees the browser toolbar and tabs, NEVER the page. "
         "For any text on the page, use `find_and_click_text` with the visible text and window_title - it reads a screenshot like a person does. "
         "Never click a toolbar button (profile avatar, Settings and more, View site information) when the user means page content.\n\n"
@@ -2042,6 +2426,7 @@ def get_system_prompt():
 
 conversation_history = []
 
+
 def init_history():
     global conversation_history
     if not conversation_history:
@@ -2065,36 +2450,20 @@ def ask_document(question):
     
     return answer if answer else "Could not generate an answer."
 
+
 def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
     """
-    Queries the local Ollama instance using the /api/chat endpoint, or Featherless AI if configured.
+    Queries the local Ollama instance using the /api/chat endpoint. A
+    `cloud:` model goes to `cloud_brain` first, which is now the
+    only hosted-brain path (Featherless included).
     """
-    featherless_key = str(get_setting("featherless_api_key", "") or "").strip()
-    featherless_on = bool(get_setting("featherless_enabled", False))
-
-    if featherless_on and featherless_key:
-        url = "https://api.featherless.ai/v1/chat/completions"
-        headers = {
-            'Content-Type': 'application/json',
-            'Authorization': f'Bearer {featherless_key}'
-        }
-        payload = {
-            "model": get_setting("featherless_model", "meta-llama/Meta-Llama-3.1-8B-Instruct"),
-            "messages": messages,
-            "stream": False
-        }
-        if tools is not False:
-            payload["tools"] = tools if tools is not None else LLM_TOOLS
-            
-        data = json.dumps(payload).encode('utf-8')
-        req = urllib.request.Request(url, data=data, headers=headers)
-        
+    if cloud_brain.is_cloud_model(model):
+        # A hosted call must never take the agent loop down with it: any failure
+        # here is a missing reply, which the caller already falls back from.
         try:
-            with urllib.request.urlopen(req, timeout=int(get_setting("llm_timeout_seconds", 300))) as response:
-                result = json.loads(response.read().decode('utf-8'))
-                return result.get("choices", [{}])[0].get("message", {})
-        except Exception as e:
-            logger.info(f"[Featherless API Error] {e}")
+            return cloud_brain.complete(messages, tools=tools, model=model)
+        except Exception as error:
+            logger.info("[VAVE] cloud brain failed: %s", error)
             return None
 
     # Fallback to Local Ollama
@@ -2123,20 +2492,41 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
         "messages": messages,
         "stream": False,
         "keep_alive": "60m",
+        # Thinking models (qwen3 and friends) reason before they answer. In an
+        # agent turn that is minutes of extra tokens to pick one tool call, and
+        # measured live: a routed qwen3:4b took 187s for one spreadsheet and
+        # had not answered a file-write request after six minutes. Off by
+        # default; `ollama_think` turns it back on for prose work.
+        "think": bool(get_setting("ollama_think", False)),
         "options": options,
     }
 
     if offering_tools:
-        payload["tools"] = tools if tools is not None else LLM_TOOLS
+        offered = tools if tools is not None else LLM_TOOLS
+        payload["tools"] = offered
     
     data = json.dumps(payload).encode('utf-8')
     req = urllib.request.Request(url, data=data, headers={'Content-Type': 'application/json'})
 
+    import time as _time
+    _started = _time.monotonic()
+
     try:
         with urllib.request.urlopen(req, timeout=int(get_setting("llm_timeout_seconds", 300))) as response:
             result = json.loads(response.read().decode('utf-8'))
-            return result.get("message", {})
+        # Measured, not estimated: the Settings latency table reads these back.
+        try:
+            from assistant import model_stats
+            model_stats.record(model, _time.monotonic() - _started, ok=True)
+        except Exception:
+            pass
+        return result.get("message", {})
     except urllib.error.HTTPError as e:
+        try:
+            from assistant import model_stats
+            model_stats.record(model, _time.monotonic() - _started, ok=False)
+        except Exception:
+            pass
         # Ollama puts the real reason in the body and throws a bare 500 otherwise.
         # Worth reading: "out-of-memory during startup" is a different problem
         # from a bad request, and the user cannot act on "HTTP Error 500".
@@ -2151,12 +2541,21 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
                                     f"right now (out of memory)")
         return None
     except urllib.error.URLError as e:
+        try:
+            from assistant import model_stats
+            model_stats.record(model, _time.monotonic() - _started, ok=False)
+        except Exception:
+            pass
         logger.info(f"[AI Brain Error] Could not connect to local LLM: {e}")
         return None
     except Exception as e:
+        try:
+            from assistant import model_stats
+            model_stats.record(model, _time.monotonic() - _started, ok=False)
+        except Exception:
+            pass
         logger.info(f"[AI Brain Error] {e}")
         return None
-
 
 # Ollama's wording for "this model will not fit". Not a hiccup to be retried:
 # the next attempt spends the same 10-15 seconds trying to allocate the same
@@ -2190,6 +2589,11 @@ def _write_off_model(model, reason):
 _unavailable_models = {}
 _DISABLE_AFTER_MISSES = 3
 
+# The same request asks for a model more than once (the loop picks one, the
+# journal records it). Repeating the identical routing line made one request
+# look like two, so an identical line is logged once per couple of seconds.
+_LAST_ROUTE_LOG = {"key": None, "ts": 0.0}
+
 # What Ollama actually has, asked for once. A model named in config but never
 # pulled - qwen3.5:9b is the current default and does not exist - otherwise
 # costs a full generation timeout on the first escalated request before the
@@ -2219,6 +2623,10 @@ def _is_installed(name):
     """False only when Ollama answered and did not list this model."""
     if not name:
         return False
+    if cloud_brain.is_cloud_model(name):
+        # A cloud model is never pulled into Ollama, so the tag list cannot
+        # answer for it. Its budget and paused state are the real test.
+        return cloud_brain.available()
     present = installed_models()
     if present is None:
         return True
@@ -2293,56 +2701,217 @@ def _is_unserviceable(model):
     """True once a model has missed often enough to stop being worth trying."""
     return _unavailable_models.get(model, 0) >= _DISABLE_AFTER_MISSES
 
+# Latency seen in this process. The statistics file is the better record, but
+# one failed read of it used to put the slow model straight back in rotation,
+# so a session also remembers what it measured itself.
+_CALL_SECONDS = {}
 
-def select_model(instruction=""):
-    """The model to use for this request.
 
-    Three tiers: fast (3B, GPU, instant) → smart (4B, partial GPU) →
-    deep (14B, CPU, slow but strong).  A model already known to be
-    unloadable is never chosen, so escalation cannot strand a task.
+def _note_latency(model, seconds):
+    try:
+        samples = _CALL_SECONDS.setdefault(str(model), [])
+        samples.append(max(0.0, float(seconds)))
+        del samples[:-10]
+    except (TypeError, ValueError):
+        pass
+
+
+def _slowest_median(values):
+    values = sorted(value for value in values if value >= 0.05)
+    if not values:
+        return None
+    middle = len(values) // 2
+    return values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
+
+
+def _too_slow(model):
+    """True when measured call time says this model cannot keep up.
+
+    A model that answers is not automatically usable: qwen3:4b answered on
+    this machine, at 107s a call, so every routed standard task sat for
+    minutes and looked hung. The numbers come from `model_stats`, i.e. from
+    real completed calls, never from a guess about model size.
+    """
+    name = str(model or "").strip()
+    if not name:
+        return False
+    try:
+        threshold = float(get_setting("model_slow_seconds", 60))
+    except (TypeError, ValueError):
+        threshold = 60.0
+    if threshold <= 0:
+        return False
+    average = _slowest_median(_CALL_SECONDS.get(name, ()))
+    if average is None:
+        try:
+            from assistant import model_stats
+            average = model_stats.recent_average(name, 10)
+        except Exception as error:  # statistics must never break routing
+            logger.debug("[VAVE] latency lookup failed for %s: %s", name, error)
+            average = None
+    return average is not None and average > threshold
+
+
+def _quality_too_low(model):
+    """True when a measured tool-choice probe says this model picks badly.
+
+    Speed and quality are separate failures: a model can answer in nine
+    seconds and still offer prose for "write the file". The score comes from
+    `python -m assistant.model_probe`, never from a guess about size.
+    """
+    name = str(model or "").strip()
+    if not name:
+        return False
+    try:
+        floor = float(get_setting("model_min_quality", 0.6))
+    except (TypeError, ValueError):
+        floor = 0.6
+    if floor <= 0:
+        return False
+    try:
+        from assistant import model_stats
+        score = model_stats.probe_score(name)
+    except Exception as error:  # statistics must never break routing
+        logger.debug("[VAVE] probe lookup failed for %s: %s", name, error)
+        return False
+    return score is not None and score < floor
+
+
+def _unfit(model):
+    """Routed around: measured too slow, or measured choosing the wrong tool."""
+    return _too_slow(model) or _quality_too_low(model)
+
+
+def _tier_models():
+    """The three models, with optional per-level overrides.
+
+    ``model_route_simple``/``standard``/``complex`` let a user map a level to
+    any installed model; blank means the existing fast/smart/deep settings,
+    so nobody has to configure routing to get it.
     """
     fast = str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
     smart = str(get_setting("llm_model_smart", "") or "")
     deep = str(get_setting("llm_model_deep", "") or "")
+    simple = str(get_setting("model_route_simple", "") or "").strip() or fast
+    standard = str(get_setting("model_route_standard", "") or "").strip() or smart
+    complex_model = str(get_setting("model_route_complex", "") or "").strip() or deep
+    return simple, standard, complex_model
+
+
+def classify_request(instruction, steps=None):
+    """The complexity level for this request, with the evidence behind it."""
+    return model_router.classify(instruction, steps)
+
+
+def _can_use(candidate, complex_model):
+    """Whether this model may be selected: installed, not written off, fits."""
+    if not candidate:
+        return False
+    if _is_unserviceable(candidate):
+        return False
+    if not _is_installed(candidate):
+        # A cloud route can come back (tomorrow's budget, a backoff that ends),
+        # so it is never written off for the session the way a missing local
+        # model is. Writing it off claimed "not installed", which was a lie.
+        if not cloud_brain.is_cloud_model(candidate):
+            _write_off_model(candidate, f"{candidate} is not installed")
+        return False
+    if (candidate == complex_model and not _can_run_deep()
+            and not cloud_brain.is_cloud_model(candidate)):
+        return False
+    return True
+
+
+def select_model(instruction=""):
+    """The model to use for this request.
+
+    Three levels - simple (3B, GPU, instant), standard (4B, better at
+    reasoning) and complex (largest that fits) - picked from the evidence in
+    `model_router`. A model already known to be unloadable is never chosen, and
+    every level falls back towards the small model, so routing cannot strand a
+    task on a model this machine cannot run.
+    """
+    simple, standard, complex_model = _tier_models()
 
     pinned = _pinned_model()
     if pinned:
-        return fast if _is_unserviceable(pinned) else pinned
+        return simple if _is_unserviceable(pinned) else pinned
 
-    text = str(instruction or "").lower()
+    # Routing is optional. Off means the old behaviour: the small model for
+    # everything, which is what a machine with one model wants.
+    if not get_setting("model_routing_enabled", True):
+        return simple
+    if not get_setting("model_escalation_enabled", True):
+        return simple
 
-    # --- Deep tier: project-level, coding, complex analysis ---
-    text = str(instruction or "").lower()
-    deep_score = sum(1 for hint in _DEEP_HINTS if hint in text)
-    word_count = len(text.split())
-    multi_step = ("and then" in text or "after that" in text
-                  or "step by step" in text or text.count(" and ") >= 2)
-    wants_deep = deep_score >= 1 or multi_step
+    try:
+        # Let the classifier count the actions itself: split_steps only splits
+        # on "then"/"and", so "open netflix, click sohail and play" looked like
+        # two steps when it is three, and a three-step desktop chain is where
+        # the small model starts dropping the later actions.
+        decision = classify_request(instruction)
+    except Exception as error:  # routing must never break a request
+        logger.debug("[VAVE] complexity classification failed: %s", error)
+        return simple
 
-    if deep and not _is_unserviceable(deep) and _is_installed(deep) and _can_run_deep():
-        if wants_deep:
-            return deep
-    elif not deep or _is_unserviceable(deep) or not _can_run_deep():
-        # Deep not available — escalate deep-level tasks to smart instead
-        pass  # fall through to smart check below
+    level = decision["level"]
+    tiers = {
+        "simple": [simple],
+        "standard": [standard, simple],
+        "complex": [complex_model, standard, simple],
+    }[level]
 
-    # --- Smart tier: moderate reasoning, conversational ---
-    if smart and not _is_unserviceable(smart):
-        if _is_installed(smart) and get_setting("model_escalation_enabled", True):
-            if any(hint in text for hint in _ESCALATION_HINTS) or wants_deep:
-                return smart
-            # Long reasoning prompts (> 30 words) escalate if not interactive
-            interactive_keywords = (
-                "open ", "click ", "type ", "press ", "browse ",
-                "play ", "close ", "run ", "launch ",
-            )
-            if len(text.split()) >= 30 and not any(kw in text for kw in interactive_keywords):
-                return smart
-        elif not _is_installed(smart):
-            _write_off_model(smart, f"{smart} is not installed")
+    for candidate in tiers:
+        if _can_use(candidate, complex_model) and not _unfit(candidate):
+            import time as _time
+            key = (str(instruction)[:120], level, candidate)
+            now = _time.monotonic()
+            if (_LAST_ROUTE_LOG["key"] != key
+                    or now - _LAST_ROUTE_LOG["ts"] > 2.0):
+                logger.info(
+                    "[VAVE] routing '%s' as %s (%s) -> %s",
+                    str(instruction)[:60], level,
+                    ", ".join(decision["reasons"]) or "no strong signal",
+                    candidate)
+                _LAST_ROUTE_LOG.update(key=key, ts=now)
+            return candidate
 
-    # --- Fast tier: default for simple/desktop/conversational ---
-    return fast
+    return simple
+
+
+def escalation_chain():
+    """The configured models from weakest to strongest, without duplicates."""
+    chain = []
+    for name in _tier_models():
+        if name and name not in chain:
+            chain.append(name)
+    return chain
+
+
+def next_stronger_model(current):
+    """The next usable model above `current`, or None when there is none.
+
+    Used when a task is visibly stuck: the same click failing three times is
+    evidence the model cannot see the problem, not that the task is
+    impossible. One tier up, once, is cheaper than the task failing.
+    """
+    current = str(current or "").strip()
+    if not current:
+        return None
+    if not get_setting("model_routing_enabled", True):
+        return None
+    if not get_setting("model_escalation_enabled", True):
+        return None
+    chain = escalation_chain()
+    if current not in chain:
+        return None
+    _simple, _standard, complex_model = _tier_models()
+    for candidate in chain[chain.index(current) + 1:]:
+        if candidate == current:
+            continue
+        if _can_use(candidate, complex_model) and not _unfit(candidate):
+            return candidate
+    return None
 
 
 def chat_with_fallback(messages, model=None, tools=None, instruction=""):
@@ -2359,8 +2928,17 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
     # Already known not to load. Asking again costs a full timeout per step.
     if _is_unserviceable(chosen):
         chosen = fast
+    # A model the user pinned by name is their call, however slow it measures.
+    elif chosen != fast and chosen != _pinned_model() and _unfit(chosen):
+        logger.info(
+            "[VAVE] %s measured unfit (slow or wrong tool choices); using %s",
+            chosen, fast)
+        chosen = fast
 
+    import time as _time
+    _started = _time.monotonic()
     reply = query_local_llm_chat(messages, model=chosen, tools=tools)
+    _note_latency(chosen, _time.monotonic() - _started)
     if reply:
         # Only clear strikes for the model that actually answered —
         # not for fallbacks that succeeded with a different model.
@@ -2387,7 +2965,6 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
     # All tiers failed — return whatever the fast model says as last resort
     return query_local_llm_chat(messages, model=fast, tools=tools)
 
-
 # The task-execution loop tells the model it is working a single control plane
 # step, so it finishes the step instead of chatting about it.
 STEP_SYSTEM_NOTE = (
@@ -2396,7 +2973,6 @@ STEP_SYSTEM_NOTE = (
     "sentence describing what you did and what you found. "
     "Do not ask questions and do not ask for permission."
 )
-
 
 # Tools that only look at the machine. Calling one of these twice with the
 # same arguments is normal - it is how you see what your last click did - so
@@ -2408,6 +2984,24 @@ INSPECTION_TOOLS = frozenset({
     "list_shared_files", "shared_folders", "browser_wait_for", "wait",
 })
 
+# Calls that press something. Each one is followed by a cheap focus check so
+# the model is told whether the screen actually moved: three identical clicks
+# on a profile were the model repeating an action it could not see the result
+# of, not defiance.
+_CLICK_TOOLS = frozenset({
+    "click_element", "choose_from_list", "find_and_click_text",
+    "click_at", "double_click_at", "right_click_at",
+})
+
+
+def _focus_title():
+    """The focused window title, or "" when it cannot be read."""
+    try:
+        from assistant.system_tasks import get_active_window_title
+        return get_active_window_title() or ""
+    except Exception:
+        return ""
+
 # `browse` is deliberately not in that set. Loading a page is an action, and
 # fetching the same URL three times over is a model going in circles - which
 # is exactly what "open youtube and play lofi" did before this.
@@ -2415,6 +3009,12 @@ INSPECTION_TOOLS = frozenset({
 # How many times the identical acting call may repeat before the model is told
 # to find another route.
 _REPEAT_LIMIT = 3
+
+# How many times one tool may fail in a row before the model is told to stop
+# and say what is blocking it. Identical-call counting is not enough: the
+# Netflix run clicked "Sohail", "Play", "Horror" and "Artifacts" in turn, so
+# every call was different while the task went nowhere.
+_STALL_LIMIT = 4
 
 # How often one request may be handed back as unfinished. Two is enough for
 # "do X and then Y" without letting a stubborn model spin.
@@ -2465,6 +3065,182 @@ def _only_inspects(tool_calls):
     names = [call.get("function", {}).get("name", "") for call in tool_calls]
     return bool(names) and all(name in INSPECTION_TOOLS for name in names)
 
+_FAILURE_OPENER = re.compile(
+    r"^\s*(?:failed|failure|error|could not|i could not|no open window|"
+    r"not found|refused|denied|nothing|cannot|can't|unable)",
+    re.IGNORECASE,
+)
+
+# Required arguments per tool, taken from the schema the model was given.
+_REQUIRED_PARAMS = {
+    item["function"]["name"]: tuple(
+        item["function"].get("parameters", {}).get("required") or ())
+    for item in LLM_TOOLS
+}
+
+# The argument names each tool's own schema declares. Anything else a model
+# invents is refused instead of silently dropped: `read_screen(file_path=...)`
+# used to run as a plain screen read, succeed, and leave the model believing it
+# had written the file.
+_ALLOWED_PARAMS = {
+    item["function"]["name"]: frozenset(
+        (item["function"].get("parameters", {}).get("properties") or {}).keys())
+    for item in LLM_TOOLS
+}
+
+# Tools whose `path` argument should keep the folder the user actually said.
+_PATH_ARGUMENT_TOOLS = frozenset({"read_file", "write_file", "analyse_file",
+                                  "create_spreadsheet", "list_directory"})
+
+
+def _repair_named_path(func_name, args, instruction):
+    """Put back a folder the model dropped from a path.
+
+    Asked for "data/notes.txt", the 3B model called read_file("notes.txt"),
+    read nothing, and reported the file missing. The user named the file, so
+    the path they said wins over the model's shortened copy.
+    """
+    if func_name not in _PATH_ARGUMENT_TOOLS or not isinstance(args, dict):
+        return args
+    path = str(args.get("path") or "").strip()
+    if not path or "/" in path or "\\" in path or ":" in path:
+        return args
+    pattern = re.compile(
+        r"(?<![\w./\\-])((?:[\w.-]+[/\\])+" + re.escape(path) + r")(?![\w])",
+        re.IGNORECASE)
+    match = pattern.search(str(instruction or ""))
+    if not match:
+        return args
+    repaired = dict(args)
+    repaired["path"] = match.group(1).replace("\\", "/")
+    logger.info("[VAVE] %s path '%s' -> '%s' (as the user named it)",
+                func_name, path, repaired["path"])
+    return repaired
+
+
+def _unexpected_arguments(func_name, args):
+    """Arguments this tool's schema does not declare."""
+    allowed = _ALLOWED_PARAMS.get(func_name)
+    if not allowed:
+        return []
+    return sorted(name for name in (args or {}) if name not in allowed)
+
+
+def _missing_required_arguments(func_name, args):
+    """Required arguments the model left out of a call, if any.
+
+    A call with a misspelled argument silently becomes a call with no
+    arguments: it does nothing, and the model reads the empty success as
+    progress. Naming the missing argument is cheaper than a blind retry.
+    """
+    required = _REQUIRED_PARAMS.get(func_name, ())
+    args = args or {}
+    return [name for name in required
+            if args.get(name) in (None, "")]
+
+
+def _web_service_url(text):
+    """The site a request names first, whether or not its app is installed."""
+    name = _web_service_name(text)
+    return WEB_SERVICES[name] if name else None
+
+
+def _web_service_name(text):
+    """The service the request names first, or None."""
+    named = _named_web_services(text)
+    return named[0] if named else None
+
+
+def _looks_empty(result_text):
+    """True when an element list carries no usable controls."""
+    lines = [line for line in str(result_text or "").splitlines()
+             if line.strip().startswith(("-", "["))
+             and not line.strip().startswith("---")]
+    return len(lines) < 3
+
+
+def _result_ok(result):
+    """Whether a tool result is a success, so "done" can mean something.
+
+    Tools answer in prose, a boolean or None. Only an explicit failure counts
+    as one: silence is common for a successful click, and treating it as a
+    failure would make every honest action look broken.
+    """
+    if result is False:
+        return False
+    if result is None:
+        return True
+    if isinstance(result, (int, float)):
+        return bool(result)
+    text = str(result).strip()
+    if not text:
+        return False
+    return not _FAILURE_OPENER.search(text)
+
+# Tools whose success can be checked on disk instead of trusted.
+_VERIFIABLE_WRITES = frozenset({"write_file", "create_spreadsheet"})
+
+
+def _verify_tool_result(func_name, args, result):
+    """Check a successful-looking write actually produced the file.
+
+    A tool that says "Successfully wrote" is a claim, not evidence. Re-reading
+    the file turns "I saved it" into something the user can rely on, and a
+    mismatch is reported as a failure so the model cannot build on it.
+    """
+    if func_name not in _VERIFIABLE_WRITES or not _result_ok(result):
+        return result
+    path = str((args or {}).get("path") or "").strip()
+    if not path:
+        return result
+    try:
+        from pathlib import Path
+        target = Path(path)
+        if not target.exists():
+            return (f"FAILED: {func_name} reported success, but {path} "
+                    f"does not exist. Nothing was saved.")
+        size = target.stat().st_size
+    except OSError as error:
+        return f"FAILED: could not verify {path}: {error}"
+    if size <= 0:
+        return f"FAILED: {path} exists but is empty."
+    if func_name == "write_file" and isinstance(args.get("content"), str):
+        try:
+            on_disk = target.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            on_disk = None
+        if on_disk is not None and on_disk != args["content"]:
+            return (f"FAILED: {path} does not contain what was written "
+                    f"({len(args['content'])} characters intended, "
+                    f"{len(on_disk)} on disk).")
+    return f"{_tool_result_text(result)} (verified on disk: {size} bytes)"
+
+
+def _tool_result_text(result):
+    """What the model reads back. A silent False is spelled out, not dropped."""
+    if result is None:
+        return "Success"
+    if result is False:
+        return "FAILED: the action did not happen. Look at the screen and try a different way."
+    return str(result)
+
+
+def _stuck_message(request, performed, tool_name, attempts):
+    """An honest stop when a tool keeps failing.
+
+    The alternative - which is what used to happen - is the loop running out
+    of steps and the user being told nothing, or the model claiming success
+    it never had.
+    """
+    last = performed[-1][0] if performed else "nothing"
+    return (
+        f"I could not carry out '{str(request)[:120]}'. "
+        f"`{tool_name}` failed {attempts} times in a row, so I stopped rather "
+        f"than clicking around. The last action attempted was `{last}`. "
+        "Tell me which window or page to use, or do that step yourself and I "
+        "will pick it up from there."
+    )
+
 
 def _describe_performed(performed, limit=12):
     """The tools that actually ran, as one short line each."""
@@ -2478,7 +3254,7 @@ def _describe_performed(performed, limit=12):
     return "\n".join(lines) or "- nothing"
 
 
-def _remaining_work(request, performed, model_name=None):
+def _remaining_work(request, performed, model_name=None, verified=None):
     """What is left of `request` after `performed`, or None when it is done.
 
     Deterministic step-tracking first — no LLM call when the mapping is clear.
@@ -2493,7 +3269,20 @@ def _remaining_work(request, performed, model_name=None):
     # first tool call = step 1, second = step 2, etc.). Inspection-only calls
     # (browser_elements, list_windows, read_screen) don't count because they
     # don't advance the task — they just gather info.
-    acting_calls = sum(1 for name, _ in performed if name not in INSPECTION_TOOLS)
+    #
+    # `verified` says which of those calls actually worked. A step is only
+    # done when its action succeeded: counting a failed click as a completed
+    # step is how "open netflix and open any profile" reported itself finished
+    # after one blind click on the desktop.
+    if verified is None:
+        acting_calls = sum(1 for name, _ in performed
+                           if name not in INSPECTION_TOOLS)
+    else:
+        flags = list(verified)[-len(performed):] if performed else []
+        acting_calls = sum(
+            1 for (name, _args), ok in zip(performed, flags)
+            if name not in INSPECTION_TOOLS and ok
+        )
 
     if acting_calls >= len(steps):
         return None
@@ -2538,7 +3327,6 @@ def _remaining_work(request, performed, model_name=None):
 
 class StepCancelled(Exception):
     """The control plane stopped this step part-way through."""
-
 
 # Tools whose result is content VAVE does not control: a web page, the text on
 # screen, someone else's inbox. Whatever comes back is data to reason about,
@@ -2729,6 +3517,15 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
     # Every tool actually executed, in order, so the finish check can be told
     # what was really done rather than what the model says it did.
     performed = []
+    # Whether each of those calls worked, so "done" can require evidence.
+    verified = []
+    # Consecutive failures per tool, and the ones already warned about.
+    attempts = {}
+    # Approval refusals per tool. A denied call used to bypass the stall guard
+    # entirely, so a headless run asked for `write_file`, could not answer its
+    # own spoken prompt, and retried it until the step budget ran out.
+    denials = {}
+    stall_warned = set()
     completion_pushes = 0
     # How often each acting call has run, and which ones have already been
     # answered with a redirect. A model can loop without ever repeating a
@@ -2842,6 +3639,40 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                     func_to_call = AVAILABLE_FUNCTIONS[func_name]
                     logger.info(f"[VAVE Executing] {func_name}({args_dict})")
 
+                    args_dict = _repair_named_path(
+                        func_name, args_dict,
+                        latest_request or instruction or "")
+                    unexpected = _unexpected_arguments(func_name, args_dict)
+                    if unexpected:
+                        allowed = sorted(_ALLOWED_PARAMS.get(func_name, ()))
+                        message = (
+                            f"FAILED: {func_name} has no argument "
+                            f"{', '.join(unexpected)}. Nothing was done. "
+                            f"Its arguments are: {', '.join(allowed) or 'none'}. "
+                            f"Call it again with those, or use the tool that "
+                            f"actually does the job."
+                        )
+                        logger.info("[VAVE] %s called with unexpected %s",
+                                    func_name, ", ".join(unexpected))
+                        conversation.append({"role": "tool",
+                                             "content": message,
+                                             "name": func_name})
+                        continue
+
+                    missing = _missing_required_arguments(func_name, args_dict)
+                    if missing:
+                        message = (
+                            f"FAILED: {func_name} needs "
+                            f"{', '.join(missing)}. Call it again with "
+                            f"{', '.join(missing)} filled in."
+                        )
+                        logger.info("[VAVE] %s called without %s",
+                                    func_name, ", ".join(missing))
+                        conversation.append({"role": "tool",
+                                             "content": message,
+                                             "name": func_name})
+                        continue
+
                     try:
                         if resolve_secrets is not None:
                             try:
@@ -2853,11 +3684,16 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                                 args_dict = resolve_secrets(args_dict, capability=tool_cap)
                             except TypeError:
                                 args_dict = resolve_secrets(args_dict)
+                        focus_before = (_focus_title()
+                                        if func_name in _CLICK_TOOLS else None)
                         args_dict = guard.coerce_args(func_to_call, args_dict)
                         result = guard.call(func_to_call,
                                             _tool_name=func_name, **args_dict)
+                        result = _verify_tool_result(func_name, args_dict, result)
                         tools_run += 1
                         performed.append((func_name, args_dict))
+                        ok = _result_ok(result)
+                        verified.append(ok)
 
                         # If an app was opened or window focused, allow OS window manager to settle input focus
                         if func_name in ("open_app", "focus_window"):
@@ -2875,10 +3711,47 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                             if action_counts[signature] >= _REPEAT_LIMIT:
                                 redirected.add(signature)
                                 stalled = func_name
-                        result_str = str(result) if result is not None else "Success"
+
+                            # Different arguments each time is still a loop when
+                            # none of them work. Only a success resets the
+                            # count, so a series of misses eventually stops.
+                            attempts[func_name] = (0 if ok
+                                                   else attempts.get(func_name, 0) + 1)
+                            if (attempts[func_name] >= _STALL_LIMIT
+                                    and func_name not in stall_warned):
+                                stall_warned.add(func_name)
+                                stalled = func_name
+                            if attempts[func_name] >= _STALL_LIMIT + 2:
+                                logger.info(
+                                    "[VAVE] %s failed %d times in a row; "
+                                    "stopping with an honest report.",
+                                    func_name, attempts[func_name])
+                                return _stuck_message(latest_request, performed,
+                                                      func_name,
+                                                      attempts[func_name])
+                        result_str = _tool_result_text(result)
 
                         if len(result_str) > 2000:
                             result_str = result_str[:2000] + "... [TRUNCATED DUE TO LENGTH]"
+
+                        # A click that did not open anything looks exactly like
+                        # progress from inside the model's context. Compare the
+                        # focused window before and after, and say which it was.
+                        if focus_before is not None and ok:
+                            focus_after = _focus_title()
+                            if focus_after and focus_after != focus_before:
+                                result_str += (f"\n\n[Focus moved: '{focus_before}' "
+                                               f"-> '{focus_after}'.]")
+                            elif focus_after:
+                                # Only an observation: a click inside one window
+                                # can succeed without the title changing, so
+                                # this must not be read as "it failed".
+                                result_str += (
+                                    f"\n\n[Focus unchanged: still '{focus_after}'. "
+                                    "Look at the screen before repeating that "
+                                    "click; if nothing changed, try another "
+                                    "row or `choose_from_list`.]"
+                                )
 
                         # A click that changed nothing is the commonest way a
                         # task goes quietly wrong: the page comes back
@@ -2907,6 +3780,38 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                             "name": func_name
                         })
 
+                        # An installed app that exposes nothing to automation
+                        # still has pixels: read them, or click by OCR text.
+                        # Only a request with no desktop app falls back to the
+                        # site, because the user wants the app used.
+                        if (func_name == "get_clickable_elements"
+                                and _looks_empty(result_str)):
+                            site_url = _web_service_url(latest_request)
+                            if site_url and _has_installed_desktop_app(
+                                    _web_service_name(latest_request) or ""):
+                                conversation.append({
+                                    "role": "system",
+                                    "content": (
+                                        "That app listed no usable controls. "
+                                        "It is still the app to use: call "
+                                        "`read_screen()` to see its text, then "
+                                        "`find_and_click_text(text)` on the "
+                                        "button or item you need. Do not open "
+                                        "the website."
+                                    ),
+                                })
+                            elif site_url:
+                                conversation.append({
+                                    "role": "system",
+                                    "content": (
+                                        "That app listed no usable controls, "
+                                        f"so it cannot be driven. Open the site "
+                                        f"instead with `browse('{site_url}')`, "
+                                        "then `browser_elements()` and "
+                                        "`browser_click`."
+                                    ),
+                                })
+
                         # If waiting for login timed out still on the sign-in page, inform user immediately
                         if func_name == "browser_wait_for_login" and "Still on the sign-in page" in result_str:
                             logger.info("[VAVE] browser_wait_for_login completed without sign-in; informing user.")
@@ -2914,9 +3819,23 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
 
                     except (guard.ToolDenied, PermissionError) as e:
                         logger.info(f"Tool {func_name} denied: {e}")
+                        denials[func_name] = denials.get(func_name, 0) + 1
+                        if denials[func_name] >= 2:
+                            return (
+                                f"I could not finish '{latest_request}': "
+                                f"`{func_name}` needs your approval, and I "
+                                f"cannot ask for it in this run. Ask me to do "
+                                f"it while I am listening and say yes when I "
+                                f"ask, or do that step yourself."
+                            )
                         conversation.append({
                             "role": "tool",
-                            "content": f"Denied by safety guard: {e}",
+                            "content": (
+                                f"Denied by safety guard: {e} Nothing was "
+                                f"done. Do not repeat this call: it needs the "
+                                f"user's approval, which this session cannot "
+                                f"give. Tell the user that plainly."
+                            ),
                             "name": func_name
                         })
                     except Exception as e:
@@ -2934,14 +3853,33 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                         "name": func_name
                     })
             if stalled:
-                logger.info("[VAVE] %s has run %d times without changing "
-                            "anything; asking for another route.",
-                            stalled, _REPEAT_LIMIT)
+                logger.info("[VAVE] %s has run repeatedly without changing "
+                            "anything; asking for another route.", stalled)
+                # The model has now failed at the same spot several times.
+                # Before telling it to try harder, give the work to a stronger
+                # model when one is configured and can run: that is the
+                # difference between a task finishing and failing on a model
+                # that cannot hold the screen state.
+                stronger = next_stronger_model(model_name)
+                if stronger:
+                    logger.info("[VAVE] escalating %s -> %s after %s stalled.",
+                                model_name, stronger, stalled)
+                    model_name = stronger
+                    conversation.append({
+                        "role": "system",
+                        "content": (
+                            f"A stronger model is now handling this step. "
+                            f"`{stalled}` kept failing, so re-read the screen "
+                            f"before acting: `get_clickable_elements`, "
+                            f"`read_screen` or `list_windows`, then take a "
+                            f"different route to the goal."
+                        ),
+                    })
                 conversation.append({
                     "role": "system",
                     "content": (
-                        f"`{stalled}` has now run {_REPEAT_LIMIT} times with "
-                        "the same arguments and the goal is no closer. Stop "
+                        f"`{stalled}` has now failed several times and the "
+                        "goal is no closer. Stop "
                         "calling it. Look at what is actually on screen now "
                         "and either act on a different element or tell the "
                         "user plainly what is blocking you. If the target is "
@@ -2996,7 +3934,8 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         # request made of several actions is only over when every one of them
         # has been carried out, so the remaining work is named and handed back.
         if tools is not False and completion_pushes < _MAX_COMPLETION_PUSHES:
-            remaining = _remaining_work(latest_request, performed, model_name)
+            remaining = _remaining_work(latest_request, performed,
+                                        model_name, verified)
             if remaining:
                 completion_pushes += 1
                 logger.info("[VAVE] Request not finished yet: %s", remaining)
@@ -3011,6 +3950,16 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                     ),
                 })
                 continue
+
+        # Claiming success needs evidence. If nothing that ran actually
+        # worked, say so instead of accepting the model's word for it.
+        if performed and not any(verified):
+            note = ("I could not confirm that any of that actually happened. "
+                    f"The last thing I tried was `{performed[-1][0]}`.")
+            said = (said.strip() + " " + note) if said.strip() else note
+        elif not said.strip():
+            said = ("I ran out of ideas for that one. "
+                    "Tell me a bit more about what you want and I will try again.")
 
         if return_details:
             return {
@@ -3037,10 +3986,13 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         out_msg = "I have opened the page, but signing in is required to continue. Please log in directly in the browser window."
     elif said:
         out_msg = said
-    elif performed:
+    elif performed and any(verified):
         out_msg = f"Completed actions up to {last_tool}."
+    elif performed:
+        out_msg = (f"I could not complete that. The last action attempted was "
+                   f"`{last_tool}`, and it did not work.")
     else:
-        out_msg = "I completed the available actions."
+        out_msg = "I could not work that one out."
 
     if return_details:
         return {
@@ -3051,7 +4003,6 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
             "reason": f"Exceeded maximum steps ({max_steps}) without finishing.",
         }
     return out_msg
-
 
 # Openings that make an utterance a request for information rather than an
 # instruction to act. A question deserves a spoken answer, so it must never be
@@ -3093,7 +4044,6 @@ def _memory_message(query):
         "role": "system",
         "content": f"Here are relevant permanent memories related to the user's current request:\n{relevant_memories}"
     }
-
 
 # What short-term memory may cost. Ten messages sounds small until three of
 # them are 2000-character tool results and the model is left with no room for
@@ -3153,8 +4103,21 @@ def ask_ai(command, auto_confirm=False):
         return None
 
     # A new request starts clean. Taint belongs to the task that read the
-    # page, not to everything the user asks afterwards.
+    # page, not to everything the user asks afterwards. Cleared before the
+    # fast path, so a quick action never runs on the previous turn's taint.
     call_context.clear_taint()
+
+    # Exact desktop requests skip the model: "open notepad" is a tool name in
+    # plain words, so a round trip adds latency and a chance to misread it.
+    # Only apps the launcher already knows, or a configured website, match.
+    try:
+        from assistant import fast_path
+        quick = fast_path.run(clean_command)
+    except Exception:
+        quick = None
+    if quick is not None:
+        speak(quick)
+        return quick
 
     # 1. Append user command to history
     conversation_history.append({"role": "user", "content": clean_command})
@@ -3289,7 +4252,6 @@ def run_task_step(instruction, context="", auto_confirm=True,
 
     return reply.strip() or "Done."
 
-
 # Register guards.
 #
 # Everything that changes the machine or the outside world is classified here.
@@ -3313,8 +4275,11 @@ SENSITIVE_TOOLS = [
     "create_google_slides", "enable_voice_input", "enable_speech_output",
     # Pointing and clicking: a click can submit a form, buy something or
     # confirm a dialog, and VAVE cannot know which until it has happened.
-    "click_element", "click_at", "double_click_at", "right_click_at", "drag_and_drop",
-    "find_and_click_text",
+    "click_element", "choose_from_list", "click_at", "double_click_at",
+    "right_click_at", "drag_and_drop",
+    "find_and_click_text", "create_spreadsheet",
+    # Delegation runs another agent with its own hands on this machine.
+    "ask_openclaw",
     "close_window", "scroll", "move_mouse",
     # Typing is how most work gets done. The dangerous part is which keys, and
     # the guard reads the chord itself: alt+f4 and win+r are destructive, the
@@ -3343,7 +4308,7 @@ for t in SENSITIVE_TOOLS:
 SAFE_TOOLS = [
     "tell_time", "tell_date", "tell_battery", "read_notes", "list_windows",
     "focus_window", "snap_window", "organize_workspace", "get_clickable_elements", "read_screen", "analyze_screen",
-    "list_directory", "list_shared_files", "find_shared_file",
+    "list_directory", "analyse_file", "list_shared_files", "find_shared_file",
     "shared_folders", "read_clipboard", "wait", "browser_read",
     "browser_elements", "browser_screenshot", "browser_tabs",
     "browser_wait_for", "browser_switch_tab", "browser_wait_for_login",

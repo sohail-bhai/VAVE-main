@@ -35,6 +35,29 @@ class SecretsBackupTests(unittest.TestCase):
         shutil.rmtree(self.dir1, ignore_errors=True)
         shutil.rmtree(self.dir2, ignore_errors=True)
 
+    def test_cloud_keys_travel_in_the_bundle(self):
+        from unittest import mock
+
+        stored = {"cloud_api_keys": {"groq": "gk", "gemini": "mk"}}
+        with mock.patch("assistant.config.load_config", return_value=stored):
+            result = secrets_backup.export_bundle(
+                str(self.bundle), "correct horse", str(self.dir1))
+        self.assertEqual(2, result["cloud_keys"])
+
+        info = secrets_backup.verify_bundle(str(self.bundle), "correct horse")
+        self.assertEqual(2, info["cloud_keys"])
+        self.assertEqual(["gemini", "groq"], info["cloud_providers"])
+
+        written = {}
+        with mock.patch("assistant.config.load_config", return_value={}), \
+             mock.patch("assistant.config.update_setting",
+                        lambda key, value: written.__setitem__(key, value)):
+            restored = secrets_backup.restore_bundle(
+                str(self.bundle), "correct horse", str(self.dir2), yes=True)
+        self.assertEqual(2, restored["cloud_keys"])
+        self.assertEqual({"groq": "gk", "gemini": "mk"},
+                         written["cloud_api_keys"])
+
     def test_export_verify_restore_roundtrip(self):
         result = secrets_backup.export_bundle(str(self.bundle), "correct horse", str(self.dir1))
         self.assertEqual(2, result["secrets"])

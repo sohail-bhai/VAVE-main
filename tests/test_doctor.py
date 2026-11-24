@@ -1,0 +1,168 @@
+"""Tests for the read-only `vave doctor` checks."""
+
+import json
+import socket
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from assistant import doctor
+
+
+class DoctorBasicsTests(unittest.TestCase):
+    def test_every_check_returns_a_complete_result(self):
+        results = doctor.run_checks()
+        self.assertTrue(results)
+        for item in results:
+            self.assertIn("name", item)
+            self.assertIn(item["status"], (doctor.OK, doctor.WARN, doctor.FAIL))
+            self.assertIsInstance(item["detail"], str)
+
+    def test_python_check_passes_on_a_supported_interpreter(self):
+        result = doctor.check_python()
+        self.assertEqual(doctor.OK, result["status"])
+
+    def test_a_crashing_check_becomes_a_failure_not_an_exception(self):
+        def explode():
+            raise RuntimeError("boom")
+
+        with mock.patch.object(doctor, "CHECKS", [explode]):
+            results = doctor.run_checks(include_packages=False)
+
+        self.assertEqual(doctor.FAIL, results[0]["status"])
+        self.assertIn("boom", results[0]["detail"])
+
+    def test_summary_counts_each_status(self):
+        counts = doctor.summarize([
+            {"status": doctor.OK}, {"status": doctor.OK},
+            {"status": doctor.WARN}, {"status": doctor.FAIL},
+        ])
+        self.assertEqual(2, counts[doctor.OK])
+        self.assertEqual(1, counts[doctor.WARN])
+        self.assertEqual(1, counts[doctor.FAIL])
+
+    def test_report_mentions_fixes_only_for_problems(self):
+        report = doctor.format_report([
+            {"name": "Good", "status": doctor.OK, "detail": "fine", "fix": ""},
+            {"name": "Bad", "status": doctor.WARN, "detail": "missing",
+             "fix": "install it"},
+        ])
+        self.assertIn("[ok]    Good: fine", report)
+        self.assertIn("fix: install it", report)
+        self.assertEqual(1, report.count("fix:"))
+
+
+class ConfigCheckTests(unittest.TestCase):
+    def test_valid_config_passes(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            path = Path(tempdir, "config.json")
+            path.write_text('{"a": 1}', encoding="utf-8")
+            result = doctor.check_config(path)
+        self.assertEqual(doctor.OK, result["status"])
+
+    def test_broken_json_fails_with_a_fix_hint(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            path = Path(tempdir, "config.json")
+            path.write_text("{not json", encoding="utf-8")
+            result = doctor.check_config(path)
+        self.assertEqual(doctor.FAIL, result["status"])
+        self.assertTrue(result["fix"])
+
+
+class PathCheckTests(unittest.TestCase):
+    def test_the_default_config_comes_from_the_project_not_the_cwd(self):
+        result = doctor.check_config()
+        self.assertEqual(doctor.OK, result["status"])
+        self.assertTrue((doctor.PROJECT_ROOT / "config.json").exists())
+
+    def test_a_missing_data_folder_is_reported_not_created(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            missing = Path(tempdir) / "not-created-yet"
+            with mock.patch("assistant.memory.get_data_dir",
+                            return_value=missing):
+                result = doctor.check_data_dir()
+        self.assertEqual(doctor.OK, result["status"])
+        self.assertFalse(missing.exists(), "a checkup must not create folders")
+
+
+class OllamaCheckTests(unittest.TestCase):
+    def _fake_urlopen(self, models):
+        response = mock.MagicMock()
+        response.read.return_value = json.dumps(
+            {"models": [{"name": name} for name in models]}).encode("utf-8")
+        response.__enter__ = lambda self_: response
+        response.__exit__ = lambda *args: False
+        return mock.Mock(return_value=response)
+
+    def test_unreachable_server_is_a_warning_with_a_fix(self):
+        from urllib.error import URLError
+
+        with mock.patch("urllib.request.urlopen", side_effect=URLError("down")):
+            result = doctor.check_ollama()
+        self.assertEqual(doctor.WARN, result["status"])
+        self.assertIn("ollama serve", result["fix"])
+
+    def test_missing_model_is_a_warning_naming_the_pull_command(self):
+        with mock.patch("urllib.request.urlopen", self._fake_urlopen(["other:1b"])), \
+                mock.patch("assistant.config.get_setting",
+                           side_effect=lambda key, default=None:
+                           "qwen2.5:3b" if key == "llm_model" else default):
+            result = doctor.check_ollama()
+        self.assertEqual(doctor.WARN, result["status"])
+        self.assertIn("ollama pull qwen2.5:3b", result["fix"])
+
+    def test_pulled_model_passes(self):
+        with mock.patch("urllib.request.urlopen", self._fake_urlopen(["qwen2.5:3b"])), \
+                mock.patch("assistant.config.get_setting",
+                           side_effect=lambda key, default=None:
+                           "qwen2.5:3b" if key == "llm_model" else default):
+            result = doctor.check_ollama()
+        self.assertEqual(doctor.OK, result["status"])
+
+
+class PortCheckTests(unittest.TestCase):
+    def test_a_closed_port_reads_as_free(self):
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+
+        result = doctor.check_phone_port(port=port)
+        self.assertEqual(doctor.OK, result["status"])
+        self.assertIn("free", result["detail"])
+
+    def test_a_listening_port_is_reported_as_in_use(self):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        try:
+            result = doctor.check_phone_port(port=port)
+        finally:
+            listener.close()
+        self.assertEqual(doctor.OK, result["status"])
+        self.assertIn("in use", result["detail"])
+
+
+class ControlDbCheckTests(unittest.TestCase):
+    def test_missing_database_is_not_an_error(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            with mock.patch("assistant.control.store.get_default_db_path",
+                            return_value=Path(tempdir, "control.db")):
+                result = doctor.check_control_db()
+        self.assertEqual(doctor.OK, result["status"])
+
+    def test_a_corrupt_database_is_reported(self):
+        with tempfile.TemporaryDirectory() as tempdir:
+            path = Path(tempdir, "control.db")
+            path.write_bytes(b"this is not sqlite" * 40)
+            with mock.patch("assistant.control.store.get_default_db_path",
+                            return_value=path):
+                result = doctor.check_control_db()
+        self.assertIn(result["status"], (doctor.WARN, doctor.FAIL))
+        self.assertTrue(result["detail"])
+
+
+if __name__ == "__main__":
+    unittest.main()

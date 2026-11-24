@@ -44,6 +44,24 @@ class DevicesPage(ctk.CTkScrollableFrame):
             anchor="w",
         ).pack(anchor="w", pady=(2, 0))
 
+        # One button for the stale pairings that pile up over time.
+        self.offline_button = ctk.CTkButton(
+            header,
+            text="Forget offline devices",
+            font=theme.font(11, "bold"),
+            fg_color=theme.MAIN_BG,
+            hover_color=theme.DANGER_LIGHT,
+            text_color=theme.DANGER,
+            border_width=1,
+            border_color=theme.CARD_BORDER,
+            corner_radius=8,
+            width=180,
+            height=28,
+            command=self._forget_offline,
+        )
+        self.offline_button.pack(anchor="w", pady=(8, 0))
+        self._refresh_offline_button()
+
         store.refresh_devices()
         store.subscribe(self._on_store_event)
 
@@ -61,17 +79,81 @@ class DevicesPage(ctk.CTkScrollableFrame):
             self._render_grid()
 
     def _render_grid(self):
+        if not hasattr(self, "grid_frame"):
+            return
         for widget in self.grid_frame.winfo_children():
             widget.destroy()
         for idx, dev in enumerate(store.devices):
             r = idx // 2
             c = idx % 2
             self._create_device_card(self.grid_frame, dev, r, c)
+        self._refresh_offline_button()
+
+    def _refresh_offline_button(self):
+        if not hasattr(self, "offline_button"):
+            return
+        offline = [d for d in store.devices
+                   if d.get("id") != "dev-local" and d.get("status") == "Offline"]
+        self.offline_button.configure(
+            text=f"Forget {len(offline)} offline device"
+                 + ("s" if len(offline) != 1 else ""),
+            state="normal" if offline else "disabled",
+        )
+
+    def _forget_offline(self):
+        from tkinter import messagebox
+
+        offline = [d for d in store.devices
+                   if d.get("id") != "dev-local" and d.get("status") == "Offline"]
+        if not offline:
+            return
+        names = ", ".join(str(d.get("name", "device")) for d in offline[:4])
+        if len(offline) > 4:
+            names += f" and {len(offline) - 4} more"
+        # Removing a pairing throws away its token; that phone must pair again.
+        if not messagebox.askyesno(
+                "Forget offline devices",
+                f"Forget {len(offline)} offline device(s)?\n\n{names}\n\n"
+                "Each one will have to pair again to reconnect.",
+                parent=self.winfo_toplevel()):
+            return
+        store.forget_offline_devices()
 
     def _rotate_device_token(self, device_id: str):
         token = store.rotate_device_token(device_id)
         if token:
             self._render_grid()
+
+    def _forget_device(self, device_id: str, name: str):
+        from tkinter import messagebox
+
+        if not messagebox.askyesno(
+                "Forget device",
+                f"Forget {name}?\n\nIts access token stops working and it must "
+                "pair again to reconnect.",
+                parent=self.winfo_toplevel()):
+            return
+        # refresh_devices() notifies the grid, so no manual redraw here.
+        store.forget_device(device_id, name)
+
+    def _check_device(self, device_id: str):
+        """Verify the pairing locally, and say exactly what was checked."""
+        result = store.test_device(device_id)
+        store.add_system_log(result["message"],
+                             "completed" if result["ok"] else "waiting")
+        self._render_grid()
+
+    def _rename_device(self, device_id: str, current: str):
+        from tkinter import simpledialog
+
+        name = simpledialog.askstring(
+            "Rename device",
+            "What should this device be called?",
+            initialvalue=current,
+            parent=self.winfo_toplevel(),
+        )
+        if name and name.strip() and name.strip() != current:
+            store.rename_device(device_id, name)
 
     # -- connecting a phone -------------------------------------------------
 
@@ -292,6 +374,20 @@ class DevicesPage(ctk.CTkScrollableFrame):
             text_color=theme.TEXT_SECONDARY,
         ).pack(side="left")
 
+        # What the plane actually knows about this device, not a guess.
+        if dev.get("id") != "dev-local":
+            details = []
+            if dev.get("platform"):
+                details.append(str(dev["platform"]))
+            details.append(f"Last seen: {dev.get('last_seen_text') or 'Never'}")
+            ctk.CTkLabel(
+                title_col,
+                text=" · ".join(details),
+                font=theme.font(10),
+                text_color=theme.TEXT_MUTED,
+                anchor="w",
+            ).pack(anchor="w", pady=(2, 0))
+
         # Open button
         open_btn = ctk.CTkButton(
             top_row,
@@ -361,6 +457,54 @@ class DevicesPage(ctk.CTkScrollableFrame):
                 height=22,
                 command=lambda did=dev_id: self._rotate_device_token(did),
             ).pack(side="right")
+
+            if dev_id and dev_id != "dev-local":
+                ctk.CTkButton(
+                    exp_row,
+                    text="Check",
+                    font=theme.font(10, "bold"),
+                    fg_color=theme.MAIN_BG,
+                    hover_color=theme.CARD_BORDER,
+                    text_color=theme.TEXT_PRIMARY,
+                    border_width=1,
+                    border_color=theme.CARD_BORDER,
+                    corner_radius=theme.RADIUS_SM,
+                    width=54,
+                    height=22,
+                    command=lambda did=dev_id: self._check_device(did),
+                ).pack(side="right", padx=(0, 6))
+
+                ctk.CTkButton(
+                    exp_row,
+                    text="Rename",
+                    font=theme.font(10, "bold"),
+                    fg_color=theme.MAIN_BG,
+                    hover_color=theme.CARD_BORDER,
+                    text_color=theme.TEXT_PRIMARY,
+                    border_width=1,
+                    border_color=theme.CARD_BORDER,
+                    corner_radius=theme.RADIUS_SM,
+                    width=62,
+                    height=22,
+                    command=lambda did=dev_id, cur=dev.get("name", ""):
+                        self._rename_device(did, cur),
+                ).pack(side="right", padx=(0, 6))
+
+                ctk.CTkButton(
+                    exp_row,
+                    text="Forget",
+                    font=theme.font(10, "bold"),
+                    fg_color=theme.MAIN_BG,
+                    hover_color=theme.DANGER_LIGHT,
+                    text_color=theme.DANGER,
+                    border_width=1,
+                    border_color=theme.CARD_BORDER,
+                    corner_radius=theme.RADIUS_SM,
+                    width=58,
+                    height=22,
+                    command=lambda did=dev_id, n=dev.get("name", "device"):
+                        self._forget_device(did, n),
+                ).pack(side="right", padx=(0, 6))
 
         # Capabilities list
         ctk.CTkLabel(

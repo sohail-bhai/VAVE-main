@@ -8,6 +8,8 @@ from pathlib import Path
 
 from assistant.control.models import (
     ApprovalStatus,
+    DeviceStatus,
+    Permission,
     HelperStatus,
     PermissionStatus,
     StepStatus,
@@ -225,6 +227,64 @@ class EmergencyStopTests(ControlPlaneTestCase):
 
         self.assertIsNotNone(self.plane.get_task(task.id))
         self.assertGreater(len(self.plane.list_events()), before)
+
+
+class DeviceTests(ControlPlaneTestCase):
+    def test_forgetting_a_device_removes_it_and_its_token(self):
+        device = self.plane.register_device("Old phone", kind="phone")
+        device.token_hash = "abc123"
+        self.store.save_device(device)
+
+        self.assertTrue(self.plane.forget_device(device.id))
+        self.assertIsNone(self.store.get_device(device.id))
+        self.assertNotIn(device.id,
+                         [d.id for d in self.plane.list_devices()])
+
+    def test_forgetting_an_unknown_device_is_a_no_op(self):
+        self.assertFalse(self.plane.forget_device("does-not-exist"))
+
+    def test_the_local_computer_cannot_be_forgotten(self):
+        self.assertFalse(self.plane.forget_device(self.plane.local_device.id))
+        self.assertIsNotNone(self.store.get_device(self.plane.local_device.id))
+
+    def test_renaming_a_device_trims_and_saves_the_new_name(self):
+        device = self.plane.register_device("Phone", kind="phone")
+
+        self.assertTrue(self.plane.rename_device(device.id, "  Sohail phone  "))
+        self.assertEqual("Sohail phone", self.store.get_device(device.id).name)
+
+    def test_renaming_refuses_blank_names(self):
+        device = self.plane.register_device("Phone")
+
+        self.assertFalse(self.plane.rename_device(device.id, "   "))
+        self.assertEqual("Phone", self.store.get_device(device.id).name)
+
+    def test_forgetting_a_device_removes_its_helpers_and_grants(self):
+        device = self.plane.register_device("Old phone", kind="phone")
+        helper = self.plane.register_helper("Phone worker", ["files"],
+                                            device_id=device.id)
+        self.store.save_permission(Permission(
+            resource="files", actions=["read"], device_id=device.id))
+
+        self.assertTrue(self.plane.forget_device(device.id))
+
+        self.assertIsNone(self.store.get_helper(helper.id))
+        self.assertEqual(
+            [], [p for p in self.store.list_permissions()
+                 if getattr(p, "device_id", "") == device.id])
+
+    def test_forget_offline_devices_keeps_online_and_local(self):
+        offline = self.plane.register_device("Old phone", kind="phone")
+        offline.status = DeviceStatus.OFFLINE
+        self.store.save_device(offline)
+        online = self.plane.register_device("Live phone", kind="phone")
+
+        removed = self.plane.forget_offline_devices()
+
+        self.assertEqual(1, removed)
+        self.assertIsNone(self.store.get_device(offline.id))
+        self.assertIsNotNone(self.store.get_device(online.id))
+        self.assertIsNotNone(self.store.get_device(self.plane.local_device.id))
 
 
 class ActivityTests(ControlPlaneTestCase):

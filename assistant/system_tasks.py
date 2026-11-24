@@ -102,6 +102,30 @@ def activate_window(hwnd):
         return False
 
 
+def get_active_window_title():
+    """The focused window's title, or "" when it cannot be read.
+
+    The agent loop compares this before and after a click: the same title means
+    nothing opened, which is worth saying before the model clicks the same
+    label a third time.
+    """
+    if get_os() != "windows":
+        return ""
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return ""
+        length = user32.GetWindowTextLengthW(hwnd)
+        buffer = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buffer, length + 1)
+        return buffer.value.strip()
+    except Exception as error:
+        logger.debug("get_active_window_title failed: %s", error)
+        return ""
+
+
 def _ensure_com():
     """Join the COM apartment and active desktop for this thread before touching UI Automation.
 
@@ -133,6 +157,30 @@ _ensure_com()
 
 _STARTAPPS_CACHE = None
 _STARTAPPS_CACHE_TIME = 0
+
+def warm_app_index():
+    """List Start-menu apps once, off the main thread.
+
+    The first `Get-StartApps` call costs about 1.7s in a fresh process, and
+    that cost used to land on the first request that needed to know whether an
+    app was installed. Warming it at startup makes that request instant. Never
+    raises and never blocks: a warm-up that fails is just a cold cache.
+    """
+    import threading
+
+    def _warm():
+        try:
+            _get_windows_start_apps()
+        except Exception:
+            pass
+
+    try:
+        thread = threading.Thread(target=_warm, name="app-index-warm", daemon=True)
+        thread.start()
+        return True
+    except Exception:
+        return False
+
 
 def _get_windows_start_apps():
     """Cache and return all registered Windows Store & desktop applications."""
@@ -1239,6 +1287,28 @@ def wait(seconds=1.0):
     time.sleep(duration)
     return f"Waited {duration:g} seconds."
 
+def _foreground_window_bounds():
+    """Bounds of the window in focus, or None when they cannot be read.
+
+    Used to keep an OCR fallback click inside the window the user is working
+    in. Scanning the whole desktop is how the word "Horror" got clicked in an
+    unrelated window while a Netflix task was running.
+    """
+    try:
+        import uiautomation as auto
+        control = auto.GetForegroundControl()
+        rect = control.BoundingRectangle
+        values = (rect.left, rect.top, rect.right, rect.bottom)
+        if not all(isinstance(value, (int, float)) for value in values):
+            return None
+        left, top, right, bottom = (int(value) for value in values)
+        if right <= left or bottom <= top:
+            return None
+        return left, top, right, bottom
+    except Exception:
+        return None
+
+
 def find_and_click_text(target_text, window_title=None):
     """
     Finds visible text on screen and clicks it.
@@ -1247,7 +1317,8 @@ def find_and_click_text(target_text, window_title=None):
     and clicked, False otherwise.
     With window_title the search is scoped to that window: it is focused
     first and matches outside its bounds are ignored, so a same-named
-    control in another window is never clicked.
+    control in another window is never clicked. Without one, the OCR pass is
+    scoped to the window in focus for the same reason.
     """
     _ensure_com()
     try:
@@ -1260,6 +1331,7 @@ def find_and_click_text(target_text, window_title=None):
 
     window = None
     within = None
+    scope = "the whole screen"
     if window_title:
         window = _find_window(window_title)
         if not window:
@@ -1271,10 +1343,17 @@ def find_and_click_text(target_text, window_title=None):
                 time.sleep(0.3)
             rect = window.BoundingRectangle
             within = (rect.left, rect.top, rect.right, rect.bottom)
+            scope = f"'{window_title}'"
         except Exception:
             within = None
+    else:
+        # Not named: stay inside the window the user is looking at. A click
+        # on the same word in some background window is never what was meant.
+        within = _foreground_window_bounds()
+        if within is not None:
+            scope = "the window in focus"
 
-    logger.info(f"[VAVE Vision] Searching entire desktop for '{target_text}'...")
+    logger.info(f"[VAVE Vision] Searching {scope} for '{target_text}'...")
 
     try:
         # Search the entire desktop tree up to depth 7 for the exact name
@@ -1304,15 +1383,21 @@ def find_and_click_text(target_text, window_title=None):
     try:
         from assistant.vision import find_text_on_screen
         coords = find_text_on_screen(target_text, within=within)
+        if not coords and window is not None:
+            # A Store app that was just focused is still painting its first
+            # frame: the text is there a moment later, so look once more
+            # before telling the user it is missing.
+            time.sleep(0.8)
+            coords = find_text_on_screen(target_text, within=within)
     except Exception as e:
         logger.info(f"[VAVE Vision Error] OCR search failed: {e}")
         coords = None
     if coords:
         cx, cy = coords
-        logger.info(f"UIAutomation missed '{target_text}', but OCR found coordinates ({cx}, {cy}). Clicking...")
+        logger.info(f"UIAutomation missed '{target_text}', but OCR found coordinates ({cx}, {cy}) in {scope}. Clicking...")
         return click_at(cx, cy)
 
-    speak(f"I could not find the text {target_text} on the screen.")
+    speak(f"I could not find the text {target_text} in {scope}.")
     return False
 
 def read_screen(line_number=None, **kwargs):
@@ -1322,7 +1407,8 @@ def read_screen(line_number=None, **kwargs):
     text = read_screen_text()
     if text is None or not text.strip():
         if line_number is not None:
-            msg = f"The active document is currently blank. Cannot read line {line_number}."
+            msg = ("The window in focus has no readable text yet. "
+                   "Type something or open a document first.")
             speak(msg)
             return msg
         return "No readable text found on the screen or the active document is blank."
@@ -1584,6 +1670,10 @@ def _decode_subprocess_output(output):
 def run_terminal_command(command):
     """Executes a background terminal command and returns the output."""
     import subprocess
+    from assistant.shell_guard import check as _check_shell, describe_refusal
+    allowed, reason = _check_shell(command)
+    if not allowed:
+        return describe_refusal(reason)
     try:
         result = subprocess.run(command, shell=True, capture_output=True,
                                 stdin=subprocess.DEVNULL, timeout=15)
@@ -1625,6 +1715,114 @@ def read_file(path):
     except Exception as e:
         return f"Failed to read file: {e}"
 
+def analyse_file(path, top=5):
+    """Measured structure of a text file: size, lines, biggest sections.
+
+    Asked which section of a long Markdown file is the longest, the 3B model
+    read the whole file and guessed wrong. Counting is not a reasoning task:
+    measure it and hand the model the numbers.
+    """
+    import re
+    from pathlib import Path
+
+    raw = str(path or "").strip()
+    if not raw:
+        return "FAILED: no file path was given."
+    target = Path(raw)
+    try:
+        if not target.exists():
+            return f"File not found: {raw}"
+        if target.is_dir():
+            return f"FAILED: {raw} is a folder. Use list_directory."
+        blob = target.read_bytes()
+    except OSError as error:
+        return f"Failed to read file: {error}"
+    # A workbook is not text. Decoding one produced 137 lines of zip garbage
+    # and a confident "longest line" answer about it.
+    if b"\x00" in blob[:4096]:
+        return (f"FAILED: {raw} looks binary, not text. "
+                f"Open it in its own app instead of analysing it as text.")
+    text = blob.decode("utf-8", errors="replace")
+
+    try:
+        wanted = max(1, min(50, int(top)))
+    except (TypeError, ValueError):
+        wanted = 5
+
+    suffix = target.suffix.lower()
+    if suffix in (".csv", ".tsv"):
+        import csv
+        import io
+        delimiter = "\t" if suffix == ".tsv" else ","
+        try:
+            rows = [[cell for cell in row]
+                    for row in csv.reader(io.StringIO(text), delimiter=delimiter)]
+        except csv.Error as error:
+            return f"Failed to parse {raw}: {error}"
+        rows = [row for row in rows if any(cell.strip() for cell in row)]
+        width = max((len(row) for row in rows), default=0)
+        header = [cell.strip() for cell in (rows[0] if rows else [])]
+        report = [f"{raw}: {len(rows)} rows, {width} columns (measured)"]
+        if header:
+            report.append("Header: " + ", ".join(header[:20]))
+        if len(rows) > 1 and width:
+            totals = [0] * width
+            for row in rows[1:]:
+                for index, cell in enumerate(row[:width]):
+                    totals[index] += len(cell)
+            best = max(range(width), key=lambda index: totals[index])
+            name = header[best] if best < len(header) else f"column {best + 1}"
+            report.append(f"Largest column: {name} ({totals[best]} characters)")
+        return "\n".join(report)
+
+    if suffix == ".json":
+        import json
+        try:
+            data = json.loads(text)
+        except ValueError as error:
+            return f"Failed to parse {raw} as JSON: {error}"
+        report = [f"{raw}: {len(text)} characters, JSON {type(data).__name__}"]
+        if isinstance(data, dict):
+            report.append(f"{len(data)} top-level keys: "
+                          + ", ".join(list(data)[:20]))
+            lists = {key: len(value) for key, value in data.items()
+                     if isinstance(value, list)}
+            if lists:
+                biggest = max(lists, key=lists.get)
+                report.append(f"Largest list: {biggest} ({lists[biggest]} items)")
+        elif isinstance(data, list):
+            report.append(f"{len(data)} items")
+            if data and isinstance(data[0], dict):
+                report.append("Item keys: " + ", ".join(list(data[0])[:20]))
+        return "\n".join(report)
+
+    lines = text.splitlines()
+    headings = [(match.start(), len(match.group(1)), match.group(2).strip())
+                for match in re.finditer(r"(?m)^(#{1,6})[ \t]+(.+)$", text)]
+    report = [f"{raw}: {len(text)} characters, {len(lines)} lines, "
+              f"{len(headings)} headings"]
+    if not headings:
+        longest = max(lines, key=len, default="")
+        report.append(f"No Markdown headings. Longest line: {len(longest)} "
+                      f"characters: {longest[:100]}")
+        return "\n".join(report)
+
+    rows = []
+    for index, (start, level, title) in enumerate(headings):
+        end = headings[index + 1][0] if index + 1 < len(headings) else len(text)
+        body = text[start:end]
+        rows.append((len(body), body.count("\n"), level, title))
+    ranked = sorted(rows, reverse=True)
+    for chars, count, level, title in ranked[:wanted]:
+        report.append(f"  {'#' * level} {title}: {chars} characters, {count} lines")
+    longest = ranked[0]
+    smallest = ranked[-1]
+    report.append(f"Longest section: {longest[3]} ({longest[0]} characters, "
+                  f"{longest[1]} lines)")
+    report.append(f"Shortest section: {smallest[3]} ({smallest[0]} characters)")
+    return "\n".join(report)
+
+
 def write_file(path, content):
     """Writes text content to a local file (overwrites if exists)."""
     try:
@@ -1636,6 +1834,81 @@ def write_file(path, content):
         return f"Successfully wrote to {target_path}"
     except Exception as e:
         return f"Failed to write file: {e}"
+
+def create_spreadsheet(path, rows, headers=None):
+    """Write rows to a real CSV or XLSX file, which Excel opens directly.
+
+    Typing a table into Excel key by key cannot be verified and mangles any
+    cell containing a comma or a tab. A file can be checked afterwards, so
+    the assistant can say what it actually produced instead of claiming a
+    table exists.
+    """
+    import csv
+    from pathlib import Path
+
+    try:
+        raw_path = str(path or "").strip()
+        if not raw_path:
+            return "FAILED: no file name was given."
+        if not rows:
+            return "FAILED: there are no rows to write."
+
+        # Shape checks before anything is written: a string here would be
+        # iterated character by character into a nonsense file that looks
+        # saved, and the model would report success.
+        if isinstance(rows, (str, bytes)) or not isinstance(rows, (list, tuple)):
+            return ("FAILED: rows must be a list of rows, e.g. "
+                    "[[1, 'a'], [2, 'b']].")
+        if isinstance(headers, (str, bytes)):
+            return "FAILED: headers must be a list of column names."
+
+        target = Path(raw_path).expanduser()
+        if target.suffix.lower() not in (".csv", ".tsv", ".xlsx"):
+            target = target.with_suffix(".csv")
+
+        clean_rows = []
+        for row in rows:
+            if isinstance(row, (list, tuple)):
+                clean_rows.append(["" if cell is None else cell for cell in row])
+            else:
+                clean_rows.append([row])
+        width = max(len(row) for row in clean_rows)
+        clean_rows = [row + [""] * (width - len(row)) for row in clean_rows]
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+
+        # A real workbook when the name asks for one. CSV is still the default
+        # because it needs nothing installed, but a "budget.xlsx" request was
+        # silently answered with a .csv file before this.
+        if target.suffix.lower() == ".xlsx":
+            try:
+                from openpyxl import Workbook
+            except ImportError:
+                logger.info("openpyxl is missing; writing CSV instead of XLSX.")
+                target = target.with_suffix(".csv")
+            else:
+                workbook = Workbook()
+                sheet = workbook.active
+                if headers:
+                    sheet.append(list(headers))
+                for row in clean_rows:
+                    sheet.append(row)
+                workbook.save(target)
+                return (f"Saved {len(clean_rows)} rows x {width} columns to "
+                        f"{target.resolve()}.")
+
+        delimiter = "\t" if target.suffix.lower() == ".tsv" else ","
+        with open(target, "w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle, delimiter=delimiter)
+            if headers:
+                writer.writerow(list(headers))
+            writer.writerows(clean_rows)
+
+        return (f"Saved {len(clean_rows)} rows x {width} columns to "
+                f"{target.resolve()}.")
+    except Exception as error:
+        return f"FAILED: could not create the spreadsheet: {error}"
+
 
 def _append_ocr_page_entries(active_window, elements, found_names, limit=40):
     """List a Chromium window's page text as clickable entries.
@@ -2073,6 +2346,133 @@ def click_element(name, window_title=None):
         return f"Clicked '{target_name}' ({kind}){invoke_detail}.{verification}"
     except Exception as e:
         return f"Failed to click '{wanted}': {e}"
+
+
+def _label_match_score(label, wanted):
+    """How well a control label matches what was asked for; 0 means not at all."""
+    def plain(value):
+        return "".join(ch for ch in str(value or "").lower() if ch.isalnum())
+
+    found, target = plain(label), plain(wanted)
+    if not found or not target:
+        return 0
+    if found == target:
+        return 100
+    # Short targets are not evidence of anything: "id" sits inside "Video"
+    # and a one-letter request would match half the screen. Only an exact
+    # match counts below these lengths.
+    if len(target) < 2:
+        return 0
+    if found.startswith(target):
+        return 80 - min(19, len(found) - len(target))
+    if len(target) < 3:
+        return 0
+    if target in found:
+        return 60 - min(19, len(found) - len(target))
+    if found in target:
+        return 50 - min(19, len(target) - len(found))
+    return 0
+
+
+def choose_from_list(name, window_title=None):
+    """Clicks the closest single match from a screen full of similar rows.
+
+    click_element refuses an ambiguous label and asks which one was meant,
+    which is right for two real buttons and wrong for a chooser: a profile
+    row, a menu, a poster wall. The model cannot answer that question from
+    near-identical labels, and the measured result was the same tile clicked
+    three times. Here the closest label wins, and the reply names it.
+    """
+    _ensure_com()
+    try:
+        import uiautomation as auto
+    except ImportError:
+        return ("ERROR: The 'uiautomation' module is missing. Please tell the "
+                "user to run 'pip install uiautomation' to enable clicking.")
+
+    wanted = str(name or "").strip()
+    if not wanted:
+        return "Tell me which item to choose, by its label."
+
+    try:
+        if window_title:
+            window = _find_window(window_title)
+            if not window:
+                return (f"No open window matches '{window_title}'. "
+                        f"Use list_windows to see what is available.")
+        else:
+            window = auto.GetForegroundControl()
+            if not window:
+                return ("Could not tell which window is in focus. "
+                        "Use focus_window first.")
+        _prepare_window_for_scan(window)
+    except Exception as error:
+        return f"Could not read the screen: {error}"
+
+    scored = []
+    try:
+        for control, _depth in auto.WalkControl(window, maxDepth=10):
+            if control.ControlType not in _clickable_control_types(auto):
+                continue
+            label = control.Name
+            if not label:
+                try:
+                    for child in control.GetChildren():
+                        if (child.ControlType == auto.ControlType.TextControl
+                                and child.Name):
+                            label = child.Name
+                            break
+                except Exception:
+                    pass
+            if not label:
+                label = getattr(control, "AutomationId", "") or ""
+            if not label:
+                continue
+            rect = control.BoundingRectangle
+            if rect.width() <= 0 or rect.height() <= 0:
+                continue
+            try:
+                if control.IsOffscreen:
+                    continue
+            except Exception:
+                pass
+            # The same browser-chrome caveat get_clickable_elements applies:
+            # in a Chromium window the page is usually invisible to UI
+            # Automation, so a toolbar "avatar" must not beat the page row.
+            if (_is_chromium_window(window)
+                    and _is_page_content(control, window) is False):
+                continue
+            score = _label_match_score(label, wanted)
+            if score:
+                scored.append((score, len(str(label)), str(label)))
+    except Exception as error:
+        return f"Could not read the window's controls: {error}"
+
+    if not scored:
+        # The same two-tier fallback the plain click uses: UIA first, OCR next.
+        return find_and_click_text(wanted, window_title=window_title)
+
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    best_score = scored[0][0]
+    best = list(dict.fromkeys(label for score, _length, label in scored
+                              if score == best_score))
+    occurrences = sum(1 for score, _length, _label in scored
+                      if score == best_score)
+    # Two controls with the same label are indistinguishable from here; a
+    # click on "the first one" can be the wrong button.
+    # These start with FAILED on purpose: the loop only treats an explicit
+    # failure as one, and a chooser that clicked nothing must not count as a
+    # completed step (that is how "pick a profile" reported itself done).
+    if len(best) == 1 and occurrences > 1:
+        return (f"FAILED: did not click - {occurrences} controls are labelled "
+                f"'{best[0]}'. Use click_at with coordinates from "
+                f"get_clickable_elements, or ask the user which one.")
+    if len(best) > 1 and best_score < 100:
+        listed = ", ".join(f"'{label}'" for label in best[:6])
+        return (f"FAILED: did not click - '{wanted}' could be any of {listed}. "
+                f"Say which one, or use click_at with coordinates from "
+                f"get_clickable_elements.")
+    return click_element(best[0], window_title=window_title)
 
 
 def _list_windows_macos():
@@ -2621,10 +3021,13 @@ def disable_voice_input():
 def enable_voice_input():
     """Enables the wake word engine and microphone listening."""
     try:
-        from assistant.wakeword import resume_wakeword
+        from assistant.wakeword import ensure_started, resume_wakeword
         from assistant.config import update_setting
         update_setting("wake_word_enabled", True)
         resume_wakeword()
+        # The engine starts lazily, so turning hands-free back on has to start
+        # it when nothing was running yet.
+        ensure_started()
         return "Microphone and wake word listening have been enabled."
     except ImportError:
         return "Wake word engine not found."

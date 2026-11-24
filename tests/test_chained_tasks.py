@@ -88,21 +88,21 @@ class ChainedTaskTests(unittest.TestCase):
             _tools(_call("browse", url="https://www.netflix.com")),
             _tools(_call("browser_elements")),
             _tools(_call("browser_elements")),
-            _tools(_call("browser_click", index=2)),
+            _tools(_call("browser_click", target="Sohail")),
             _says("Opened Netflix and picked a profile."),
         ]
         reply, _ = self._run("open netflix and open any profile", replies)
 
         self.assertEqual(reply, "Opened Netflix and picked a profile.")
-        self.assertIn(("browser_click", {"index": 2}), self.executed)
+        self.assertIn(("browser_click", {"target": "Sohail"}), self.executed)
 
     def test_a_repeated_action_is_redirected_rather_than_abandoned(self):
         # The same click over and over is a genuine stall, but the answer is to
         # look and try another way - never "give up and tell the user".
         replies = [
-            _tools(_call("browser_click", index=2)),
-            _tools(_call("browser_click", index=2)),
-            _tools(_call("browser_click", index=2)),
+            _tools(_call("browser_click", target="Sohail")),
+            _tools(_call("browser_click", target="Sohail")),
+            _tools(_call("browser_click", target="Sohail")),
             _says("Done."),
         ]
         _, model = self._run("open netflix and open any profile", replies)
@@ -119,7 +119,7 @@ class ChainedTaskTests(unittest.TestCase):
         # so the task spent every step it had on one element.
         replies = []
         for _ in range(4):
-            replies.append(_tools(_call("browser_click", index=1)))
+            replies.append(_tools(_call("browser_click", target="Sohail")))
             replies.append(_tools(_call("browser_elements")))
         replies.append(_says("Stuck."))
 
@@ -139,7 +139,7 @@ class ChainedTaskTests(unittest.TestCase):
         replies = [
             _tools(_call("browse", url="https://www.netflix.com")),
             _says("Netflix is open."),
-            _tools(_call("browser_click", index=1)),
+            _tools(_call("browser_click", target="Sohail")),
             _says("Profile selected."),
         ]
         reply, model = self._run(
@@ -147,7 +147,7 @@ class ChainedTaskTests(unittest.TestCase):
             verdicts=["NEXT: click a profile on the Netflix page", "DONE"])
 
         self.assertEqual(reply, "Profile selected.")
-        self.assertIn(("browser_click", {"index": 1}), self.executed)
+        self.assertIn(("browser_click", {"target": "Sohail"}), self.executed)
         pushes = [message["content"]
                   for prompt in model.prompts for message in prompt
                   if message.get("role") == "system"
@@ -330,8 +330,10 @@ class WebsiteRoutingTests(unittest.TestCase):
         with mock.patch("assistant.ai_brain._has_installed_desktop_app", return_value=True):
             self.assertIsNone(_site_for("open netflix and pick a profile"))
             hint = _site_hint("open netflix")["content"]
-            self.assertIn("NATIVE APP PRIORITY", hint)
+            self.assertIn("DESKTOP APP ONLY", hint)
             self.assertIn("open_app('netflix')", hint)
+            # An installed app is the route: the browser is not offered at all.
+            self.assertNotIn("browse(", hint)
 
 
 class PromptContractTests(unittest.TestCase):

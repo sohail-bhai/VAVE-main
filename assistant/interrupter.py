@@ -6,6 +6,33 @@ from assistant.speech import interrupt_speech
 
 _listener_started = False
 
+def setup_point_at_hotkey(callback):
+    """Ctrl+Shift+T: point at part of the screen and ask about it."""
+    try:
+        keyboard.add_hotkey('ctrl+shift+t', callback)
+        logger.info("[VAVE] Point-and-ask Hotkey (Ctrl+Shift+T) registered.")
+    except Exception as e:
+        logger.info(f"[VAVE] Could not register point-and-ask hotkey: {e}")
+
+
+def setup_presence_hotkey(callback):
+    """Ctrl+Shift+H shows or hides the desktop presence pill."""
+    try:
+        keyboard.add_hotkey('ctrl+shift+h', callback)
+        logger.info("[VAVE] Presence Hotkey (Ctrl+Shift+H) registered.")
+    except Exception as e:
+        logger.info(f"[VAVE] Could not register presence hotkey: {e}")
+
+
+def setup_guidance_hotkey(callback):
+    """Ctrl+Shift+G: the next step of a running walkthrough."""
+    try:
+        keyboard.add_hotkey('ctrl+shift+g', callback)
+        logger.info("[VAVE] Guidance Hotkey (Ctrl+Shift+G) registered.")
+    except Exception as e:
+        logger.info(f"[VAVE] Could not register guidance hotkey: {e}")
+
+
 def setup_interrupter():
     global _listener_started
     if not _listener_started:

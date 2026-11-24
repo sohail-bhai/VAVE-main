@@ -59,6 +59,21 @@ def bootstrap_safety(event_bus: Optional[events.EventBus] = None,
     return bus
 
 
+def warm_start() -> bool:
+    """Warm the expensive first-use caches, off the main thread.
+
+    Reading the Start menu costs ~1.7s the first time in a process, and that
+    cost used to land on the first request that needed to know whether an app
+    was installed. Long-lived entry points call this; short-lived ones and the
+    test suite do not, so they never pay for it. Never raises.
+    """
+    try:
+        from assistant import system_tasks
+        return bool(system_tasks.warm_app_index())
+    except Exception:
+        return False
+
+
 def is_bootstrapped() -> bool:
     """Returns True if the safety subsystem has been configured."""
     return _bootstrapped

@@ -115,23 +115,25 @@ class DetailDrawer(ctk.CTkFrame):
                          width=18).pack(side="left")
             ctk.CTkLabel(row, text=cap, font=theme.font(12), text_color=theme.TEXT_SECONDARY).pack(side="left", padx=4)
 
-        # Connected AI Helpers
-        ctk.CTkLabel(
-            self.content_area,
-            text="\nConnected AI helpers:",
-            font=theme.font(12, "bold"),
-            text_color=theme.TEXT_PRIMARY,
-            anchor="w",
-        ).pack(fill="x", pady=(4, 4))
-
-        for helper in data.get("connected_helpers", []):
+        # Connected AI Helpers: only when the device actually has some.
+        helpers = data.get("connected_helpers") or []
+        if helpers:
             ctk.CTkLabel(
                 self.content_area,
-                text=f"• {helper}",
-                font=theme.font(12),
-                text_color=theme.TEXT_SECONDARY,
+                text="\nConnected AI helpers:",
+                font=theme.font(12, "bold"),
+                text_color=theme.TEXT_PRIMARY,
                 anchor="w",
-            ).pack(fill="x", padx=6, pady=1)
+            ).pack(fill="x", pady=(4, 4))
+
+            for helper in helpers:
+                ctk.CTkLabel(
+                    self.content_area,
+                    text=f"• {helper}",
+                    font=theme.font(12),
+                    text_color=theme.TEXT_SECONDARY,
+                    anchor="w",
+                ).pack(fill="x", padx=6, pady=1)
 
         # Recent Activity
         ctk.CTkLabel(

@@ -8,6 +8,14 @@ def main():
             return 1
         raise
 
+    # Warm the Start-menu index in the background. Done here rather than in the
+    # window constructor, which tests also build.
+    try:
+        from assistant.bootstrap import warm_start
+        warm_start()
+    except Exception:
+        pass
+
     app = VaveDashboardApp()
     app.mainloop()
     return 0

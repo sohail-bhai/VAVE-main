@@ -56,14 +56,13 @@ def _load_wakeword_model():
 def _wakeword_worker():
     global _wakeword_active
     try:
-        owwModel = _load_wakeword_model()
-        if owwModel is None:
-            return
-
-        from assistant.config import get_setting
-        threshold = float(get_setting("wakeword_threshold", 0.6))
-
-        audio = pyaudio.PyAudio()
+        # The model is loaded on the first active pass, not at thread start.
+        # openwakeword pulls in scikit-learn (about 1.5s of CPU), and a paused
+        # engine - which is what the dashboard starts with until the user turns
+        # hands-free on - must cost nothing at startup.
+        owwModel = None
+        threshold = 0.6
+        audio = None
         FORMAT = pyaudio.paInt16
         CHANNELS = 1
         RATE = 16000
@@ -73,6 +72,14 @@ def _wakeword_worker():
             if not _wakeword_active:
                 time.sleep(0.5)
                 continue
+
+            if owwModel is None:
+                owwModel = _load_wakeword_model()
+                if owwModel is None:
+                    return
+                from assistant.config import get_setting
+                threshold = float(get_setting("wakeword_threshold", 0.6))
+                audio = pyaudio.PyAudio()
 
             try:
                 mic_stream = audio.open(format=FORMAT, channels=CHANNELS, rate=RATE, input=True, frames_per_buffer=CHUNK)
@@ -111,12 +118,32 @@ def _wakeword_worker():
     except Exception as e:
         logger.info(f"[VAVE] Failed to start wake word engine: {e}")
 
+def set_callback(callback):
+    """Remember what to call on detection without starting the engine."""
+    global _wakeword_callback
+    _wakeword_callback = callback
+
+
+def is_running():
+    return _wakeword_thread is not None and _wakeword_thread.is_alive()
+
+
+def ensure_started():
+    """Start the worker for a callback registered earlier. True if running."""
+    if is_running():
+        return True
+    if _wakeword_callback is None:
+        return False
+    start_wakeword_engine(_wakeword_callback)
+    return True
+
+
 def start_wakeword_engine(callback):
     global _wakeword_thread, _wakeword_active, _wakeword_callback
     _wakeword_callback = callback
     _wakeword_active = True
     
-    if _wakeword_thread is None or not _wakeword_thread.is_alive():
+    if not is_running():
         _wakeword_thread = threading.Thread(target=_wakeword_worker, daemon=True)
         _wakeword_thread.start()
 

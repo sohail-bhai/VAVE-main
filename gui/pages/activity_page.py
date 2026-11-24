@@ -1,18 +1,27 @@
-"""
-Activity Screen component.
-Displays human-readable timeline of past events and what VAVE has been doing.
+"""Activity Screen component.
+
+One timeline of what VAVE actually did: the task journal plus the control
+plane's real web tasks, ordered by recorded time. Nothing is seeded.
 """
 from __future__ import annotations
 
-import datetime
+import threading
 
 import customtkinter as ctk
-from gui import theme
+
+from assistant import activity
+from gui import theme, ui_queue
 from gui.store import store
+
+PAGE_SIZE = activity.PAGE_SIZE
 
 
 def _journal_item(entry):
-    """One task_journal record in the shape the timeline renders."""
+    """One journal record in the shape the timeline renders.
+
+    Kept as a small adapter for callers (and tests) that hand in a single
+    entry; the normal path goes through assistant.activity.
+    """
     outcome = str(entry.get("outcome", "completed"))
     tools = entry.get("tools_run") or []
     bits = [outcome]
@@ -26,6 +35,7 @@ def _journal_item(entry):
         bits.append(str(entry["reason"]))
     ts = entry.get("ts", 0) or 0
     try:
+        import datetime
         clock = datetime.datetime.fromtimestamp(ts).strftime("%H:%M")
     except (OSError, OverflowError, ValueError):
         clock = "--:--"
@@ -39,12 +49,8 @@ def _journal_item(entry):
 
 
 def journal_items(limit=50):
-    """Task journal entries for the timeline, newest first. Never raises."""
-    try:
-        from assistant import task_journal
-        return [_journal_item(e) for e in task_journal.recent_entries(limit)]
-    except Exception:
-        return []
+    """Kept for callers that only want the journal half."""
+    return activity.journal_items(limit)
 
 
 class ActivityPage(ctk.CTkScrollableFrame):
@@ -56,13 +62,20 @@ class ActivityPage(ctk.CTkScrollableFrame):
         )
         self.selected_filter = "All"
         self.filter_buttons = {}
+        self._shown = PAGE_SIZE
 
         # 1. Header
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", padx=16, pady=(16, 12))
 
+        heading = ctk.CTkFrame(header, fg_color="transparent")
+        heading.pack(fill="x")
+
+        title_col = ctk.CTkFrame(heading, fg_color="transparent")
+        title_col.pack(side="left", fill="x", expand=True)
+
         ctk.CTkLabel(
-            header,
+            title_col,
             text="What VAVE has been doing",
             font=theme.font(20, "bold"),
             text_color=theme.TEXT_PRIMARY,
@@ -70,18 +83,37 @@ class ActivityPage(ctk.CTkScrollableFrame):
         ).pack(anchor="w")
 
         ctk.CTkLabel(
-            header,
+            title_col,
             text="A transparent timeline of actions taken on your devices and in the cloud.",
             font=theme.font(12),
             text_color=theme.TEXT_SECONDARY,
             anchor="w",
         ).pack(anchor="w", pady=(2, 0))
 
+        # Undo only appears for actions that can honestly be reversed.
+        self.undo_btn = ctk.CTkButton(
+            heading,
+            text="Undo last action",
+            font=theme.font(11, "bold"),
+            fg_color=theme.MAIN_BG,
+            hover_color=theme.CARD_BORDER,
+            text_color=theme.TEXT_PRIMARY,
+            border_width=1,
+            border_color=theme.CARD_BORDER,
+            corner_radius=8,
+            width=130,
+            height=30,
+            command=self._undo_last,
+        )
+        self.undo_btn.pack(side="right", pady=6)
+        self._refresh_undo_button()
+
         # 2. Filters
         filters_row = ctk.CTkFrame(self, fg_color="transparent")
         filters_row.pack(fill="x", padx=16, pady=(0, 14))
 
-        filters = ["All", "Files", "Google", "Web", "Tasks", "Journal"]
+        # Only views backed by a real record.
+        filters = ["All", "Web", "Journal"]
         for f in filters:
             btn = ctk.CTkButton(
                 filters_row,
@@ -103,10 +135,18 @@ class ActivityPage(ctk.CTkScrollableFrame):
         self.timeline_container = ctk.CTkFrame(self, fg_color="transparent")
         self.timeline_container.pack(fill="x", padx=16, pady=(0, 20))
 
+        # Web rows come from the plane, not from this session's memory.
+        store.subscribe(self._on_store_event)
+        store.refresh_web_tasks()
         self._render_timeline()
+
+    def _on_store_event(self, event, data):
+        if event == "web_tasks_updated" and hasattr(self, "timeline_container"):
+            self._render_timeline()
 
     def _set_filter(self, category: str):
         self.selected_filter = category
+        self._shown = PAGE_SIZE
         for cat, btn in self.filter_buttons.items():
             if cat == category:
                 btn.configure(
@@ -124,19 +164,72 @@ class ActivityPage(ctk.CTkScrollableFrame):
                 )
         self._render_timeline()
 
+    def _collect(self):
+        """Timeline items from real records only, newest first."""
+        items = activity.collect(store.web_tasks, journal_limit=50)
+        if self.selected_filter == "All":
+            return items
+        return [item for item in items if item.get("category") == self.selected_filter]
+
+    def _refresh_undo_button(self):
+        if not hasattr(self, "undo_btn"):
+            return
+        try:
+            from assistant.undo import last_description
+            description = last_description()
+        except Exception:
+            description = ""
+        self.undo_btn.configure(
+            text=(f"Undo: {description[:24]}" if description else "Nothing to undo"),
+            state="normal" if description else "disabled",
+        )
+
+    def _undo_last(self):
+        def work():
+            from assistant.undo import undo_last
+            message = undo_last()
+            store.add_system_log(message, "completed")
+            # Redraw after the undo finishes; a fixed timer could draw the
+            # old button state while the work is still running.
+            ui_queue.post_to(self, self._after_undo)
+
+        threading.Thread(target=work, daemon=True, name="vave-undo").start()
+
+    def _after_undo(self):
+        self._shown = PAGE_SIZE
+        self._render_timeline()
+
+    def _show_more(self):
+        self._shown += PAGE_SIZE
+        self._render_timeline()
+
     def _render_timeline(self):
         for child in self.timeline_container.winfo_children():
             child.destroy()
+        self._refresh_undo_button()
 
-        logs = store.activity_logs
-        if self.selected_filter == "Journal":
-            # The journal is not in the GUI store; it is read live from the
-            # audit ledger. Tail-reading a rotated log is fast enough here.
-            logs = journal_items()
-        elif self.selected_filter != "All":
-            logs = [item for item in logs if item.get("category") == self.selected_filter]
+        logs = self._collect()
 
-        for item in logs:
+        if not logs:
+            empty_box = ctk.CTkFrame(
+                self.timeline_container,
+                fg_color=theme.CARD_BG,
+                corner_radius=theme.RADIUS,
+            )
+            empty_box.pack(fill="x", pady=20, padx=4)
+            ctk.CTkLabel(
+                empty_box,
+                text="Nothing recorded here yet.\nAsk VAVE to do something and it will show up here.",
+                font=theme.font(12),
+                text_color=theme.TEXT_MUTED,
+                pady=30,
+            ).pack()
+            return
+
+        tones = {"success": theme.SUCCESS, "danger": theme.DANGER,
+                 "info": theme.INFO}
+
+        for item in activity.visible(logs, self._shown):
             card = ctk.CTkFrame(
                 self.timeline_container,
                 fg_color=theme.CARD_BG,
@@ -166,7 +259,7 @@ class ActivityPage(ctk.CTkScrollableFrame):
                 title_row,
                 text=item["category"],
                 font=theme.font(9, "bold"),
-                text_color=item.get("tone", theme.TEXT_MUTED),
+                text_color=tones.get(item.get("tone"), theme.TEXT_MUTED),
                 fg_color=theme.MAIN_BG,
                 corner_radius=6,
                 padx=6,
@@ -190,3 +283,19 @@ class ActivityPage(ctk.CTkScrollableFrame):
 
             card.bind("<Button-1>", lambda e, act=item: store.open_drawer("activity", act))
             col.bind("<Button-1>", lambda e, act=item: store.open_drawer("activity", act))
+
+        if len(logs) > self._shown:
+            remaining = len(logs) - self._shown
+            ctk.CTkButton(
+                self.timeline_container,
+                text=f"Show {min(PAGE_SIZE, remaining)} more",
+                font=theme.font(11, "bold"),
+                fg_color=theme.CARD_BG,
+                hover_color=theme.CARD_HOVER,
+                text_color=theme.TEXT_SECONDARY,
+                border_width=1,
+                border_color=theme.CARD_BORDER,
+                corner_radius=theme.RADIUS_SM,
+                height=32,
+                command=self._show_more,
+            ).pack(fill="x", pady=(8, 0))

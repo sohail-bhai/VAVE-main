@@ -26,8 +26,36 @@ from assistant.system_tasks import (
     get_weather,
 )
 from assistant.notes import add_note, read_notes, clear_notes
-from assistant.ai_brain import ask_ai
-from assistant.dev_tools import git_auto_commit_and_push, deep_test_project, scrape_project_ideas, scaffold_code
+
+# The model stack (ai_brain -> vector store) and the developer tools cost about
+# a second to import between them. A dashboard start needs neither until a
+# command actually reaches them, so they are imported on first use instead.
+
+
+def ask_ai(*args, **kwargs):
+    """Late-bound so starting the GUI does not load the model stack."""
+    from assistant.ai_brain import ask_ai as _ask_ai
+    return _ask_ai(*args, **kwargs)
+
+
+def git_auto_commit_and_push(*args, **kwargs):
+    from assistant.dev_tools import git_auto_commit_and_push as _fn
+    return _fn(*args, **kwargs)
+
+
+def deep_test_project(*args, **kwargs):
+    from assistant.dev_tools import deep_test_project as _fn
+    return _fn(*args, **kwargs)
+
+
+def scrape_project_ideas(*args, **kwargs):
+    from assistant.dev_tools import scrape_project_ideas as _fn
+    return _fn(*args, **kwargs)
+
+
+def scaffold_code(*args, **kwargs):
+    from assistant.dev_tools import scaffold_code as _fn
+    return _fn(*args, **kwargs)
 
 def _record_usage(pattern_name: str, category: str = "general"):
     """Records recognized command patterns for usage frequency and personalization."""
@@ -1106,12 +1134,178 @@ def apply_shortcut(command):
     return True
 
 
+_EXPLAIN_PATTERNS = (
+    "why did you do that",
+    "why did you do this",
+    "why did that happen",
+    "what did you just do",
+    "what have you been doing",
+    "what have you done",
+    "explain what you did",
+    "explain your last action",
+    "show your last actions",
+)
+
+
+def handle_explain_command(command):
+    """Answer questions about VAVE's own actions from the audit ledger."""
+    text = str(command or "").strip().lower().rstrip("?.!")
+    if not any(text.startswith(pattern) for pattern in _EXPLAIN_PATTERNS):
+        return False
+
+    from assistant.explain import explain_last_actions
+    speak(explain_last_actions())
+    return True
+
+
+_BRIEF_PHRASES = (
+    "daily brief",
+    "give me the daily brief",
+    "give me my daily brief",
+    "day brief",
+    "today's brief",
+    "today brief",
+    "what happened today",
+    "summarize today",
+    "summarise today",
+    "summary of today",
+    "today summary",
+)
+
+
+def handle_brief_command(command):
+    """The daily brief, counted from today's journal records only."""
+    text = " ".join(str(command or "").lower().split()).strip(" ?.!")
+    if text not in _BRIEF_PHRASES and not text.startswith("daily brief"):
+        return False
+    from assistant.daily_brief import build_brief
+    speak(build_brief())
+    return True
+
+
+_FAILURE_PHRASES = (
+    "why did that fail",
+    "why did it fail",
+    "why did you fail",
+    "why did that not work",
+    "why didn't that work",
+    "what went wrong",
+    "what failed",
+)
+
+
+def handle_failure_command(command):
+    """Explain the last failed request from the journal, not from memory."""
+    text = " ".join(str(command or "").lower().split()).strip(" ?.!")
+    if text not in _FAILURE_PHRASES:
+        return False
+    from assistant.explain import explain_last_failure
+    speak(explain_last_failure())
+    return True
+
+
+_UNDO_PHRASES = (
+    "undo",
+    "undo that",
+    "undo last action",
+    "undo the last action",
+    "revert that",
+    "revert last action",
+)
+
+
+def handle_undo_command(command):
+    """Undo the most recent reversible action. Says so when none is left."""
+    text = " ".join(str(command or "").lower().split()).strip(" ?.!")
+    if text not in _UNDO_PHRASES:
+        return False
+    from assistant.undo import undo_last
+    speak(undo_last())
+    return True
+
+
+_CONNECTION_PHRASES = (
+    "are you online",
+    "am i online",
+    "check my internet",
+    "do i have internet",
+    "is the internet working",
+    "is my internet working",
+)
+
+
+def handle_connection_command(command):
+    """Report connectivity from a fresh probe, not a stale card."""
+    text = " ".join(str(command or "").lower().split()).strip(" ?.!")
+    if text not in _CONNECTION_PHRASES:
+        return False
+    from assistant.network import status
+    state = status(refresh=True)
+    if state["online"]:
+        speak("Yes. This computer can reach the internet right now.")
+    else:
+        detail = f" ({state['detail']})" if state.get("detail") else ""
+        speak(f"No. This computer cannot reach the internet right now{detail}.")
+    return True
+
+
+def handle_schedule_command(command):
+    """Read back the opted-in scheduled routines and their next turn."""
+    text = " ".join(str(command or "").lower().split()).strip(" ?.!")
+    if text not in ("my routines", "scheduled routines", "list routines",
+                    "what routines are scheduled", "what is scheduled"):
+        return False
+    from assistant.routines import next_run_text
+    speak(next_run_text())
+    return True
+
+
+_STUCK_PHRASES = (
+    "i'm stuck",
+    "i am stuck",
+    "im stuck",
+    "this isn't working",
+    "this is not working",
+    "it isn't working",
+    "it is not working",
+    "why isn't it working",
+    "help me with this",
+)
+
+
+def handle_stuck_command(command):
+    """Offer help when the same request kept failing."""
+    text = " ".join(str(command or "").lower().split()).strip(" ?.!")
+    if text not in _STUCK_PHRASES:
+        return False
+
+    from assistant.stuck import forget_unhandled, suggestion_text
+    hint = suggestion_text()
+    if hint:
+        speak(hint)
+        # One offer per run of attempts, not the same nudge every time.
+        forget_unhandled()
+    else:
+        speak("Tell me what you are trying to do and what happens instead, "
+              "and I will take another run at it.")
+    return True
+
+
 def execute_command(command, auto_confirm=False):
     """
     Main command router for VAVE Version 1.2.
     Tries every fast-path handler first. Unknown commands fall through to the AI brain.
     """
     if is_quit_command(command):
+        # "stop" is also how a running walkthrough is ended. The bare word
+        # used to quit the assistant out from under a walkthrough, which is
+        # a surprise in the middle of a guided procedure.
+        text = str(command or "").strip().lower()
+        if text in ("stop", "cancel"):
+            from assistant.guidance import stop_active
+            if stop_active():
+                speak("Walkthrough stopped.")
+                return True
         speak(f"Goodbye {get_setting('user_name', 'Sir')}.")
         return False
 
@@ -1125,6 +1319,29 @@ def execute_single_command(command, auto_confirm=False):
     if handle_model_switch_command(command):
         return True
 
+    # Questions about VAVE's own record are answered from the ledger, so they
+    # must not reach the brain, which would only guess.
+    if handle_explain_command(command):
+        return True
+
+    if handle_failure_command(command):
+        return True
+
+    if handle_brief_command(command):
+        return True
+
+    if handle_undo_command(command):
+        return True
+
+    if handle_connection_command(command):
+        return True
+
+    if handle_schedule_command(command):
+        return True
+
+    if handle_stuck_command(command):
+        return True
+
     if handle_settings_command(command):
         return True
         
@@ -1135,6 +1352,16 @@ def execute_single_command(command, auto_confirm=False):
         return True
 
     if apply_shortcut(command):
+        return True
+
+    # Guided walkthroughs and folder knowledge are local and deterministic,
+    # so they answer before the brain is asked to plan anything.
+    from assistant.guidance import handle_guide_request
+    if handle_guide_request(command):
+        return True
+
+    from assistant.folder_knowledge import handle_knowledge_request
+    if handle_knowledge_request(command):
         return True
 
     if handle_workspace_split_command(command):
@@ -1291,8 +1518,16 @@ def execute_single_command(command, auto_confirm=False):
         try: guard.call(restart_laptop)
         except guard.ToolDenied: pass
     else:
-        # Route unrecognized commands to the local LLM brain
+        # Route unrecognized commands to the local LLM brain. Remember the
+        # phrasing too, so "I'm stuck" can spot a request that keeps coming
+        # back even when it never reaches the AI (and so never hits the
+        # task journal).
         _record_usage("ask_ai_fallback", category="ai")
+        try:
+            from assistant.stuck import note_unhandled
+            note_unhandled(command)
+        except Exception:
+            pass
         ask_ai(command, auto_confirm=auto_confirm)
 
     return True

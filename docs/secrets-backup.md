@@ -8,6 +8,10 @@ fresh install, accidental delete), the whole vault is unreadable even though
 `control.db` still holds the rows. Back up the key plus the vault now, while
 everything works.
 
+The bundle also carries the free cloud brain's per-provider keys
+(`cloud_api_keys`), which live in `config.local.json` rather than the vault, so
+a restore does not quietly lose every provider key.
+
 ## Back up
 
 ```powershell

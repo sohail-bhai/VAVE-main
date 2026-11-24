@@ -68,6 +68,39 @@ def start_web_task(goal, on_progress=None, plane=None, executor=None):
     return task
 
 
+def preview_plan(goal, plane=None, executor=None):
+    """Plan a goal without creating a task or running anything.
+
+    This is the dry run: the same planner the real task would use, returning
+    the steps it would take so the user can look before work starts. Returns
+    [] when planning is unavailable rather than inventing steps.
+    """
+    goal = (goal or "").strip()
+    if not goal:
+        return []
+
+    remote = get_remote_plane() if plane is None else None
+    if remote is not None:
+        try:
+            payload = remote.plan(goal)
+        except RemoteError as error:
+            logger.info("Could not preview the plan on %s: %s", remote.host, error)
+            return []
+        return list(payload.get("steps") or [])
+
+    try:
+        if executor is not None:
+            runner = executor
+        elif plane is not None:
+            runner = get_executor(plane=plane)
+        else:
+            runner = get_executor()
+        return list(runner.planner.plan(goal))
+    except Exception:
+        logger.exception("Could not preview a plan for %r", goal)
+        return []
+
+
 def _start_remote_task(remote, goal, on_progress):
     """Create and run the task on the computer that owns the work.
 

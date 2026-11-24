@@ -430,8 +430,51 @@ def _telegram_worker():
                                     "- 'take a note <text>' (save persistent note)\n"
                                     "- 'read notes' (view notes)\n"
                                     "- Tap [Approve] / [Deny] buttons or '/yes <id>' / '/no <id>'\n"
+                                    "- '/approvals' (steps waiting for you)\n"
+                                    "- '/approve <id>' or '/deny <id>' (answer one; approve re-runs it)\n"
                                     "- '/kill' (emergency kill switch)"
                                 )
+                                continue
+
+                            if text_lower in ["/approvals", "approvals"]:
+                                from assistant import approvals
+                                waiting = approvals.entries()
+                                if not waiting:
+                                    send_telegram_message(token, chat_id,
+                                                          "No approvals are waiting.")
+                                else:
+                                    lines = ["Approvals waiting:"]
+                                    for entry in waiting[:10]:
+                                        lines.append(
+                                            f"• {entry.get('id', '?')}  "
+                                            f"{str(entry.get('action') or '')[:120]}")
+                                    lines.append("Reply /approve <id> or /deny <id>")
+                                    send_telegram_message(token, chat_id,
+                                                          "\n".join(lines))
+                                continue
+
+                            if (text_lower.startswith("/approve ")
+                                    or text_lower.startswith("/deny ")):
+                                from assistant import approvals
+                                approving = text_lower.startswith("/approve")
+                                wanted = text_clean.split(" ", 1)[1].strip()
+                                entry = (approvals.approve(wanted) if approving
+                                         else approvals.deny(wanted))
+                                if not entry:
+                                    send_telegram_message(
+                                        token, chat_id,
+                                        f"No approval is waiting with id {wanted}.")
+                                    continue
+                                if not approving:
+                                    send_telegram_message(token, chat_id,
+                                                          f"Denied {wanted}.")
+                                    continue
+                                stored = str(entry.get("instruction") or "").strip()
+                                send_telegram_message(
+                                    token, chat_id,
+                                    f"Approved {wanted}. Re-running the original request.")
+                                if stored:
+                                    _enqueue_command(stored)
                                 continue
 
                             if text_lower.startswith("/yes ") or text_lower.startswith("/no "):

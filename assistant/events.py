@@ -18,6 +18,8 @@ EVENT_CONFIRM_REQUEST = "confirm_request"
 EVENT_CONFIRM_RESOLVED = "confirm_resolved"
 EVENT_TOOL_CALL = "tool_call"
 EVENT_LOG = "log"
+EVENT_GUIDANCE_STEP = "guidance_step"
+EVENT_GUIDANCE_END = "guidance_end"
 
 @dataclass
 class AssistantEvent:

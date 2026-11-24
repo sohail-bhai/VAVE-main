@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 import traceback
 import sys
 
@@ -16,6 +17,8 @@ from assistant.events import (
     EVENT_ASSISTANT_RESPONSE,
     EVENT_CONFIRM_REQUEST,
     EVENT_ERROR,
+    EVENT_GUIDANCE_END,
+    EVENT_GUIDANCE_STEP,
     EVENT_RECOGNIZED_TEXT,
     EVENT_STATE_CHANGED,
     EVENT_STATUS,
@@ -23,7 +26,11 @@ from assistant.events import (
     set_global_event_bus,
 )
 from assistant import logging_setup
+from assistant.config import get_setting
 from gui import icons, scrolling, theme, ui_queue
+from gui.overlay import PresenceOverlay
+from gui.region_select import RegionSelector
+from gui.tray import start_tray
 from gui.store import store
 from gui.widgets.sidebar import Sidebar
 from gui.widgets.topbar import TopBar
@@ -45,9 +52,19 @@ logger = logging.getLogger(__name__)
 
 
 class VaveDashboardApp(ctk.CTk):
-    def __init__(self):
+    def __init__(self, reveal: bool = True):
+        """``reveal=False`` builds the whole window without showing it.
+
+        Tests and screen probes use it so a test run never pops a dashboard
+        over whatever the user is doing.
+        """
+        self._reveal_on_start = bool(reveal)
         theme.configure_theme(ctk)
         super().__init__()
+        # Tk maps the window before CustomTkinter has painted its canvas, so a
+        # cold start showed a blank white sheet for the length of __init__.
+        # Build hidden and reveal after the first real paint.
+        self.withdraw()
 
         self.title("VAVE — Your AI, Everywhere")
         # The old default window left four environment cards sharing about
@@ -78,6 +95,21 @@ class VaveDashboardApp(ctk.CTk):
         # 2. Build Core Window Layout
         self._build_layout()
 
+        # 2a. Desktop presence. The pill is a child window of this root, so a
+        # hidden dashboard leaves it on screen, and the tray brings the
+        # window back. Both are optional and config-gated.
+        self.presence = PresenceOverlay(
+            self, on_open=self._show_dashboard, on_quit=self._quit)
+        self.presence.start()
+        self.tray = None
+        self._start_tray()
+        self._register_presence_hotkey()
+        self._register_point_at_hotkey()
+        self._register_guidance_hotkey()
+        self._selector = None
+        self._guide_halo = None
+        self._guide_generation = 0
+
         # 2b. Pick up work left running by a previous process, without
         # freezing window creation while models and planners warm up.
         resume_thread = threading.Thread(
@@ -98,6 +130,22 @@ class VaveDashboardApp(ctk.CTk):
         # 6. Event Bus Polling
         self.after(100, self._poll_events)
 
+        # 7. Show the finished window, never a half-built one.
+        if self._reveal_on_start:
+            self.after(120, self._reveal)
+
+    def _reveal(self):
+        """Show the dashboard once its theme has actually been drawn."""
+        try:
+            self.update_idletasks()
+            # Flush the draw callbacks CustomTkinter queued while the window
+            # was hidden; otherwise the first visible frame is a blank sheet.
+            self.update()
+            self.deiconify()
+            self.lift()
+        except Exception:
+            logger.debug("Dashboard could not be shown", exc_info=True)
+
     def _resume_interrupted_tasks(self):
         """Background part of step 2b: resume, then note it in the log."""
         try:
@@ -113,6 +161,224 @@ class VaveDashboardApp(ctk.CTk):
                     "running")
             except Exception:
                 logger.exception("Could not log resumed tasks")
+
+        # Opt-in: no-op unless the user set an interval and listed folders.
+        try:
+            from assistant import knowledge_refresh
+            knowledge_refresh.start(
+                say=lambda message: store.add_system_log(message, "completed"))
+        except Exception:
+            logger.exception("Could not start knowledge auto-refresh")
+
+        # Opt-in: nothing runs unless scheduled_routines in config is non-empty.
+        try:
+            from assistant import routines
+            # A routine fires on its own thread; run it through the UI queue so
+            # command handling stays on Tk's thread.
+            if routines.start(lambda command: ui_queue.post(
+                    lambda: self.handle_user_command(command))):
+                count = len(routines.load_routines())
+                store.add_system_log(
+                    f"Routine scheduler ready: {count} routine(s) configured.",
+                    "info")
+        except Exception:
+            logger.exception("Could not start scheduled routines")
+
+    def _start_tray(self):
+        """Tray callbacks arrive on pystray's thread, so they only queue work."""
+        if not get_setting("presence_enabled", True):
+            return
+        self.tray = start_tray(
+            on_show=lambda: ui_queue.post(self._show_dashboard),
+            on_toggle_presence=lambda: ui_queue.post(self._toggle_presence),
+            on_quit=lambda: ui_queue.post(self._quit),
+        )
+
+    def _register_point_at_hotkey(self):
+        if not get_setting("point_at_enabled", True):
+            return
+        try:
+            from assistant.interrupter import setup_point_at_hotkey
+            setup_point_at_hotkey(lambda: ui_queue.post(self.point_at))
+        except Exception:
+            logger.debug("Point-and-ask hotkey was not registered")
+
+    def point_at(self):
+        """Ctrl+Shift+T: drag a box over the screen and ask about it."""
+        if not get_setting("point_at_enabled", True):
+            store.add_system_log("Point and ask is switched off in config.",
+                                 "info")
+            return
+        if self._selector is not None:
+            return
+
+        # The pill sits above the screen, so it would end up inside the crop.
+        was_visible = self.presence.visible
+        self.presence.hide(by_user=False)
+
+        def restore():
+            self._selector = None
+            if was_visible:
+                self.presence.show()
+
+        def done(bbox):
+            restore()
+            threading.Thread(target=self._answer_pointed_region,
+                             args=(bbox,), daemon=True,
+                             name="vave-point-at").start()
+
+        def cancel():
+            restore()
+            store.add_system_log("Point and ask cancelled.", "info")
+
+        self._selector = RegionSelector(self, on_done=done, on_cancel=cancel)
+
+    def _answer_pointed_region(self, bbox):
+        # The selector sheet needs a frame to leave the screen, or the dimmed
+        # overlay is part of the picture VAVE reads.
+        time.sleep(0.18)
+        try:
+            from assistant.point_at import answer_region
+            result = answer_region(bbox)
+        except Exception:
+            logger.exception("Point and ask failed")
+            ui_queue.post(lambda: store.add_system_log(
+                "Could not read that area of the screen.", "waiting"))
+            return
+        ui_queue.post(lambda: self._show_point_answer(result))
+
+    def _show_point_answer(self, result):
+        result = result or {}
+        answer = result.get("answer") or "I could not read that area."
+        store.add_system_log(answer, "completed")
+        self.presence.set_state("idle")
+        self.presence.set_message(answer)
+        # speak() gates itself on the speech setting, so this stays quiet when
+        # voice output is off.
+        try:
+            from assistant.speech import speak
+            threading.Thread(target=speak, args=(answer,), daemon=True,
+                             name="vave-point-speak").start()
+        except Exception:
+            logger.debug("Point-and-ask answer was not spoken")
+
+    def _register_guidance_hotkey(self):
+        """Ctrl+Shift+G advances the walkthrough that is running, if any."""
+        if not get_setting("guidance_enabled", True):
+            return
+        try:
+            from assistant.guidance import advance_active
+            from assistant.interrupter import setup_guidance_hotkey
+            setup_guidance_hotkey(lambda: ui_queue.post(advance_active))
+        except Exception:
+            logger.debug("Guidance hotkey was not registered")
+
+    def _show_guidance_target(self, target, text):
+        """Ring the control a walkthrough step names, if it can be found."""
+        # A lookup can take seconds on a busy screen. Bumping a generation on
+        # every step means a slow answer for step 2 cannot ring step 3's spot.
+        self._guide_generation += 1
+        generation = self._guide_generation
+        if not target:
+            self._hide_guidance()
+            return
+        if not get_setting("guidance_highlight", True):
+            return
+        if self._ensure_guidance_halo() is None:
+            return
+        self._guide_halo.hide()
+
+        def locate():
+            point = None
+            try:
+                from assistant.vision import find_text_on_screen
+                point = find_text_on_screen(target)
+            except Exception:
+                logger.debug("Guidance target lookup failed", exc_info=True)
+            if generation != self._guide_generation:
+                return
+            if point is None:
+                ui_queue.post(lambda: self._note_missing_target(target, generation))
+                return
+            ui_queue.post(lambda: self._draw_guidance_target(
+                target, point, generation))
+
+        threading.Thread(target=locate, daemon=True,
+                         name="vave-guide-target").start()
+
+    def _note_missing_target(self, target, generation):
+        if generation == self._guide_generation:
+            store.add_system_log(f"I could not spot '{target}' on screen.",
+                                 "info")
+
+    def _ensure_guidance_halo(self):
+        """The ring window, built once. None when Tk cannot make it."""
+        if self._guide_halo is None:
+            try:
+                from gui.guidance_halo import GuidanceHalo
+                self._guide_halo = GuidanceHalo(self)
+            except Exception:
+                logger.debug("Guidance highlight was not created",
+                             exc_info=True)
+        return self._guide_halo
+
+    def _draw_guidance_target(self, target, point, generation):
+        if generation != self._guide_generation:
+            return
+        # Drawing is also reachable from a step that names a control before
+        # any lookup has happened, so the window is created here too.
+        halo = self._ensure_guidance_halo()
+        if halo is not None:
+            halo.show(f"Look for: {target}", point)
+
+    def _hide_guidance(self):
+        self._guide_generation += 1
+        if self._guide_halo is not None:
+            self._guide_halo.hide()
+
+    def _register_presence_hotkey(self):
+        try:
+            from assistant.interrupter import setup_presence_hotkey
+            setup_presence_hotkey(lambda: ui_queue.post(self._toggle_presence))
+        except Exception:
+            logger.debug("Presence hotkey was not registered")
+
+    def _show_dashboard(self):
+        try:
+            self.deiconify()
+            self.lift()
+            self.focus_force()
+        except Exception:
+            logger.debug("Could not raise the dashboard", exc_info=True)
+
+    def _toggle_presence(self):
+        if not self.presence.window:
+            store.add_system_log("Presence pill is switched off in Settings.",
+                                 "info")
+            return
+        visible = self.presence.toggle()
+        store.add_system_log(
+            "Presence pill shown." if visible else "Presence pill hidden.",
+            "info")
+
+    def _quit(self):
+        """Leave for real: tray, pill, then the Tk root."""
+        self.listening_active = False
+        try:
+            if self.tray:
+                self.tray.stop()
+        except Exception:
+            pass
+        try:
+            self.presence.stop()
+        except Exception:
+            pass
+        try:
+            if self._guide_halo:
+                self._guide_halo.stop()
+        except Exception:
+            pass
+        self.destroy()
 
     def destroy(self):
         # Tk deletes every PhotoImage with the root that created it, so the
@@ -262,6 +528,7 @@ class VaveDashboardApp(ctk.CTk):
         CommandPalette(self, on_execute=self.handle_user_command)
 
     def open_notifications(self):
+        store.refresh_approvals()
         NotificationsModal(self, on_navigate=self.navigate_to)
 
     def handle_user_command(self, command_text: str):
@@ -272,31 +539,12 @@ class VaveDashboardApp(ctk.CTk):
         cmd_lower = cmd_clean.lower()
         store.add_system_log(f"User: \"{cmd_clean}\"", "info")
 
-        # Check for core project / presentation demo flow
-        if any(w in cmd_lower for w in ["continue my project", "hackwave", "continue project", "prepare project"]):
-            store.run_hackwave_demo()
-            return
-
-        # Check for file finding
-        if any(w in cmd_lower for w in ["find my presentation", "find presentation", "find files"]):
-            store.add_system_log("Searching your computer and Google Drive...", "working")
-            self.after(800, lambda: store.add_system_log("Found 'Hackwave_Final.pptx' on your computer", "completed"))
-            self.after(1200, lambda: self.navigate_to("files"))
-            return
-
-        # Check for email checking
-        if any(w in cmd_lower for w in ["check my emails", "emails", "summarize my emails"]):
-            store.add_system_log("Reading unread emails from Google Workspace...", "working")
-            self.after(900, lambda: store.add_system_log("Summarized 2 unread emails from Hackathon team", "completed"))
-            self.after(1100, lambda: self.navigate_to("google"))
-            return
-
-        # Check for web research
-        if any(w in cmd_lower for w in ["research", "search web", "look up"]):
-            store.add_system_log(f"Starting web research: '{cmd_clean}'", "working")
-            self.after(1000, lambda: store.add_system_log("Found 4 relevant documentation sources", "completed"))
-            self.after(1200, lambda: self.navigate_to("web"))
-            return
+        # Scripted demo answers are opt-in. By default every command reaches
+        # the real controller: a canned "found your file" reply is
+        # indistinguishable from a lie when nothing was searched.
+        if get_setting("demo_commands_enabled", False):
+            if self._handle_demo_command(cmd_clean, cmd_lower):
+                return
 
         # Pass through to the real AssistantController in a background thread
         def _exec():
@@ -308,6 +556,37 @@ class VaveDashboardApp(ctk.CTk):
 
         t = threading.Thread(target=_exec, daemon=True)
         t.start()
+
+    def _handle_demo_command(self, cmd_clean: str, cmd_lower: str) -> bool:
+        """The scripted hackathon flow, only when explicitly enabled."""
+        if any(w in cmd_lower for w in ["continue my project", "hackwave",
+                                        "continue project", "prepare project"]):
+            store.run_hackwave_demo()
+            return True
+        if any(w in cmd_lower for w in ["find my presentation",
+                                        "find presentation", "find files"]):
+            store.add_system_log("Searching your computer and Google Drive...",
+                                 "working")
+            self.after(800, lambda: store.add_system_log(
+                "Found 'Hackwave_Final.pptx' on your computer", "completed"))
+            self.after(1200, lambda: self.navigate_to("files"))
+            return True
+        if any(w in cmd_lower for w in ["check my emails", "emails",
+                                        "summarize my emails"]):
+            store.add_system_log("Reading unread emails from Google "
+                                 "Workspace...", "working")
+            self.after(900, lambda: store.add_system_log(
+                "Summarized 2 unread emails from Hackathon team", "completed"))
+            self.after(1100, lambda: self.navigate_to("google"))
+            return True
+        if any(w in cmd_lower for w in ["research", "search web", "look up"]):
+            store.add_system_log(f"Starting web research: '{cmd_clean}'",
+                                 "working")
+            self.after(1000, lambda: store.add_system_log(
+                "Found 4 relevant documentation sources", "completed"))
+            self.after(1200, lambda: self.navigate_to("web"))
+            return True
+        return False
 
     def toggle_voice_listening(self):
         if self.listening_active:
@@ -352,19 +631,43 @@ class VaveDashboardApp(ctk.CTk):
                 if not evt:
                     break
 
+                if evt.event_type == EVENT_STATE_CHANGED:
+                    self.presence.set_state(evt.payload.get("state", "idle"))
+
                 if evt.event_type == EVENT_RECOGNIZED_TEXT:
                     text = evt.payload.get("text", "")
                     if text:
                         store.add_system_log(f"Heard: \"{text}\"", "info")
+                        self.presence.set_message(f"You: {text}")
 
                 elif evt.event_type == EVENT_ASSISTANT_RESPONSE:
                     resp = evt.payload.get("text", "")
                     if resp:
                         store.add_system_log(resp, "completed")
+                        self.presence.set_message(resp)
+
+                elif evt.event_type == EVENT_GUIDANCE_STEP:
+                    text = evt.payload.get("say") or evt.message
+                    number = evt.payload.get("number", 0)
+                    total = evt.payload.get("total", 0)
+                    if text:
+                        prefix = f"Guide {number}/{total}" if total else "Guide"
+                        store.add_system_log(f"{prefix}: {text}", "working")
+                        self.presence.set_message(text)
+                    self._show_guidance_target(
+                        evt.payload.get("target", ""), text or "")
+
+                elif evt.event_type == EVENT_GUIDANCE_END:
+                    self._hide_guidance()
+                    if evt.message:
+                        store.add_system_log(evt.message, "completed")
+                        self.presence.set_message(evt.message)
 
                 elif evt.event_type == EVENT_ERROR:
                     err = evt.payload.get("error", "An unexpected error occurred.")
                     store.add_system_log(f"Notice: {err}", "waiting")
+                    self.presence.set_state("error")
+                    self.presence.set_message(str(err))
 
                 elif evt.event_type == EVENT_CONFIRM_REQUEST:
                     msg = evt.message or evt.payload.get("message", "")
@@ -387,5 +690,12 @@ class VaveDashboardApp(ctk.CTk):
             self.after(100, self._poll_events)
 
     def _on_close(self):
-        self.listening_active = False
-        self.destroy()
+        # Closing the window is not quitting while a tray icon is alive: the
+        # assistant has a presence that outlives the dashboard.
+        if self.tray and get_setting("close_to_tray", True):
+            self.withdraw()
+            store.add_system_log(
+                "VAVE is still running. Use the tray icon to bring it back.",
+                "info")
+            return
+        self._quit()

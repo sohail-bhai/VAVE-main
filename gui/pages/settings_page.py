@@ -5,9 +5,28 @@ What VAVE Remembers (Memory), and AI Helpers.
 """
 from __future__ import annotations
 
+import threading
+import time
+
 import customtkinter as ctk
-from gui import icons, theme
+
+from gui import icons, theme, ui_queue
 from gui.store import store
+
+
+def _ago(timestamp):
+    """A short "how long ago" for a stored check result."""
+    try:
+        seconds = max(0.0, time.time() - float(timestamp))
+    except (TypeError, ValueError):
+        return "just now"
+    if seconds < 90:
+        return "just now"
+    if seconds < 3600:
+        return f"{int(seconds // 60)}m ago"
+    if seconds < 86400:
+        return f"{int(seconds // 3600)}h ago"
+    return f"{int(seconds // 86400)}d ago"
 
 
 class SettingsPage(ctk.CTkScrollableFrame):
@@ -52,6 +71,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
             ("Memory", "memory"),
             ("Connected Services", "link"),
             ("AI Helpers", "helper"),
+            ("Doctor", "check"),
         ]
 
         # Both states of every tab glyph, so switching never re-rasterises.
@@ -90,6 +110,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
     def _switch_section(self, name: str):
         self.active_section = name
+        self._reset_scroll = True
         for s_name, btn in self.section_buttons.items():
             selected = s_name == name
             btn.configure(
@@ -104,6 +125,16 @@ class SettingsPage(ctk.CTkScrollableFrame):
         self._render_content()
 
     def _render_content(self):
+        # Saving a key or checking one rebuilds the page. Jumping back to the
+        # top of a twelve-row card would lose the reader's place every time.
+        canvas = getattr(self, "_parent_canvas", None)
+        keep = 0.0
+        if canvas is not None and not getattr(self, "_reset_scroll", False):
+            try:
+                keep = canvas.yview()[0]
+            except Exception:
+                keep = 0.0
+        self._reset_scroll = False
         for child in self.content_container.winfo_children():
             child.destroy()
 
@@ -117,6 +148,21 @@ class SettingsPage(ctk.CTkScrollableFrame):
             self._render_services()
         elif self.active_section == "AI Helpers":
             self._render_helpers()
+        elif self.active_section == "Doctor":
+            self._render_doctor()
+
+        if canvas is not None and keep:
+            def restore():
+                try:
+                    # The new content has to be measured before a fraction of
+                    # the scroll region means the same place again.
+                    canvas.update_idletasks()
+                    canvas.yview_moveto(keep)
+                except Exception:
+                    pass
+
+            canvas.after_idle(restore)
+            canvas.after(60, restore)
 
     def _render_general(self):
         card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG, corner_radius=theme.RADIUS, border_width=1, border_color=theme.CARD_BORDER)
@@ -157,20 +203,149 @@ class SettingsPage(ctk.CTkScrollableFrame):
         switch3.select()
         switch3.pack(side="right")
 
+        # Speech input: the one place the interface answers "does my voice
+        # leave this machine?". Read-only, because the answer is whatever is
+        # installed, not a preference.
+        row4 = ctk.CTkFrame(card, fg_color="transparent")
+        row4.pack(fill="x", padx=16, pady=(0, 16))
+        c4 = ctk.CTkFrame(row4, fg_color="transparent")
+        c4.pack(side="left", fill="both", expand=True)
+        ctk.CTkLabel(c4, text="Speech Input", font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
+        try:
+            from assistant import speech
+            engine = speech.active_engine()
+        except Exception:
+            engine = "unavailable"
+        if engine == "whisper":
+            detail = "Offline faster-whisper. Audio stays on this computer."
+            colour = theme.SUCCESS
+        elif engine == "google":
+            detail = ("Google's online recogniser. Audio leaves this computer. "
+                      "Install faster-whisper to keep it local.")
+            colour = theme.WARNING
+        else:
+            detail = ("stt_engine is set to whisper but faster-whisper is not "
+                      "installed, so listening is off.")
+            colour = theme.DANGER
+        ctk.CTkLabel(c4, text=detail, font=theme.font(11), text_color=colour, anchor="w", wraplength=380, justify="left").pack(anchor="w")
+
+        self._render_knowledge_card()
+        self._render_scheduled_card()
+
+    def _render_knowledge_card(self):
+        """Show which folders are opted in, when they last indexed, refresh now."""
+        from assistant import knowledge_refresh
+        from assistant.folder_knowledge import configured_folders
+
+        card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG,
+                            corner_radius=theme.RADIUS, border_width=1,
+                            border_color=theme.CARD_BORDER)
+        card.pack(fill="x", pady=12)
+
+        ctk.CTkLabel(card, text="Folder Knowledge", font=theme.font(13, "bold"),
+                     text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
+
+        folders = configured_folders()
+        last = knowledge_refresh.last_run()
+        if not folders:
+            detail = "No folders are indexed yet. Add them to knowledge_folders in config.json."
+        else:
+            detail = f"{len(folders)} folder(s) opted in."
+            if last["at"]:
+                import datetime
+                when = datetime.datetime.fromtimestamp(last["at"]).strftime("%H:%M")
+                detail += f" Last indexed at {when}."
+            else:
+                detail += " No indexing pass has run yet."
+            # A failed or busy pass must not hide behind an old success time.
+            message = str(last.get("message") or "")
+            if message.startswith("Refresh failed") or "already running" in message:
+                detail += f" {message}"
+
+        ctk.CTkLabel(card, text=detail, font=theme.font(11),
+                     text_color=theme.TEXT_MUTED, anchor="w", justify="left",
+                     wraplength=480).pack(fill="x", padx=16, pady=(0, 8))
+
+        ctk.CTkButton(
+            card, text="Refresh knowledge now", font=theme.font(11, "bold"),
+            fg_color=theme.ACCENT if folders else theme.MAIN_BG,
+            hover_color=theme.ACCENT_HOVER if folders else theme.CARD_BORDER,
+            text_color=theme.ON_ACCENT if folders else theme.TEXT_MUTED,
+            corner_radius=8, width=170, height=30,
+            state="normal" if folders else "disabled",
+            command=self._refresh_knowledge,
+        ).pack(anchor="w", padx=16, pady=(0, 14))
+
+    def _refresh_knowledge(self):
+        def work():
+            from assistant import knowledge_refresh
+            result = knowledge_refresh.refresh_now()
+            message = str(result["message"])
+            failed = "failed" in message.lower() or "already running" in message.lower()
+            store.add_system_log(message, "waiting" if failed else "completed")
+            ui_queue.post_to(self, self._render_content)
+
+        threading.Thread(target=work, daemon=True, name="vave-knowledge-now").start()
+
+    def _render_scheduled_card(self):
+        """Read back the opt-in scheduled routines, if any are configured."""
+        from assistant.routines import next_run_text
+
+        card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG,
+                            corner_radius=theme.RADIUS, border_width=1,
+                            border_color=theme.CARD_BORDER)
+        card.pack(fill="x", pady=4)
+
+        ctk.CTkLabel(card, text="Scheduled Routines", font=theme.font(13, "bold"),
+                     text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
+        ctk.CTkLabel(card, text=next_run_text(), font=theme.font(11),
+                     text_color=theme.TEXT_MUTED, anchor="w", justify="left",
+                     wraplength=480).pack(fill="x", padx=16, pady=(0, 14))
+
     def _render_security(self):
-        # 1. Protection Overview Card
-        overview = ctk.CTkFrame(self.content_container, fg_color=theme.SUCCESS_LIGHT, border_width=1, border_color=theme.SUCCESS_BORDER, corner_radius=theme.RADIUS)
+        try:
+            from assistant.control.service import get_control_plane
+            grants = get_control_plane().list_permissions(active_only=True)
+        except Exception:
+            grants = []
+        store.refresh_devices()
+        try:
+            from assistant import guard
+            stopped = bool(guard.is_killed())
+        except Exception:
+            stopped = False
+
+        # 1. Protection Overview Card. It must not claim protection while the
+        # emergency stop is latched.
+        overview = ctk.CTkFrame(
+            self.content_container,
+            fg_color=theme.DANGER_LIGHT if stopped else theme.SUCCESS_LIGHT,
+            border_width=1,
+            border_color=theme.DANGER_BORDER if stopped else theme.SUCCESS_BORDER,
+            corner_radius=theme.RADIUS)
         overview.pack(fill="x", pady=4)
 
         inner = ctk.CTkFrame(overview, fg_color="transparent")
         inner.pack(fill="x", padx=16, pady=14)
 
-        ctk.CTkLabel(inner, text="You're protected", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(inner, text="● VAVE is working normally within safe boundaries.", font=theme.font(11), text_color=theme.SUCCESS, anchor="w").pack(anchor="w", pady=(2, 10))
+        ctk.CTkLabel(inner, text="VAVE is stopped" if stopped else "You're protected", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(
+            inner,
+            text=("● All actions are paused until you resume VAVE." if stopped
+                  else "● VAVE is working normally within safe boundaries."),
+            font=theme.font(11),
+            text_color=theme.DANGER if stopped else theme.SUCCESS,
+            anchor="w",
+        ).pack(anchor="w", pady=(2, 10))
 
         stat_row = ctk.CTkFrame(inner, fg_color="transparent")
         stat_row.pack(fill="x")
-        for label, val in [("Connected Devices", "4"), ("Actions Waiting", "1"), ("Temporary Access Grants", "3")]:
+        waiting = 1 if store.pending_approval else 0
+        online_devices = [d for d in store.devices
+                          if d.get("status") in ("Online", "Connected")]
+        for label, val in [("Connected Devices", str(len(online_devices))),
+                           ("Actions Waiting", str(waiting)),
+                           ("Temporary Access Grants", str(len(grants)))]:
             col = ctk.CTkFrame(stat_row, fg_color="transparent")
             col.pack(side="left", padx=(0, 24))
             ctk.CTkLabel(col, text=val, font=theme.font(16, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
@@ -182,28 +357,48 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
         ctk.CTkLabel(perm_card, text="Temporary Access", font=theme.font(13, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 6))
 
-        p_row = ctk.CTkFrame(perm_card, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
-        p_row.pack(fill="x", padx=14, pady=(4, 14))
-        p_inner = ctk.CTkFrame(p_row, fg_color="transparent")
-        p_inner.pack(fill="x", padx=12, pady=10)
+        if not grants:
+            ctk.CTkLabel(
+                perm_card,
+                text="No temporary access is granted right now. Grants appear here "
+                     "while a task holds one, and expire on their own.",
+                font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w",
+                justify="left", wraplength=480,
+            ).pack(fill="x", padx=16, pady=(2, 14))
 
-        p_text = ctk.CTkFrame(p_inner, fg_color="transparent")
-        p_text.pack(side="left", fill="both", expand=True)
-        ctk.CTkLabel(p_text, text="Hackwave Project Access", font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(p_text, text="VAVE can edit files · Expires in 24 minutes", font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w").pack(anchor="w")
+        import datetime
+        for grant in grants[:8]:
+            p_row = ctk.CTkFrame(perm_card, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
+            p_row.pack(fill="x", padx=14, pady=4)
+            p_inner = ctk.CTkFrame(p_row, fg_color="transparent")
+            p_inner.pack(fill="x", padx=12, pady=10)
 
-        ctk.CTkButton(
-            p_inner,
-            text="Remove Access",
-            font=theme.font(11),
-            fg_color=theme.CARD_BG,
-            hover_color=theme.DANGER_LIGHT,
-            text_color=theme.DANGER,
-            border_width=1,
-            border_color=theme.CARD_BORDER,
-            corner_radius=8,
-            command=lambda: store.add_system_log("Removed temporary project access", "completed"),
-        ).pack(side="right")
+            p_text = ctk.CTkFrame(p_inner, fg_color="transparent")
+            p_text.pack(side="left", fill="both", expand=True)
+
+            actions = grant.actions if isinstance(grant.actions, list) else []
+            ctk.CTkLabel(p_text, text=str(grant.resource or "Resource"), font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
+            try:
+                when = datetime.datetime.fromtimestamp(grant.expires_at).strftime("%H:%M")
+                expiry = f"expires at {when}"
+            except (TypeError, ValueError, OSError):
+                expiry = "no expiry recorded"
+            ctk.CTkLabel(p_text, text=f"Can: {', '.join(actions) or 'use'} · {expiry}", font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w").pack(anchor="w")
+
+            ctk.CTkButton(
+                p_inner,
+                text="Remove Access",
+                font=theme.font(11),
+                fg_color=theme.CARD_BG,
+                hover_color=theme.DANGER_LIGHT,
+                text_color=theme.DANGER,
+                border_width=1,
+                border_color=theme.CARD_BORDER,
+                corner_radius=8,
+                command=lambda pid=grant.id: self._revoke_grant(pid),
+            ).pack(side="right")
+
+        ctk.CTkFrame(perm_card, height=8, fg_color="transparent").pack()
 
         # 3. Emergency Stop Card
         stop_card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG, corner_radius=theme.RADIUS, border_width=1, border_color=theme.DANGER_BORDER)
@@ -233,14 +428,125 @@ class SettingsPage(ctk.CTkScrollableFrame):
             command=self._confirm_emergency_stop,
         ).pack(anchor="w")
 
+        if stopped:
+            ctk.CTkButton(
+                stop_inner,
+                text="Resume VAVE",
+                font=theme.font(11, "bold"),
+                fg_color=theme.MAIN_BG,
+                hover_color=theme.CARD_BORDER,
+                text_color=theme.SUCCESS,
+                border_width=1,
+                border_color=theme.SUCCESS_BORDER,
+                corner_radius=8,
+                height=32,
+                command=self._resume_vave,
+            ).pack(anchor="w", pady=(10, 0))
+
+        self._render_backup_card()
+
+    def _resume_vave(self):
+        try:
+            from assistant.safety_stop import reset_hard_stop
+            reset_hard_stop()
+        except Exception as error:
+            store.add_system_log(f"Could not resume VAVE: {error}", "waiting")
+            return
+        store.add_system_log("VAVE resumed: actions are allowed again.", "completed")
+        self._render_content()
+
+    def _revoke_grant(self, permission_id: str):
+        """Remove one temporary grant, through the control plane."""
+        try:
+            from assistant.control.service import get_control_plane
+            removed = get_control_plane().revoke(permission_id, "removed in Settings")
+        except Exception as error:
+            store.add_system_log(f"Could not remove that access: {error}", "waiting")
+            return
+        store.add_system_log(
+            "Removed temporary access." if removed else
+            "That access was already gone.", "completed")
+        self._render_content()
+
+    def _render_backup_card(self):
+        """The credential key is outside the database; offer a real backup."""
+        card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG,
+                            corner_radius=theme.RADIUS, border_width=1,
+                            border_color=theme.CARD_BORDER)
+        card.pack(fill="x", pady=12)
+
+        ctk.CTkLabel(card, text="Credential Backup", font=theme.font(13, "bold"),
+                     text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
+        ctk.CTkLabel(
+            card,
+            text="The key that unlocks saved credentials is not in the database. "
+                 "A lost key means a lost vault, so make a passphrase-protected copy.",
+            font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w",
+            justify="left", wraplength=480,
+        ).pack(fill="x", padx=16, pady=(0, 10))
+
+        ctk.CTkButton(
+            card, text="Back up credentials", font=theme.font(11, "bold"),
+            fg_color=theme.ACCENT, hover_color=theme.ACCENT_HOVER,
+            text_color=theme.ON_ACCENT, corner_radius=8, width=160, height=30,
+            command=self._backup_credentials,
+        ).pack(anchor="w", padx=16, pady=(0, 14))
+
+    def _backup_credentials(self):
+        from tkinter import filedialog, messagebox, simpledialog
+
+        from assistant.memory import get_data_dir
+
+        if not (get_data_dir() / "secret.key").exists():
+            store.add_system_log(
+                "Nothing to back up yet: the credential key is created when the "
+                "first credential is saved.", "waiting")
+            return
+
+        path = filedialog.asksaveasfilename(
+            title="Save credential backup",
+            defaultextension=".vault",
+            filetypes=[("VAVE vault", "*.vault"), ("All files", "*")],
+            parent=self.winfo_toplevel(),
+        )
+        if not path:
+            return
+        passphrase = simpledialog.askstring(
+            "Backup passphrase",
+            "Choose a passphrase for this backup. Without it the file cannot "
+            "be restored.", show="\u2022", parent=self.winfo_toplevel())
+        if not passphrase:
+            return
+
+        def work():
+            from assistant.secrets_backup import export_bundle
+            ok = True
+            try:
+                result = export_bundle(path, passphrase)
+            except Exception as error:
+                ok = False
+                message = f"Backup failed: {error}"
+            else:
+                message = (f"Saved {result['secrets']} credential(s) to "
+                           f"{result['path']}.")
+            # A failed backup is not a completed action, and must not read as
+            # one in the log or the popup.
+            store.add_system_log(message, "completed" if ok else "waiting")
+            show = messagebox.showinfo if ok else messagebox.showerror
+            ui_queue.post_to(self, lambda: show(
+                "Credential backup", message, parent=self.winfo_toplevel()))
+
+        threading.Thread(target=work, daemon=True, name="vave-vault-backup").start()
+
     def _confirm_emergency_stop(self):
         modal = ctk.CTkToplevel(self)
+        # A CTkToplevel paints its default light surface before the dark theme
+        # reaches it. Build hidden, place it, then reveal it in one step.
+        modal.withdraw()
         modal.title("Stop VAVE?")
-        modal.geometry("380x260")
         modal.resizable(False, False)
         modal.configure(fg_color=theme.CARD_BG)
         modal.transient(self)
-        modal.grab_set()
 
         inner = ctk.CTkFrame(modal, fg_color=theme.CARD_BG)
         inner.pack(fill="both", expand=True, padx=20, pady=20)
@@ -278,6 +584,9 @@ class SettingsPage(ctk.CTkScrollableFrame):
             except Exception as e:
                 store.add_system_log(f"Emergency stop error: {e}", "error")
             store.add_system_log("EMERGENCY STOP: All tasks paused, overwatch halted, kill switch active.", "completed")
+            # The overview card must stop saying "protected" immediately.
+            if self.active_section == "Security":
+                self._render_content()
 
         ctk.CTkButton(
             btn_row,
@@ -290,12 +599,102 @@ class SettingsPage(ctk.CTkScrollableFrame):
             command=_do_stop,
         ).pack(side="left", expand=True, fill="x", padx=(6, 0))
 
+        modal.update_idletasks()
+        width, height = 380, 260
+        try:
+            x = self.winfo_rootx() + (self.winfo_width() - width) // 2
+            y = self.winfo_rooty() + (self.winfo_height() - height) // 2
+        except Exception:
+            x = y = 0
+        modal.geometry(f"{width}x{height}+{max(0, x)}+{max(0, y)}")
+        modal.deiconify()
+        modal.lift()
+        modal.grab_set()
+
+    def _save_memory(self):
+        fact = self.memory_entry.get().strip()
+        if not fact:
+            return
+        try:
+            from assistant import memory
+            saved = memory.remember_fact(fact, announce=False)
+        except Exception as error:
+            store.add_system_log(f"Could not save that memory: {error}", "waiting")
+            return
+        if not saved:
+            store.add_system_log(
+                "Semantic memory is not available, so that was not saved.", "waiting")
+            return
+        self.memory_entry.delete(0, "end")
+        store.add_system_log(f"Remembered: {fact[:70]}", "completed")
+        self._memory_state = "idle"
+        self._render_content()
+
+    def _load_memories(self):
+        store.refresh_memories()
+        ui_queue.post_to(self, self._memory_loaded)
+
+    def _memory_loaded(self):
+        self._memory_state = "ready"
+        if self.active_section == "Memory":
+            self._render_content()
+
     def _render_memory(self):
         card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG, corner_radius=theme.RADIUS, border_width=1, border_color=theme.CARD_BORDER)
         card.pack(fill="x", pady=4)
 
         ctk.CTkLabel(card, text="What VAVE Remembers", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
         ctk.CTkLabel(card, text="VAVE learns your preferences so you don't have to repeat yourself.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
+
+        # A memory the user types here goes through the same vector store as
+        # one VAVE saves by voice.
+        entry_row = ctk.CTkFrame(card, fg_color="transparent")
+        entry_row.pack(fill="x", padx=16, pady=(0, 12))
+        self.memory_entry = ctk.CTkEntry(
+            entry_row,
+            placeholder_text="Something VAVE should remember...",
+            placeholder_text_color=theme.TEXT_MUTED,
+            font=theme.font(11),
+            fg_color=theme.MAIN_BG,
+            border_color=theme.CARD_BORDER,
+            corner_radius=8,
+            height=30,
+        )
+        self.memory_entry.pack(side="left", fill="x", expand=True)
+        self.memory_entry.bind("<Return>", lambda e: self._save_memory())
+        ctk.CTkButton(
+            entry_row,
+            text="Remember",
+            font=theme.font(11, "bold"),
+            fg_color=theme.ACCENT,
+            hover_color=theme.ACCENT_HOVER,
+            text_color=theme.ON_ACCENT,
+            corner_radius=8,
+            width=90,
+            height=30,
+            command=self._save_memory,
+        ).pack(side="left", padx=(8, 0))
+
+        # Importing the vector store takes over a second, so it never runs on
+        # the UI thread. The card says it is loading, then repaints once.
+        if getattr(self, "_memory_state", "idle") == "idle":
+            self._memory_state = "loading"
+            threading.Thread(target=self._load_memories, daemon=True,
+                             name="vave-memory-load").start()
+
+        if not store.memories:
+            ctk.CTkLabel(
+                card,
+                text=("Loading memories..."
+                      if self._memory_state == "loading" else
+                      "Nothing remembered yet. Ask VAVE to remember something "
+                      "and it will appear here."),
+                font=theme.font(11),
+                text_color=theme.TEXT_MUTED,
+                anchor="w",
+                justify="left",
+                wraplength=480,
+            ).pack(fill="x", padx=16, pady=(0, 12))
 
         for mem in store.memories:
             row = ctk.CTkFrame(card, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
@@ -346,7 +745,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
         google = integrations.cached("google", _refresh)
         local_ai = integrations.cached("local_ai", _refresh)
-        featherless = integrations.featherless_status()
+        cloud = integrations.cloud_brain_status()
         phone = get_local_server().running
 
         services = [
@@ -358,9 +757,6 @@ class SettingsPage(ctk.CTkScrollableFrame):
              theme.SUCCESS if phone else theme.TEXT_MUTED),
             ("AI Helpers", "Local Ollama engine", f"● {local_ai['label']}",
              theme.INFO if local_ai["connected"] else theme.TEXT_MUTED),
-            ("Featherless", "Hosted thinking, used instead of the local engine",
-             f"● {featherless['label']}",
-             theme.SUCCESS if featherless["connected"] else theme.TEXT_MUTED),
         ]
 
         for title, desc, st, col in services:
@@ -381,13 +777,26 @@ class SettingsPage(ctk.CTkScrollableFrame):
         ctk.CTkFrame(card, height=10, fg_color="transparent").pack()
 
     def _render_helpers(self):
-        self._render_featherless_card()
+        self._render_latency_card()
+        self._render_cloud_card()
 
         card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG, corner_radius=theme.RADIUS, border_width=1, border_color=theme.CARD_BORDER)
         card.pack(fill="x", pady=4)
 
         ctk.CTkLabel(card, text="Your AI Helpers", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
         ctk.CTkLabel(card, text="VAVE coordinates specialized internal helpers for you behind the scenes.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
+
+        store.refresh_helpers()
+        if not store.ai_helpers:
+            ctk.CTkLabel(
+                card,
+                text="No helpers registered yet. VAVE registers one when a helper starts.",
+                font=theme.font(11),
+                text_color=theme.TEXT_MUTED,
+                anchor="w",
+                justify="left",
+                wraplength=480,
+            ).pack(fill="x", padx=16, pady=(0, 12))
 
         for helper in store.ai_helpers:
             row = ctk.CTkFrame(card, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
@@ -412,27 +821,206 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
         ctk.CTkFrame(card, height=10, fg_color="transparent").pack()
 
-    def _render_featherless_card(self):
-        """Turn the hosted Featherless brain on or off, and hold its key.
+    def _render_doctor(self):
+        """Run the same read-only checks as `vave doctor`, in the dashboard."""
+        card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG,
+                            corner_radius=theme.RADIUS, border_width=1,
+                            border_color=theme.CARD_BORDER)
+        card.pack(fill="x", pady=4)
 
-        The key is never shown back once saved: the field stays masked and
-        reads as a placeholder, so the interface never puts a credential on
-        screen.
+        ctk.CTkLabel(card, text="Checkup", font=theme.font(14, "bold"),
+                     text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
+        ctk.CTkLabel(
+            card,
+            text="Checks Python, packages, the model server, the browser and your "
+                 "data files. It only reads: nothing is started or changed.",
+            font=theme.font(11), text_color=theme.TEXT_MUTED,
+            anchor="w", justify="left", wraplength=480,
+        ).pack(fill="x", padx=16, pady=(0, 10))
+
+        self.doctor_button = ctk.CTkButton(
+            card, text="Run checks", font=theme.font(11, "bold"),
+            fg_color=theme.ACCENT, hover_color=theme.ACCENT_HOVER,
+            text_color=theme.ON_ACCENT, corner_radius=8, width=120, height=30,
+            command=self._run_doctor,
+        )
+        self.doctor_button.pack(anchor="w", padx=16, pady=(0, 12))
+
+        self.doctor_results = ctk.CTkFrame(card, fg_color="transparent")
+        self.doctor_results.pack(fill="x", padx=16, pady=(0, 12))
+        self._doctor_hint = ctk.CTkLabel(
+            self.doctor_results, text="No checks run yet.",
+            font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w",
+        )
+        self._doctor_hint.pack(fill="x")
+
+    def _run_doctor(self):
+        self.doctor_button.configure(state="disabled", text="Checking...")
+        self._doctor_hint.configure(text="Running checks...")
+
+        def work():
+            from assistant.doctor import run_checks
+            try:
+                results = run_checks()
+            except Exception as error:  # keep the button usable
+                results = [{"name": "Checkup", "status": "fail",
+                            "detail": str(error), "fix": "Run vave doctor in a terminal."}]
+            # Reading a week of ledger lines can take a moment on a big audit
+            # file; it belongs in this worker, not on the UI thread.
+            try:
+                from assistant import task_journal
+                weekly = task_journal.get_weekly_failure_summary(7)
+            except Exception:
+                weekly = {}
+            ui_queue.post_to(self, lambda: self._show_doctor(results, weekly))
+
+        threading.Thread(target=work, daemon=True, name="vave-doctor").start()
+
+    def _show_doctor(self, results, weekly=None):
+        # Switching section while the checkup runs destroys these widgets;
+        # the results are then simply dropped rather than raising in Tk.
+        if not getattr(self, "doctor_results", None) or \
+                not self.doctor_results.winfo_exists():
+            return
+        self.doctor_button.configure(state="normal", text="Run checks again")
+        for child in self.doctor_results.winfo_children():
+            child.destroy()
+
+        colors = {"ok": theme.SUCCESS, "warn": theme.WARNING, "fail": theme.DANGER}
+        marks = {"ok": "\u2713", "warn": "!", "fail": "\u00d7"}
+        for item in results:
+            status = item.get("status", "warn")
+            row = ctk.CTkFrame(self.doctor_results, fg_color="transparent")
+            row.pack(fill="x", pady=1)
+            ctk.CTkLabel(row, text=marks.get(status, "?"),
+                         font=theme.font(11, "bold"), width=16,
+                         text_color=colors.get(status, theme.TEXT_MUTED)).pack(side="left")
+            ctk.CTkLabel(row, text=item.get("name", "?"),
+                         font=theme.font(11, "bold"), anchor="w", width=150,
+                         text_color=theme.TEXT_PRIMARY).pack(side="left")
+            ctk.CTkLabel(row, text=item.get("detail", ""), font=theme.font(11),
+                         anchor="w", justify="left", wraplength=320,
+                         text_color=theme.TEXT_SECONDARY).pack(side="left", fill="x", expand=True)
+            if item.get("fix") and status != "ok":
+                ctk.CTkLabel(self.doctor_results, text=f"      fix: {item['fix']}",
+                             font=theme.font(10), text_color=theme.TEXT_MUTED,
+                             anchor="w", justify="left", wraplength=470).pack(fill="x")
+
+        warnings = sum(1 for i in results if i.get("status") == "warn")
+        failures = sum(1 for i in results if i.get("status") == "fail")
+        ctk.CTkLabel(
+            self.doctor_results,
+            text=f"{len(results) - warnings - failures} ok, {warnings} warnings, "
+                 f"{failures} failures",
+            font=theme.font(11, "bold"), text_color=theme.TEXT_MUTED, anchor="w",
+        ).pack(fill="x", pady=(8, 0))
+
+        # One score, with the reasons behind it.
+        try:
+            from assistant.health import score
+            if weekly is None:
+                from assistant import task_journal
+                weekly = task_journal.get_weekly_failure_summary(7)
+            failed_tasks = sum((weekly or {}).get("failures_by_outcome", {}).values())
+            health = score(results, failed_tasks,
+                           (weekly or {}).get("total_tasks", 0))
+        except Exception:
+            return
+        colour = (theme.SUCCESS if health["score"] >= 90 else
+                  theme.WARNING if health["score"] >= 70 else theme.DANGER)
+        ctk.CTkLabel(
+            self.doctor_results,
+            text=f"Health {health['score']}/100 · {health['label']}" +
+                 (f" — {'; '.join(health['reasons'])}" if health["reasons"] else ""),
+            font=theme.font(11, "bold"), text_color=colour, anchor="w",
+            justify="left", wraplength=470,
+        ).pack(fill="x", pady=(4, 0))
+
+    def _render_latency_card(self):
+        """Measured model speed, from calls that actually ran on this machine."""
+        from assistant import model_stats
+
+        card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG,
+                            corner_radius=theme.RADIUS, border_width=1,
+                            border_color=theme.CARD_BORDER)
+        card.pack(fill="x", pady=(4, 12))
+
+        ctk.CTkLabel(card, text="Model Speed (measured)", font=theme.font(14, "bold"),
+                     text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
+
+        rows = model_stats.table()
+        if not rows:
+            ctk.CTkLabel(
+                card,
+                text="No model calls measured yet. The table fills as VAVE thinks.",
+                font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w",
+                justify="left", wraplength=480,
+            ).pack(fill="x", padx=16, pady=(0, 14))
+            return
+
+        for row in rows[:6]:
+            line = ctk.CTkFrame(card, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
+            line.pack(fill="x", padx=14, pady=3)
+            inner = ctk.CTkFrame(line, fg_color="transparent")
+            inner.pack(fill="x", padx=12, pady=8)
+            ctk.CTkLabel(inner, text=str(row["model"]), font=theme.font(11, "bold"),
+                         text_color=theme.TEXT_PRIMARY, anchor="w").pack(side="left")
+            ctk.CTkLabel(
+                inner,
+                text=f"avg {row['average']}s · {row['calls']} call(s) · "
+                     f"{row['failures']} failed",
+                font=theme.font(10), text_color=theme.TEXT_MUTED,
+            ).pack(side="right")
+
+        ctk.CTkFrame(card, height=8, fg_color="transparent").pack()
+
+    def _render_cloud_card(self):
+        """The free hosted brain: provider, key, switch.
+
+        Free tiers are rate limited and may use prompts to improve the
+        provider's models, so this stays off until the user turns it on. The
+        local engine is still the default and still the fallback.
         """
-        from assistant.config import get_setting
-        from gui import integrations
+        from assistant import cloud_brain
 
-        status = integrations.featherless_status()
-        enabled = bool(get_setting("featherless_enabled", False))
-        has_key = bool(str(get_setting("featherless_api_key", "") or "").strip())
+        status = cloud_brain.status()
+        # status already folds in an old Featherless-only config, so the switch
+        # shows what is actually in use instead of a second guess at it.
+        enabled = bool(status["enabled"])
+        labels = [entry["label"] for entry in cloud_brain.PRESETS.values()]
+        current = cloud_brain.preset()["label"]
 
         card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG, corner_radius=theme.RADIUS, border_width=1, border_color=theme.CARD_BORDER)
         card.pack(fill="x", pady=(4, 12))
+        wrap_pairs = []
 
-        ctk.CTkLabel(card, text="Featherless (Cloud Thinking)", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
-        ctk.CTkLabel(card, text="When this is off, VAVE thinks on this computer with the local engine.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
+        ctk.CTkLabel(card, text="Free Cloud Brain", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
+        description = ctk.CTkLabel(
+            card,
+            text=("Groq, Google AI Studio, Cerebras, Mistral, OpenRouter, "
+                  "SambaNova, NVIDIA, GitHub Models and more run a free tier - no "
+                  "card, no bill. Add a key for as many as you like: each keeps "
+                  "its own daily budget and a spent or busy one hands the "
+                  "request to the next."),
+            font=theme.font(11), text_color=theme.TEXT_MUTED,
+            justify="left", anchor="w",
+        )
+        description.pack(anchor="w", padx=16, pady=(0, 12))
+        wrap_pairs.append((description, 40))
 
-        # Switch row
+        # Say the unproven part out loud instead of leaving it to the README.
+        experimental = ctk.CTkLabel(
+            card,
+            text=("Experimental: cloud vision and the cloud-written plan are "
+                  "written and unit-tested but have not made a real call in "
+                  "this build. Test them with `python -m assistant.cloud_brain "
+                  "--test-vision` and `python -m assistant.cloud_plan \"goal\"`."),
+            font=theme.font(10), text_color=theme.WARNING,
+            justify="left", anchor="w",
+        )
+        experimental.pack(anchor="w", padx=16, pady=(0, 12))
+        wrap_pairs.append((experimental, 40))
+
         row = ctk.CTkFrame(card, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
         row.pack(fill="x", padx=14, pady=4)
         inner = ctk.CTkFrame(row, fg_color="transparent")
@@ -440,8 +1028,8 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
         col = ctk.CTkFrame(inner, fg_color="transparent")
         col.pack(side="left", fill="both", expand=True)
-        ctk.CTkLabel(col, text="Use Featherless", font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(col, text=status["detail"], font=theme.font(10), text_color=theme.TEXT_MUTED, anchor="w").pack(anchor="w", pady=(2, 0))
+        ctk.CTkLabel(col, text="Use the free cloud brain", font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(col, text=status["detail"], font=theme.font(10), text_color=theme.TEXT_MUTED, anchor="w", wraplength=380, justify="left").pack(anchor="w", pady=(2, 0))
 
         ctk.CTkLabel(
             inner,
@@ -450,96 +1038,507 @@ class SettingsPage(ctk.CTkScrollableFrame):
             text_color=theme.SUCCESS if status["connected"] else theme.TEXT_MUTED,
         ).pack(side="right", padx=(8, 8))
 
-        self.featherless_switch = ctk.CTkSwitch(inner, text="", onvalue=True, offvalue=False, command=self._toggle_featherless)
+        self.cloud_switch = ctk.CTkSwitch(inner, text="", onvalue=True, offvalue=False, command=self._toggle_cloud_brain)
         if enabled:
-            self.featherless_switch.select()
+            self.cloud_switch.select()
         else:
-            self.featherless_switch.deselect()
-        self.featherless_switch.pack(side="right")
+            self.cloud_switch.deselect()
+        self.cloud_switch.pack(side="right")
 
-        # Key row
-        key_row = ctk.CTkFrame(card, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
-        key_row.pack(fill="x", padx=14, pady=(4, 14))
-        key_inner = ctk.CTkFrame(key_row, fg_color="transparent")
-        key_inner.pack(fill="x", padx=12, pady=10)
+        pick_row = ctk.CTkFrame(card, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
+        pick_row.pack(fill="x", padx=14, pady=4)
+        pick_inner = ctk.CTkFrame(pick_row, fg_color="transparent")
+        pick_inner.pack(fill="x", padx=12, pady=10)
+        ctk.CTkLabel(pick_inner, text="Provider", font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY).pack(side="left")
 
-        ctk.CTkLabel(key_inner, text="API key", font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
-
-        entry_row = ctk.CTkFrame(key_inner, fg_color="transparent")
-        entry_row.pack(fill="x", pady=(6, 0))
-
-        self.featherless_key_entry = ctk.CTkEntry(
-            entry_row,
-            show="•",
-            placeholder_text="Key saved" if has_key else "Paste your Featherless key",
-            font=theme.font(11),
-            fg_color=theme.CARD_BG,
-            border_color=theme.CARD_BORDER,
-            corner_radius=8,
-            height=30,
+        self.cloud_provider_menu = ctk.CTkOptionMenu(
+            pick_inner, values=labels, width=170, height=30,
+            font=theme.font(11), fg_color=theme.CARD_BG, button_color=theme.CARD_BG,
+            button_hover_color=theme.SIDEBAR_HOVER, text_color=theme.TEXT_PRIMARY,
+            dropdown_fg_color=theme.CARD_BG, command=self._pick_cloud_provider,
         )
-        self.featherless_key_entry.pack(side="left", fill="x", expand=True)
+        self.cloud_provider_menu.set(current)
+        self.cloud_provider_menu.pack(side="right")
 
-        ctk.CTkButton(
-            entry_row,
-            text="Save key",
-            font=theme.font(11),
-            fg_color=theme.ACCENT,
-            hover_color=theme.SIDEBAR_HOVER,
-            text_color=theme.ON_ACCENT,
-            corner_radius=8,
-            width=80,
-            height=30,
-            command=self._save_featherless_key,
-        ).pack(side="left", padx=(8, 0))
+        chain_row = ctk.CTkFrame(card, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
+        chain_row.pack(fill="x", padx=14, pady=4)
+        chain_inner = ctk.CTkFrame(chain_row, fg_color="transparent")
+        chain_inner.pack(fill="x", padx=12, pady=10)
+        ctk.CTkLabel(chain_inner, text="Automatic failover", font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
+        summary = cloud_brain.chain_summary()
+        summary_label = ctk.CTkLabel(
+            chain_inner,
+            text=summary or "Only this provider is set up. Add a second key and it takes over when the first runs out.",
+            font=theme.font(10), text_color=theme.TEXT_MUTED,
+            justify="left", anchor="w",
+        )
+        summary_label.pack(anchor="w", pady=(2, 0))
+        wrap_pairs.append((summary_label, 90))
 
-        if has_key:
-            ctk.CTkButton(
-                entry_row,
-                text="Remove",
-                font=theme.font(11),
-                fg_color=theme.CARD_BG,
-                hover_color=theme.DANGER_LIGHT,
-                text_color=theme.DANGER,
-                border_width=1,
-                border_color=theme.CARD_BORDER,
-                corner_radius=8,
-                width=70,
-                height=30,
-                command=self._clear_featherless_key,
-            ).pack(side="left", padx=(8, 0))
+        reset_label = ctk.CTkLabel(
+            chain_inner,
+            text=("Counts reset at midnight on this computer's clock. A "
+                  "provider may reset its own allowance at a different time, "
+                  "so a fresh local day can still meet a 429."),
+            font=theme.font(9), text_color=theme.TEXT_MUTED,
+            justify="left", anchor="w",
+        )
+        reset_label.pack(anchor="w", pady=(4, 0))
+        wrap_pairs.append((reset_label, 90))
 
-    def _toggle_featherless(self):
-        from assistant.config import get_setting, update_setting
-
-        on = bool(self.featherless_switch.get())
-        update_setting("featherless_enabled", on)
-
-        if on and not str(get_setting("featherless_api_key", "") or "").strip():
-            store.add_system_log("Featherless needs a key before it can be used", "waiting")
-        else:
-            store.add_system_log(
-                "Now thinking with Featherless" if on else "Now thinking on this computer",
-                "completed",
+        # Routing and cloud telemetry in one line: measured calls, provider
+        # readiness and any approval that is still waiting.
+        try:
+            from assistant import telemetry
+            telemetry_line = telemetry.summary_line()
+        except Exception:
+            telemetry_line = ""
+        if telemetry_line:
+            telemetry_label = ctk.CTkLabel(
+                chain_inner, text=telemetry_line, font=theme.font(10),
+                text_color=theme.INFO, anchor="w", justify="left",
             )
-        self._render_content()
+            telemetry_label.pack(anchor="w", pady=(4, 0))
+            wrap_pairs.append((telemetry_label, 90))
 
-    def _save_featherless_key(self):
+        # One row per provider, so every key can be added, replaced, removed
+        # and checked here instead of only the picked provider's.
+        keys_row = ctk.CTkFrame(card, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
+        keys_row.pack(fill="x", padx=14, pady=(4, 14))
+        keys_inner = ctk.CTkFrame(keys_row, fg_color="transparent")
+        keys_inner.pack(fill="x", padx=12, pady=10)
+        heading = ctk.CTkFrame(keys_inner, fg_color="transparent")
+        heading.pack(fill="x")
+        ctk.CTkLabel(heading, text="API keys", font=theme.font(12, "bold"),
+                     text_color=theme.TEXT_PRIMARY, anchor="w").pack(side="left")
+        self._cloud_test_all_button = ctk.CTkButton(
+            heading, text="Test all", font=theme.font(10),
+            fg_color=theme.CARD_BG, hover_color=theme.SIDEBAR_HOVER,
+            text_color=theme.TEXT_PRIMARY, border_width=1,
+            border_color=theme.CARD_BORDER, corner_radius=8,
+            width=74, height=26, command=self._test_all_cloud_keys,
+        )
+        self._cloud_test_all_button.pack(side="right")
+
+        stored = cloud_brain.keys()
+        expanded = getattr(self, "_show_all_cloud", None)
+        if expanded is None:
+            # First run (no keys) shows everything; afterwards only what is
+            # keyed, so the card does not stay a twelve-row wall.
+            expanded = not stored
+        self._show_all_cloud = expanded
+        if stored:
+            ctk.CTkButton(
+                heading,
+                text="Show fewer" if expanded else f"Show all {len(cloud_brain.PRESETS) - 1}",
+                font=theme.font(10), fg_color=theme.CARD_BG,
+                hover_color=theme.SIDEBAR_HOVER, text_color=theme.TEXT_PRIMARY,
+                border_width=1, border_color=theme.CARD_BORDER,
+                corner_radius=8, width=96, height=26,
+                command=self._toggle_cloud_rows,
+            ).pack(side="right", padx=(0, 6))
+
+        intro = ctk.CTkLabel(
+            keys_inner,
+            text=("One key per provider. Save puts it in config.local.json; "
+                  "Test sends one real request to that provider and says what "
+                  "came back. A key its provider refuses is skipped until you "
+                  "replace it. Get key opens that provider's signup page."),
+            font=theme.font(10), text_color=theme.TEXT_MUTED, anchor="w",
+            justify="left",
+        )
+        intro.pack(anchor="w", pady=(2, 6))
+        wrap_pairs.append((intro, 72))
+
+        self._cloud_key_entries = {}
+        self._cloud_key_labels = {}
+        self._cloud_test_buttons = {}
+        self._cloud_remove_buttons = {}
+        self._cloud_vision_buttons = {}
+        visible = [n for n in cloud_brain.PRESETS
+                   if expanded or n == "custom" or stored.get(n)]
+        for name in visible:
+            entry = cloud_brain.PRESETS[name]
+            saved = bool(stored.get(name))
+            line = ctk.CTkFrame(keys_inner, fg_color="transparent")
+            line.pack(fill="x", pady=(6, 0))
+
+            head = ctk.CTkFrame(line, fg_color="transparent")
+            head.pack(fill="x")
+            ctk.CTkLabel(head, text=entry["label"], font=theme.font(11, "bold"),
+                         text_color=theme.TEXT_PRIMARY, anchor="w",
+                         width=112).pack(side="left")
+            hint, colour = self._cloud_row_notes(cloud_brain, name)
+            status_label = ctk.CTkLabel(
+                head, text=hint, font=theme.font(10), text_color=colour,
+                anchor="w", justify="left",
+            )
+            status_label.pack(side="left", fill="x", expand=True, padx=(6, 0))
+            wrap_pairs.append((status_label, 210))
+            if entry.get("key_url"):
+                ctk.CTkButton(
+                    head, text="Get key ↗", font=theme.font(10),
+                    fg_color="transparent", hover_color=theme.SIDEBAR_HOVER,
+                    text_color=theme.INFO, width=62, height=22,
+                    command=lambda url=entry["key_url"]: self._open_key_page(url),
+                ).pack(side="right")
+
+            if name == "custom":
+                # A private endpoint may need no key at all, so an empty field
+                # is not the same unfinished state it is for a hosted provider.
+                placeholder = "Paste a key (only if this endpoint needs one)"
+            else:
+                placeholder = ("Paste a new key to replace the saved one"
+                               if saved else f"Paste your {entry['label']} key")
+
+            entry_row = ctk.CTkFrame(line, fg_color="transparent")
+            entry_row.pack(fill="x", pady=(3, 0))
+            field = ctk.CTkEntry(
+                entry_row, show="•", placeholder_text=placeholder,
+                font=theme.font(11), fg_color=theme.CARD_BG,
+                border_color=theme.CARD_BORDER, corner_radius=8, height=28,
+            )
+            field.pack(side="left", fill="x", expand=True)
+            field.bind("<Return>", lambda _event, p=name: self._save_cloud_key(p))
+            ctk.CTkButton(
+                entry_row, text="Save", font=theme.font(10), fg_color=theme.ACCENT,
+                hover_color=theme.ACCENT_HOVER, text_color=theme.ON_ACCENT,
+                corner_radius=8, width=54, height=28,
+                command=lambda p=name: self._save_cloud_key(p),
+            ).pack(side="left", padx=(6, 0))
+            test_button = ctk.CTkButton(
+                entry_row, text="Test", font=theme.font(10), fg_color=theme.CARD_BG,
+                hover_color=theme.SIDEBAR_HOVER, text_color=theme.TEXT_PRIMARY,
+                border_width=1, border_color=theme.CARD_BORDER, corner_radius=8,
+                width=54, height=28,
+                command=lambda p=name: self._test_cloud_key(p),
+            )
+            test_button.pack(side="left", padx=(6, 0))
+            if entry.get("vision_model"):
+                # Present for every vision preset, greyed until a key exists,
+                # so saving one never shifts the row.
+                vision_button = ctk.CTkButton(
+                    entry_row, text="Vision", font=theme.font(10),
+                    fg_color=theme.CARD_BG, hover_color=theme.SIDEBAR_HOVER,
+                    text_color=theme.TEXT_PRIMARY, text_color_disabled=theme.TEXT_MUTED,
+                    border_width=1, border_color=theme.CARD_BORDER,
+                    corner_radius=8, width=60, height=28,
+                    state="normal" if saved else "disabled",
+                    command=lambda p=name: self._test_cloud_vision(p),
+                )
+                vision_button.pack(side="left", padx=(6, 0))
+                self._cloud_vision_buttons[name] = vision_button
+            # Remove is always here, greyed out until a key is saved. A row
+            # that grows a button after saving shifts every field beside it.
+            remove_button = ctk.CTkButton(
+                entry_row, text="Remove", font=theme.font(10),
+                fg_color=theme.CARD_BG, hover_color=theme.DANGER_LIGHT,
+                text_color=theme.DANGER, text_color_disabled=theme.TEXT_MUTED,
+                border_width=1, border_color=theme.CARD_BORDER,
+                corner_radius=8, width=64, height=28,
+                state="normal" if saved else "disabled",
+                command=lambda p=name: self._clear_cloud_key(p),
+            )
+            remove_button.pack(side="left", padx=(6, 0))
+
+            self._cloud_key_entries[name] = field
+            self._cloud_key_labels[name] = status_label
+            self._cloud_test_buttons[name] = test_button
+            self._cloud_remove_buttons[name] = remove_button
+
+        self._bind_card_wrap(card, wrap_pairs)
+
+    def _toggle_cloud_brain(self):
+        from assistant import cloud_brain
         from assistant.config import update_setting
 
-        key = self.featherless_key_entry.get().strip()
+        on = bool(self.cloud_switch.get())
+        if not on and cloud_brain.legacy_active():
+            # Keep the provider the card is showing before retiring the old
+            # switch, or turning it back on would silently land on Groq.
+            update_setting("cloud_provider", "featherless")
+        update_setting("cloud_brain_enabled", on)
+        if not on:
+            # One switch means one brain: turning it off must also retire the
+            # old Featherless setting that would otherwise switch it back on.
+            update_setting("featherless_enabled", False)
+        if on and not cloud_brain.api_key():
+            store.add_system_log("The free cloud brain needs a key before it can be used", "waiting")
+        elif on:
+            store.add_system_log(f"Cloud brain: {cloud_brain.status()['detail']}", "completed")
+        else:
+            store.add_system_log("Thinking on this computer", "completed")
+        self._render_content()
+
+    def _pick_cloud_provider(self, choice):
+        from assistant import cloud_brain
+        from assistant.config import update_setting
+
+        for name, entry in cloud_brain.PRESETS.items():
+            if entry["label"] == choice:
+                update_setting("cloud_provider", name)
+                # Picking a provider by hand moves the old config across.
+                update_setting("featherless_enabled", False)
+                break
+        store.add_system_log(f"Cloud brain provider set to {choice}", "completed")
+        self._render_content()
+
+    def _bind_card_wrap(self, card, pairs):
+        """Keep wrapping text inside the card when the window is resized.
+
+        `wraplength` is in scaled units, while `winfo_width` is physical, so
+        the width is divided by the widget scaling before it is used; without
+        that the text wraps past the card's right edge.
+        """
+        labels = [(label, pad) for label, pad in pairs if label is not None]
+
+        def resize(_event=None):
+            try:
+                from customtkinter import ScalingTracker
+                factor = ScalingTracker.get_widget_scaling(card) or 1.0
+            except Exception:
+                factor = 1.0
+            width = card.winfo_width() / factor
+            for label, pad in labels:
+                try:
+                    label.configure(wraplength=max(220, width - pad))
+                except Exception:
+                    pass
+
+        card.bind("<Configure>", resize)
+
+    def _cloud_row_notes(self, cloud_brain, name):
+        """The one line beside a provider: key state, today's count, last check."""
+        key = cloud_brain.keys().get(name, "")
         if not key:
-            store.add_system_log("No Featherless key entered", "waiting")
-            return
-        update_setting("featherless_api_key", key)
-        # The value itself never reaches the log or the screen again.
-        store.add_system_log("Saved your Featherless key", "completed")
+            if name == "custom":
+                return "optional - set cloud_base_url", theme.TEXT_MUTED
+            return "no key yet", theme.TEXT_MUTED
+        refused = cloud_brain.rejection(name)
+        if refused:
+            return (f"rejected ({refused.get('code')}) - paste a fresh key",
+                    theme.DANGER)
+
+        hint = cloud_brain.key_hint(name)
+        parts = [f"key saved {hint}".strip()]
+        limit = cloud_brain.daily_limit(name)
+        used = cloud_brain.usage(name)["requests"]
+        paused = cloud_brain.paused(name)
+        if paused:
+            parts.append("paused after a 429")
+        elif limit > 0 and used >= limit:
+            parts.append("daily cap spent")
+        elif limit > 0:
+            parts.append(f"{used}/{limit} today")
+        check = cloud_brain.last_check(name)
+        if check and not check.get("vision"):
+            parts.append(f"checked {_ago(check.get('at'))}: "
+                         f"{'OK' if check.get('ok') else 'failed'}")
+        colour = theme.WARNING if paused or (limit > 0 and used >= limit) else theme.SUCCESS
+        return " · ".join(parts), colour
+
+    def _open_key_page(self, url):
+        """Open a provider's signup page in the user's browser."""
+        import webbrowser
+        try:
+            webbrowser.open(url)
+        except Exception as error:
+            store.add_system_log(f"Could not open the key page: {error}", "failed")
+
+    def _toggle_cloud_rows(self):
+        self._show_all_cloud = not bool(getattr(self, "_show_all_cloud", True))
         self._render_content()
 
-    def _clear_featherless_key(self):
+    def _cloud_status(self, provider, text, colour):
+        """Write one provider's result line. Safe once the card is gone."""
+        label = getattr(self, "_cloud_key_labels", {}).get(provider)
+        try:
+            label.configure(text=text, text_color=colour)
+        except Exception:
+            pass
+
+    def _test_button(self, provider, text, state):
+        """One provider's Test button, whichever card is currently built."""
+        button = getattr(self, "_cloud_test_buttons", {}).get(provider)
+        try:
+            button.configure(text=text, state=state)
+        except Exception:
+            pass
+
+    def _save_cloud_key(self, provider):
+        from assistant import cloud_brain
         from assistant.config import update_setting
 
-        update_setting("featherless_api_key", "")
-        update_setting("featherless_enabled", False)
-        store.add_system_log("Removed your Featherless key", "completed")
+        field = getattr(self, "_cloud_key_entries", {}).get(provider)
+        if field is None:
+            return
+        key = str(field.get() or "").strip()
+        if not key:
+            self._cloud_status(provider, "Type or paste a key first", theme.WARNING)
+            return
+        other = cloud_brain.duplicate_of(provider, key)
+        if other:
+            # Testing it would fail for a reason that looks like the provider's
+            # fault, so refuse before it is stored.
+            self._cloud_status(
+                provider,
+                f"That key is already saved for "
+                f"{cloud_brain.preset(other)['label']}. One key per provider.",
+                theme.WARNING)
+            return
+        if provider == "featherless" and cloud_brain.legacy_active():
+            # A pasted key must be the one used, not the hidden legacy key.
+            update_setting("cloud_provider", "featherless")
+            update_setting("featherless_enabled", False)
+        cloud_brain.set_key(provider, key)
+        # The value itself never reaches the log or the screen again.
+        backups = cloud_brain.status()["backups"]
+        store.add_system_log(
+            f"Saved your {cloud_brain.preset(provider)['label']} key"
+            + (f" - {backups} backup(s) on standby" if backups else ""),
+            "completed")
         self._render_content()
+
+    def _test_cloud_key(self, provider, vision=False):
+        """One real request to that provider, off the UI thread."""
+        from assistant import cloud_brain
+
+        if getattr(self, "_cloud_busy", False):
+            return
+        self._cloud_busy = True
+        self._test_button(provider, "Testing", "disabled")
+        self._cloud_status(
+            provider,
+            "Sending one picture..." if vision else "Sending one request...",
+            theme.TEXT_MUTED)
+
+        def work():
+            check = cloud_brain.test_vision if vision else cloud_brain.test_provider
+            try:
+                result = check(provider)
+            except Exception as error:  # a check must never kill the card
+                result = {"ok": False, "label": provider, "vision": vision,
+                          "detail": f"The check itself failed: {error}"}
+            ui_queue.post_to(self,
+                             lambda: self._show_cloud_test(provider, result))
+            ui_queue.post_to(self, self._cloud_test_finished)
+
+        threading.Thread(target=work, daemon=True,
+                         name=f"vave-cloud-test-{provider}").start()
+
+    def _test_cloud_vision(self, provider):
+        self._test_cloud_key(provider, vision=True)
+
+    def _test_all_cloud_keys(self):
+        """Check every saved key in order, one at a time.
+
+        Sequential on purpose: free tiers rate-limit bursts, and twelve
+        parallel checks would look like abuse to the provider that answers.
+        """
+        from assistant import cloud_brain
+
+        if getattr(self, "_cloud_busy", False):
+            return
+        names = [n for n in cloud_brain.PRESETS if cloud_brain.keys().get(n)]
+        if not names:
+            store.add_system_log("Save a key before testing the chain", "waiting")
+            return
+        self._cloud_busy = True
+        try:
+            self._cloud_test_all_button.configure(state="disabled", text="Testing")
+        except Exception:
+            pass
+        for name in names:
+            self._test_button(name, "Testing", "disabled")
+
+        def work():
+            passed = 0
+            for name in names:
+                try:
+                    result = cloud_brain.test_provider(name)
+                except Exception as error:
+                    result = {"ok": False, "label": name,
+                              "detail": f"The check itself failed: {error}"}
+                passed += 1 if result.get("ok") else 0
+                ui_queue.post_to(
+                    self, lambda r=result, n=name: self._show_cloud_test(n, r))
+            ui_queue.post_to(self,
+                             lambda: self._cloud_tests_done(len(names), passed))
+
+        threading.Thread(target=work, daemon=True,
+                         name="vave-cloud-test-all").start()
+
+    def _cloud_tests_done(self, total, passed):
+        self._cloud_busy = False
+        try:
+            self._cloud_test_all_button.configure(state="normal", text="Test all")
+        except Exception:
+            pass
+        store.add_system_log(
+            f"Key check: {passed}/{total} connected",
+            "completed" if passed == total else "failed")
+        self._render_content()
+
+    def _cloud_test_finished(self):
+        self._cloud_busy = False
+        self._render_content()
+
+    def _show_cloud_test(self, provider, result):
+        self._test_button(provider, "Test", "normal")
+        ok = bool(result.get("ok"))
+        detail = str(result.get("detail") or "no answer")
+        seconds = result.get("seconds") or 0
+        if ok:
+            detail = f"OK in {seconds}s - {detail}"
+        elif seconds:
+            detail = f"{detail} (after {seconds}s)"
+        self._cloud_status(provider, detail,
+                          theme.SUCCESS if ok else theme.DANGER)
+        kind = "vision check" if result.get("vision") else "key test"
+        store.add_system_log(
+            f"{result.get('label', provider)} {kind}: "
+            f"{'connected' if ok else detail}",
+            "completed" if ok else "failed")
+
+    def _clear_cloud_key(self, provider):
+        """Remove a key. The first click only asks; the second deletes."""
+        from assistant import cloud_brain
+        from assistant.config import update_setting
+
+        asked = getattr(self, "_confirm_remove", {}).get(provider)
+        if not asked or time.time() - asked > 6:
+            self._confirm_remove = getattr(self, "_confirm_remove", {})
+            self._confirm_remove[provider] = time.time()
+            self._cloud_status(provider,
+                               "Press Remove again to delete this key",
+                               theme.WARNING)
+            button = getattr(self, "_cloud_remove_buttons", {}).get(provider)
+            try:
+                button.configure(text="Confirm")
+                self.after(6000, lambda p=provider: self._reset_remove(p))
+            except Exception:
+                pass
+            return
+
+        self._confirm_remove.pop(provider, None)
+        cloud_brain.set_key(provider, "")
+        if provider == "featherless":
+            update_setting("featherless_api_key", "")
+            update_setting("featherless_enabled", False)
+        if not cloud_brain.keys():
+            update_setting("cloud_brain_enabled", False)
+        store.add_system_log(
+            f"Removed your {cloud_brain.preset(provider)['label']} key", "completed")
+        self._render_content()
+
+    def _reset_remove(self, provider):
+        """Undo the confirm state if the second click never came."""
+        asked = getattr(self, "_confirm_remove", {}).get(provider)
+        if asked and time.time() - asked <= 6:
+            return
+        getattr(self, "_confirm_remove", {}).pop(provider, None)
+        button = getattr(self, "_cloud_remove_buttons", {}).get(provider)
+        try:
+            button.configure(text="Remove")
+        except Exception:
+            pass

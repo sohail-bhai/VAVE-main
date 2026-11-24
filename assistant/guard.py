@@ -239,7 +239,7 @@ def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
         asked = confirm.ask(
             f"{tool_name} was chosen after reading {source}, which VAVE does "
             f"not control. Arguments: {audit.redact(args)}. Run it?",
-            origin)
+            origin, tool=tool_name, tier=tier)
         if not asked:
             return False
         # Even if confirmed, hard-deny still blocks protected mutations
@@ -270,7 +270,7 @@ def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
         # not something anyone can answer.
         msg = (f"{origin} wants to run {tool_name} ({tier}) "
                f"with {audit.redact(args)}. Proceed?")
-        return confirm.ask(msg, origin)
+        return confirm.ask(msg, origin, tool=tool_name, tier=tier)
         
     return False
 
