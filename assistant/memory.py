@@ -164,28 +164,70 @@ def prune_memories(max_facts=None):
 def get_relevant_memories_text(query, n_results=3):
     """
     Searches the vector database for the top n_results most relevant facts to the query.
+
+    Distance-filtered: the collection is cosine space, where a match the
+    model wrote down scores low and a sentence that merely shares a word
+    scores high. Without the filter the turn prompt named three
+    "memories" that were just the three nearest neighbours, relevant or
+    not - junk the small model then answered from.
     """
     if not _memory_enabled:
         return ""
-        
+
     try:
         if memory_collection.count() == 0:
             return "No permanent memories stored yet."
-            
+
         results = memory_collection.query(
             query_texts=[query],
             n_results=min(n_results, memory_collection.count())
         )
-        
+
         documents = results.get("documents", [[]])[0]
-        
+        distances = (results.get("distances") or [[]])[0]
+
         if not documents:
             return "No relevant permanent memories found."
-            
-        return "\n".join([f"- {doc}" for doc in documents])
+
+        try:
+            from assistant.config import get_setting
+            max_distance = float(get_setting("memory_max_distance", 0.9))
+        except Exception:
+            max_distance = 0.9
+
+        kept = [doc for doc, dist in zip(documents, distances)
+                if dist is None or float(dist) <= max_distance]
+        if not kept:
+            return "No relevant permanent memories found."
+        return "\n".join([f"- {doc}" for doc in kept])
     except Exception as e:
         logger.info(f"[Memory Error] Failed to query ChromaDB: {e}")
         return "Memory retrieval failed."
+
+
+def recall_memories(query=""):
+    """Readback: what VAVE remembers, about everything or one topic.
+
+    "What do you remember" and "what do you know about my sister" end
+    here instead of at remember_fact, which would have recorded the
+    question as a fact. Empty query lists the newest facts; a query does
+    the same cosine search the turn prompt uses and reports what passed
+    the distance bar - or says plainly that nothing matched.
+    """
+    if not _memory_enabled:
+        return "Semantic memory is unavailable on this machine."
+    query = str(query or "").strip()
+    if query:
+        found = get_relevant_memories_text(query, n_results=8)
+        if found.startswith("- "):
+            return "Here is what I remember about that:\n" + found
+        return (f"I found nothing I remember about '{query}'. "
+                "You can tell me with 'remember that ...'.")
+    stored = list_memories(limit=10)
+    if not stored:
+        return "I have no permanent memories yet. Tell me things with 'remember that ...'."
+    lines = "\n".join(f"- {m['fact']}" for m in stored)
+    return f"Here is what I remember:\n{lines}"
 
 
 def ingest_document(file_path):

@@ -138,6 +138,7 @@ AVAILABLE_FUNCTIONS = {
     "focus_window": system_tasks.focus_window,
     "close_window": system_tasks.close_window,
     "remember_fact": memory.remember_fact,
+    "recall_memories": memory.recall_memories,
     "search_web": system_tasks.search_web,
     "read_unread_emails": email_tasks.read_unread_emails,
     "get_weather": system_tasks.get_weather,
@@ -521,6 +522,11 @@ SEMANTIC_TOOL_ALIASES = (
     # model pressed keys to lock, or wrote a remembered birthday into the
     # notes file, because the right tool sat outside the 16-tool budget.
     (re.compile(r"\bremember\b|\bdon'?t forget\b"), ("remember_fact",)),
+    # "What do you remember about my sister" is a question, not a fact to
+    # file. Before this alias the only memory tool on the list was
+    # remember_fact, so the model dutifully recorded the question.
+    (re.compile(r"\bwhat (?:do|did|have) you (?:remember|know)\b"
+                r"|\bwhat(?:'s| is) in your memory\b"), ("recall_memories",)),
     (re.compile(r"\bsearch google\b|\bgoogle search\b"), ("search_google",)),
     (re.compile(r"\bsearch youtube\b|\byoutube search\b|\bfind\b[^\n]*\bon youtube\b"),
      ("search_youtube",)),
@@ -1185,6 +1191,20 @@ def select_tools(instruction, tools=None):
         wanted = (["add_note", "read_clipboard"]
                   + [name for name in wanted
                      if name not in ("remember_fact", "add_note", "clear_notes")])
+
+    # Memory questions get the read tool and never the record tool: offered
+    # together, the 3B model "answered" 'what do you remember about me' by
+    # recording the question. And a 'remember that ...' fact goes in with
+    # recall_memories nowhere near the offer, for the same reason.
+    if re.search(r"\bwhat (?:do|did|have) you (?:remember|know)\b"
+                 r"|\bwhat(?:'s| is) in your memory\b", text):
+        wanted = (["recall_memories"]
+                  + [name for name in wanted if name != "recall_memories"
+                     and name != "remember_fact"])
+    elif re.search(r"\bremember\b|\bdon'?t forget\b", text):
+        wanted = (["remember_fact"]
+                  + [name for name in wanted
+                     if name != "remember_fact" and name != "recall_memories"])
 
     chosen, seen = [], set()
 
@@ -2145,6 +2165,20 @@ LLM_TOOLS = WEB_TOOLS + [
                     "fact": {"type": "string", "description": "The explicit fact to remember (e.g. 'The user's favorite color is blue')"}
                 },
                 "required": ["fact"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "recall_memories",
+            "description": "Reads back what is in permanent memory. Use for 'what do you remember' or 'what do you know about my sister' - never to SAVE anything.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Optional topic to search for (e.g. 'birthday'). Empty lists the newest facts."}
+                },
+                "required": []
             }
         }
     },

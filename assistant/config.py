@@ -80,6 +80,11 @@ DEFAULT_CONFIG = {
     # model. A model scoring below this is routed around. 0 disables.
     "model_min_quality": 0.6,
 
+    # Cosine distance bar for memory retrieval: facts nearer than this
+    # reach the model's turn prompt, sentences that merely share a word do
+    # not. The collection is cosine space, so 0 is identical and 2 is
+    # opposite; 0.9 keeps real matches and drops word-overlap junk.
+    "memory_max_distance": 0.9,
     # One connection reset on the way to Ollama is often a blip, not a
     # dead endpoint. This many extra attempts (2s apart) run before the
     # escalation chain takes over. HTTP errors are never retried.

@@ -62,7 +62,7 @@
       2.55,
       2.63
     ],
-    "failures": 23,
+    "failures": 31,
     "probe_passed": 6,
     "probe_total": 7,
     "probe_ts": 1795459113.301391

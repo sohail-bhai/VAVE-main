@@ -610,6 +610,7 @@ for t in SENSITIVE_TOOLS:
 # the assistant unusable. These are the only tools that stay safe.
 SAFE_TOOLS = [
     "tell_time", "tell_date", "tell_battery", "read_notes", "list_windows",
+    "recall_memories",
     "focus_window", "snap_window", "organize_workspace", "get_clickable_elements", "read_screen", "analyze_screen",
     "list_directory", "analyse_file", "list_shared_files", "find_shared_file",
     "shared_folders", "read_clipboard", "wait", "browser_read",

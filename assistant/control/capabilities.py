@@ -119,6 +119,7 @@ TOOL_CAPABILITIES = {
     "search_web": "web.search",
     "update_setting": "system.settings.write",
     "remember_fact": "memory.write",
+    "recall_memories": "memory.read",
     "ingest_document": "memory.write",
     "send_telegram_update": "system.notify",
     "send_telegram_screenshot": "system.notify",
