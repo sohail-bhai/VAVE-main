@@ -42,11 +42,11 @@ voice assistant without touching a terminal.
 
 | # | Item | Evidence | Effort | Acceptance |
 |---|------|----------|--------|------------|
-| 2.1 | **Wizard: microphone step.** The wizard covers brain, speech install and live model test, but never proves the microphone works. Add a "say something" record-and-transcribe check using the active engine. | wizard gap | medium | wizard ends with all three ticks or an honest failure |
-| 2.2 | **Wizard: model pull button** for the case where Ollama runs but the model is missing (the pull logic exists in `wizard.pull_model`; it needs a visible button + progress line on step 1). | built, unwired | small | one-click pull from the wizard |
-| 2.3 | **"Why did that fail?" on every toast.** `explain.py` exists; failures in the System Log still show generic text. Attach the doctor slice + journal entry link to each failed task card. | audit #6 remainder | medium | every red card names what broke |
-| 2.4 | **Diagnostics on failure.** When a task fails twice in a row, offer the diagnostics export inline (it exists; surface it). | built this session | small | failure card offers "Export diagnostics" |
-| 2.5 | **Accessibility pass.** Focus order on the dashboard, labels on icon buttons, high-contrast theme. No reduced-motion yet (Tk). | audit #17 | medium | tab-only navigation completes the dashboard |
+| 2.1 | **Wizard: microphone step.** DONE 2026-11-24: "Say something" step records through the active engine and shows what was heard; silence and mic errors reported honestly. The wizard covers brain, speech install and live model test, but never proves the microphone works. Add a "say something" record-and-transcribe check using the active engine. | wizard gap | medium | wizard ends with all three ticks or an honest failure |
+| 2.2 | **Wizard: model pull button** DONE 2026-11-24: reachable-but-unpulled Ollama gets a Pull button with live progress. for the case where Ollama runs but the model is missing (the pull logic exists in `wizard.pull_model`; it needs a visible button + progress line on step 1). | built, unwired | small | one-click pull from the wizard |
+| 2.3 | **"Why did that fail?" on every toast.** DONE 2026-11-24: every red journal card names the reason, the tool it stopped at, or that no tool ran; drawer shows a Why row. `explain.py` exists; failures in the System Log still show generic text. Attach the doctor slice + journal entry link to each failed task card. | audit #6 remainder | medium | every red card names what broke |
+| 2.4 | **Diagnostics on failure.** DONE 2026-11-24: failed cards offer Export diagnostics inline. When a task fails twice in a row, offer the diagnostics export inline (it exists; surface it). | built this session | small | failure card offers "Export diagnostics" |
+| 2.5 | **Accessibility pass.** DONE 2026-11-24: gui/a11y.py names icon-only controls, tab focus, Enter/Space activation; high-contrast text setting in Settings. Focus order on the dashboard, labels on icon buttons, high-contrast theme. No reduced-motion yet (Tk). | audit #17 | medium | tab-only navigation completes the dashboard |
 
 ---
 
