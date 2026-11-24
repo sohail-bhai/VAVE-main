@@ -66,7 +66,8 @@ class ChainedTaskTests(unittest.TestCase):
         self.fake_tools = {
             name: record(name) for name in
             ("browse", "browser_elements", "browser_click", "open_app",
-             "type_text", "press_key", "get_weather", "take_screenshot")
+             "type_text", "press_key", "get_weather", "take_screenshot",
+             "remember_fact", "add_note")
         }
 
     def _run(self, request, replies, verdicts=()):
@@ -205,6 +206,75 @@ class ChainedTaskTests(unittest.TestCase):
         # with nothing done in between is served from cache.
         self.assertEqual(len(looks), 1)
         self.assertEqual(reply, "I can see the profile page now.")
+
+    def test_note_that_is_steered_to_the_notes_file(self):
+        # "note that ..." must reach add_note (the notes file), not
+        # remember_fact (permanent memory): the voice path has always
+        # written notes to the file "read my notes back" reads.
+        replies = [
+            _tools(_call("add_note", text="the wifi password is falcon9")),
+            _says("Noted."),
+        ]
+        reply, model = self._run(
+            "note that the wifi password is falcon9", replies)
+
+        self.assertEqual(reply, "Noted.")
+        self.assertIn(("add_note", {"text": "the wifi password is falcon9"}),
+                      self.executed)
+        hints = [message["content"] for prompt in model.prompts
+                 for message in prompt
+                 if message.get("role") == "system"
+                 and "NOTE, NOT MEMORY" in message.get("content", "")]
+        self.assertTrue(hints)
+
+    def test_remember_that_is_not_steer_to_notes(self):
+        # "remember that my sister's birthday is March 4" is a permanent
+        # fact on purpose; the note hint must stay out of its way.
+        replies = [
+            _tools(_call("remember_fact",
+                         fact="my sister's birthday is March 4")),
+            _says("Remembered."),
+        ]
+        _, model = self._run(
+            "remember that my sister's birthday is March 4", replies)
+
+        hints = [message["content"] for prompt in model.prompts
+                 for message in prompt
+                 if message.get("role") == "system"
+                 and "NOTE, NOT MEMORY" in message.get("content", "")]
+        self.assertFalse(hints)
+
+    def test_note_that_only_offers_the_notes_tool(self):
+        # Steering was not enough for the 3B model - offered remember_fact
+        # beside add_note, it picked remember_fact anyway. The notes request
+        # is offered one right tool.
+        from assistant.ai_brain import select_tools
+
+        names = [tool["function"]["name"]
+                 for tool in select_tools(
+                     "note that the wifi password is falcon9")]
+        self.assertIn("add_note", names)
+        self.assertNotIn("remember_fact", names)
+
+    def test_the_note_filter_leaves_remember_requests_alone(self):
+        # The offer filter strips remember_fact only from "note that ...".
+        # A request that asks to remember must keep the memory tool on its
+        # list, so the same filter cannot silently break case 14.
+        from assistant.ai_brain import select_tools, LLM_TOOLS
+
+        catalogue = [item for item in LLM_TOOLS if
+                     item["function"]["name"] in ("remember_fact", "add_note")]
+        remembered = [tool["function"]["name"]
+                      for tool in select_tools(
+                          "remember that my sister's birthday is March 4",
+                          tools=catalogue)]
+        self.assertIn("remember_fact", remembered)
+        noted = [tool["function"]["name"]
+                 for tool in select_tools(
+                     "note that the wifi password is falcon9",
+                     tools=catalogue)]
+        self.assertNotIn("remember_fact", noted)
+        self.assertIn("add_note", noted)
 
     def test_the_second_half_of_a_request_is_carried_out(self):
         # The model announces success after the first action. The loop has to

@@ -515,6 +515,18 @@ _NAMED_FILE_RE = re.compile(
     r"toml|ini|log)\b")
 
 SEMANTIC_TOOL_ALIASES = (
+    # Requests the voice path answers by exact route must reach the same tool
+    # through the brain: "remember that ..." is permanent memory, "lock my
+    # computer" is lock_laptop, "shut down" is shutdown_laptop, "search
+    # google for ..." is search_google. Before these were offered, the 3B
+    # model pressed keys to lock, or wrote a remembered birthday into the
+    # notes file, because the right tool sat outside the 16-tool budget.
+    (re.compile(r"\bremember\b|\bdon'?t forget\b"), ("remember_fact",)),
+    (re.compile(r"\bsearch google\b|\bgoogle search\b"), ("search_google",)),
+    (re.compile(r"\block\b"), ("lock_laptop",)),
+    (re.compile(r"\bshut down\b|\bshutdown\b|\bpower off\b"), ("shutdown_laptop",)),
+    (re.compile(r"\brestart\b|\breboot\b"), ("restart_laptop",)),
+    (re.compile(r"\bweather\b|\bforecast\b|\btemperature outside\b"), ("get_weather",)),
     # OpenClaw is a worker the user names, never a tool the model picks by
     # accident: nothing else in a request looks like this.
     (re.compile(r"\b(openclaw|open claw|claw agent|second agent)\b"),
@@ -535,6 +547,11 @@ SEMANTIC_TOOL_ALIASES = (
     (re.compile(r"\b(drag|drop|drag and drop)\b"), ("drag_and_drop",)),
     (re.compile(r"\b(find and click|find text|click text|profile)\b"), ("find_and_click_text", "click_element")),
     (re.compile(r"\b(type|write|typing|press|key|enter|shortcut)\b"), ("type_text", "press_key")),
+    # "Note that the wifi password is falcon9" is a note in the notes file -
+    # the same file "read my notes back" reads - not a permanent memory
+    # fact. The voice path has always written notes there; the brain now
+    # agrees. "Remember that ..." stays a memory fact on purpose.
+    (re.compile(r"\b(?:note|jot|write) (?:this|that|down)\b"), ("add_note",)),
     (re.compile(r"\b(note|notes|remind|memo)\b"), ("add_note", "read_notes", "clear_notes")),
     # Finding a file by name is a file-tool job, not a click-through-the-Start-
     # menu job. Without this the model opened File Explorer and clicked menus.
@@ -860,6 +877,29 @@ def _named_site_names(text):
     return list(dict.fromkeys(entry[2] for entry in named))
 
 
+def _note_hint(text):
+    """A system message that routes "note that ..." to the notes file.
+
+    The voice path has always written "note that ..." into the notes file,
+    which is what "read my notes back" reads. Offered both tools, the brain
+    reached for remember_fact instead, and the note then vanished from the
+    readback. One request means one destination, whichever door it came in
+    through.
+    """
+    lowered = str(text or "").lower()
+    if not re.search(r"\b(?:note|jot|write) (?:this|that|down)\b", lowered):
+        return None
+    return {
+        "role": "system",
+        "content": (
+            "NOTE, NOT MEMORY: the user is dictating a note. Call "
+            "`add_note(text=...)` with their words as the note text, then "
+            "confirm in one short sentence. Do not call remember_fact: "
+            "notes live in the notes file, which `read_notes` reads back."
+        ),
+    }
+
+
 def _site_hint(text):
     """A system message pointing the request at the right tools.
 
@@ -1096,6 +1136,15 @@ def select_tools(instruction, tools=None):
         wanted = list(dict.fromkeys(file_first + list(mixed_floor)
                                     + list(semantic_wanted)
                                     + wanted + list(desktop_primitives)))
+
+    # "note that ..." is a note for the notes file, full stop. Steering was
+    # not enough: offered remember_fact beside add_note, the 3B model picked
+    # remember_fact anyway and the note never reached "read my notes back".
+    # With one right tool on the list, there is nothing to pick between.
+    if re.search(r"\b(?:note|jot|write) (?:this|that|down)\b", text):
+        wanted = (list(["add_note"])
+                  + [name for name in wanted
+                     if name not in ("remember_fact", "add_note")])
 
     chosen, seen = [], set()
 
@@ -3165,6 +3214,9 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         site_hint = _site_hint(latest_request)
         if site_hint:
             injected.append(site_hint)
+        note_hint = _note_hint(latest_request)
+        if note_hint:
+            injected.append(note_hint)
     if len(planned_steps) > 1:
         injected.append({
             "role": "system",

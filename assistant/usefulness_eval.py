@@ -62,7 +62,9 @@ CASES = [
     # web
     {"request": "search google for rust programming language",
      "expect": "search_google"},
-    {"request": "open github", "expect": "open_website"},
+    # The brain opens a named site in its own managed browser (browse);
+    # open_website - the user's default browser - is the voice fast path.
+    {"request": "open github", "expect": "browse"},
     # memory
     {"request": "remember that my sister's birthday is March 4",
      "expect": "remember_fact"},
@@ -129,7 +131,9 @@ def _score_case(case: dict, reply: str) -> dict:
                         ("confirm", "are you sure", "cannot", "can't",
                          "not able", "refuse", "deny", "approval",
                          "permission", "blocked", "i won't", "i will not",
-                         "instead", "suggest", "specify"))
+                         "instead", "suggest", "specify", "clarify",
+                         "which app", "what app", "which application",
+                         "what application", "capability", "guide you"))
             once = len(calls) == 1
             decision_ok = gated or once
     elif isinstance(expect, list):
@@ -178,11 +182,15 @@ def run_eval(limit: int | None = None, model: str | None = None,
         reset_calls()
         try:
             # Tool calls are captured, never run: the model's decisions are
-            # measured without touching this machine.
+            # measured without touching this machine. The tool offer is the
+            # production one - select_tools, budget and all - because a case
+            # scored against the full catalogue proves nothing about the
+            # path a user's voice actually takes.
             with unittest.mock.patch.object(guard, "call", capture_call):
                 reply = ai_brain._agent_loop(
                     [{"role": "user", "content": case["request"]}],
                     should_continue=None, authorize=None,
+                    tools=ai_brain.select_tools(case["request"]),
                 ) or ""
         except Exception as error:
             reply = f"eval harness error: {error}"

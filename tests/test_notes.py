@@ -27,6 +27,21 @@ class NotesFileTests(unittest.TestCase):
         self.patch_speak.start()
         self.addCleanup(self.patch_speak.stop)
 
+    def test_add_note_writes_given_text_without_listening(self):
+        # The brain's tool route: "note that the wifi password is falcon9"
+        # passes the words in. No second listen, and it lands in the same
+        # file "read my notes back" reads.
+        with mock.patch.object(self.notes, "listen") as listened:
+            self.notes.add_note("wifi password is falcon9")
+        listened.assert_not_called()
+        content = (self.missing_dir / "notes.txt").read_text(encoding="utf-8")
+        self.assertIn("wifi password is falcon9", content)
+        self.assertIn("Note saved.", self.spoken)
+
+    def test_add_note_with_blank_text_adds_nothing(self):
+        self.notes.add_note("   ")
+        self.assertIn("No note was added.", self.spoken)
+
     def test_add_note_creates_missing_data_dir(self):
         with mock.patch.object(self.notes, "listen", return_value="buy milk"):
             self.notes.add_note()
