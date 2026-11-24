@@ -27,7 +27,7 @@ mobile client).
 
 | # | Item | Evidence | Effort | Acceptance |
 |---|------|----------|--------|------------|
-| 1.1 | **Trim the bundle.** `dist/VAVE` is 631 MB; chromadb+openwakeword got pulled in whole. Use `--excludes` for torch/pandas/scipy if present, verify smoke, target ≤ 350 MB. | Build log | small | installer < 200 MB, doctor still 25 ok |
+| 1.1 | **Trim the bundle.** DONE 2026-11-24: `dist/VAVE` is 715 MB → 572 MB, installer 203 → 170 MB (pocketsphinx-data and 597 of 598 Google discovery docs pruned in `build.bat`; torch/pandas were never in the bundle). The remaining bulk is serving features: playwright 102 MB, cv2 112 MB (OCR), chromadb rust binding 61 MB, onnxruntime 36 MB — ≤350 MB would mean cutting a feature, not dieting. Installer < 200 MB ✓, doctor still 25 ok ✓. | Build log | small | installer < 200 MB, doctor still 25 ok |
 | 1.2 | **Real smoke on a clean machine.** This build was verified on the dev box (doctor + one live command + install/uninstall). Run the setup on a VM or a friend's PC with no Python installed. | audit finding | medium | checklist doc in `docs/release.md`; one recorded pass |
 | 1.3 | **`docs/release.md` runbook.** The exact commands: build.bat → ISCC → silent install test → doctor → tag. Today this knowledge lives only in this session. | — | small | a stranger can cut a release from the doc |
 | 1.4 | **Update check (read-only).** Version now exists at runtime (`crash_report.app_version`, doctor, Settings). Point it at a published `latest.json` (GitHub releases) and show "update available" in Settings. No auto-update yet. | Tier-4 suggestion | small | doctor reports "current"/"outdated" |
