@@ -234,6 +234,21 @@ def check_model_routing() -> Dict[str, str]:
     simple, standard, complex_model = model_selection._tier_models()
     detail = (f"simple={simple or '-'}, standard={standard or '-'}, "
               f"complex={complex_model or '-'}")
+    # Pass rates next to the routing table (roadmap R3.5): the A/B result
+    # names the winner per model, and the live eval scores what a user's
+    # voice actually takes.
+    from assistant import usefulness_eval
+    ab = usefulness_eval.latest_ab_summary()
+    if ab.get("runs"):
+        rates = ", ".join(
+            f"{name}={run['pass_rate']:.0%}"
+            for name, run in ab["runs"].items())
+        detail += f"; A/B: {rates} (winner {ab.get('winner', '-')})"
+    latest = usefulness_eval.latest_summary()
+    if latest:
+        detail += (f"; latest eval {latest.get('passed', '?')}/"
+                   f"{latest.get('total', '?')} "
+                   f"({float(latest.get('pass_rate', 0)):.0%})")
     if not model_selection.get_setting("model_routing_enabled", True):
         return _result("Model routing", OK, f"off; everything uses {simple}")
     skipped = []
@@ -299,12 +314,16 @@ def check_usefulness() -> Dict[str, str]:
     total = summary.get("total", "?")
     passed = summary.get("passed", "?")
     when = str(summary.get("ran_at", ""))[:16].replace("T", " ")
-    status = OK if rate >= 0.7 else (WARN if rate >= 0.5 else WARN)
+    # The release gate: 80% is what docs/release.md requires before a tag.
+    # Below that the doctor says so, so a stale or regressed score cannot
+    # slip through unnoticed.
+    status = OK if rate >= 0.8 else WARN
     detail = (f"{passed}/{total} real requests handled correctly "
               f"({rate:.0%}) on {summary.get('model', '?')}, {when}")
-    fix = "" if rate >= 0.7 else (
+    fix = "" if rate >= 0.8 else (
         "python -m assistant.usefulness_eval, then look at the failing "
-        "cases in data/usefulness_eval.json")
+        "cases in data/usefulness_eval.json - releases need 80% "
+        "(docs/release.md)")
     return _result("Usefulness eval", status, detail, fix)
 
 

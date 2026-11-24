@@ -13,6 +13,13 @@ the installer already touch.
 ~1,500 tests, about 210 s. Commit any fixes first; never build a red
 tree.
 
+**Eval gate:** run `python -m assistant.usefulness_eval` and require
+**80% or better** before tagging. The doctor shows the same number -
+`--doctor` must list the usefulness eval as `ok`, not `warn` - so a
+stale or regressed score cannot slip into a release. Below 80%: look at
+the failing cases in `data/usefulness_eval.json`, fix or honestly
+reclassify, and re-run.
+
 ## 1. Build the app bundle
 
 ```bat

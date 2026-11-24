@@ -166,3 +166,82 @@ class ControlDbCheckTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EvalGateTests(unittest.TestCase):
+    """The release gate: 80% or the doctor says warn (docs/release.md)."""
+
+    @staticmethod
+    def _summary(rate):
+        return {"ran_at": "2026-11-24T18:00:00", "model": "qwen2.5:3b",
+                "total": 33, "passed": round(rate * 33), "pass_rate": rate}
+
+    def test_below_80_percent_warns_with_the_gate_hint(self):
+        from assistant import doctor
+        with mock.patch("assistant.usefulness_eval.latest_summary",
+                        return_value=self._summary(0.79)):
+            result = doctor.check_usefulness()
+        self.assertEqual("warn", result["status"])
+        self.assertIn("80%", result["fix"])
+
+    def test_at_80_percent_passes_without_a_fix_hint(self):
+        from assistant import doctor
+        with mock.patch("assistant.usefulness_eval.latest_summary",
+                        return_value=self._summary(0.97)):
+            result = doctor.check_usefulness()
+        self.assertEqual("ok", result["status"])
+        self.assertEqual("", result["fix"])
+
+    def test_never_run_stays_optional(self):
+        from assistant import doctor
+        with mock.patch("assistant.usefulness_eval.latest_summary",
+                        return_value={}):
+            result = doctor.check_usefulness()
+        self.assertEqual("ok", result["status"])
+
+
+class RoutingAbTests(unittest.TestCase):
+    """The routing table carries the A/B pass rates next to it (R3.5)."""
+
+    def test_routing_check_names_ab_winner_and_live_rate(self):
+        from assistant import doctor
+        with mock.patch("assistant.model_selection._tier_models",
+                        return_value=("qwen2.5:3b", "qwen3:4b", "qwen3:4b")), \
+             mock.patch("assistant.model_selection.get_setting",
+                        return_value=True), \
+             mock.patch("assistant.usefulness_eval.latest_ab_summary",
+                        return_value={"winner": "qwen3:4b",
+                                      "runs": {"qwen2.5:3b": {"pass_rate": 0.9},
+                                               "qwen3:4b": {"pass_rate": 0.97}}}), \
+             mock.patch("assistant.usefulness_eval.latest_summary",
+                        return_value={"passed": 32, "total": 33,
+                                      "pass_rate": 0.97}):
+            result = doctor.check_model_routing()
+        self.assertEqual("ok", result["status"])
+        self.assertIn("A/B: qwen2.5:3b=90%, qwen3:4b=97% (winner qwen3:4b)",
+                      result["detail"])
+        self.assertIn("latest eval 32/33 (97%)", result["detail"])
+
+    def test_ab_compare_ranks_and_persists(self):
+        import json as json_mod
+        from assistant import usefulness_eval
+        with tempfile.TemporaryDirectory() as tmp:
+            usefulness_eval.RESULTS_PATH = Path(tmp) / "usefulness_eval.json"
+            self.addCleanup(setattr, usefulness_eval, "RESULTS_PATH", None)
+            calls = []
+
+            def fake_run_eval(model=None, limit=None):
+                calls.append(model)
+                return {"pass_rate": 0.5 if model == "a" else 0.9,
+                        "passed": 5, "total": 10, "reply_shape_passes": 10,
+                        "by_class": {}}
+
+            with mock.patch.object(usefulness_eval, "run_eval",
+                                   side_effect=fake_run_eval):
+                result = usefulness_eval.compare_models(["a", "b"])
+                saved = json_mod.loads(
+                    usefulness_eval._results_path()
+                    .with_name("eval_ab.json").read_text(encoding="utf-8"))
+        self.assertEqual(["b", "a"], result["ranking"])
+        self.assertEqual("b", result["winner"])
+        self.assertEqual("b", saved["winner"])

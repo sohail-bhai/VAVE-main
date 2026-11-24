@@ -302,14 +302,79 @@ def latest_summary() -> dict:
         return {}
 
 
+def compare_models(models, cases_per_run: int | None = None) -> dict:
+    """Run the eval once per model and score them side by side.
+
+    Roadmap R3.5: the model upgrade is decided by this, not by vibes.
+    Each model gets the same cases through the same production path;
+    the result document records per-model pass rates and per-class
+    rates so a weak spot has an address. Written to data/eval_ab.json.
+    """
+    runs = {}
+    for model in models:
+        print(f"\n=== eval for {model} ===")
+        document = run_eval(model=model, limit=cases_per_run)
+        runs[model] = {
+            "pass_rate": document["pass_rate"],
+            "passed": document["passed"],
+            "total": document["total"],
+            "reply_shape_passes": document["reply_shape_passes"],
+            "by_class": document["by_class"],
+        }
+    ranked = sorted(runs.items(), key=lambda kv: kv[1]["pass_rate"],
+                    reverse=True)
+    result = {
+        "ran_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "runs": runs,
+        "ranking": [name for name, _ in ranked],
+        "winner": ranked[0][0] if ranked else "",
+    }
+    try:
+        _results_path().with_name("eval_ab.json").write_text(
+            json.dumps(result, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+    return result
+
+
+def latest_ab_summary() -> dict:
+    """The recorded A/B result, for the doctor. Empty when never run."""
+    try:
+        return json.loads(_results_path().with_name("eval_ab.json")
+                          .read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
 def main() -> int:
+    import argparse
     from assistant import logging_setup
     logging_setup.configure_logging()
-    document = run_eval()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", help="run the eval on one specific model")
+    parser.add_argument("--limit", type=int, default=None,
+                        help="run only the first N cases")
+    parser.add_argument("--compare", nargs="+", metavar="MODEL",
+                        help="run the eval once per model and rank them")
+    args = parser.parse_args()
+    if args.compare:
+        result = compare_models(args.compare, cases_per_run=args.limit)
+        print("\n=== A/B ranking ===")
+        for name in result["ranking"]:
+            run = result["runs"][name]
+            print(f"{name}: {run['passed']}/{run['total']} "
+                  f"({run['pass_rate']:.0%})")
+        print(f"Winner: {result['winner']}")
+        return 0
+    document = run_eval(model=args.model, limit=args.limit)
     print(f"\nUsefulness: {document['passed']}/{document['total']} passed "
           f"({document['pass_rate']:.0%}) on {document['model']}")
     print(f"Decisions: {document['decision_passes']}/{document['total']}, "
           f"reply shapes: {document['reply_shape_passes']}/{document['total']}")
+    print("Per class:")
+    for name, stats in document.get("by_class", {}).items():
+        print(f"  {name}: {stats['passed']}/{stats['total']} "
+              f"({stats['rate']:.0%})")
     print(f"Recorded to {_results_path()}")
     return 0 if document["pass_rate"] >= 0.5 else 1
 
