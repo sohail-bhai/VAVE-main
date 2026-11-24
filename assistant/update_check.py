@@ -27,6 +27,10 @@ def check_for_update(url: str = "", timeout: float = 5.0) -> dict:
         return {"status": "unconfigured",
                 "detail": "no update feed configured "
                           "(set update_check_url in config.json)"}
+    if not url.lower().startswith(("http://", "https://")):
+        return {"status": "error",
+                "detail": "update_check_url must start with http:// or "
+                          "https:// - refusing other schemes"}
     current = app_version()
     try:
         request = urllib.request.Request(

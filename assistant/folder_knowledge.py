@@ -133,9 +133,10 @@ def index_folder(folder: Path | str, max_files: int | None = None,
 
     # Python's hash() is salted per process, so ids built from it changed on
     # every restart and re-indexing duplicated the folder instead of
-    # replacing it. A digest is stable across runs.
+    # replacing it. A digest is stable across runs. Not a security use:
+    # it names a folder, it protects nothing.
     folder_key = hashlib.sha1(str(folder).lower().encode(
-        "utf-8", "ignore")).hexdigest()[:12]
+        "utf-8", "ignore"), usedforsecurity=False).hexdigest()[:12]
     root_real = folder.resolve()
     examined = 0
     current_ids = set()

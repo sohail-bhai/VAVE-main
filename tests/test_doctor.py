@@ -296,3 +296,18 @@ class UpdateCheckTests(unittest.TestCase):
                                              "detail": "d"}):
                 result = doctor.check_update()
             self.assertEqual(expected, result["status"])
+
+
+class UpdateSchemeTests(unittest.TestCase):
+    """The update feed is the one URL that reaches out unprompted by the
+    user's request, so its scheme is checked, not assumed."""
+
+    def test_non_http_scheme_is_refused(self):
+        from assistant import update_check
+        for url in ("file:///etc/latest.json", "ftp://example.com/latest.json",
+                    "javascript:alert(1)"):
+            with self.subTest(url=url), \
+                    mock.patch("assistant.config.get_setting", return_value=url):
+                result = update_check.check_for_update()
+            self.assertEqual("error", result["status"])
+            self.assertIn("refusing", result["detail"])
