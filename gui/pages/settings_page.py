@@ -10,7 +10,7 @@ import time
 
 import customtkinter as ctk
 
-from gui import icons, theme, ui_queue
+from gui import a11y, icons, theme, ui_queue
 from gui.store import store
 from assistant.config import get_setting, update_setting
 
@@ -338,8 +338,8 @@ class SettingsPage(ctk.CTkScrollableFrame):
         threading.Thread(target=work, daemon=True, name="vave-knowledge-now").start()
 
     def _render_scheduled_card(self):
-        """Read back the opt-in scheduled routines, if any are configured."""
-        from assistant.routines import next_run_text
+        """Scheduled routines: read back, add, disable, delete - no JSON."""
+        from assistant import routines
 
         card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG,
                             corner_radius=theme.RADIUS, border_width=1,
@@ -348,9 +348,123 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
         ctk.CTkLabel(card, text="Scheduled Routines", font=theme.font(13, "bold"),
                      text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
-        ctk.CTkLabel(card, text=next_run_text(), font=theme.font(11),
-                     text_color=theme.TEXT_MUTED, anchor="w", justify="left",
-                     wraplength=480).pack(fill="x", padx=16, pady=(0, 14))
+
+        raw = get_setting("scheduled_routines", []) or []
+        if not isinstance(raw, list):
+            raw = []
+        if not raw:
+            ctk.CTkLabel(card, text="No routines configured yet.",
+                         font=theme.font(11), text_color=theme.TEXT_MUTED,
+                         anchor="w").pack(fill="x", padx=16, pady=(0, 10))
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "").strip()
+            command = str(item.get("command") or "").strip()
+            if not name or not command:
+                continue
+            enabled = item.get("enabled") is not False
+            try:
+                every = float(item.get("every_minutes") or 0)
+            except (TypeError, ValueError):
+                every = 0
+            row = ctk.CTkFrame(card, fg_color="transparent")
+            row.pack(fill="x", padx=16, pady=3)
+            text_col = ctk.CTkFrame(row, fg_color="transparent")
+            text_col.pack(side="left", fill="x", expand=True)
+            state_text = "" if enabled else " (disabled)"
+            ctk.CTkLabel(text_col, text=f"{name}{state_text}",
+                         font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY,
+                         anchor="w").pack(anchor="w")
+            interval = (f"every {every:g} min" if every >= routines.MIN_INTERVAL_MINUTES
+                        else "interval below the 1 min minimum - not running")
+            ctk.CTkLabel(text_col, text=f"{command} · {interval}",
+                         font=theme.font(10), text_color=theme.TEXT_MUTED,
+                         anchor="w", justify="left", wraplength=380).pack(anchor="w")
+            toggle = ctk.CTkSwitch(row, text="", width=50,
+                                   command=lambda n=name: self._toggle_routine(n))
+            if enabled:
+                toggle.select()
+            toggle.pack(side="right", padx=(6, 6))
+            del_btn = ctk.CTkButton(row, text="✕", width=28, height=24,
+                                    fg_color="transparent", hover_color=theme.MAIN_BG,
+                                    text_color=theme.DANGER,
+                                    command=lambda n=name: self._delete_routine(n))
+            del_btn.pack(side="right")
+            a11y.name_button(del_btn, f"Delete routine {name}")
+
+        # Add form. Stored on save, validated by the same rules
+        # routines.load_routines applies (name + command + interval).
+        form = ctk.CTkFrame(card, fg_color="transparent")
+        form.pack(fill="x", padx=16, pady=(10, 14))
+        self._routine_name = ctk.CTkEntry(form, width=120,
+                                          placeholder_text="name")
+        self._routine_name.pack(side="left", padx=(0, 6))
+        self._routine_command = ctk.CTkEntry(form, width=210,
+                                             placeholder_text="command, e.g. read my emails")
+        self._routine_command.pack(side="left", padx=(0, 6))
+        self._routine_every = ctk.CTkEntry(form, width=70,
+                                           placeholder_text="min")
+        self._routine_every.pack(side="left", padx=(0, 6))
+        ctk.CTkButton(form, text="Add", width=64,
+                      command=self._add_routine).pack(side="left")
+        self._routine_note = ctk.CTkLabel(card, text="", font=theme.font(10),
+                                          text_color=theme.TEXT_MUTED,
+                                          anchor="w", wraplength=480)
+        self._routine_note.pack(fill="x", padx=16, pady=(0, 12))
+
+    def _write_routines(self, raw):
+        update_setting("scheduled_routines", raw)
+        self._switch_section(self.active_section)
+
+    def _add_routine(self):
+        name = str(self._routine_name.get() or "").strip()
+        command = str(self._routine_command.get() or "").strip()
+        try:
+            every = float(str(self._routine_every.get() or "").strip() or 0)
+        except ValueError:
+            every = 0.0
+        if not name or not command:
+            self._routine_note.configure(
+                text="Both a name and a command are needed.",
+                text_color=theme.WARNING)
+            return
+        raw = get_setting("scheduled_routines", []) or []
+        if not isinstance(raw, list):
+            raw = []
+        if any(isinstance(r, dict) and str(r.get("name") or "").strip() == name
+               for r in raw):
+            self._routine_note.configure(
+                text=f"A routine named '{name}' already exists.",
+                text_color=theme.WARNING)
+            return
+        from assistant.routines import MIN_INTERVAL_MINUTES
+        if every < MIN_INTERVAL_MINUTES:
+            self._routine_note.configure(
+                text=f"Interval must be at least {MIN_INTERVAL_MINUTES:g} minutes.",
+                text_color=theme.WARNING)
+            return
+        raw.append({"name": name, "command": command,
+                    "every_minutes": every, "enabled": True})
+        self._write_routines(raw)
+
+    def _toggle_routine(self, name):
+        raw = get_setting("scheduled_routines", []) or []
+        if not isinstance(raw, list):
+            return
+        for item in raw:
+            if isinstance(item, dict) and str(item.get("name") or "").strip() == name:
+                item["enabled"] = item.get("enabled") is False
+        self._write_routines(raw)
+
+    def _delete_routine(self, name):
+        raw = get_setting("scheduled_routines", []) or []
+        if not isinstance(raw, list):
+            return
+        raw = [item for item in raw
+               if not (isinstance(item, dict)
+                       and str(item.get("name") or "").strip() == name)]
+        self._write_routines(raw)
 
     def _render_security(self):
         try:
