@@ -347,3 +347,18 @@ night (100%, every class). Suite 1,591 green.
    edit the command text of an existing routine (toggle/delete only);
    the latency JSON grows unbounded at 400 samples per key (pruned per
    key, fine); bandit LOW findings (try/except-pass) are not triaged.
+
+## 13. SESSION 6 (2026-11-25, continued) - bug-hunt round + follow-ups
+
+Commits: 06d09ba (A/B tie), ec8782f (routines stale state + PTT spam
+guard), 5ee0ad1 (bare excepts), 776275c (aware UTC), 74c701b
+(cross-process config lock), 4a8acd1 (guard: 4 missed disasters +
+clean-up-desktop false positive), 27214b6/11ec452 (shell_guard
+PowerShell -Recurse, incl. the -rf regression the suite caught),
+8091d5c ([demo] marks + the test harness closes apps it opened),
+3528105 (routines edit-in-place), 0d82094 (LOW lint policy).
+
+Suite 1,610 green. Doctor 29/29. Eval 33/33.
+
+What remains unchanged: the A/B week (automated), the clean-VM smoke
+(user), R5 measurements (real-usage weeks).
