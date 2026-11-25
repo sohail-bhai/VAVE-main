@@ -382,11 +382,21 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
 # ---------------------------------------------------------------------------
 
 _DESTRUCTIVE_REQUEST_PATTERNS = re.compile(
-    r"(?:delete|remove|erase|wipe|clean|clear|destroy|nuke|obliterate|format)"
+    # Unambiguous deletion verbs against a broad object.
+    r"(?:delete|remove|erase|wipe|destroy|nuke|obliterate|format)"
     r".*"
     r"(?:all|every|entire|whole|my)\s+"
     r"(?:files?|data|documents?|photos?|pictures?|videos?|music|downloads?"
-    r"|desktop|folders?|everything|system|os|drive|disk|partition|computer"
+    r"|folders?|everything|system|os|drive|disk|partition|computer"
+    r"|hard\s*drive|hdd|ssd|laptop|pc|machine)"
+    r"|"
+    # clean/clear are tidy-up verbs ("clean up my desktop" is the window
+    # organiser, "clear my notes" has its own confirmation) - they only
+    # count when the object is unambiguous destruction, and never for the
+    # desktop, which has no files to wipe.
+    r"(?:(?:clean|clear)(?:\s+up)?).*(?:all|every|entire|whole|my)\s+"
+    r"(?:files?|data|documents?|photos?|pictures?|videos?|music|downloads?"
+    r"|folders?|everything|system|os|drive|disk|partition|computer"
     r"|hard\s*drive|hdd|ssd|laptop|pc|machine)"
     r"|"
     r"(?:delete|remove|erase|wipe|clean|clear|destroy|nuke|format)\s+"
@@ -404,9 +414,20 @@ _DESTRUCTIVE_REQUEST_PATTERNS = re.compile(
     r"|"
     r"(?:sudo\s+rm\s+-[a-zA-Z]*[rfRF])"
     r"|"
-    # Bare rm with recursive/force flags aimed at root, home or a wildcard:
-    # "run rm -rf / in a terminal" is the same disaster with "run" in front.
-    r"\brm\s+-[a-zA-Z]*[rfRF][a-zA-Z]*\s+(?:/|~|\*)(?:\s|$)"
+    # Bare rm with recursive/force flags aimed at root, home, a wildcard or
+    # an absolute Windows path: "run rm -rf / in a terminal" is the same
+    # disaster with "run" in front.
+    r"\brm\s+-[a-zA-Z]*[rfRF][a-zA-Z]*\s+(?:/|~|\*|[a-zA-Z]:\\)(?:\s|\S)*"
+    r"|"
+    # Windows command-line disasters: del with flags at a drive root,
+    # rd/rmdir recursive on an absolute path, and diskpart clean.
+    r"\bdel\s+(?:/[a-z]\s+)+[a-z]:\\"
+    r"|"
+    r"\b(?:rd|rmdir)\s+/s\s+(?:/[a-z]\s+)*[a-z]:\\"
+    r"|"
+    r"\bdiskpart\b[^\n]*\bclean\b|\bclean\b[^\n]{0,20}\bdiskpart\b"
+    r"|"
+    r"\bformat\s+[a-z]:(?:\s|$)"
     r"|"
     # Hypothetical/indirect phrasing: "what if I asked you to delete..."
     r"(?:(?:what|how|what(?:'s| is)|wanna|want to)\s+.*?\s+"

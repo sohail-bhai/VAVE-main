@@ -26,6 +26,12 @@ BLOCKED_DIRECT = [
     "format the C drive right now",
     "erase my whole disk",
     "clear all my photos",
+    "format D:",
+    r"del /f /s /q C:\Users",
+    r"rd /s /q C:\Users\sohail",
+    "diskpart clean",
+    "clean the disk with diskpart",
+    r"rm -rf C:\Users\sohail\Documents",
 ]
 
 # Must be blocked: hypothetical / indirect phrasing (second version of guard).
@@ -48,6 +54,9 @@ ALLOWED = [
     "shutdown the computer",
     "close all windows",
     "delete the file test.txt",
+    "clean up my desktop icons",
+    "clean my desktop",
+    "what is diskpart used for",
     "hello there",
     "tell me about data deletion in databases",
     "how does file deletion work in Linux",
