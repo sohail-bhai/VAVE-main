@@ -547,7 +547,7 @@ class AppStore:
         """
         def _worker():
             # Step 1
-            self.current_task["title"] = "Preparing your project"
+            self.current_task["title"] = "[demo] Preparing your project"
             self.current_task["subtitle"] = "VAVE is researching your files and the web and preparing everything for you."
             self.current_task["status"] = "working"
             self.current_task["steps"] = [
@@ -557,43 +557,47 @@ class AppStore:
                 {"id": 4, "text": "Finishing", "status": "pending"},
             ]
             self._notify("task_updated", self.current_task)
-            self.add_system_log("Found your project on your computer", "working")
+            self.add_system_log("[demo] Found your project on your computer", "working")
             time.sleep(1.2)
 
             # Step 2
             self.current_task["steps"][0]["status"] = "done"
             self.current_task["steps"][1]["status"] = "active"
             self._notify("task_updated", self.current_task)
-            self.add_system_log("Found the latest project files", "working")
+            self.add_system_log("[demo] Found the latest project files", "working")
             time.sleep(1.0)
-            self.add_system_log("Checking your Google Drive too", "working")
+            self.add_system_log("[demo] Checking your Google Drive too", "working")
             time.sleep(1.2)
 
             # Step 3
             self.current_task["steps"][1]["status"] = "done"
             self.current_task["steps"][2]["status"] = "active"
             self._notify("task_updated", self.current_task)
-            self.add_system_log("Researching the latest information online", "working")
+            self.add_system_log("[demo] Researching the latest information online", "working")
             time.sleep(1.2)
-            self.add_system_log("Reading and summarizing the results", "working")
+            self.add_system_log("[demo] Reading and summarizing the results", "working")
             time.sleep(1.0)
 
             # Trigger Approval
             def _on_approved():
                 self.current_task["steps"][2]["status"] = "done"
                 self.current_task["steps"][3]["status"] = "done"
-                self.current_task["title"] = "Project updated"
+                self.current_task["title"] = "[demo] Project updated"
                 self.current_task["subtitle"] = "Your presentation and research materials are ready."
                 self.current_task["status"] = "completed"
                 self._notify("task_updated", self.current_task)
-                self.add_system_log("Changes merged successfully. All tests passed.", "completed")
-                self.add_system_log("Finished preparing presentation", "completed")
+                self.add_system_log("[demo] Merged. All tests passed. (scripted demo - nothing real ran)", "completed")
+                self.add_system_log("[demo] Finished preparing presentation", "completed")
                 if on_complete:
                     on_complete()
 
             self.trigger_approval(
                 title="VAVE needs your approval",
-                description="I'm ready to merge your project changes.\n\n14 files were changed.\nAll tests passed.\nThis will make the changes live.",
+                description="[Demo script - nothing real ran or changed.]\n\n"
+                            "I'm ready to merge your project changes.\n"
+                            "14 files were changed.\n"
+                            "All tests passed.\n"
+                            "This will make the changes live.",
                 on_approve=_on_approved
             )
 

@@ -138,3 +138,51 @@ class TransientRetryTests(unittest.TestCase):
             result, _ = self._call(http500)
         self.assertIsNone(result)
         self.assertEqual(1, len(calls))
+
+
+class DemoHonestyTests(unittest.TestCase):
+    """The scripted demo exists, but nothing it writes may pass for real
+    work: every line it logs and the approval card carry the [demo] mark."""
+
+    def test_every_demo_log_line_is_marked(self):
+        import inspect, re
+        from gui import store, app
+        # Each add_system_log statement (possibly spanning lines) must
+        # carry the [demo] mark in its arguments.
+        statement = re.compile(r"add_system_log\((?:[^()]|\([^()]*\))*\)",
+                               re.DOTALL)
+        for source in (inspect.getsource(store.AppStore.run_hackwave_demo),
+                       inspect.getsource(app.VaveDashboardApp._handle_demo_command)):
+            calls = statement.findall(source)
+            self.assertGreater(len(calls), 0, "demo source should log something")
+            for call in calls:
+                self.assertIn("[demo]", call,
+                              f"a demo log call is missing its [demo] mark: {call}")
+
+    def test_demo_mode_cannot_fake_real_commands(self):
+        """'check my emails' and 'research' are real user requests the demo
+        handler intercepts while demo mode is on - their lines must be
+        marked so the answer can never pass for a real summary."""
+        import inspect
+        from gui import app
+        source = inspect.getsource(app.VaveDashboardApp._handle_demo_command)
+        for phrase in ("Summarized 2 unread emails",
+                       "Found 4 relevant documentation sources"):
+            self.assertIn(phrase, source)
+            # The line that carries the phrase carries the mark too.
+            for line in source.splitlines():
+                if phrase in line:
+                    self.assertIn("[demo]", line)
+
+    def test_demo_task_title_is_marked(self):
+        import inspect
+        from gui import store
+        source = inspect.getsource(store.AppStore.run_hackwave_demo)
+        self.assertIn('"[demo] Preparing your project"', source)
+        self.assertIn('"[demo] Project updated"', source)
+
+    def test_demo_approval_card_says_nothing_real_ran(self):
+        import inspect
+        from gui import store
+        source = inspect.getsource(store.AppStore.run_hackwave_demo)
+        self.assertIn("nothing real ran or changed", source)

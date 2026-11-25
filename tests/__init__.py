@@ -1,0 +1,53 @@
+"""Harness-level cleanup: nothing a test run opens is left open.
+
+Discovery imports this package first, which is what makes the exit hook
+reliable. During a test run a few paths can legitimately start a real
+GUI app (window-automation fixtures on Windows, a manual GUI smoke
+pass); before this module existed those apps stayed open after the run.
+The hook closes only processes that appeared DURING the run - a
+Calculator the user had open for an hour is not touched - and says
+plainly what it closed.
+
+`os.system` needs no tracking: it blocks until the child exits, so an
+app launched through it is already closed by the time the call returns.
+The leak vector is detached GUI processes (`start` style launches), and
+those are recognised by name at exit.
+"""
+import atexit
+import os
+import time
+
+_RUN_STARTED = time.time()
+
+# The apps the window-automation tests exercise. Deliberately narrow:
+# closing an editor the user was writing in would be worse than the bug.
+_APPS_CLOSED_AT_EXIT = {"Calculator.exe", "Notepad.exe", "calc.exe",
+                        "notepad.exe"}
+
+
+def _close_apps_opened_by_the_run() -> None:
+    if os.name != "nt":
+        return
+    closed = []
+    try:
+        import psutil
+    except ImportError:
+        return
+    for process in psutil.process_iter(["name", "create_time"]):
+        try:
+            name = (process.info.get("name") or "")
+            if name not in _APPS_CLOSED_AT_EXIT:
+                continue
+            created = process.info.get("create_time") or 0
+            if created < _RUN_STARTED - 1.0:
+                continue  # open before the run: not ours to close
+            process.terminate()
+            closed.append(name)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+    if closed:
+        print(f"\n[test harness] closed apps opened during the run: "
+              f"{sorted(set(closed))}", flush=True)
+
+
+atexit.register(_close_apps_opened_by_the_run)

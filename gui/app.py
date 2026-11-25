@@ -617,25 +617,27 @@ class VaveDashboardApp(ctk.CTk):
             return True
         if any(w in cmd_lower for w in ["find my presentation",
                                         "find presentation", "find files"]):
-            store.add_system_log("Searching your computer and Google Drive...",
+            store.add_system_log("[demo] Searching your computer and Google Drive...",
                                  "working")
             self.after(800, lambda: store.add_system_log(
-                "Found 'Hackwave_Final.pptx' on your computer", "completed"))
+                "[demo] Found 'Hackwave_Final.pptx' on your computer",
+                "completed"))
             self.after(1200, lambda: self.navigate_to("files"))
             return True
         if any(w in cmd_lower for w in ["check my emails", "emails",
                                         "summarize my emails"]):
-            store.add_system_log("Reading unread emails from Google "
+            store.add_system_log("[demo] Reading unread emails from Google "
                                  "Workspace...", "working")
             self.after(900, lambda: store.add_system_log(
-                "Summarized 2 unread emails from Hackathon team", "completed"))
+                "[demo] Summarized 2 unread emails from Hackathon team",
+                "completed"))
             self.after(1100, lambda: self.navigate_to("google"))
             return True
         if any(w in cmd_lower for w in ["research", "search web", "look up"]):
-            store.add_system_log(f"Starting web research: '{cmd_clean}'",
+            store.add_system_log(f"[demo] Starting web research: '{cmd_clean}'",
                                  "working")
             self.after(1000, lambda: store.add_system_log(
-                "Found 4 relevant documentation sources", "completed"))
+                "[demo] Found 4 relevant documentation sources", "completed"))
             self.after(1200, lambda: self.navigate_to("web"))
             return True
         return False
