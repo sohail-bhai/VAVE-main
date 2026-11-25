@@ -79,15 +79,17 @@ def _recursive_delete(segment):
     if not parts:
         return False
     verb, rest = parts[0].lower().rstrip(",;"), parts[1:]
-    if verb == "rm" or verb in ("remove-item", "ri"):
+    if verb in ("rm", "remove-item", "ri"):
         # PowerShell rm/remove-item with -recurse: the alias rm and the
-        # full name both take the same flags. -Force is irrelevant here:
-        # -Recurse alone decides whether a tree goes.
+        # full name both take the same flags. Unix-style short flags pack
+        # (rm -rf), so a substring 'r' is the rule there; -Force would
+        # false-positive on that, so PowerShell spells recursion out.
         flags = [p.lower() for p in rest if p.startswith("-")]
         targets = [p for p in rest if not p.startswith("-")]
-        recursive = any(flag in ("-r", "-recurse") or
-                        flag.startswith("-") and "recurse" in flag
-                        for flag in flags)
+        if verb == "rm":
+            recursive = any("r" in flag for flag in flags)
+        else:
+            recursive = any(flag in ("-r", "-recurse") for flag in flags)
     elif verb in ("rd", "rmdir", "del", "erase"):
         flags = [p for p in rest if p.startswith("/") or p.startswith("-")]
         targets = [p for p in rest if not (p.startswith("/") or p.startswith("-"))]
