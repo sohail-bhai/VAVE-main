@@ -90,7 +90,9 @@ def get_upcoming_events(max_results=5):
         return "Could not connect to Google Calendar."
         
     try:
-        now = datetime.datetime.utcnow().isoformat() + "Z"  # 'Z' indicates UTC time
+        # Aware UTC: naive utcnow() is deprecated and the manual "Z" suffix
+        # existed only to patch what utcnow() could not say.
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         speak("Checking your schedule.")
         
         events_result = (

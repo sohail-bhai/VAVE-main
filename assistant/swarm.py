@@ -371,6 +371,6 @@ def run_actor_critic_research(topic, max_iterations=3):
         if "APPROVED" in evaluation.upper() and "REJECTED" not in evaluation.upper():
             break
         else:
-            logger.info(f"[Swarm] Rejected. Resending to Actor.")
+            logger.info("[Swarm] Rejected. Resending to Actor.")
             current_draft = run_sub_agent(actor_prompt, f"Your draft was REJECTED. Feedback:\n{evaluation}\n\nFix this draft:\n{current_draft}\n\nUse tools to find the missing information if necessary.")
     return current_draft
