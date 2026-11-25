@@ -430,7 +430,12 @@ def update_setting(key, value):
     if key in SECRET_KEYS:
         return _update_local_setting(key, value)
 
-    with _config_lock:
+    # The threading lock orders threads in one process; the file lock
+    # orders processes. A GUI and a CLI run share config.json, and a
+    # read-modify-write with only the thread lock could lose one side's
+    # change to the other's.
+    from assistant.file_lock import locked
+    with _config_lock, locked(CONFIG_FILE):
         # Work on a copy: load_config() returns the shared cache, and the
         # secret-stripping below used to destroy cached credentials in memory.
         config = copy.deepcopy(load_config())
