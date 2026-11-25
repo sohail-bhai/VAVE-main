@@ -8,7 +8,7 @@ from assistant import logging_setup
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="VAVE Desktop Assistant"
+        description="TEJAS Desktop Assistant"
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -106,7 +106,7 @@ def build_parser():
     return parser
 
 
-# `vave <word>` spellings for the installed console script. Every flag form
+# `tejas <word>` spellings for the installed console script. Every flag form
 # keeps working; these are just shorter to say and to document.
 _SUBCOMMANDS = {
     "gui": ["--gui"],
@@ -121,7 +121,7 @@ _SUBCOMMANDS = {
 
 
 def _expand_subcommand(argv):
-    """Translate a leading `vave <word>` into its flag form. Pure function."""
+    """Translate a leading `tejas <word>` into its flag form. Pure function."""
     args = list(sys.argv[1:] if argv is None else argv)
     if args and not args[0].startswith("-") and args[0] in _SUBCOMMANDS:
         return _SUBCOMMANDS[args[0]] + args[1:]
@@ -129,7 +129,7 @@ def _expand_subcommand(argv):
 
 
 def _pair_args(rest):
-    """Keep `--port N` for `vave pair`; anything else is not a pairing option."""
+    """Keep `--port N` for `tejas pair`; anything else is not a pairing option."""
     out = []
     items = list(rest)
     i = 0
@@ -146,12 +146,12 @@ def main(argv=None):
     expanded = _expand_subcommand(argv)
 
     # Every mode logs crashes with version and platform from here on; a
-    # one-shot command that dies still leaves a traceback in logs/vave.log.
+    # one-shot command that dies still leaves a traceback in logs/tejas.log.
     from assistant.crash_report import install as install_crash_hooks
     install_crash_hooks()
 
     if expanded and expanded[0] == "pair":
-        # `vave pair` is not an assistant mode; it asks a running server
+        # `tejas pair` is not an assistant mode; it asks a running server
         # for a pairing code. Route straight to the API entry point.
         from assistant.api.app import main as api_main
         return api_main(["--pair"] + _pair_args(expanded[1:]))
@@ -196,7 +196,7 @@ def main(argv=None):
         warm_start()
 
     if args.gui:
-        from vave_gui import main as gui_main
+        from tejas_gui import main as gui_main
         return gui_main(cli=True)
 
     if args.server:
@@ -205,7 +205,7 @@ def main(argv=None):
         except ModuleNotFoundError as error:
             if error.name in {"fastapi", "uvicorn", "python_multipart"}:
                 print(
-                    "VAVE API dependencies are missing in this Python environment.\n"
+                    "TEJAS API dependencies are missing in this Python environment.\n"
                     "Use the project venv or install requirements:\n\n"
                     "    source venv/bin/activate\n"
                     "    python main.py --server --host 0.0.0.0 --port 8765\n\n"

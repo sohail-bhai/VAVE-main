@@ -1,6 +1,6 @@
-"""Shared test support and isolation base classes for VAVE.
+"""Shared test support and isolation base classes for TEJAS.
 
-Provides VaveTestCase to ensure tests never write to real user data or leave
+Provides TejasTestCase to ensure tests never write to real user data or leave
 leaky global state across runs.
 """
 
@@ -20,18 +20,18 @@ from assistant.control import service
 
 
 # Prefixes test helpers and packaging checks use for their scratch space.
-_TEMP_PREFIXES = ("vave_test_data_", "vave-event-test-", "vave-agent-test-",
-                  "vave-api-test-", "vave-auth-test-", "vave-hardening-test-",
-                  "vave-policy-test-", "vave-broker-test-",
-                  "vave-cmd-intel-test-", "vave-shortcut-test-",
-                  "vave-shortcut-cmd-test-", "vave-browser-notes-",
-                  "vave-", "pip-install-")
+_TEMP_PREFIXES = ("tejas_test_data_", "tejas-event-test-", "tejas-agent-test-",
+                  "tejas-api-test-", "tejas-auth-test-", "tejas-hardening-test-",
+                  "tejas-policy-test-", "tejas-broker-test-",
+                  "tejas-cmd-intel-test-", "tejas-shortcut-test-",
+                  "tejas-shortcut-cmd-test-", "tejas-browser-notes-",
+                  "tejas-", "pip-install-")
 _MAX_TEMP_AGE_SECONDS = 24 * 3600
 
 
 def sweep_stale_test_temp(max_age_seconds: int = _MAX_TEMP_AGE_SECONDS,
                           temp_root=None) -> int:
-    """Delete abandoned vave-* scratch directories older than max_age_seconds.
+    """Delete abandoned tejas-* scratch directories older than max_age_seconds.
 
     teardown uses rmtree(ignore_errors=True) because Windows keeps file handles
     open past a test's lifetime; over months that leaves thousands of orphaned
@@ -65,14 +65,14 @@ def sweep_stale_test_temp(max_age_seconds: int = _MAX_TEMP_AGE_SECONDS,
 sweep_stale_test_temp()
 
 
-class VaveTestCase(unittest.TestCase):
+class TejasTestCase(unittest.TestCase):
     """Base test case that redirects all data persistence to an isolated temp directory."""
 
     def setUp(self):
         super().setUp()
-        self.temp_dir = tempfile.mkdtemp(prefix="vave_test_data_")
-        self._orig_vave_data_dir = os.environ.get("VAVE_DATA_DIR")
-        os.environ["VAVE_DATA_DIR"] = self.temp_dir
+        self.temp_dir = tempfile.mkdtemp(prefix="tejas_test_data_")
+        self._orig_tejas_data_dir = os.environ.get("TEJAS_DATA_DIR")
+        os.environ["TEJAS_DATA_DIR"] = self.temp_dir
 
         # Snapshot module-level state
         self._orig_kill_switch = guard._kill_switch
@@ -109,10 +109,10 @@ class VaveTestCase(unittest.TestCase):
             call_context.reset_origin(self._origin_token)
 
         # Restore environment
-        if self._orig_vave_data_dir is not None:
-            os.environ["VAVE_DATA_DIR"] = self._orig_vave_data_dir
+        if self._orig_tejas_data_dir is not None:
+            os.environ["TEJAS_DATA_DIR"] = self._orig_tejas_data_dir
         else:
-            os.environ.pop("VAVE_DATA_DIR", None)
+            os.environ.pop("TEJAS_DATA_DIR", None)
 
         memory.reset_chroma()
 

@@ -102,7 +102,7 @@ class DetailDrawer(ctk.CTkFrame):
         # Capabilities section
         ctk.CTkLabel(
             self.content_area,
-            text="VAVE can use this device to:",
+            text="TEJAS can use this device to:",
             font=theme.font(12, "bold"),
             text_color=theme.TEXT_PRIMARY,
             anchor="w",
@@ -202,7 +202,7 @@ class DetailDrawer(ctk.CTkFrame):
         actions = [
             ("Open File", theme.ACCENT, theme.ON_ACCENT),
             ("Send to Phone", theme.CARD_BG, theme.TEXT_PRIMARY),
-            ("Give to VAVE to analyze", theme.CARD_BG, theme.TEXT_PRIMARY),
+            ("Give to TEJAS to analyze", theme.CARD_BG, theme.TEXT_PRIMARY),
             ("Share File", theme.CARD_BG, theme.TEXT_PRIMARY),
         ]
         for act_text, bg, fg in actions:
@@ -268,7 +268,7 @@ class DetailDrawer(ctk.CTkFrame):
         # Helper attribution
         ctk.CTkLabel(
             self.content_area,
-            text=f"\n{data.get('helper', 'Handled by VAVE')}",
+            text=f"\n{data.get('helper', 'Handled by TEJAS')}",
             font=theme.font(11, "bold"),
             text_color=theme.TEXT_MUTED,
             anchor="w",
@@ -363,7 +363,7 @@ class DetailDrawer(ctk.CTkFrame):
             ui_queue.post_to(self, lambda: self._show_diag_note(message))
 
         threading.Thread(target=work, daemon=True,
-                         name="vave-drawer-diagnostics").start()
+                         name="tejas-drawer-diagnostics").start()
 
     def _show_diag_note(self, message):
         note = getattr(self, "_diag_note", None)
@@ -388,7 +388,7 @@ class DetailDrawer(ctk.CTkFrame):
 
         ctk.CTkLabel(
             card,
-            text=data.get("title", "VAVE needs your approval"),
+            text=data.get("title", "TEJAS needs your approval"),
             font=theme.font(14, "bold"),
             text_color=theme.TEXT_PRIMARY,
             wraplength=240,

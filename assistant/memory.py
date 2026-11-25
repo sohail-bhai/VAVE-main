@@ -11,7 +11,7 @@ import datetime
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 def get_data_dir() -> Path:
-    override = os.environ.get("VAVE_DATA_DIR")
+    override = os.environ.get("TEJAS_DATA_DIR")
     if override:
         return Path(override)
     return PROJECT_ROOT / "data"
@@ -34,16 +34,16 @@ def reset_chroma(data_dir=None):
         import chromadb
         chroma_client = chromadb.PersistentClient(path=str(DATA_DIR / "chroma_db"))
         memory_collection = chroma_client.get_or_create_collection(
-            name="vave_memory",
+            name="tejas_memory",
             metadata={"hnsw:space": "cosine"}
         )
         document_collection = chroma_client.get_or_create_collection(
-            name="vave_documents",
+            name="tejas_documents",
             metadata={"hnsw:space": "cosine"}
         )
         _memory_enabled = True
     except Exception as e:
-        logger.info(f"[VAVE] WARNING: Could not initialize ChromaDB (Semantic Memory is disabled). Error: {e}")
+        logger.info(f"[TEJAS] WARNING: Could not initialize ChromaDB (Semantic Memory is disabled). Error: {e}")
         chroma_client = None
         memory_collection = None
         document_collection = None
@@ -53,7 +53,7 @@ reset_chroma()
 
 def remember_fact(fact, announce=True):
     """
-    Saves a fact into VAVE's permanent ChromaDB memory.
+    Saves a fact into TEJAS's permanent ChromaDB memory.
 
     ``announce=False`` is for a caller that has its own confirmation on
     screen (the Settings box), so the same save is not also read aloud.
@@ -206,7 +206,7 @@ def get_relevant_memories_text(query, n_results=3):
 
 
 def recall_memories(query=""):
-    """Readback: what VAVE remembers, about everything or one topic.
+    """Readback: what TEJAS remembers, about everything or one topic.
 
     "What do you remember" and "what do you know about my sister" end
     here instead of at remember_fact, which would have recorded the

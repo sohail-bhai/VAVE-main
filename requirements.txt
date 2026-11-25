@@ -26,7 +26,7 @@ pystray
 PyAudio==0.2.14
 
 # Offline speech recognition: with it, audio never leaves this machine.
-# Without it VAVE uses Google's online recogniser, and the listening
+# Without it TEJAS uses Google's online recogniser, and the listening
 # status, the doctor and Settings all say so. av is pinned because av 16+
 # removed the metadata_errors kwarg faster-whisper 1.2 calls.
 faster-whisper==1.2.1

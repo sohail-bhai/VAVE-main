@@ -1,17 +1,17 @@
 {
   "expo": {
-    "name": "VAVE",
-    "slug": "vave",
+    "name": "TEJAS",
+    "slug": "tejas",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "vave",
+    "scheme": "tejas",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true
     },
     "android": {
-      "package": "com.vave.app",
+      "package": "com.tejas.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

@@ -13,7 +13,7 @@ from assistant.control.store import ControlStore
 
 class NotifierPersistenceTests(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.mkdtemp(prefix="vave-notifier-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="tejas-notifier-test-")
         self.db_path = Path(self.tempdir) / "control.db"
         self.store = ControlStore(self.db_path)
         self.plane = ControlPlane(store=self.store)

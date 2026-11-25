@@ -1,6 +1,6 @@
 {
     "user_name": "Sohail",
-    "assistant_name": "Jarvis",
+    "assistant_name": "Tejas",
     "voice_rate": 170,
     "voice_volume": 1.0,
     "llm_model": "qwen2.5:3b",

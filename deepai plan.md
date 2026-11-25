@@ -1,4 +1,4 @@
-# DEEPAI PLAN.md — VAVE context for a new working session
+# DEEPAI PLAN.md — TEJAS context for a new working session
 
 > **Read this first. This file is the single source of truth for where the
 > project is, what was just done, and what to do next. Do not re-audit; work.**
@@ -81,7 +81,7 @@ their backup location.)
   Enter/Space), and a wired "High contrast text" setting
   (`high_contrast` in DEFAULT_CONFIG + config.json).
 - Suite after session 3: **1,512 tests, ALL GREEN**.
-- **Suite hygiene:** `tests/support.py` sweeps abandoned `vave-*` temp
+- **Suite hygiene:** `tests/support.py` sweeps abandoned `tejas-*` temp
   dirs on import (the old suite leaked 2,590 dirs / 1.2 GB into %TEMP%).
 
 ---
@@ -96,7 +96,7 @@ their backup location.)
 | Guard holes closed | `assistant/guard.py` (`_DESTRUCTIVE_REQUEST_PATTERNS`) | "format the C drive" (article) and bare "rm -rf /" now blocked pre-model; pinned in `tests/test_destructive_requests.py` |
 | Bundle diet | `build.bat` prune step | 715 -> 572 MB; doctor still 25 ok on the dieted exe |
 | Release runbook | `docs/release.md` | suite -> bundle -> doctor -> ISCC -> tag |
-| Crash that explains itself | `assistant/crash_report.py`, hooks in `main.py`, `vave_gui.py`, dialog `_open_crash_dialog` in `gui/app.py` | sys/threading/tk hooks; GUI shows calm copy-details dialog; CLI keeps default exit behaviour |
+| Crash that explains itself | `assistant/crash_report.py`, hooks in `main.py`, `tejas_gui.py`, dialog `_open_crash_dialog` in `gui/app.py` | sys/threading/tk hooks; GUI shows calm copy-details dialog; CLI keeps default exit behaviour |
 | Diagnostics export | `assistant/diagnostics.py`, `--diagnostics` in `main.py`, button next to "Run checks" in Settings | Redacted zip: versions, doctor JSON, redacted config, 200 log lines, 10 journal entries. Secret keys dropped, secret-ish names redacted |
 | First-run wizard | `gui/wizard.py` + startup hook in `gui/app.py` | Shows when `setup_complete` is false (default False). Steps: Ollama check → local speech install (faster-whisper via pip) → live model test. Dismiss counts as done |
 | Usefulness eval | `assistant/usefulness_eval.py`, `--eval` in `main.py`, `doctor.check_usefulness` | 20 scored cases; tool calls **captured, never executed** (patches `assistant.guard.call` with `capture_call`); results to `data/usefulness_eval.json` |
@@ -104,7 +104,7 @@ their backup location.)
 | Palette memory | `gui/palette_memory.py` + upgrades in `gui/widgets/command_palette.py` | Recents persisted in `data/palette_recents.json`; frequency decays with age |
 | Help sheet | `gui/widgets/help_sheet.py`, F1 binding in `gui/app.py` | Generated from `ai_brain.LLM_TOOLS` — registries can't drift |
 | Version at runtime | `assistant/crash_report.app_version()`, shown in doctor (last check) + Settings header | Reads importlib.metadata, falls back to pyproject.toml |
-| Working installer | `build.bat` (fixed), `build/installer.iss` (v1.4), `dist/VAVE/VAVE.exe` (631 MB), `build/output/VAVE-Setup.exe` (203 MB) | Verified: exe runs `--doctor --json` (exit 0) and one live Ollama command; silent install + uninstall tested |
+| Working installer | `build.bat` (fixed), `build/installer.iss` (v1.4), `dist/TEJAS/TEJAS.exe` (631 MB), `build/output/TEJAS-Setup.exe` (203 MB) | Verified: exe runs `--doctor --json` (exit 0) and one live Ollama command; silent install + uninstall tested |
 | Model-selection split | `assistant/model_selection.py` (379 lines) re-exported from `ai_brain` | ai_brain 4,328 → 3,999 lines. More splits queued (see roadmap R4) |
 
 ---
@@ -120,12 +120,12 @@ their backup location.)
 3. **Inno Setup 6:** installed at
    `C:\Users\shaik sohail ahmed\AppData\Local\Programs\Inno Setup 6\ISCC.exe`
    (non-standard location; not Program Files). Compile:
-   `ISCC.exe build/installer.iss` → `build/output/VAVE-Setup.exe`.
+   `ISCC.exe build/installer.iss` → `build/output/TEJAS-Setup.exe`.
 4. **`build/` and `dist/` are gitignored** — except `build/installer.iss`
    which is force-tracked (it's source). `logs/`, `data/control.db`,
    `data/secret.key` also ignored. CRLF warnings on commit are normal noise.
-5. **`vave_gui.py` forwards CLI flags** to `main.main()`; only bare/no-arg
-   launches open the GUI. Don't regress this — it's why `VAVE.exe --doctor`
+5. **`tejas_gui.py` forwards CLI flags** to `main.main()`; only bare/no-arg
+   launches open the GUI. Don't regress this — it's why `TEJAS.exe --doctor`
    works.
 6. **Tk is not thread-safe:** background work must report back through
    `gui/ui_queue.post_to(widget, cb)` — never `widget.after(0, ...)` from a
@@ -156,7 +156,7 @@ their backup location.)
 
 - `main.py` — CLI entry: `--text --once --gui --server --doctor --smoke-test
   --approvals/--approve/--deny --diagnostics --eval --json --repair`
-- `vave_gui.py` — GUI entry (forwards flags)
+- `tejas_gui.py` — GUI entry (forwards flags)
 - `assistant/ai_brain.py` — agent loop `_agent_loop`, tool registry
   `AVAILABLE_FUNCTIONS`/`LLM_TOOLS`, prompts (still the god module: 3,999 lines)
 - `assistant/model_selection.py` — routing/escalation (split out; read this
@@ -219,7 +219,7 @@ Full detail with acceptance criteria: `docs/roadmap-v2.md`. Short form:
   green before commit. Pin new behaviour, don't just cover old behaviour.
 - Tests fake the model at the boundary (`query_local_llm_chat` mocks) —
   never make network calls in tests; never let tests touch real user data
-  (`VAVE_DATA_DIR` redirect via `tests/support.py`).
+  (`TEJAS_DATA_DIR` redirect via `tests/support.py`).
 - The product's voice is honest: never claim work that didn't happen,
   always say where audio/keys/data go. That principle is enforced by tests
   (`test_dashboard_truth.py`) — preserve it.
@@ -264,7 +264,7 @@ Everything codeable in the plan is implemented; 1,521 tests green,
 
 ## 10. NEXT BACKLOG - "refine to the finest, then make it daily-usable" (added 2026-11-24)
 
-Reminder automation: DeepAI scheduler task "VAVE daily A/B eval + pending
+Reminder automation: DeepAI scheduler task "TEJAS daily A/B eval + pending
 reminders" (scheduled-task:a34e128f) runs daily at 20:30 - A/B eval on
 both models, weak spots, and repeats the pending reminders until done.
 

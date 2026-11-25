@@ -1,5 +1,5 @@
 """
-VAVE Desktop Assistant Frontend Application.
+TEJAS Desktop Assistant Frontend Application.
 Production-quality CustomTkinter desktop interface designed for normal, non-technical users.
 """
 from __future__ import annotations
@@ -51,7 +51,7 @@ from gui.pages.settings_page import SettingsPage
 logger = logging.getLogger(__name__)
 
 
-class VaveDashboardApp(ctk.CTk):
+class TejasDashboardApp(ctk.CTk):
     def __init__(self, reveal: bool = True):
         """``reveal=False`` builds the whole window without showing it.
 
@@ -71,7 +71,7 @@ class VaveDashboardApp(ctk.CTk):
         # Build hidden and reveal after the first real paint.
         self.withdraw()
 
-        self.title("VAVE — Your AI, Everywhere")
+        self.title("TEJAS — Your AI, Everywhere")
         # The old default window left four environment cards sharing about
         # 600px, which clipped their labels and made the whole page read as
         # zoomed out. A wider default gives every column its natural width.
@@ -120,7 +120,7 @@ class VaveDashboardApp(ctk.CTk):
         # freezing window creation while models and planners warm up.
         resume_thread = threading.Thread(
             target=self._resume_interrupted_tasks, daemon=True,
-            name="vave-resume-tasks")
+            name="tejas-resume-tasks")
         resume_thread.start()
 
         # 3. Register Store Subscriptions
@@ -140,7 +140,7 @@ class VaveDashboardApp(ctk.CTk):
         # 7. Show the finished window, never a half-built one.
         if self._reveal_on_start:
             self.after(120, self._reveal)
-        # 8. First-run setup: one flow that ends with a working VAVE. Runs
+        # 8. First-run setup: one flow that ends with a working TEJAS. Runs
         # once; dismissing it marks setup complete so it never nags.
         try:
             from gui.wizard import needs_setup, SetupWizard
@@ -248,7 +248,7 @@ class VaveDashboardApp(ctk.CTk):
                 self._push_to_talk_running = False
 
         threading.Thread(target=work, daemon=True,
-                         name="vave-push-to-talk").start()
+                         name="tejas-push-to-talk").start()
 
     def point_at(self):
         """Ctrl+Shift+T: drag a box over the screen and ask about it."""
@@ -272,7 +272,7 @@ class VaveDashboardApp(ctk.CTk):
             restore()
             threading.Thread(target=self._answer_pointed_region,
                              args=(bbox,), daemon=True,
-                             name="vave-point-at").start()
+                             name="tejas-point-at").start()
 
         def cancel():
             restore()
@@ -282,7 +282,7 @@ class VaveDashboardApp(ctk.CTk):
 
     def _answer_pointed_region(self, bbox):
         # The selector sheet needs a frame to leave the screen, or the dimmed
-        # overlay is part of the picture VAVE reads.
+        # overlay is part of the picture TEJAS reads.
         time.sleep(0.18)
         try:
             from assistant.point_at import answer_region
@@ -305,7 +305,7 @@ class VaveDashboardApp(ctk.CTk):
         try:
             from assistant.speech import speak
             threading.Thread(target=speak, args=(answer,), daemon=True,
-                             name="vave-point-speak").start()
+                             name="tejas-point-speak").start()
         except Exception:
             logger.debug("Point-and-ask answer was not spoken")
 
@@ -351,7 +351,7 @@ class VaveDashboardApp(ctk.CTk):
                 target, point, generation))
 
         threading.Thread(target=locate, daemon=True,
-                         name="vave-guide-target").start()
+                         name="tejas-guide-target").start()
 
     def _note_missing_target(self, target, generation):
         if generation == self._guide_generation:
@@ -555,7 +555,7 @@ class VaveDashboardApp(ctk.CTk):
             "activity": "Activity History",
             "settings": "Settings",
         }
-        self.topbar.set_title(title_map.get(page_id, "VAVE"))
+        self.topbar.set_title(title_map.get(page_id, "TEJAS"))
         # Navigation also happens from cards and the command palette, so the
         # sidebar has to follow the app rather than only lead it.
         self.sidebar.highlight(page_id)
@@ -756,12 +756,12 @@ class VaveDashboardApp(ctk.CTk):
 
             header = ctk.CTkFrame(dialog, fg_color="transparent")
             header.pack(fill="x", padx=20, pady=(16, 4))
-            ctk.CTkLabel(header, text="VAVE hit an unexpected error",
+            ctk.CTkLabel(header, text="TEJAS hit an unexpected error",
                          font=ctk.CTkFont(size=16, weight="bold")).pack()
             ctk.CTkLabel(
                 header,
                 text=("The window stayed open and the assistant is still "
-                      "running. Details were written to logs/vave.log."),
+                      "running. Details were written to logs/tejas.log."),
                 wraplength=500,
                 justify="center",
             ).pack(pady=(4, 0))
@@ -796,7 +796,7 @@ class VaveDashboardApp(ctk.CTk):
         if self.tray and get_setting("close_to_tray", True):
             self.withdraw()
             store.add_system_log(
-                "VAVE is still running. Use the tray icon to bring it back.",
+                "TEJAS is still running. Use the tray icon to bring it back.",
                 "info")
             return
         self._quit()

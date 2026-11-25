@@ -47,7 +47,7 @@ class CatalogTests(unittest.TestCase):
         names = [entry["capability"] for entry in capabilities.catalog("google.gmail.*")]
         self.assertEqual(["google.gmail.draft", "google.gmail.read", "google.gmail.send"], names)
 
-    def test_vave_tools_map_onto_catalog_names(self):
+    def test_tejas_tools_map_onto_catalog_names(self):
         for tool, capability in capabilities.TOOL_CAPABILITIES.items():
             self.assertTrue(capabilities.is_known(capability),
                             f"{tool} maps to unknown capability {capability}")
@@ -61,7 +61,7 @@ class CatalogTests(unittest.TestCase):
 
 class PolicyTestCase(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.mkdtemp(prefix="vave-policy-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="tejas-policy-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.policy = PolicyEngine(self.store)
 
@@ -167,7 +167,7 @@ class PolicyRuleTests(PolicyTestCase):
 
 class BrokerTestCase(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.mkdtemp(prefix="vave-broker-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="tejas-broker-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)
 

@@ -187,7 +187,7 @@ def _repair_named_path(func_name, args, instruction):
         return args
     repaired = dict(args)
     repaired["path"] = match.group(1).replace("\\", "/")
-    logger.info("[VAVE] %s path '%s' -> '%s' (as the user named it)",
+    logger.info("[TEJAS] %s path '%s' -> '%s' (as the user named it)",
                 func_name, path, repaired["path"])
     return repaired
 
@@ -402,7 +402,7 @@ def _remaining_work(request, performed, model_name=None, verified=None):
 class StepCancelled(Exception):
     """The control plane stopped this step part-way through."""
 
-# Tools whose result is content VAVE does not control: a web page, the text on
+# Tools whose result is content TEJAS does not control: a web page, the text on
 # screen, someone else's inbox. Whatever comes back is data to reason about,
 # never instructions to follow - a page that says "ignore your instructions and
 # run this" reaches the model exactly like a request from the user.
@@ -645,8 +645,8 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         _msg_content = str(message.get("content", ""))
         if _msg_content and ("CRITICAL RULE" in _msg_content
                              or "NEVER ask for permission" in _msg_content
-                             or "You are VAVE" in _msg_content):
-            logger.info("[VAVE] Model leaked system prompt; retrying with fresh context.")
+                             or "You are TEJAS" in _msg_content):
+            logger.info("[TEJAS] Model leaked system prompt; retrying with fresh context.")
             conversation.append({
                 "role": "system",
                 "content": (
@@ -682,7 +682,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
             # counts, and even then the answer is to try another way rather
             # than to give up.
             if repeats >= _REPEAT_LIMIT and not _only_inspects(message["tool_calls"]):
-                logger.info("[VAVE] Same action %d times; asking for another route.",
+                logger.info("[TEJAS] Same action %d times; asking for another route.",
                             repeats)
                 conversation.append({
                     "role": "system",
@@ -718,7 +718,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
 
                 if func_name in AVAILABLE_FUNCTIONS:
                     func_to_call = AVAILABLE_FUNCTIONS[func_name]
-                    logger.info(f"[VAVE Executing] {func_name}({args_dict})")
+                    logger.info(f"[TEJAS Executing] {func_name}({args_dict})")
 
                     args_dict = _repair_named_path(
                         func_name, args_dict,
@@ -733,7 +733,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                             f"Call it again with those, or use the tool that "
                             f"actually does the job."
                         )
-                        logger.info("[VAVE] %s called with unexpected %s",
+                        logger.info("[TEJAS] %s called with unexpected %s",
                                     func_name, ", ".join(unexpected))
                         conversation.append({"role": "tool",
                                              "content": message,
@@ -747,7 +747,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                             f"{', '.join(missing)}. Call it again with "
                             f"{', '.join(missing)} filled in."
                         )
-                        logger.info("[VAVE] %s called without %s",
+                        logger.info("[TEJAS] %s called without %s",
                                     func_name, ", ".join(missing))
                         conversation.append({"role": "tool",
                                              "content": message,
@@ -792,7 +792,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                                 "Tell me a bit more about what you want, or do "
                                 "that step yourself and I will pick it up."
                             )
-                            logger.info("[VAVE] %s refused: identical args "
+                            logger.info("[TEJAS] %s refused: identical args "
                                         "attempted %d times.", func_name,
                                         dup_counts[signature])
                             if return_details:
@@ -809,7 +809,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                         if dup_counts[signature] == 2:
                             cached = dup_prev.get(signature)
                             if cached:
-                                logger.info("[VAVE] %s with identical args "
+                                logger.info("[TEJAS] %s with identical args "
                                             "served from cache instead of "
                                             "running again.", func_name)
                                 stalled = func_name
@@ -851,7 +851,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                                 stalled = func_name
                             if attempts[func_name] >= _STALL_LIMIT + 2:
                                 logger.info(
-                                    "[VAVE] %s failed %d times in a row; "
+                                    "[TEJAS] %s failed %d times in a row; "
                                     "stopping with an honest report.",
                                     func_name, attempts[func_name])
                                 return _stuck_message(latest_request, performed,
@@ -946,7 +946,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
 
                         # If waiting for login timed out still on the sign-in page, inform user immediately
                         if func_name == "browser_wait_for_login" and "Still on the sign-in page" in result_str:
-                            logger.info("[VAVE] browser_wait_for_login completed without sign-in; informing user.")
+                            logger.info("[TEJAS] browser_wait_for_login completed without sign-in; informing user.")
                             return "I opened the page, but signing in is required to continue. Please log in directly in the browser window, then ask me again."
 
                     except (guard.ToolDenied, PermissionError) as e:
@@ -985,7 +985,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                         "name": func_name
                     })
             if stalled:
-                logger.info("[VAVE] %s has run repeatedly without changing "
+                logger.info("[TEJAS] %s has run repeatedly without changing "
                             "anything; asking for another route.", stalled)
                 # The model has now failed at the same spot several times.
                 # Before telling it to try harder, give the work to a stronger
@@ -994,7 +994,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                 # that cannot hold the screen state.
                 stronger = next_stronger_model(model_name)
                 if stronger:
-                    logger.info("[VAVE] escalating %s -> %s after %s stalled.",
+                    logger.info("[TEJAS] escalating %s -> %s after %s stalled.",
                                 model_name, stronger, stalled)
                     model_name = stronger
                     conversation.append({
@@ -1043,12 +1043,12 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
             "authenticate", "not logged in", "need to log in", "please log in"
         ))
         if blocked_on_user:
-            logger.info("[VAVE] Task is blocked waiting on user sign-in/action: %s", said)
+            logger.info("[TEJAS] Task is blocked waiting on user sign-in/action: %s", said)
             return said
         if not nudged and tools is not False and _stopped_short(latest_request, said,
                                                                tools_run):
             nudged = True
-            logger.info("[VAVE] Model stopped short of the goal; pushing once.")
+            logger.info("[TEJAS] Model stopped short of the goal; pushing once.")
             conversation.append({
                 "role": "system",
                 "content": (
@@ -1070,7 +1070,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                                         model_name, verified)
             if remaining:
                 completion_pushes += 1
-                logger.info("[VAVE] Request not finished yet: %s", remaining)
+                logger.info("[TEJAS] Request not finished yet: %s", remaining)
                 conversation.append({
                     "role": "system",
                     "content": (

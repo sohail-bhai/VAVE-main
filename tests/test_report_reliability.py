@@ -22,7 +22,7 @@ class Rel01ApprovalWaitTests(unittest.TestCase):
     """
 
     def setUp(self):
-        self.tempdir = tempfile.mkdtemp(prefix="vave-rel01-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="tejas-rel01-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)
 
@@ -182,7 +182,7 @@ class Rel02BrowserThreadTests(unittest.TestCase):
         from assistant.browser.session import BrowserSession
         idents = []
         fake = self._fake_sync_api(idents)
-        tmpdir = tempfile.mkdtemp(prefix="vave-rel02-")
+        tmpdir = tempfile.mkdtemp(prefix="tejas-rel02-")
         self.addCleanup(__import__("shutil").rmtree, tmpdir,
                         ignore_errors=True)
         session = BrowserSession(profile_dir=tmpdir)
@@ -254,7 +254,7 @@ class Rel02MultiApprovalTests(unittest.TestCase):
         from pathlib import Path
         from assistant.control.service import ControlPlane
         from assistant.control.store import ControlStore
-        self.tempdir = tempfile.mkdtemp(prefix="vave-rel02-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="tejas-rel02-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)
 
@@ -325,7 +325,7 @@ class Rel04UploadSafetyTests(unittest.TestCase):
         import tempfile
         import assistant.files as files
         self.files = files
-        self.root = Path(tempfile.mkdtemp(prefix="vave-rel04-")).resolve()
+        self.root = Path(tempfile.mkdtemp(prefix="tejas-rel04-")).resolve()
         self.shared = self.root / "Documents"
         self.shared.mkdir(parents=True)
         self._real_get_setting = files.get_setting

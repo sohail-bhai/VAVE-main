@@ -1,6 +1,6 @@
 """
 System Log component for the right panel.
-Displays transparent, human-friendly timeline of what VAVE is doing behind the scenes.
+Displays transparent, human-friendly timeline of what TEJAS is doing behind the scenes.
 """
 from __future__ import annotations
 
@@ -83,7 +83,7 @@ class SystemLogPanel(ctk.CTkFrame):
 
         note_title = ctk.CTkLabel(
             note_header,
-            text=" VAVE is working in the background.",
+            text=" TEJAS is working in the background.",
             font=theme.font(10, "bold"),
             text_color=theme.TEXT_PRIMARY,
         )
@@ -109,7 +109,7 @@ class SystemLogPanel(ctk.CTkFrame):
             return
 
         # Rebuilding every row on each new line made the whole window stutter
-        # while VAVE was working, which is exactly when it must stay smooth.
+        # while TEJAS was working, which is exactly when it must stay smooth.
         # One new line adds one row; only a dropped line forces a rebuild.
         if isinstance(data, dict) and "entry" in data:
             if data.get("dropped"):

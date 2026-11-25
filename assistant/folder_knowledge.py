@@ -1,4 +1,4 @@
-"""Opt-in folder knowledge: make a folder's text searchable by VAVE.
+"""Opt-in folder knowledge: make a folder's text searchable by TEJAS.
 
 Nothing is indexed until a folder is listed in ``knowledge_folders`` in
 config.json, so the default install still knows nothing about the user's
@@ -296,7 +296,7 @@ def handle_knowledge_request(command: str) -> bool:
         _indexing.set()
         speak("Indexing the folders you opted into. I will tell you when it is done.")
         threading.Thread(target=_index_in_background, args=(speak,),
-                         daemon=True, name="vave-folder-index").start()
+                         daemon=True, name="tejas-folder-index").start()
         return True
 
     if any(phrase in text for phrase in (

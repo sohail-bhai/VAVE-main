@@ -45,13 +45,13 @@ class ConfirmationBroker:
             # from a real terminal instead of the action being lost.
             from assistant import approvals
             if approvals.consume_grant(message, tool):
-                logger.info("[VAVE] acting on an approval given in another run")
+                logger.info("[TEJAS] acting on an approval given in another run")
                 return True
             entry = approvals.record(message, "voice", _instruction,
                                      tool=tool, tier=tier)
-            logger.warning("[VAVE] approval %s needed: %s", entry["id"],
+            logger.warning("[TEJAS] approval %s needed: %s", entry["id"],
                            message[:120])
-            logger.warning("[VAVE] nothing was run. See: python main.py --approvals")
+            logger.warning("[TEJAS] nothing was run. See: python main.py --approvals")
             return False
         speech.speak(message)
         response = speech.listen()
@@ -115,7 +115,7 @@ class ConfirmationBroker:
                     ]
                 }
                 text = (
-                    f"VAVE needs your approval:\n{message}\n\n"
+                    f"TEJAS needs your approval:\n{message}\n\n"
                     f"Tap a button below, or reply  /yes {req_id}  to approve,  /no {req_id}  to cancel."
                 )
                 try:

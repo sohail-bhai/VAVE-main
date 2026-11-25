@@ -5,10 +5,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.support import VaveTestCase
+from tests.support import TejasTestCase
 
 
-class DiagnosticsTests(VaveTestCase):
+class DiagnosticsTests(TejasTestCase):
     def _config(self, tmp, **extra):
         config = {"user_name": "Sohail", "llm_model": "qwen2.5:3b",
                   "telegram_chat_id": "12345"}
@@ -49,7 +49,7 @@ class DiagnosticsTests(VaveTestCase):
             root = Path(tmp)
             self._config(root)
             (root / "logs").mkdir()
-            (root / "logs" / "vave.log").write_text(
+            (root / "logs" / "tejas.log").write_text(
                 "\n".join(f"line {i}" for i in range(300)), encoding="utf-8")
             dest = root / "bundle.zip"
             with mock.patch.object(diagnostics, "doctor_report",
@@ -70,7 +70,7 @@ class DiagnosticsTests(VaveTestCase):
     def test_log_tail_is_bounded(self):
         from assistant import diagnostics
         with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / "vave.log"
+            log = Path(tmp) / "tejas.log"
             log.write_text("\n".join(f"line {i}" for i in range(500)))
             tail = diagnostics.last_log_lines(log)
             self.assertEqual(200, len(tail.strip().splitlines()))
@@ -86,7 +86,7 @@ class DiagnosticsTests(VaveTestCase):
         self.assertIn("error", out)
 
 
-class WizardLogicTests(VaveTestCase):
+class WizardLogicTests(TejasTestCase):
     def test_needs_setup_false_when_marked(self):
         from assistant import config
         from gui import wizard

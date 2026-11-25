@@ -1,6 +1,6 @@
 # Free cloud keys
 
-VAVE's free cloud brain is a chain of free OpenAI-compatible tiers. Every provider
+TEJAS's free cloud brain is a chain of free OpenAI-compatible tiers. Every provider
 needs its own key, every provider keeps its own daily count, and a provider that is
 spent, paused or broken hands the request to the next one. Only a fully empty chain
 goes back to the local Ollama model.
@@ -55,7 +55,7 @@ Settings → **Free Cloud Brain** → **API keys**. Every provider has its own r
    written to `config.local.json`; it is not shown again, the field is cleared, and
    the row shows only its last four characters so you can tell keys apart. Pasting a
    key that another row already holds is refused before it is saved.
-2. Press **Test** beside it. VAVE sends one real request to that provider only and
+2. Press **Test** beside it. TEJAS sends one real request to that provider only and
    prints the result in the row:
    - `OK in 1.2s - Groq answered: ready` means the key works.
    - `Groq rejected this key (401)` means the key is wrong, expired or from another
@@ -129,7 +129,7 @@ Each provider's usage and any 429 pause is in `data/cloud_usage.json`, reset by 
 | --- | --- |
 | `401` / `403` on Test | The key was revoked, expired, or belongs to a different project. Create a new one. |
 | `404` on Test | Wrong model id for that account, or the endpoint changed. The provider's answer is printed. |
-| `429` on Test or in the log | Free allowance reached. The key is fine; VAVE pauses that provider and uses the next. |
+| `429` on Test or in the log | Free allowance reached. The key is fine; TEJAS pauses that provider and uses the next. |
 | Test OK, but replies come from the local model | Check that the switch is on and `cloud_brain_enabled` is true; `--doctor` says why the chain is empty. |
 | A row says `rejected (401)` | The key was refused on a real request. That provider is skipped until you paste a new key; a successful Test clears the mark. |
 | A provider is never used | It has no key, its key was rejected, its budget is spent, or it paused itself after a 429. |
@@ -139,4 +139,4 @@ Each provider's usage and any 429 pause is in `data/cloud_usage.json`, reset by 
 A cloud prompt leaves this machine and reaches that provider's API. Free tiers may use
 submitted content to improve their models. Anything private enough that you would not
 paste it into a website should stay on the local model: leave the cloud switch off, or
-remove the keys, and VAVE thinks locally again.
+remove the keys, and TEJAS thinks locally again.

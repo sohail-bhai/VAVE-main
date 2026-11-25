@@ -298,7 +298,7 @@ class ApiSecurity:
                            origin)
             raise PermissionError(
                 "Cross-origin pairing is not allowed. "
-                "Open the VAVE page itself to pair a device.")
+                "Open the TEJAS page itself to pair a device.")
 
     def check_websocket_origin(self, websocket, token):
         """Refuse cross-origin browser sockets that carry no credential.

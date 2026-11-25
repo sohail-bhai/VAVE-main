@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 from assistant import wakeword
-from tests.support import VaveTestCase
+from tests.support import TejasTestCase
 
 
 class EngineStartPolicyTests(unittest.TestCase):
@@ -44,7 +44,7 @@ class EngineStartPolicyTests(unittest.TestCase):
             self.assertIs(first, wakeword._wakeword_thread)
 
 
-class ControllerPolicyTests(VaveTestCase):
+class ControllerPolicyTests(TejasTestCase):
     """Isolated data dir: a real controller would otherwise open the real
     control database in its auto-resume thread."""
     def _controller(self, enabled):

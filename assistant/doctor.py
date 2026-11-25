@@ -1,6 +1,6 @@
 """Read-only self-checks: what works on this machine, and how to fix the rest.
 
-`vave doctor` answers the questions that normally take a support conversation:
+`tejas doctor` answers the questions that normally take a support conversation:
 is the microphone stack installed, can Ollama be reached, is the model that
 config.json names actually pulled, is Chromium there for browser work, is the
 phone port free, is the safety data readable.
@@ -26,7 +26,7 @@ FAIL = "fail"
 
 MIN_PYTHON = (3, 10)
 
-# Checks must not depend on the shell's working directory: `vave doctor` run
+# Checks must not depend on the shell's working directory: `tejas doctor` run
 # from anywhere still has to find the project's own files.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -117,12 +117,12 @@ def check_data_dir() -> Dict[str, str]:
     if not data_dir.exists():
         return _result("Data folder", OK,
                        f"{data_dir} not created yet (first run makes it)")
-    probe = data_dir / ".vave_write_probe"
+    probe = data_dir / ".tejas_write_probe"
     try:
         probe.write_text("ok", encoding="utf-8")
     except OSError as error:
         return _result("Data folder", FAIL, f"{data_dir} is not writable: {error}",
-                       "Check folder permissions, or set VAVE_DATA_DIR elsewhere.")
+                       "Check folder permissions, or set TEJAS_DATA_DIR elsewhere.")
     finally:
         try:
             probe.unlink()
@@ -441,7 +441,7 @@ def check_phone_port(host: str = "127.0.0.1", port: int = 8765) -> Dict[str, str
         sock.close()
     if free:
         return _result("Phone port", OK, f"{host}:{port} is free")
-    return _result("Phone port", OK, f"{host}:{port} is in use (VAVE server may be running)")
+    return _result("Phone port", OK, f"{host}:{port} is in use (TEJAS server may be running)")
 
 
 def check_knowledge_folders() -> Dict[str, str]:
@@ -461,7 +461,7 @@ def check_knowledge_folders() -> Dict[str, str]:
 def check_update() -> Dict[str, str]:
     """Read-only update check against the configured feed, if any.
 
-    Unconfigured is fine and stated plainly: VAVE never calls home
+    Unconfigured is fine and stated plainly: TEJAS never calls home
     unprompted, so this check only fetches when the user set a URL.
     """
     from assistant.update_check import check_for_update
@@ -513,9 +513,9 @@ def run_checks(include_packages: bool = True) -> List[Dict[str, str]]:
     # keep holding.
     try:
         from assistant.crash_report import app_version
-        results.append(_result("VAVE version", OK, app_version()))
+        results.append(_result("TEJAS version", OK, app_version()))
     except Exception as error:
-        results.append(_result("VAVE version", OK, f"unknown ({error})"))
+        results.append(_result("TEJAS version", OK, f"unknown ({error})"))
     return results
 
 
@@ -616,12 +616,12 @@ def repair() -> List[str]:
 
 
 def main(argv=None) -> int:
-    """`vave doctor` output. ``--json`` is the machine-readable form, so a
+    """`tejas doctor` output. ``--json`` is the machine-readable form, so a
     script or a support ticket can carry the same results without parsing
     coloured prose. ``--repair`` fixes what can be fixed safely first."""
     import argparse
 
-    parser = argparse.ArgumentParser(prog="vave doctor",
+    parser = argparse.ArgumentParser(prog="tejas doctor",
                                      description="Read-only checkup")
     parser.add_argument("--json", action="store_true",
                         help="Print the same results as JSON.")

@@ -13,7 +13,7 @@ CONFIG_FILE = PROJECT_ROOT / "config.json"
 
 DEFAULT_CONFIG = {
     "user_name": "Sohail",
-    "assistant_name": "Vave",
+    "assistant_name": "Tejas",
     "voice_rate": 170,
     "voice_volume": 1.0,
     "llm_model": "qwen2.5:3b",
@@ -92,8 +92,8 @@ DEFAULT_CONFIG = {
     # Push-to-talk: press this key combination from any app and say one
     # command. Set to "" to disable the registration entirely.
     "push_to_talk_hotkey": "ctrl+alt+space",
-    # Read-only update check, run only by `vave doctor` against a URL the
-    # user sets. Empty means off: VAVE never calls home unprompted and
+    # Read-only update check, run only by `tejas doctor` against a URL the
+    # user sets. Empty means off: TEJAS never calls home unprompted and
     # never self-installs.
     "update_check_url": "",
     # A delegated OpenClaw job can run for minutes. Tell the user when it ends.
@@ -146,7 +146,7 @@ DEFAULT_CONFIG = {
     # drive below this many gigabytes.
     "disk_warning_gb": 15.0,
 
-    # Desktop presence. A small always-on-top pill shows what VAVE is doing
+    # Desktop presence. A small always-on-top pill shows what TEJAS is doing
     # while the dashboard is hidden, and a tray icon brings the window back.
     # Off means neither is created.
     "presence_enabled": True,
@@ -155,11 +155,11 @@ DEFAULT_CONFIG = {
     "presence_position": [],
     # How long a reply or a heard phrase stays in the pill.
     "presence_hold_seconds": 8,
-    # The window's X hides the dashboard and leaves VAVE running in the tray
+    # The window's X hides the dashboard and leaves TEJAS running in the tray
     # instead of quitting. Off restores plain close.
     "close_to_tray": True,
 
-    # Point and ask: Ctrl+Shift+T, drag a box over the screen, VAVE reads that
+    # Point and ask: Ctrl+Shift+T, drag a box over the screen, TEJAS reads that
     # area and answers. It only reads - it never clicks or types there.
     "point_at_enabled": True,
     "point_at_question": (
@@ -191,16 +191,16 @@ DEFAULT_CONFIG = {
     # kept (0 = no cap). `python -m assistant.memory --prune` does it on demand.
     "memory_max_facts": 2000,
 
-    # Scheduled routines: commands VAVE runs on a timer, independent of the
+    # Scheduled routines: commands TEJAS runs on a timer, independent of the
     # phrase routines below. Empty means nothing is scheduled. Each entry is
     # {"name": "...", "command": "...", "every_minutes": 60,
-    #  "enabled": true}; a routine that comes due while VAVE is closed runs
+    #  "enabled": true}; a routine that comes due while TEJAS is closed runs
     # once on the next start rather than every missed turn.
     "scheduled_routines": [],
 
     # Speech recognition. "auto" uses faster-whisper offline when it is
     # installed and falls back to Google's recogniser - which sends audio off
-    # this machine, so the listen status line and `vave doctor` both say which
+    # this machine, so the listen status line and `tejas doctor` both say which
     # one is in use. "whisper" stays
     # offline; "google" skips the local engine entirely.
     "stt_engine": "auto",

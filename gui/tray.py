@@ -1,4 +1,4 @@
-"""The tray icon, so the dashboard can be closed without quitting VAVE.
+"""The tray icon, so the dashboard can be closed without quitting TEJAS.
 
 pystray is optional: when it is not installed, or the platform has no tray,
 `start_tray` returns None and the dashboard keeps its normal close behaviour.
@@ -15,7 +15,7 @@ from typing import Callable, Optional
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-MARK_PATH = PROJECT_ROOT / "assets" / "branding" / "vave_mark_64.png"
+MARK_PATH = PROJECT_ROOT / "assets" / "branding" / "tejas_mark_64.png"
 
 
 class TrayIcon:
@@ -47,29 +47,29 @@ def _load_image():
 def start_tray(on_show: Callable[[], None],
                on_toggle_presence: Callable[[], None],
                on_quit: Callable[[], None],
-               tooltip: str = "VAVE — your AI, everywhere") -> Optional[TrayIcon]:
+               tooltip: str = "TEJAS — your AI, everywhere") -> Optional[TrayIcon]:
     """Start the tray icon in the background. None when unavailable."""
     try:
         import pystray
     except Exception:
-        logger.info("[VAVE] pystray is not installed; no tray icon.")
+        logger.info("[TEJAS] pystray is not installed; no tray icon.")
         return None
 
     try:
         image = _load_image()
         menu = pystray.Menu(
-            pystray.MenuItem("Open VAVE", lambda *_: on_show(), default=True),
+            pystray.MenuItem("Open TEJAS", lambda *_: on_show(), default=True),
             pystray.MenuItem("Show or hide the pill",
                              lambda *_: on_toggle_presence()),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Quit VAVE", lambda *_: on_quit()),
+            pystray.MenuItem("Quit TEJAS", lambda *_: on_quit()),
         )
-        icon = pystray.Icon("vave", image, tooltip, menu)
+        icon = pystray.Icon("tejas", image, tooltip, menu)
     except Exception:
         logger.exception("Tray icon could not be created")
         return None
 
-    thread = threading.Thread(target=icon.run, daemon=True, name="vave-tray")
+    thread = threading.Thread(target=icon.run, daemon=True, name="tejas-tray")
     thread.start()
-    logger.info("[VAVE] Tray icon started.")
+    logger.info("[TEJAS] Tray icon started.")
     return TrayIcon(icon, thread)

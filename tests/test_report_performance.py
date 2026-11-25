@@ -75,7 +75,7 @@ class Perf03SearchPruningTests(unittest.TestCase):
         import tempfile
         import assistant.files as files
         self.files = files
-        self.root = Path(tempfile.mkdtemp(prefix="vave-perf03-")).resolve()
+        self.root = Path(tempfile.mkdtemp(prefix="tejas-perf03-")).resolve()
         self.shared = self.root / "Documents"
         (self.shared / "node_modules").mkdir(parents=True)
         (self.shared / "node_modules" / "big.txt").write_text("dep")
@@ -141,7 +141,7 @@ class NotifierAsyncDeliveryTests(unittest.TestCase):
         from assistant.control.notifier import Notifier
         from assistant.control.service import ControlPlane
         from assistant.control.store import ControlStore
-        self.tempdir = tempfile.mkdtemp(prefix="vave-nperf01-")
+        self.tempdir = tempfile.mkdtemp(prefix="tejas-nperf01-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)
         self.notifier = Notifier(self.plane)

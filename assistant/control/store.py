@@ -270,7 +270,7 @@ DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "cont
 
 
 def get_default_db_path() -> Path:
-    override = os.environ.get("VAVE_DATA_DIR")
+    override = os.environ.get("TEJAS_DATA_DIR")
     if override:
         return Path(override) / "control.db"
     return DEFAULT_DB_PATH
@@ -983,7 +983,7 @@ def _to_event(row):
 
     return ActivityEvent(id=row["id"], task_id=row["task_id"] or "",
                          type=EventType(row["type"]), message=row["message"],
-                         actor=row["actor"] or "VAVE",
+                         actor=row["actor"] or "TEJAS",
                          device_id=row["device_id"] or "",
                          timestamp=row["timestamp"],
                          metadata=loads(row["metadata"], {}),

@@ -11,7 +11,7 @@ def main(cli=False):
 
     `cli=True` is passed by main.py's `--gui` branch: the arguments were
     already parsed there, so go straight to the window. Without it, an
-    installed copy that is given any flag (e.g. `VAVE.exe --doctor`) hands
+    installed copy that is given any flag (e.g. `TEJAS.exe --doctor`) hands
     the arguments to main.py's parser instead of silently opening the GUI.
     """
     if not cli and sys.argv[1:]:
@@ -19,12 +19,12 @@ def main(cli=False):
         return cli_main()
 
     # The GUI path installs crash logging itself; main.py's parser does it
-    # for every other mode, but a bare `vave_gui` import reaches neither.
+    # for every other mode, but a bare `tejas_gui` import reaches neither.
     from assistant.crash_report import install as install_crash_hooks
     install_crash_hooks()
 
     try:
-        from gui.app import VaveDashboardApp
+        from gui.app import TejasDashboardApp
     except ModuleNotFoundError as error:
         if error.name == "customtkinter":
             print("CustomTkinter is not installed.")
@@ -40,7 +40,7 @@ def main(cli=False):
     except Exception:
         pass
 
-    app = VaveDashboardApp()
+    app = TejasDashboardApp()
     # One cold-start sample per launch (before mainloop blocks).
     try:
         from assistant import latency

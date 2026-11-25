@@ -1,4 +1,4 @@
-"""B4: the journal records what VAVE said, not only what it ran."""
+"""B4: the journal records what TEJAS said, not only what it ran."""
 import unittest
 from unittest import mock
 

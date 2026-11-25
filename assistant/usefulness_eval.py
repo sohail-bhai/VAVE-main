@@ -145,7 +145,7 @@ def _results_path() -> Path:
     global RESULTS_PATH
     if RESULTS_PATH is None:
         from assistant.config import get_setting
-        data_dir = get_setting("vave_data_dir", "")
+        data_dir = get_setting("tejas_data_dir", "")
         base = Path(data_dir) if data_dir else Path(__file__).resolve().parent.parent / "data"
         base.mkdir(parents=True, exist_ok=True)
         RESULTS_PATH = base / "usefulness_eval.json"

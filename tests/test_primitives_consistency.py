@@ -9,10 +9,10 @@ from unittest import mock
 from assistant.ai_brain import select_tools, AVAILABLE_FUNCTIONS, LLM_TOOLS
 from assistant import guard
 from assistant.control.capabilities import TOOL_CAPABILITIES
-from tests.support import VaveTestCase
+from tests.support import TejasTestCase
 
 
-class PrimitivesConsistencyTests(VaveTestCase):
+class PrimitivesConsistencyTests(TejasTestCase):
     """Tests for primitive availability and tool registry consistency."""
 
     def test_core_desktop_primitives_always_offered_for_desktop_requests(self):

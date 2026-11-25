@@ -401,7 +401,7 @@ def look(image_b64, prompt="Describe what is on this screen."):
 # --- per-provider daily budget ------------------------------------------------
 
 def _path():
-    override = os.environ.get("VAVE_DATA_DIR")
+    override = os.environ.get("TEJAS_DATA_DIR")
     base = Path(override) if override else Path(__file__).resolve().parent.parent / "data"
     return base / "cloud_usage.json"
 
@@ -693,7 +693,7 @@ def _normalise(message):
             try:
                 arguments = json.loads(arguments) if arguments.strip() else {}
             except ValueError:
-                logger.info("[VAVE] cloud model sent unreadable arguments for %s: %s",
+                logger.info("[TEJAS] cloud model sent unreadable arguments for %s: %s",
                             name, arguments)
                 arguments = {}
         calls.append({"function": {"name": name,
@@ -763,16 +763,16 @@ def _call(candidate, messages, offered, timeout, model=None):
     except _Refused as error:
         if error.code == 429:
             pause(_number("cloud_pause_seconds", 60), candidate["provider"])
-            logger.info("[VAVE] %s said slow down (429); moving to the next free provider.",
+            logger.info("[TEJAS] %s said slow down (429); moving to the next free provider.",
                         label)
         else:
             if error.code in (401, 403):
                 _reject(candidate["provider"], error.code)
-            logger.info("[VAVE] %s returned %s: %s", label, error.code,
+            logger.info("[TEJAS] %s returned %s: %s", label, error.code,
                         error.detail or error)
         return None
     except Exception as error:
-        logger.info("[VAVE] %s unreachable: %s", label, error)
+        logger.info("[TEJAS] %s unreachable: %s", label, error)
         return None
 
     try:
@@ -789,19 +789,19 @@ def _call(candidate, messages, offered, timeout, model=None):
                     pass
                 return message
     except AttributeError:
-        logger.info("[VAVE] %s sent an unexpected body: %s", label, str(body)[:200])
+        logger.info("[TEJAS] %s sent an unexpected body: %s", label, str(body)[:200])
     return None
 
 
 def complete(messages, tools=None, model=None, timeout=None):
     """One chat call, walking the chain. None means: use the local model."""
     if not enabled():
-        logger.info("[VAVE] free cloud brain not used this turn: %s",
+        logger.info("[TEJAS] free cloud brain not used this turn: %s",
                     status()["detail"])
         return None
     candidates = chain(model)
     if not candidates:
-        logger.info("[VAVE] free cloud brain not used this turn: %s",
+        logger.info("[TEJAS] free cloud brain not used this turn: %s",
                     status()["detail"])
         return None
 
@@ -819,7 +819,7 @@ def complete(messages, tools=None, model=None, timeout=None):
         reply = _call(candidate, messages, offered, timeout, model)
         if reply is not None:
             return reply
-    logger.info("[VAVE] every free cloud provider was tried and none answered: %s",
+    logger.info("[TEJAS] every free cloud provider was tried and none answered: %s",
                 status()["detail"])
     return None
 
@@ -1032,7 +1032,7 @@ def chain_summary():
 
 
 def status():
-    """What the Settings page and `vave doctor` show. Never calls the network."""
+    """What the Settings page and `tejas doctor` show. Never calls the network."""
     state = {"enabled": enabled(), "label": "Off", "connected": False,
              "provider": provider_name(), "model": "", "detail": "",
              "backups": 0, "chain": []}
@@ -1047,7 +1047,7 @@ def status():
     label = primary["entry"]["label"]
 
     if not state["enabled"]:
-        state["detail"] = (f"{label} is ready if you want it. Off: VAVE is "
+        state["detail"] = (f"{label} is ready if you want it. Off: TEJAS is "
                            f"thinking on this computer.")
         return state
     if not candidates:

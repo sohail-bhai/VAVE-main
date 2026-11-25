@@ -5,7 +5,7 @@ call records its wall-clock time here, and the Settings page reads the same
 numbers back. Nothing is estimated and no model is compared unless it ran.
 
 The file lives in the data directory (``data/model_stats.json``), so
-VAVE_DATA_DIR isolates it in tests.
+TEJAS_DATA_DIR isolates it in tests.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ _lock = threading.Lock()
 
 
 def _path() -> Path:
-    override = os.environ.get("VAVE_DATA_DIR")
+    override = os.environ.get("TEJAS_DATA_DIR")
     base = Path(override) if override else Path(__file__).resolve().parent.parent / "data"
     return base / "model_stats.json"
 

@@ -1,7 +1,7 @@
 """
 Settings screen.
 Minimal, non-technical configuration including Security, Emergency Stop,
-What VAVE Remembers (Memory), and AI Helpers.
+What TEJAS Remembers (Memory), and AI Helpers.
 """
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
         ctk.CTkLabel(
             header,
-            text="Customize your VAVE preferences, connected accounts, and privacy.",
+            text="Customize your TEJAS preferences, connected accounts, and privacy.",
             font=theme.font(12),
             text_color=theme.TEXT_SECONDARY,
             anchor="w",
@@ -97,7 +97,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
             from assistant.crash_report import app_version
             ctk.CTkLabel(
                 header,
-                text=f"VAVE {app_version()}",
+                text=f"TEJAS {app_version()}",
                 font=theme.font(10),
                 text_color=theme.TEXT_MUTED,
                 anchor="w",
@@ -220,7 +220,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         c1 = ctk.CTkFrame(row1, fg_color="transparent")
         c1.pack(side="left", fill="both", expand=True)
         ctk.CTkLabel(c1, text="Spoken Voice Responses", font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(c1, text="VAVE speaks aloud when completing tasks", font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(c1, text="TEJAS speaks aloud when completing tasks", font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w").pack(anchor="w")
         switch1 = ctk.CTkSwitch(row1, text="", onvalue=True, offvalue=False)
         switch1.select()
         switch1.pack(side="right")
@@ -298,7 +298,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         ptt = str(get_setting("push_to_talk_hotkey", "ctrl+alt+space") or "ctrl+alt+space").strip().title()
         ctk.CTkLabel(c6, text=(f"Push-to-talk from any app: {ptt}.  "
                                "Stop the speaking instantly: Ctrl+Shift+Space.  "
-                               "Full list: vave doctor or the README."),
+                               "Full list: tejas doctor or the README."),
                      font=theme.font(11), text_color=theme.TEXT_MUTED,
                      anchor="w", wraplength=380, justify="left").pack(anchor="w")
 
@@ -366,7 +366,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
             store.add_system_log(message, "waiting" if failed else "completed")
             ui_queue.post_to(self, self._render_content)
 
-        threading.Thread(target=work, daemon=True, name="vave-knowledge-now").start()
+        threading.Thread(target=work, daemon=True, name="tejas-knowledge-now").start()
 
     def _render_scheduled_card(self):
         """Scheduled routines: read back, add, disable, delete - no JSON."""
@@ -647,7 +647,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
             ui_queue.post_to(self, lambda: self._show_pull_note(message, ok))
 
         threading.Thread(target=work, daemon=True,
-                         name="vave-model-delete").start()
+                         name="tejas-model-delete").start()
 
     def _pull_model_async(self):
         name = str(self._pull_name.get() or "").strip()
@@ -665,7 +665,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
                 if ok else f"Pull of {name} failed - see the last line above.", ok)
 
         threading.Thread(target=work, daemon=True,
-                         name="vave-model-pull").start()
+                         name="tejas-model-pull").start()
 
     def _show_pull_note(self, message, ok=None):
         colour = theme.TEXT_MUTED if ok is None else (
@@ -701,11 +701,11 @@ class SettingsPage(ctk.CTkScrollableFrame):
         inner = ctk.CTkFrame(overview, fg_color="transparent")
         inner.pack(fill="x", padx=16, pady=14)
 
-        ctk.CTkLabel(inner, text="VAVE is stopped" if stopped else "You're protected", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(inner, text="TEJAS is stopped" if stopped else "You're protected", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
         ctk.CTkLabel(
             inner,
-            text=("● All actions are paused until you resume VAVE." if stopped
-                  else "● VAVE is working normally within safe boundaries."),
+            text=("● All actions are paused until you resume TEJAS." if stopped
+                  else "● TEJAS is working normally within safe boundaries."),
             font=theme.font(11),
             text_color=theme.DANGER if stopped else theme.SUCCESS,
             anchor="w",
@@ -791,7 +791,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
         ctk.CTkButton(
             stop_inner,
-            text="Stop VAVE",
+            text="Stop TEJAS",
             font=theme.font(12, "bold"),
             fg_color=theme.DANGER,
             hover_color=theme.DANGER_HOVER,
@@ -804,7 +804,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         if stopped:
             ctk.CTkButton(
                 stop_inner,
-                text="Resume VAVE",
+                text="Resume TEJAS",
                 font=theme.font(11, "bold"),
                 fg_color=theme.MAIN_BG,
                 hover_color=theme.CARD_BORDER,
@@ -813,19 +813,19 @@ class SettingsPage(ctk.CTkScrollableFrame):
                 border_color=theme.SUCCESS_BORDER,
                 corner_radius=8,
                 height=32,
-                command=self._resume_vave,
+                command=self._resume_tejas,
             ).pack(anchor="w", pady=(10, 0))
 
         self._render_backup_card()
 
-    def _resume_vave(self):
+    def _resume_tejas(self):
         try:
             from assistant.safety_stop import reset_hard_stop
             reset_hard_stop()
         except Exception as error:
-            store.add_system_log(f"Could not resume VAVE: {error}", "waiting")
+            store.add_system_log(f"Could not resume TEJAS: {error}", "waiting")
             return
-        store.add_system_log("VAVE resumed: actions are allowed again.", "completed")
+        store.add_system_log("TEJAS resumed: actions are allowed again.", "completed")
         self._render_content()
 
     def _revoke_grant(self, permission_id: str):
@@ -879,7 +879,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         path = filedialog.asksaveasfilename(
             title="Save credential backup",
             defaultextension=".vault",
-            filetypes=[("VAVE vault", "*.vault"), ("All files", "*")],
+            filetypes=[("TEJAS vault", "*.vault"), ("All files", "*")],
             parent=self.winfo_toplevel(),
         )
         if not path:
@@ -909,14 +909,14 @@ class SettingsPage(ctk.CTkScrollableFrame):
             ui_queue.post_to(self, lambda: show(
                 "Credential backup", message, parent=self.winfo_toplevel()))
 
-        threading.Thread(target=work, daemon=True, name="vave-vault-backup").start()
+        threading.Thread(target=work, daemon=True, name="tejas-vault-backup").start()
 
     def _confirm_emergency_stop(self):
         modal = ctk.CTkToplevel(self)
         # A CTkToplevel paints its default light surface before the dark theme
         # reaches it. Build hidden, place it, then reveal it in one step.
         modal.withdraw()
-        modal.title("Stop VAVE?")
+        modal.title("Stop TEJAS?")
         modal.resizable(False, False)
         modal.configure(fg_color=theme.CARD_BG)
         modal.transient(self)
@@ -924,7 +924,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         inner = ctk.CTkFrame(modal, fg_color=theme.CARD_BG)
         inner.pack(fill="both", expand=True, padx=20, pady=20)
 
-        ctk.CTkLabel(inner, text="Stop VAVE?", font=theme.font(16, "bold"), text_color=theme.DANGER).pack(anchor="w")
+        ctk.CTkLabel(inner, text="Stop TEJAS?", font=theme.font(16, "bold"), text_color=theme.DANGER).pack(anchor="w")
         
         info = (
             "This will:\n\n"
@@ -1016,16 +1016,16 @@ class SettingsPage(ctk.CTkScrollableFrame):
         card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG, corner_radius=theme.RADIUS, border_width=1, border_color=theme.CARD_BORDER)
         card.pack(fill="x", pady=4)
 
-        ctk.CTkLabel(card, text="What VAVE Remembers", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
-        ctk.CTkLabel(card, text="VAVE learns your preferences so you don't have to repeat yourself.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
+        ctk.CTkLabel(card, text="What TEJAS Remembers", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
+        ctk.CTkLabel(card, text="TEJAS learns your preferences so you don't have to repeat yourself.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
 
         # A memory the user types here goes through the same vector store as
-        # one VAVE saves by voice.
+        # one TEJAS saves by voice.
         entry_row = ctk.CTkFrame(card, fg_color="transparent")
         entry_row.pack(fill="x", padx=16, pady=(0, 12))
         self.memory_entry = ctk.CTkEntry(
             entry_row,
-            placeholder_text="Something VAVE should remember...",
+            placeholder_text="Something TEJAS should remember...",
             placeholder_text_color=theme.TEXT_MUTED,
             font=theme.font(11),
             fg_color=theme.MAIN_BG,
@@ -1053,14 +1053,14 @@ class SettingsPage(ctk.CTkScrollableFrame):
         if getattr(self, "_memory_state", "idle") == "idle":
             self._memory_state = "loading"
             threading.Thread(target=self._load_memories, daemon=True,
-                             name="vave-memory-load").start()
+                             name="tejas-memory-load").start()
 
         if not store.memories:
             ctk.CTkLabel(
                 card,
                 text=("Loading memories..."
                       if self._memory_state == "loading" else
-                      "Nothing remembered yet. Ask VAVE to remember something "
+                      "Nothing remembered yet. Ask TEJAS to remember something "
                       "and it will appear here."),
                 font=theme.font(11),
                 text_color=theme.TEXT_MUTED,
@@ -1104,7 +1104,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         card.pack(fill="x", pady=4)
 
         ctk.CTkLabel(card, text="Connected Services", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
-        ctk.CTkLabel(card, text="Third-party platforms and integrations connected to VAVE.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
+        ctk.CTkLabel(card, text="Third-party platforms and integrations connected to TEJAS.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
 
         # Every line is checked rather than assumed, so this page can be
         # trusted to say when something is not actually connected.
@@ -1157,13 +1157,13 @@ class SettingsPage(ctk.CTkScrollableFrame):
         card.pack(fill="x", pady=4)
 
         ctk.CTkLabel(card, text="Your AI Helpers", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
-        ctk.CTkLabel(card, text="VAVE coordinates specialized internal helpers for you behind the scenes.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
+        ctk.CTkLabel(card, text="TEJAS coordinates specialized internal helpers for you behind the scenes.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
 
         store.refresh_helpers()
         if not store.ai_helpers:
             ctk.CTkLabel(
                 card,
-                text="No helpers registered yet. VAVE registers one when a helper starts.",
+                text="No helpers registered yet. TEJAS registers one when a helper starts.",
                 font=theme.font(11),
                 text_color=theme.TEXT_MUTED,
                 anchor="w",
@@ -1195,7 +1195,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         ctk.CTkFrame(card, height=10, fg_color="transparent").pack()
 
     def _render_doctor(self):
-        """Run the same read-only checks as `vave doctor`, in the dashboard."""
+        """Run the same read-only checks as `tejas doctor`, in the dashboard."""
         card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG,
                             corner_radius=theme.RADIUS, border_width=1,
                             border_color=theme.CARD_BORDER)
@@ -1273,7 +1273,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
                 results = run_checks()
             except Exception as error:  # keep the button usable
                 results = [{"name": "Checkup", "status": "fail",
-                            "detail": str(error), "fix": "Run vave doctor in a terminal."}]
+                            "detail": str(error), "fix": "Run tejas doctor in a terminal."}]
             # Reading a week of ledger lines can take a moment on a big audit
             # file; it belongs in this worker, not on the UI thread.
             try:
@@ -1283,7 +1283,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
                 weekly = {}
             ui_queue.post_to(self, lambda: self._show_doctor(results, weekly))
 
-        threading.Thread(target=work, daemon=True, name="vave-doctor").start()
+        threading.Thread(target=work, daemon=True, name="tejas-doctor").start()
 
     def _show_doctor(self, results, weekly=None):
         # Switching section while the checkup runs destroys these widgets;
@@ -1361,7 +1361,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         if not rows:
             ctk.CTkLabel(
                 card,
-                text="No model calls measured yet. The table fills as VAVE thinks.",
+                text="No model calls measured yet. The table fills as TEJAS thinks.",
                 font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w",
                 justify="left", wraplength=480,
             ).pack(fill="x", padx=16, pady=(0, 14))
@@ -1833,7 +1833,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
             ui_queue.post_to(self, self._cloud_test_finished)
 
         threading.Thread(target=work, daemon=True,
-                         name=f"vave-cloud-test-{provider}").start()
+                         name=f"tejas-cloud-test-{provider}").start()
 
     def _test_cloud_vision(self, provider):
         self._test_cloud_key(provider, vision=True)
@@ -1875,7 +1875,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
                              lambda: self._cloud_tests_done(len(names), passed))
 
         threading.Thread(target=work, daemon=True,
-                         name="vave-cloud-test-all").start()
+                         name="tejas-cloud-test-all").start()
 
     def _cloud_tests_done(self, total, passed):
         self._cloud_busy = False

@@ -1,4 +1,4 @@
-# VAVE Desktop Assistant & Control Plane: Error & Audit Report
+# TEJAS Desktop Assistant & Control Plane: Error & Audit Report
 
 **Audit Status**: VERIFIED & RESOLVED  
 **Active Open Defects**: 0  

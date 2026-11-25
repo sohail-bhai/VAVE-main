@@ -1,5 +1,5 @@
 """
-Sidebar component for the VAVE desktop interface.
+Sidebar component for the TEJAS desktop interface.
 
 A white rail. The current page is marked by a soft tint and a short accent
 bar rather than a full block of colour, which keeps the orange for the few
@@ -32,7 +32,7 @@ class Sidebar(ctk.CTkFrame):
 
         title_lbl = ctk.CTkLabel(
             brand_frame,
-            text="VAVE",
+            text="TEJAS",
             font=theme.font(18, "bold"),
             text_color=theme.SIDEBAR_TEXT,
             anchor="w",
@@ -111,7 +111,7 @@ class Sidebar(ctk.CTkFrame):
             self.nav_buttons[page_id] = btn
             self.nav_markers[page_id] = marker
 
-        # 4. Bottom Status Pill (VAVE Online & Voice Control)
+        # 4. Bottom Status Pill (TEJAS Online & Voice Control)
         bottom_frame = ctk.CTkFrame(
             self,
             fg_color=theme.SIDEBAR_HOVER,
@@ -134,7 +134,7 @@ class Sidebar(ctk.CTkFrame):
 
         self.status_title = ctk.CTkLabel(
             status_row,
-            text=" VAVE Online",
+            text=" TEJAS Online",
             font=theme.font(12, "bold"),
             text_color=theme.SIDEBAR_TEXT,
         )

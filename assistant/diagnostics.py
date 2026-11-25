@@ -94,14 +94,14 @@ def build_bundle(destination: Path | None = None,
     if destination is None:
         desktop = Path.home() / "Desktop"
         base = desktop if desktop.is_dir() and os_access(desktop) else root
-        destination = base / f"vave-diagnostics-{_stamp()}.zip"
+        destination = base / f"tejas-diagnostics-{_stamp()}.zip"
 
     config_path = root / "config.json"
-    log_path = root / "logs" / "vave.log"
+    log_path = root / "logs" / "tejas.log"
 
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("versions.txt", "\n".join([
-            f"VAVE: {app_version()}",
+            f"TEJAS: {app_version()}",
             f"Python: {platform.python_version()}",
             f"Platform: {platform.platform()}",
             f"Machine: {platform.machine()}",
@@ -117,7 +117,7 @@ def build_bundle(destination: Path | None = None,
 def os_access(path: Path) -> bool:
     try:
         path.mkdir(parents=True, exist_ok=True)
-        probe = path / ".vave_write_probe"
+        probe = path / ".tejas_write_probe"
         probe.touch()
         probe.unlink()
         return True

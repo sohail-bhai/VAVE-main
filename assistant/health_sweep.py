@@ -49,7 +49,7 @@ def start(interval_seconds=None):
             return True
         _stop.clear()
         _thread = threading.Thread(target=_loop, args=(interval_seconds,),
-                                   daemon=True, name="vave-health-sweep")
+                                   daemon=True, name="tejas-health-sweep")
         _thread.start()
         return True
 

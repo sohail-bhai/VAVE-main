@@ -12,7 +12,7 @@ COMMAND_START_WORDS = {
     "exit",
     "goodbye",
     "google",
-    "vave",
+    "tejas",
     "lock",
     "mute",
     "open",

@@ -1,10 +1,10 @@
 @echo off
-REM Build the packaged desktop app into dist\VAVE\.
+REM Build the packaged desktop app into dist\TEJAS\.
 REM Run from the project root: build.bat
 REM Note: use `python -m PyInstaller`, not the pyinstaller.exe shim - the shim
 REM can exit 1 silently on some installs.
 .\venv\Scripts\python.exe -m PyInstaller ^
-  --name VAVE --windowed ^
+  --name TEJAS --windowed ^
   --add-data "venv\Lib\site-packages\customtkinter;customtkinter/" ^
   --add-data "assistant;assistant/" ^
   --add-data "gui;gui/" ^
@@ -15,7 +15,7 @@ REM can exit 1 silently on some installs.
   --hidden-import pystray._win32 ^
   --icon "assets\icon.ico" ^
   --noconfirm ^
-  vave_gui.py
+  tejas_gui.py
 
 REM Diet: prune data the product never reads.
 REM - pocketsphinx-data (38 MB): the offline Sphinx recognizer; the app only
@@ -25,7 +25,7 @@ REM - flac binaries for Linux/mac: this is a Windows build.
 REM - Google's discovery cache ships 598 service documents (102 MB); only
 REM   calendar v3 is used, and with its static doc present `build()` never
 REM   needs the rest.
-set PRUNE=dist\VAVE\_internal
+set PRUNE=dist\TEJAS\_internal
 if exist "%PRUNE%\speech_recognition\pocketsphinx-data" rmdir /s /q "%PRUNE%\speech_recognition\pocketsphinx-data"
 if exist "%PRUNE%\speech_recognition\flac-linux-x86" del /q "%PRUNE%\speech_recognition\flac-linux-x86"
 if exist "%PRUNE%\speech_recognition\flac-linux-x86_64" del /q "%PRUNE%\speech_recognition\flac-linux-x86_64"

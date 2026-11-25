@@ -11,10 +11,10 @@ from unittest import mock
 
 from assistant.control.store import ControlStore
 from assistant.workspace.drive_indexer import DriveSemanticIndexer, chunk_text
-from tests.support import VaveTestCase
+from tests.support import TejasTestCase
 
 
-class DriveIndexerTests(VaveTestCase):
+class DriveIndexerTests(TejasTestCase):
     def setUp(self):
         super().setUp()
         self.db_path = Path(self.temp_dir) / "control.db"

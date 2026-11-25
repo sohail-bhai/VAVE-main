@@ -8,7 +8,7 @@ Space, and the contrast setting swaps the quiet text tones.
 import importlib.util
 import unittest
 
-from tests.support import VaveTestCase
+from tests.support import TejasTestCase
 
 HAS_TKINTER = importlib.util.find_spec("tkinter") is not None
 
@@ -18,7 +18,7 @@ if HAS_TKINTER:
 
 
 @unittest.skipUnless(HAS_TKINTER, "tkinter is not installed on this machine")
-class NameButtonTests(VaveTestCase):
+class NameButtonTests(TejasTestCase):
     def setUp(self):
         super().setUp()
         self.root = ctk.CTk()
@@ -45,7 +45,7 @@ class NameButtonTests(VaveTestCase):
         self.assertTrue(pressed)
 
 
-class ContrastTests(VaveTestCase):
+class ContrastTests(TejasTestCase):
     def test_high_contrast_setting_darkens_the_quiet_tones(self):
         from assistant import config
         from gui import theme

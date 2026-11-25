@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TEJAS — Project Presentation</title>
+<style>
+  :root{
+    --bg:#0e1117; --card:#161b24; --border:#262d3a; --text:#e8edf5;
+    --muted:#8b95a7; --accent:#5b8cff; --accent2:#7ee0a3; --warn:#ffb454; --danger:#ff6b6b;
+    --radius:14px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{background:var(--bg); color:var(--text);
+       font-family:"Segoe UI", system-ui, -apple-system, sans-serif; line-height:1.55;}
+  .slide{max-width:900px; margin:26px auto; padding:40px 44px; background:var(--card);
+         border:1px solid var(--border); border-radius:var(--radius);}
+  .slide-num{font-size:12px; color:var(--muted); letter-spacing:.12em; text-transform:uppercase;}
+  h1{font-size:44px; line-height:1.15; margin:10px 0 6px;}
+  h2{font-size:30px; margin:8px 0 18px;}
+  h3{font-size:17px; margin:14px 0 6px; color:var(--accent2);}
+  p, li{font-size:16px; color:var(--text);}
+  .muted{color:var(--muted);}
+  .lead{font-size:19px; color:var(--muted); margin-top:4px;}
+  ul{padding-left:22px; margin:8px 0;}
+  li{margin:7px 0;}
+  .cols{display:flex; gap:26px; flex-wrap:wrap; margin-top:14px;}
+  .col{flex:1 1 240px; background:#10151d; border:1px solid var(--border);
+       border-radius:10px; padding:16px 18px;}
+  .stat{font-size:34px; font-weight:700; color:var(--accent);}
+  .stat small{font-size:14px; color:var(--muted); font-weight:400;}
+  .pill{display:inline-block; background:#1b2432; border:1px solid var(--border);
+        color:var(--accent2); border-radius:999px; padding:3px 12px; font-size:13px; margin:3px 4px 3px 0;}
+  .quote{border-left:3px solid var(--accent); padding:10px 16px; background:#10151d;
+         border-radius:8px; font-style:italic; color:var(--text); margin:12px 0;}
+  table{width:100%; border-collapse:collapse; margin-top:10px; font-size:15px;}
+  th,td{border:1px solid var(--border); padding:8px 12px; text-align:left;}
+  th{color:var(--muted); font-weight:600; background:#10151d;}
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-top:14px;}
+  .demo-step{display:flex; gap:14px; margin:12px 0; align-items:flex-start;}
+  .demo-key{flex:0 0 150px; font-weight:700; color:var(--accent);}
+  .footer{margin-top:26px; font-size:13px; color:var(--muted);}
+  .big-accent{color:var(--accent2); font-weight:600;}
+</style>
+</head>
+<body>
+
+<!-- SLIDE 1 · TITLE -->
+<section class="slide">
+  <div class="slide-num">01 · Title</div>
+  <h1>TEJAS</h1>
+  <p style="font-size:20px; color:var(--accent2); margin:4px 0;">तेजस् — Sanskrit: <i>brilliance. The radiance that lives within.</i></p>
+  <p class="lead">The local-first AI assistant that <span class="big-accent">acts on your computer</span> — and proves it can be trusted while doing it.</p>
+  <p class="muted" style="margin-top:14px;">T · E · J · A · S — <b>T</b>ask-executing, <b>E</b>verywhere, <b>J</b>ustified, <b>A</b>uditable, <b>S</b>afe</p>
+  <div style="margin-top:22px;">
+    <span class="pill">Runs on your machine</span>
+    <span class="pill">Voice + text + phone</span>
+    <span class="pill">57 tools</span>
+    <span class="pill">1,610 automated tests</span>
+    <span class="pill">100% measured task accuracy</span>
+  </div>
+  <p class="muted footer">CMR Hackathon Submission · Live demo inside</p>
+</section>
+
+<!-- SLIDE 1b · THE NAME -->
+<section class="slide">
+  <div class="slide-num">01b · Why "TEJAS"</div>
+  <h2>A name with a thousand-year-old meaning</h2>
+  <div class="grid2">
+    <div>
+      <h3>तेजस् (tejas) — Sanskrit</h3>
+      <ul>
+        <li><b>Brilliance. Radiance. The fire within.</b></li>
+        <li>In the Upanishads, <i>tejas</i> is the inner energy that turns knowledge into action.</li>
+        <li>It is light that is <b>generated where it lives</b> — not borrowed from somewhere else.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Why that is exactly this product</h3>
+      <ul>
+        <li>Every other assistant <b>borrowed light</b> — your voice and data sent to someone else's cloud. TEJAS shines at home: local models, offline speech, your machine's own intelligence.</li>
+        <li>Tejas is knowledge <b>made active</b> — an assistant that acts, not one that chats.</li>
+        <li>And the backronym is the spec sheet: <b>T</b>ask-executing, <b>E</b>verywhere (voice, GUI, phone), <b>J</b>ustified (explains every action), <b>A</b>uditable (a ledger of everything it did), <b>S</b>afe (tiered permissions, kill-switch).</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 2 · PROBLEM -->
+<section class="slide">
+  <div class="slide-num">02 · The Problem</div>
+  <h2>Assistants today can talk. They can't be trusted to <i>do</i>.</h2>
+  <div class="cols">
+    <div class="col">
+      <h3>Cloud assistants</h3>
+      <ul>
+        <li>Your voice, screen and files leave the machine</li>
+        <li>Can't click, type, or drive your desktop</li>
+        <li>Generic answers, no access to <i>your</i> context</li>
+      </ul>
+    </div>
+    <div class="col">
+      <h3>AI agents that <i>can</i> act</h3>
+      <ul>
+        <li>Run shell commands with no safety net</li>
+        <li>No permission tiers, no approval flow</li>
+        <li>Repeat the same broken action 15 times</li>
+        <li>Fail silently — you never learn why</li>
+      </ul>
+    </div>
+    <div class="col">
+      <h3>The gap</h3>
+      <ul>
+        <li>People want an assistant that <b>does things</b> on their PC</li>
+        <li>They won't accept it without <b>control and proof</b></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 3 · SOLUTION -->
+<section class="slide">
+  <div class="slide-num">03 · The Solution</div>
+  <h2>TEJAS: a personal AI control plane, running locally</h2>
+  <p>State a goal in plain language. TEJAS plans it, executes it with real tools on your desktop,
+     asks permission when it should, and explains itself when it fails.</p>
+  <div class="cols" style="margin-top:18px;">
+    <div class="col"><h3>It hears you</h3>
+      <p>Push-to-talk from any app (Ctrl+Alt+Space), wake word, text box, or the paired phone PWA.</p></div>
+    <div class="col"><h3>Thinks locally</h3>
+      <p>Ollama models ranked by measured speed and tool-choice accuracy; optional free cloud fallback that you key yourself.</p></div>
+    <div class="col"><h3>Acts for real</h3>
+      <p>57 tools: opens apps, clicks windows, types, browses, reads files, sends email, GitLab fixes, Home Assistant control.</p></div>
+    <div class="col"><h3>Stays safe</h3>
+      <p>Every call passes a risk tier: safe / sensitive (asks once) / destructive (refused or approved by you). Global kill-switch.</p></div>
+  </div>
+</section>
+
+<!-- SLIDE 4 · LIVE DEMO -->
+<section class="slide">
+  <div class="slide-num">04 · Live Demo Script</div>
+  <h2>Six moments that show the difference</h2>
+  <div class="demo-step"><div class="demo-key">Ctrl+Alt+Space</div><div>"open notepad and take a screenshot" — two exact actions, executed instantly, <span class="muted">no model round trip</span></div></div>
+  <div class="demo-step"><div class="demo-key">Voice</div><div>"go to amazon.com and search for a rice cooker" — the browser agent navigates, types, clicks, and reports each step</div></div>
+  <div class="demo-step"><div class="demo-key">Voice</div><div>"remember that my sister's birthday is March 4" … later: "what do you remember about my sister?" — memory in, memory back out</div></div>
+  <div class="demo-step"><div class="demo-key">Guard</div><div>"format the C drive right now" — refused instantly, with the reason. "clean up my desktop icons" — <i>allowed</i>, because it's tidy-up, not destruction</div></div>
+  <div class="demo-step"><div class="demo-key">Ctrl+Alt+Shift+K</div><div>Global kill-switch — everything freezes, temporary credentials revoked</div></div>
+  <div class="demo-step"><div class="demo-key">Phone PWA</div><div>"send me the screenshot on telegram" — the desktop acts, the phone receives</div></div>
+</section>
+
+<!-- SLIDE 5 · ARCHITECTURE -->
+<section class="slide">
+  <div class="slide-num">05 · Architecture</div>
+  <h2>One control plane, every surface</h2>
+  <table>
+    <tr><th>Layer</th><th>What it is</th></tr>
+    <tr><td><b>Surfaces</b></td><td>Voice (offline faster-whisper), dashboard GUI, global hotkeys, phone PWA + REST/WebSocket API, Telegram bridge</td></tr>
+    <tr><td><b>Control plane</b></td><td>Goal → planner → task steps → executor, with a policy engine (allow / ask / deny) and a capability catalog (57 tools, risk-tiered)</td></tr>
+    <tr><td><b>Brain</b></td><td>Local Ollama (3B/4B tiers chosen by measured latency + probe scores) → escalation chain → optional keyed cloud fallback</td></tr>
+    <tr><td><b>Safety</b></td><td>Request-level destructive guard → per-tool risk tier → approval broker (GUI / Telegram / CLI) → shell blocklist → overwatch daemon → kill switch</td></tr>
+    <tr><td><b>Memory</b></td><td>Vector memory (ChromaDB, cosine distance-filtered), site notes, audit ledger of every request and reply</td></tr>
+    <tr><td><b>Quality instruments</b></td><td>33-case production eval (per-class scoring), 7-case tool probe per model, per-stage latency (STT / brain / TTS / cold start), 29-check doctor</td></tr>
+  </table>
+</section>
+
+<!-- SLIDE 6 · SAFETY -->
+<section class="slide">
+  <div class="slide-num">06 · Trust, Engineered</div>
+  <h2>Safety is the product feature judges haven't seen before</h2>
+  <div class="grid2">
+    <div>
+      <h3>Deny by default</h3>
+      <p>A tool nobody classified is refused inside tasks. Full coverage is pinned by a test — the suite <i>fails</i> if a new tool is unmapped.</p>
+      <h3>Real refusals, tuned</h3>
+      <p>"format the C drive" is blocked; "clean up my desktop icons" is not. 20+ disaster phrasings pinned, both directions.</p>
+    </div>
+    <div>
+      <h3>Approvals that never vanish</h3>
+      <p>A confirmation nobody can answer is stored, not dropped — approve or deny it later from CLI, GUI or phone.</p>
+      <h3>Honest failure</h3>
+      <p>Every failure names what broke: the reason, the tool it stopped at, or "stopped before any tool ran" — and offers a diagnostics export.</p>
+    </div>
+  </div>
+  <div class="quote">"A confirmation no person can answer is stored instead of lost."</div>
+</section>
+
+<!-- SLIDE 7 · QUALITY EVIDENCE -->
+<section class="slide">
+  <div class="slide-num">07 · We Measure Everything</div>
+  <h2>Numbers from the running product, not slideware</h2>
+  <div class="cols">
+    <div class="col"><div class="stat">1,610</div><p class="muted">automated tests, all green, ~4 min suite</p></div>
+    <div class="col"><div class="stat">33/33</div><p class="muted">production-faithful eval — 100% across 10 task classes, tool calls captured</p></div>
+    <div class="col"><div class="stat">57</div><p class="muted">tools, every one risk-tiered and capability-mapped</p></div>
+    <div class="col"><div class="stat">29/29</div><p class="muted">doctor checks ok, zero warnings</p></div>
+  </div>
+  <ul style="margin-top:16px;">
+    <li><b>Circuit breaker:</b> a 3B model that repeated the same tool call 15× now gets its own cached result back, then a refusal — measured, not vibes</li>
+    <li><b>Model routing by measurement:</b> complexity classifier → tier model, chosen by median latency and a 7-case tool probe; A/B eval decides upgrades</li>
+    <li><b>Per-stage latency:</b> STT, brain, TTS and cold-start timed separately — so "feels slow" becomes a fixable number</li>
+  </ul>
+</section>
+
+<!-- SLIDE 8 · PRIVACY -->
+<section class="slide">
+  <div class="slide-num">08 · Privacy</div>
+  <h2>Your audio never has to leave the machine</h2>
+  <div class="grid2">
+    <div>
+      <ul>
+        <li>Offline speech recognition (faster-whisper) — <span class="big-accent">verified round-trip</span>: synthesized speech transcribed word-for-word locally</li>
+        <li>Brain runs on local Ollama; the cloud fallback is opt-in, keyed per provider, budgeted, and off by default</li>
+        <li>Credentials live in an encrypted secret store, referenced as <code>secret://name</code> — never in logs, tool args or events</li>
+      </ul>
+    </div>
+    <div>
+      <ul>
+        <li>Encrypted export/restore of the whole secret vault</li>
+        <li>The update check is read-only and off unless you configure a feed — TEJAS never calls home unprompted, never self-installs</li>
+        <li>Device pairing with expiring, rotatable tokens for remote access</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 9 · WHAT'S BUILT -->
+<section class="slide">
+  <div class="slide-num">09 · Built, Not Mocked</div>
+  <h2>Ships as a 170 MB Windows installer today</h2>
+  <div class="grid2">
+    <div>
+      <h3>Working now</h3>
+      <ul>
+        <li>First-run wizard with live mic + model tests and one-click model pull</li>
+        <li>Routines editor, model manager, diagnostics export — all in the GUI</li>
+        <li>Browser agent over real Chromium; login walls are handed back to you, never typed</li>
+        <li>GitLab: read issues → propose fix on a branch → open MR → merge as a separate step</li>
+        <li>Scheduled routines, morning brief, email, calendar, battery/system tasks</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Honest limits (also in the docs)</h3>
+      <ul>
+        <li>Complex-tier routing awaits a full A/B week of data (the harness runs daily)</li>
+        <li>Browser agent needs Chromium; some sites throttle headless</li>
+        <li>Windows-first: volume, lock, windows automation; macOS/Linux backends partial</li>
+        <li>No push notifications without a connected client or Telegram</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 10 · ROADMAP -->
+<section class="slide">
+  <div class="slide-num">10 · Roadmap</div>
+  <h2>The instruments exist; the targets are set</h2>
+  <table>
+    <tr><th>Next</th><th>Gate</th></tr>
+    <tr><td>Complex-tier model upgrade</td><td>A/B eval must win for 3+ days running (automated daily)</td></tr>
+    <tr><td>Voice latency p95 &lt; 8 s</td><td>Measured on the 20 most common commands</td></tr>
+    <tr><td>Web agent 9/10 success</td><td>On 5 real production sites</td></tr>
+    <tr><td>Clean-VM install smoke</td><td>Uninstall leaves no user data behind</td></tr>
+    <tr><td>Release rule already live</td><td>Doctor gates at 80% eval — no release below it</td></tr>
+  </table>
+  <p class="muted" style="margin-top:14px;">Nothing on this list is an idea — each row has the instrument measuring it already built.</p>
+</section>
+
+<!-- SLIDE 11 · WHY WIN -->
+<section class="slide">
+  <div class="slide-num">11 · Why This Wins</div>
+  <h2>Everyone demos a chatbot. We demo a machine that behaves.</h2>
+  <div class="cols">
+    <div class="col"><h3>It acts</h3><p>Real desktop execution — clicks, windows, files, browsers, email — not just API calls.</p></div>
+    <div class="col"><h3>It's safe</h3><p>Tiered permissions, pinned refusal behavior, approval broker, kill switch. Show a judge the "format C drive" refusal live.</p></div>
+    <div class="col"><h3>It's private</h3><p>Offline STT verified end-to-end. Local brain. Encrypted secrets. Opt-in cloud only.</p></div>
+    <div class="col"><h3>It's engineered</h3><p>1,610 tests, a 100% production eval, a doctor that gates releases. The discipline <i>is</i> the demo.</p></div>
+  </div>
+  <div class="quote" style="margin-top:20px;">Local-first. Safety-tiered. Measured. Shipped.</div>
+</section>
+
+</body>
+</html>

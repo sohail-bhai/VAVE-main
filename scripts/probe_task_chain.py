@@ -37,7 +37,7 @@ STUBS = {
         "Untitled - Notepad\n"
         "report.txt - File Explorer\n"
         "Brave  <- currently in focus\n"
-        "VAVE"
+        "TEJAS"
     ),
     "focus_window": "Brought '{title}' into focus.",
     "get_clickable_elements": "{elements}",

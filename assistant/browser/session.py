@@ -1,11 +1,11 @@
-"""One long-lived browser VAVE drives like a person would.
+"""One long-lived browser TEJAS drives like a person would.
 
 The browser is deliberately persistent: it keeps a profile directory, so a
 site you logged into once stays logged in for later tasks. That is what makes
 "look at my GitLab issues" possible without handling your password at all.
 
 Playwright is imported lazily and every call goes through a small surface, so
-the rest of VAVE - and every test - can work against a stand-in instead of a
+the rest of TEJAS - and every test - can work against a stand-in instead of a
 real browser.
 """
 
@@ -86,7 +86,7 @@ class _BrowserThread:
         with self._lock:
             if self._thread is None or not self._thread.is_alive():
                 self._thread = threading.Thread(
-                    target=self._worker, daemon=True, name="vave-browser")
+                    target=self._worker, daemon=True, name="tejas-browser")
                 self._thread.start()
             return self._thread
 
@@ -127,7 +127,7 @@ def _on_browser_thread(method):
 
 
 class BrowserSession:
-    """A running browser, its current page, and the elements VAVE can see."""
+    """A running browser, its current page, and the elements TEJAS can see."""
 
     def __init__(self, headless=None, profile_dir=None, timeout_ms=DEFAULT_TIMEOUT_MS):
         self.headless = (get_setting("browser_headless", False)
@@ -399,14 +399,14 @@ class BrowserSession:
                 except Exception:
                     pass
 
-        # VAVE security policy: Never type passwords
+        # TEJAS security policy: Never type passwords
         try:
             input_type = (handle.get_attribute("type") or "").lower()
             if input_type == "password" or "password" in match.get("label", "").lower():
                 return {
                     "typed_into": match["label"],
                     "submitted": False,
-                    "warning": "VAVE security policy: VAVE does not type passwords. Please sign in directly in the browser window."
+                    "warning": "TEJAS security policy: TEJAS does not type passwords. Please sign in directly in the browser window."
                 }
         except Exception:
             pass
@@ -555,7 +555,7 @@ class BrowserSession:
     def wait_until_signed_in(self, timeout_ms=180_000, poll_ms=2000):
         """Wait for a person to finish signing in, in the window they can see.
 
-        VAVE never types a password. It waits, and carries on once the page
+        TEJAS never types a password. It waits, and carries on once the page
         stops asking for one.
         """
         import time
@@ -621,7 +621,7 @@ def get_session():
 
 
 def set_session(session):
-    """Used by tests, and by anything embedding VAVE with its own browser."""
+    """Used by tests, and by anything embedding TEJAS with its own browser."""
     global _session
     with _session_lock:
         _session = session

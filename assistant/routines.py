@@ -1,4 +1,4 @@
-"""Scheduled routines: commands VAVE runs on a timer, only when opted in.
+"""Scheduled routines: commands TEJAS runs on a timer, only when opted in.
 
 These are different from the phrase routines in config.json (``routines``),
 which expand one sentence into several commands. A scheduled routine is a
@@ -6,7 +6,7 @@ command plus ``every_minutes``, and nothing runs until the user adds one to
 ``scheduled_routines``.
 
 State lives in the data directory, so a restart does not run everything again
-and VAVE_DATA_DIR isolates it in tests. A routine that was missed while VAVE
+and TEJAS_DATA_DIR isolates it in tests. A routine that was missed while TEJAS
 was closed runs once on the next tick rather than backfilling every missed
 interval.
 """
@@ -31,7 +31,7 @@ _lock = threading.Lock()
 
 
 def _state_path() -> Path:
-    override = os.environ.get("VAVE_DATA_DIR")
+    override = os.environ.get("TEJAS_DATA_DIR")
     base = Path(override) if override else Path(__file__).resolve().parent.parent / "data"
     return base / "routine_state.json"
 
@@ -181,7 +181,7 @@ def start(dispatch: Callable[[str], Any]) -> bool:
     """Start the daemon once. True when the scheduler thread is running.
 
     It starts even with no routines configured, so a routine added later runs
-    without restarting VAVE; the idle tick costs one config read every 30s.
+    without restarting TEJAS; the idle tick costs one config read every 30s.
     """
     global _thread
     with _lock:
@@ -189,7 +189,7 @@ def start(dispatch: Callable[[str], Any]) -> bool:
             return True
         _stop.clear()
         _thread = threading.Thread(target=_loop, args=(dispatch,), daemon=True,
-                                   name="vave-routines")
+                                   name="tejas-routines")
         _thread.start()
     return True
 

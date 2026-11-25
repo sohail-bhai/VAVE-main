@@ -128,7 +128,7 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
         try:
             return cloud_brain.complete(messages, tools=tools, model=model)
         except Exception as error:
-            logger.info("[VAVE] cloud brain failed: %s", error)
+            logger.info("[TEJAS] cloud brain failed: %s", error)
             return None
 
     # Fallback to Local Ollama
@@ -285,7 +285,7 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
     # A model the user pinned by name is their call, however slow it measures.
     elif chosen != fast and chosen != _pinned_model() and _unfit(chosen):
         logger.info(
-            "[VAVE] %s measured unfit (slow or wrong tool choices); using %s",
+            "[TEJAS] %s measured unfit (slow or wrong tool choices); using %s",
             chosen, fast)
         chosen = fast
 
@@ -311,7 +311,7 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
                 and not _is_unserviceable(next_model)
                 and _is_installed(next_model)
                 and get_setting("model_escalation_enabled", True)):
-            logger.info(f"[VAVE] {chosen} produced no reply; trying {next_model}...")
+            logger.info(f"[TEJAS] {chosen} produced no reply; trying {next_model}...")
             fallback_reply = query_local_llm_chat(messages, model=next_model, tools=tools)
             if fallback_reply:
                 return fallback_reply
@@ -577,7 +577,7 @@ SENSITIVE_TOOLS = [
     "create_google_calendar_event", "create_google_doc",
     "create_google_slides", "enable_voice_input", "enable_speech_output",
     # Pointing and clicking: a click can submit a form, buy something or
-    # confirm a dialog, and VAVE cannot know which until it has happened.
+    # confirm a dialog, and TEJAS cannot know which until it has happened.
     "click_element", "choose_from_list", "click_at", "double_click_at",
     "right_click_at", "drag_and_drop",
     "find_and_click_text", "create_spreadsheet",

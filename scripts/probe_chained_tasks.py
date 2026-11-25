@@ -61,7 +61,7 @@ STUBS = {
     "search_google": "Google results opened.\n[0] link 'First result'",
     "open_website": "Website opened in browser.",
     "open_app": "Opened {app_name}.",
-    "list_windows": "Untitled - Notepad  <- currently in focus\nBrave\nVAVE",
+    "list_windows": "Untitled - Notepad  <- currently in focus\nBrave\nTEJAS",
     "focus_window": "Brought '{title}' into focus.",
     "get_clickable_elements": (
         "Active window: 'Untitled - Notepad'\n"

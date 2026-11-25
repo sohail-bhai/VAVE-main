@@ -36,14 +36,14 @@ exit 1 silently on this install) with `--collect-all chromadb
 - `googleapiclient\discovery_cache\documents` except `calendar.v3.json`
   — only calendar v3 is used anywhere.
 
-Expect `dist\VAVE` around 570 MB. The remaining bulk is serving
+Expect `dist\TEJAS` around 570 MB. The remaining bulk is serving
 features (playwright, cv2 for OCR, the chromadb rust binding,
 onnxruntime), not waste — see `docs/roadmap-v2.md` R1.1.
 
 ## 2. Verify the bundle
 
 ```bat
-dist\VAVE\VAVE.exe --doctor --json
+dist\TEJAS\TEJAS.exe --doctor --json
 ```
 
 Exit 0, **25 ok**, and exactly three expected warnings (system-Python
@@ -53,7 +53,7 @@ recogniser). Anything else is a build regression — fix, don't ship.
 Then one live command through the bundle, with Ollama running:
 
 ```bat
-dist\VAVE\VAVE.exe --text "what time is it" --no-speech
+dist\TEJAS\TEJAS.exe --text "what time is it" --no-speech
 ```
 
 ## 3. Compile the installer
@@ -63,7 +63,7 @@ dist\VAVE\VAVE.exe --text "what time is it" --no-speech
 ```
 
 (Note the non-standard location; not Program Files.) Output:
-`build\output\VAVE-Setup.exe`, ~170 MB. Bump the version in
+`build\output\TEJAS-Setup.exe`, ~170 MB. Bump the version in
 `build\installer.iss` before compiling if this is a tagged release.
 
 ## 4. Silent install / uninstall check
@@ -71,7 +71,7 @@ dist\VAVE\VAVE.exe --text "what time is it" --no-speech
 Needs a user at the machine (UAC prompt). Run manually:
 
 ```bat
-build\output\VAVE-Setup.exe /VERYSILENT /NORESTART
+build\output\TEJAS-Setup.exe /VERYSILENT /NORESTART
 ```
 
 Confirm the Start-menu shortcut launches the dashboard, then uninstall

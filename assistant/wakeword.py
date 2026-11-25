@@ -13,7 +13,7 @@ _wakeword_callback = None
 def _load_wakeword_model():
     """Build an openwakeword model, or return None with a plain-English reason.
 
-    The old code hard-coded "hey_vave", which is not one of the pretrained
+    The old code hard-coded "hey_tejas", which is not one of the pretrained
     models openwakeword ships, so every startup threw "Could not find
     pretrained model". The model is now configurable and defaults to a real
     bundled one; a custom-trained file can be pointed at by path. Anything that
@@ -39,17 +39,17 @@ def _load_wakeword_model():
             try:
                 downloader([choice])
             except Exception as e:
-                logger.info(f"[VAVE] Could not fetch wake word model '{choice}': {e}")
+                logger.info(f"[TEJAS] Could not fetch wake word model '{choice}': {e}")
 
     try:
         model = Model(wakeword_models=[choice], inference_framework="onnx")
     except Exception as e:
-        logger.info(f"[VAVE] Wake word model '{choice}' unavailable ({e}); "
+        logger.info(f"[TEJAS] Wake word model '{choice}' unavailable ({e}); "
                     "hands-free mode disabled. Set 'wakeword_model' in config "
                     "to a bundled name (e.g. hey_jarvis) or a .onnx file.")
         return None
 
-    logger.info(f"[VAVE] Wake word ready. Listening model: '{choice}'.")
+    logger.info(f"[TEJAS] Wake word ready. Listening model: '{choice}'.")
     return model
 
 
@@ -83,7 +83,7 @@ def _wakeword_worker():
 
             try:
                 mic_stream = audio.open(format=FORMAT, channels=CHANNELS, rate=RATE, input=True, frames_per_buffer=CHUNK)
-                logger.info("[VAVE] Wake word listening started.")
+                logger.info("[TEJAS] Wake word listening started.")
 
                 while _wakeword_active:
                     data = np.frombuffer(mic_stream.read(CHUNK, exception_on_overflow=False), dtype=np.int16)
@@ -92,7 +92,7 @@ def _wakeword_worker():
                     # Only one model is loaded, so the top score is that model's.
                     score = max(prediction.values()) if prediction else 0.0
                     if score > threshold:
-                        logger.info(f"\n[VAVE] Wake word detected! (Score: {score})")
+                        logger.info(f"\n[TEJAS] Wake word detected! (Score: {score})")
                         if _wakeword_callback:
                             # We MUST close stream before callback so the main microphone can be used by speech_recognition
                             mic_stream.stop_stream()
@@ -114,9 +114,9 @@ def _wakeword_worker():
                 time.sleep(2)
 
     except ImportError:
-        logger.info("[VAVE] openwakeword not installed. Hands-free mode disabled.")
+        logger.info("[TEJAS] openwakeword not installed. Hands-free mode disabled.")
     except Exception as e:
-        logger.info(f"[VAVE] Failed to start wake word engine: {e}")
+        logger.info(f"[TEJAS] Failed to start wake word engine: {e}")
 
 def set_callback(callback):
     """Remember what to call on detection without starting the engine."""

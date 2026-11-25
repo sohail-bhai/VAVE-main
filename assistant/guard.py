@@ -229,7 +229,7 @@ def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
     # confirmation even where policy would have allowed them outright.
     #
     # Only the ones that reach past the page count. Asking before every click
-    # inside the site the user sent VAVE to would make the browser unusable
+    # inside the site the user sent TEJAS to would make the browser unusable
     # and train the user to approve without reading, which is worse than the
     # risk it guards. So: the shell, the keyboard, the filesystem, and
     # anything that sends data outwards.
@@ -237,7 +237,7 @@ def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
                                       or tool_name in REACHES_OUTWARD):
         source = call_context.taint_source() or "a web page or the screen"
         asked = confirm.ask(
-            f"{tool_name} was chosen after reading {source}, which VAVE does "
+            f"{tool_name} was chosen after reading {source}, which TEJAS does "
             f"not control. Arguments: {audit.redact(args)}. Run it?",
             origin, tool=tool_name, tier=tier)
         if not asked:

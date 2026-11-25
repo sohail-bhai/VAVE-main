@@ -3,7 +3,7 @@
 The window that does this is a full-screen, dimmed, top-most sheet with a
 crosshair. Release the mouse to finish, Escape or right-click to cancel. It
 destroys itself before the callback runs, so the box the user drew is not in
-the screenshot they just asked VAVE to read.
+the screenshot they just asked TEJAS to read.
 """
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ class RegionSelector:
                            cursor="crosshair")
         canvas.pack(fill="both", expand=True)
         canvas.create_text(
-            width // 2, 46, text="Drag a box over what VAVE should look at",
+            width // 2, 46, text="Drag a box over what TEJAS should look at",
             fill=HINT_COLOUR, font=theme.font(15, "bold"))
         canvas.create_text(
             width // 2, 72,

@@ -1,4 +1,4 @@
-"""Honest connection status for the things VAVE can talk to.
+"""Honest connection status for the things TEJAS can talk to.
 
 Every check answers "is this actually usable right now?" so the UI can show a
 truthful state. Nothing here returns a credential value - only whether one is
@@ -70,7 +70,7 @@ def phone_status():
     """The phone link is the Telegram bridge."""
     if _has_setting("telegram_bot_token") and _has_setting("telegram_chat_id"):
         return {"connected": True, "label": "Connected",
-                "detail": "You can send VAVE commands from your phone."}
+                "detail": "You can send TEJAS commands from your phone."}
     return {"connected": False, "label": "Not connected",
             "detail": "Connect a Telegram bot to use your phone."}
 
@@ -80,7 +80,7 @@ def internet_status():
     try:
         socket.create_connection(("1.1.1.1", 53), timeout=1.5).close()
         return {"connected": True, "label": "Ready",
-                "detail": "VAVE can search and read the web."}
+                "detail": "TEJAS can search and read the web."}
     except OSError:
         return {"connected": False, "label": "Offline",
                 "detail": "No internet connection right now."}
@@ -98,7 +98,7 @@ def local_ai_status():
     except Exception:
         pass
     return {"connected": False, "label": "Not running",
-            "detail": "Start Ollama to let VAVE think locally."}
+            "detail": "Start Ollama to let TEJAS think locally."}
 
 
 def cloud_brain_status():
@@ -109,14 +109,14 @@ def cloud_brain_status():
 
 def computer_status():
     return {"connected": True, "label": "Online",
-            "detail": "This computer is ready for VAVE to use."}
+            "detail": "This computer is ready for TEJAS to use."}
 
 
 def overwatch_status():
     from assistant.overwatch.engine import is_available
     if is_available():
         return {"connected": True, "label": "Available",
-                "detail": "VAVE can watch windows on this computer."}
+                "detail": "TEJAS can watch windows on this computer."}
     return {"connected": False, "label": "Unavailable",
             "detail": "Watching windows needs Windows."}
 
@@ -125,10 +125,10 @@ def browser_automation_status():
     try:
         import playwright  # noqa: F401
         return {"connected": True, "label": "Ready",
-                "detail": "VAVE can carry out steps in a browser."}
+                "detail": "TEJAS can carry out steps in a browser."}
     except ImportError:
         return {"connected": False, "label": "Not installed",
-                "detail": "Install Playwright to let VAVE use a browser."}
+                "detail": "Install Playwright to let TEJAS use a browser."}
 
 
 def screen_reading_status():
@@ -137,12 +137,12 @@ def screen_reading_status():
         import pytesseract  # noqa: F401
     except ImportError:
         return {"connected": False, "label": "Not installed",
-                "detail": "Install pytesseract to let VAVE read the screen."}
+                "detail": "Install pytesseract to let TEJAS read the screen."}
 
     if shutil.which("tesseract") or os.path.exists(
             r"C:\Program Files\Tesseract-OCR\tesseract.exe"):
         return {"connected": True, "label": "Ready",
-                "detail": "VAVE can read what is on your screen."}
+                "detail": "TEJAS can read what is on your screen."}
     return {"connected": False, "label": "Needs Tesseract",
             "detail": "Install the Tesseract program to enable screen reading."}
 
@@ -184,7 +184,7 @@ def cached(name, on_refresh=None):
                 value = checker()
             except Exception:
                 value = {"connected": False, "label": "Unavailable",
-                         "detail": "VAVE could not check this right now."}
+                         "detail": "TEJAS could not check this right now."}
             with _cache_lock:
                 _cache[name] = (time.monotonic(), value)
                 _inflight.discard(name)
@@ -200,7 +200,7 @@ def cached(name, on_refresh=None):
     if entry is not None:
         return entry[1]
     return {"connected": False, "label": "Checking\u2026",
-            "detail": "VAVE is checking this now."}
+            "detail": "TEJAS is checking this now."}
 
 
 _CHECKS = {}

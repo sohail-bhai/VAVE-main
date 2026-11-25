@@ -1,4 +1,4 @@
-# VAVE Live Test Report — 2026-09-15
+# TEJAS Live Test Report — 2026-09-15
 
 ## Environment
 - OS: Windows 11, Python 3.13.7

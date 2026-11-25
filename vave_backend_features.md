@@ -1,8 +1,8 @@
-# Vave Backend — Feature Roadmap
+# Tejas Backend — Feature Roadmap
 
 ## Overview
 
-Vave is a secure AI-controlled personal infrastructure layer. The phone acts as the control plane and approval device, while the Vave backend orchestrates agents, browsers, Google services, cloud infrastructure, files, and connected devices.
+Tejas is a secure AI-controlled personal infrastructure layer. The phone acts as the control plane and approval device, while the Tejas backend orchestrates agents, browsers, Google services, cloud infrastructure, files, and connected devices.
 
 The roadmap is split into two phases:
 
@@ -11,11 +11,11 @@ The roadmap is split into two phases:
 
 ---
 
-# Phase 1 — Core Vave Platform
+# Phase 1 — Core Tejas Platform
 
 ## 1. API Gateway
 
-- Central REST API for the Vave platform.
+- Central REST API for the Tejas platform.
 - WebSocket support for real-time task updates.
 - Authentication and session management.
 - API rate limiting.
@@ -115,7 +115,7 @@ The broker:
 
 ## 6. Policy Engine
 
-Define rules for what Vave and individual agents are allowed to do.
+Define rules for what Tejas and individual agents are allowed to do.
 
 Examples:
 
@@ -220,7 +220,7 @@ Resume from Step 3
 
 ## 10. Unified Audit Timeline
 
-Record important Vave activity.
+Record important Tejas activity.
 
 Each event should include:
 
@@ -313,11 +313,11 @@ Secrets should never be directly exposed to an AI agent when unnecessary.
 
 ---
 
-# Phase 2 — Connected Infrastructure & Advanced Vave
+# Phase 2 — Connected Infrastructure & Advanced Tejas
 
 ## 16. Google Workspace Gateway
 
-Connect Vave to Google services through OAuth.
+Connect Tejas to Google services through OAuth.
 
 ### Gmail
 
@@ -375,7 +375,7 @@ All Google actions should pass through the Capability Broker and Policy Engine.
 
 ## 17. Browser / Internet Agent
 
-A browser-capable Vave worker can perform real internet tasks.
+A browser-capable Tejas worker can perform real internet tasks.
 
 Capabilities:
 
@@ -397,7 +397,7 @@ and save it to my Drive."
 
 Phone
   ↓
-Vave
+Tejas
   ↓
 Browser Agent
   ↓
@@ -414,7 +414,7 @@ Phone notification
 
 ## 18. Remote Computer / Browser Worker
 
-Run a Vave worker on a laptop or server.
+Run a Tejas worker on a laptop or server.
 
 The worker communicates with the backend through a secure connection.
 
@@ -423,7 +423,7 @@ Architecture:
 ```text
 Phone
   ↓
-Vave Backend
+Tejas Backend
   ↓
 Remote Worker
   ↓
@@ -441,7 +441,7 @@ Use cases:
 
 ## 19. Google Cloud Infrastructure Gateway
 
-Connect Vave to Google Cloud.
+Connect Tejas to Google Cloud.
 
 Potential services:
 
@@ -459,7 +459,7 @@ Potential services:
 
 ## 20. AI-Assisted Deployment
 
-Vave can execute controlled development/deployment workflows.
+Tejas can execute controlled development/deployment workflows.
 
 Example:
 
@@ -489,7 +489,7 @@ Production deployments should support mandatory phone approval.
 
 ## 21. Cloud Debugging Agent
 
-Vave can investigate infrastructure problems.
+Tejas can investigate infrastructure problems.
 
 Example:
 
@@ -562,7 +562,7 @@ Memory should have privacy and deletion controls.
 
 ## 24. Knowledge Graph
 
-Connect Vave entities:
+Connect Tejas entities:
 
 ```text
 User
@@ -581,17 +581,17 @@ User
  └── Services
 ```
 
-This allows Vave to reason across systems.
+This allows Tejas to reason across systems.
 
 ## 25. Semantic Cross-Device File Search
 
-Instead of requiring exact file paths, Vave can search files by meaning.
+Instead of requiring exact file paths, Tejas can search files by meaning.
 
 Example:
 
 > "Find the presentation where we discussed the March deployment."
 
-Vave searches across connected devices and Drive using:
+Tejas searches across connected devices and Drive using:
 
 - Filename.
 - Metadata.
@@ -647,7 +647,7 @@ Continue safely
 
 ## 28. Developer Infrastructure Control
 
-Vave should be able to operate common developer infrastructure through controlled capabilities.
+Tejas should be able to operate common developer infrastructure through controlled capabilities.
 
 Potential integrations:
 
@@ -664,11 +664,11 @@ Example:
 
 > "Check the latest PR, run the tests, deploy it if everything passes, and tell me if production is healthy."
 
-Vave coordinates the entire workflow.
+Tejas coordinates the entire workflow.
 
 ## 29. Multi-Step Autonomous Workflows
 
-Allow Vave to perform long-running workflows instead of one-shot commands.
+Allow Tejas to perform long-running workflows instead of one-shot commands.
 
 Example:
 
@@ -702,12 +702,12 @@ Example:
 
 > "Find the invoice in Gmail, save it to Drive, extract the payment date, add it to Calendar, and notify me."
 
-Vave:
+Tejas:
 
 ```text
                     PHONE
                       ↓
-                 VAVE CORE
+                 TEJAS CORE
                       ↓
                TASK ORCHESTRATOR
                       ↓
@@ -820,9 +820,9 @@ Vave:
 
 # End Goal
 
-Vave should evolve from a chatbot into a **secure AI execution layer**:
+Tejas should evolve from a chatbot into a **secure AI execution layer**:
 
-> **The user gives Vave a goal from their phone. Vave plans the task, selects the right agents and services, obtains only the capabilities it needs, executes across the user's devices, Google account, browser, and cloud infrastructure, asks for approval when necessary, verifies the result, and reports back to the phone.**
+> **The user gives Tejas a goal from their phone. Tejas plans the task, selects the right agents and services, obtains only the capabilities it needs, executes across the user's devices, Google account, browser, and cloud infrastructure, asks for approval when necessary, verifies the result, and reports back to the phone.**
 
 The key differentiator is not simply "AI can use APIs."
 

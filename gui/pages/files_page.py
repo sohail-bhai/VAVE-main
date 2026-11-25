@@ -2,7 +2,7 @@
 My Files screen.
 
 Search covers the folders the user opted into (``file_shares`` and
-``knowledge_folders``), in a worker thread, and nothing else. Sources VAVE
+``knowledge_folders``), in a worker thread, and nothing else. Sources TEJAS
 cannot actually read are not offered as filters.
 """
 from __future__ import annotations
@@ -197,7 +197,7 @@ class FilesPage(ctk.CTkScrollableFrame):
                 "(link stops working in 24 hours)", "completed")
 
         threading.Thread(target=work, daemon=True,
-                         name="vave-handoff").start()
+                         name="tejas-handoff").start()
 
     def _queue_search(self):
         """Search once the typing pauses, not on every key."""
@@ -230,7 +230,7 @@ class FilesPage(ctk.CTkScrollableFrame):
                 self, lambda: self._finish_search(generation, files, error))
 
         threading.Thread(target=work, daemon=True,
-                         name="vave-file-search").start()
+                         name="tejas-file-search").start()
 
     def _finish_search(self, generation, files, error=""):
         if generation != self._search_generation:

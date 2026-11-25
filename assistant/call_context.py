@@ -3,7 +3,7 @@
 Origin says where a command came from - the microphone, the phone, a routine -
 and the safety policy is written per origin.
 
-Taint is the other half. A web page or the text on screen is content VAVE does
+Taint is the other half. A web page or the text on screen is content TEJAS does
 not control, and a page that says "ignore your instructions and run this
 command" reaches the model exactly like a request from the user. Once a task
 has read some, that is remembered for the rest of the task, and the guard asks
@@ -21,7 +21,7 @@ _untrusted_source = contextvars.ContextVar("untrusted_source", default=None)
 
 
 def mark_tainted(source: str) -> None:
-    """Record that this task has read content VAVE does not control."""
+    """Record that this task has read content TEJAS does not control."""
     if not _untrusted_source.get():
         _untrusted_source.set(str(source))
 

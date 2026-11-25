@@ -44,7 +44,7 @@ class Edge02MoveTraversalTests(unittest.TestCase):
     def setUp(self):
         import assistant.files as files
         self.files = files
-        self.root = Path(tempfile.mkdtemp(prefix="vave-edge02-")).resolve()
+        self.root = Path(tempfile.mkdtemp(prefix="tejas-edge02-")).resolve()
         self.shared = self.root / "Documents"
         (self.shared / "subfolder").mkdir(parents=True)
         (self.shared / "test.txt").write_text("data")
@@ -80,7 +80,7 @@ class Edge04UnicodeOutputTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from assistant import system_tasks
-        with tempfile.TemporaryDirectory(prefix="vave-edge04-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="tejas-edge04-") as tmp:
             script = Path(tmp) / "probe.py"
             script.write_text(body, encoding="utf-8")
             return system_tasks.run_terminal_command(
@@ -201,7 +201,7 @@ class Edge03StdinDisconnectTests(unittest.TestCase):
         import time
         from pathlib import Path
         from assistant import system_tasks
-        with tempfile.TemporaryDirectory(prefix="vave-edge03-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="tejas-edge03-") as tmp:
             script = Path(tmp) / "ask.py"
             script.write_text(
                 "import sys; sys.stdout.write('got:%d' % "

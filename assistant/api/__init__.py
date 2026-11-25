@@ -1,4 +1,4 @@
-"""HTTP and WebSocket boundary for the VAVE control plane.
+"""HTTP and WebSocket boundary for the TEJAS control plane.
 
 Importing this package stays cheap on purpose. The desktop app imports
 `assistant.api.server` just to be able to start the API on demand, and pulling

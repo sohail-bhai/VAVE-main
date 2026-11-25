@@ -21,7 +21,7 @@ def _store_path() -> Path:
     if _path_override:
         return Path(_path_override)
     from assistant.config import get_setting
-    data_dir = get_setting("vave_data_dir", "")
+    data_dir = get_setting("tejas_data_dir", "")
     base = Path(data_dir) if data_dir else (
         Path(__file__).resolve().parent.parent / "data")
     base.mkdir(parents=True, exist_ok=True)

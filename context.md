@@ -1,9 +1,9 @@
-# VAVE Project Context & System Architecture
+# TEJAS Project Context & System Architecture
 
 ## 1. Vision & Overview
-**VAVE** has evolved from a local desktop voice assistant (V1.2) into a **Production-Grade Personal AI Control Plane**. 
+**TEJAS** has evolved from a local desktop voice assistant (V1.2) into a **Production-Grade Personal AI Control Plane**. 
 
-The user states high-level goals in natural language (via voice, desktop GUI, Telegram, or remote mobile/web clients), and VAVE coordinates AI helpers, devices, local tools, files, and web services behind a strict, zero-trust safety boundary.
+The user states high-level goals in natural language (via voice, desktop GUI, Telegram, or remote mobile/web clients), and TEJAS coordinates AI helpers, devices, local tools, files, and web services behind a strict, zero-trust safety boundary.
 
 ---
 
@@ -156,8 +156,8 @@ The user states high-level goals in natural language (via voice, desktop GUI, Te
 - [x] **Linux Volume Backend**: Native ALSA (`amixer`) and PulseAudio (`pactl`) integration for volume get/set.
 - [x] **Multi-Distro Linux Screen Lock**: Fallback chain supporting `loginctl lock-session`, `xdg-screensaver lock`, and `gnome-screensaver-command -l`.
 
-### Stage 11: VAVE Reliability Core (Complete)
-- [x] **Test Isolation Guard**: Added `get_data_dir()`, dynamic `VAVE_DATA_DIR` environment override, `reset_chroma()`, and `reset_drive_collection()` to guarantee tests never pollute user storage (`data/notes.txt`, `data/chroma_db`, `data/control.db`). Created `VaveTestCase` base class.
+### Stage 11: TEJAS Reliability Core (Complete)
+- [x] **Test Isolation Guard**: Added `get_data_dir()`, dynamic `TEJAS_DATA_DIR` environment override, `reset_chroma()`, and `reset_drive_collection()` to guarantee tests never pollute user storage (`data/notes.txt`, `data/chroma_db`, `data/control.db`). Created `TejasTestCase` base class.
 - [x] **Desktop Primitive Priority**: Reserved slots in `select_tools` for core atomic primitives (`list_windows`, `get_clickable_elements`, `read_screen`, `focus_window`, `close_window`, `click_element`, `click_at`, `type_text`, `press_key`, `scroll`, `wait`), preventing trivia tools from evicting control capabilities.
 - [x] **OCR Fallback & Aliases**: Added OCR fallback via `vision.find_text_on_screen` when UIAutomation finds no match in `click_element`. Added semantic aliases and regex for scroll, double-click, right-click, drag-and-drop, and text search clicks.
 - [x] **Honest Step Reporting & Task Journal**: Enhanced `_agent_loop` to report structured dict outcomes, ensuring `out_of_steps` marks `ok=False` in `StepResult`. Created `assistant/task_journal.py` reusing append-only redacted audit logs for failure tracking and weekly summaries.
@@ -197,7 +197,7 @@ Driven by `plan.md`. Completed:
       `home.read` (safe) and `home.control` (sensitive, approval-held,
       REACHES_OUTWARD); `GET /api/home/devices`, `POST /api/home/control`.
 - [x] **Phase 5 — Packaging & Distribution**:
-      `pyproject.toml` (v1.3.0), `vave` console script with subcommands
+      `pyproject.toml` (v1.3.0), `tejas` console script with subcommands
       `gui/serve/once/smoke/pair`, clean-room `pip install .` verified,
       README pip flow.
 
@@ -226,7 +226,7 @@ Live-testing found real bugs; each was diagnosed with logs/probes and fixed:
   identical loop; Sohail profile verified active by elimination.
 
 ### Agent Traps (learned hard — read before debugging pointer/vision/launcher)
-1. A running GUI keeps old code: retests must quit `vave_gui.py` fully.
+1. A running GUI keeps old code: retests must quit `tejas_gui.py` fully.
 2. Venv only: `venv\Scripts\python.exe`. PowerShell 5.1: no `&&`, no `rg`;
    `$_` gets mangled inside `powershell -Command "…"` — write script files.
 3. `uiautomation` sets process DPI awareness on import (1536x864 → 1920x1080
@@ -243,7 +243,7 @@ Live-testing found real bugs; each was diagnosed with logs/probes and fixed:
    test files combining it with lazy-importing mocks must
    `import assistant.vision` eagerly at the top.
 6. Never run `python main.py` bare (mic loop). `data/`, `logs/`,
-   `config.json` are user state — tests use `VAVE_DATA_DIR`.
+   `config.json` are user state — tests use `TEJAS_DATA_DIR`.
 7. `guard.is_destructive_request` in `ask_ai`/`run_task_step` is load-bearing.
 
 ---
@@ -322,10 +322,10 @@ Live-testing found real bugs; each was diagnosed with logs/probes and fixed:
 8. ✅ HGE tracks 1–4 DONE (auto-resume, OAuth vault, swarm DAG/roles/critic,
    platform parity) — suite **965 green**
 9. Live voice test with `python main.py` (YOU need to run this)
-9. Next builds when requested: S3 dry-run, S5 `vave doctor` (plan §14)
+9. Next builds when requested: S3 dry-run, S5 `tejas doctor` (plan §14)
 
 ### Git State
-- Branch: `sohail`, remote: `https://github.com/sohail-bhai/VAVE-main.git`
+- Branch: `sohail`, remote: `https://github.com/sohail-bhai/TEJAS-main.git`
 - Last commit: Phase 6 remainders (see log)
 - Note: `config.json` left uncommitted (user runtime state); `test_scaffold.py`
   restored after an over-broad temp cleanup deleted it

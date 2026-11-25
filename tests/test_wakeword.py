@@ -1,7 +1,7 @@
 """The wake word engine must never crash the app, and must load a real model.
 
-The old code hard-coded "hey_vave", which openwakeword does not ship, so every
-startup threw "Could not find pretrained model for model name 'hey_vave'". The
+The old code hard-coded "hey_tejas", which openwakeword does not ship, so every
+startup threw "Could not find pretrained model for model name 'hey_tejas'". The
 model is now configurable, defaults to a bundled one (hey_jarvis), and any
 failure disables hands-free mode quietly instead of taking the thread down.
 
@@ -34,10 +34,10 @@ class LoadModelTests(unittest.TestCase):
         self.assertIsNotNone(model)
         self.assertIn("hey_jarvis", model.models)
 
-    def test_the_old_hey_vave_name_disables_quietly_instead_of_crashing(self):
+    def test_the_old_hey_tejas_name_disables_quietly_instead_of_crashing(self):
         # This is the exact name that crashed every startup. openwakeword raises
         # ValueError for it; we must swallow that and simply return None.
-        self._with_config("hey_vave")
+        self._with_config("hey_tejas")
 
         self.assertIsNone(wakeword._load_wakeword_model())
 

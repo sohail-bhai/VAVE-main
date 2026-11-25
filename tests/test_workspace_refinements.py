@@ -9,10 +9,10 @@ from unittest import mock
 from assistant.control.store import ControlStore
 from assistant.workspace.drive_indexer import DriveSemanticIndexer, _get_drive_collection
 from assistant.workspace.gmail import validate_email_recipient
-from tests.support import VaveTestCase
+from tests.support import TejasTestCase
 
 
-class WorkspaceRefinementsTests(VaveTestCase):
+class WorkspaceRefinementsTests(TejasTestCase):
     def setUp(self):
         super().setUp()
         self.db_path = Path(self.temp_dir) / "control.db"

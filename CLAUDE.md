@@ -1,30 +1,30 @@
-# VAVE --- Claude Code Project Context
+# TEJAS --- Claude Code Project Context
 
 ## Mission
 
-VAVE is evolving from the existing Python desktop assistant into a
+TEJAS is evolving from the existing Python desktop assistant into a
 **personal AI control plane**: one simple interface through which a
-normal user can ask for goals and VAVE coordinates AI helpers,
+normal user can ask for goals and TEJAS coordinates AI helpers,
 computers, phone, Google Workspace, files, and the web behind the
 scenes.
 
 Core promise:
 
-> The user thinks in goals. VAVE handles agents, devices, tools,
+> The user thinks in goals. TEJAS handles agents, devices, tools,
 > permissions, services, azznd execution.
 
-VAVE is not merely a chatbot, voice assistant, coding agent, or
-OpenClaw frontend. OpenClaw is an optional integration/worker. VAVE
+TEJAS is not merely a chatbot, voice assistant, coding agent, or
+OpenClaw frontend. OpenClaw is an optional integration/worker. TEJAS
 must remain useful without OpenClaw.
 
 ------------------------------------------------------------------------
 
 ## 1. Current Repository --- Inspect Before Changing
 
-Repository: `https://github.com/sohail-bhai/vave`
+Repository: `https://github.com/sohail-bhai/tejas`
 
 The current main branch was inspected on 2026-09-04. It is a small
-Python desktop project currently described as **VAVE Desktop
+Python desktop project currently described as **TEJAS Desktop
 Assistant - Version 1.2**. The GitHub tree currently includes:
 
 ``` text
@@ -36,7 +36,7 @@ AGENTS.md
 README.md
 config.json
 context.md
-vave_gui.py
+tejas_gui.py
 main.py
 plan.md
 requirements.txt
@@ -64,7 +64,7 @@ Important existing modules include:
 
 ``` text
 main.py
-vave_gui.py
+tejas_gui.py
 assistant/controller.py
 assistant/state.py
 assistant/events.py
@@ -160,7 +160,7 @@ versions.
 
 # 3. Target Product
 
-VAVE should become a **framework-agnostic personal AI control plane**.
+TEJAS should become a **framework-agnostic personal AI control plane**.
 
 Conceptually:
 
@@ -171,7 +171,7 @@ Conceptually:
                            |
                            v
                     +-------------+
-                    |   VAVE    |
+                    |   TEJAS    |
                     | Control Core |
                     +------+------+
                            |
@@ -194,7 +194,7 @@ The fundamental workflow is:
 
 ``` text
 User goal
-  -> VAVE understands intent
+  -> TEJAS understands intent
   -> determine required capabilities
   -> choose/coordinate helper(s) and device(s)
   -> obtain required access
@@ -213,7 +213,7 @@ User goal
 
 ### 4.1 Helper Registry
 
-VAVE maintains a registry of connected AI helpers with: - name -
+TEJAS maintains a registry of connected AI helpers with: - name -
 implementation/framework - device - status - capabilities - current
 task - permissions - last activity
 
@@ -230,11 +230,11 @@ ML helper: Python, GPU, model training
 ```
 
 A user says "train this model" rather than selecting a server/agent.
-VAVE finds the appropriate capability.
+TEJAS finds the appropriate capability.
 
 ### 4.3 Framework-Agnostic Network
 
-Support a common VAVE abstraction over: - native VAVE helpers -
+Support a common TEJAS abstraction over: - native TEJAS helpers -
 OpenClaw - LangGraph - CrewAI - MCP-based tools/agents - custom Python
 agents - custom TypeScript agents
 
@@ -256,12 +256,12 @@ Prepare my project
 
 ### 4.5 Helper Handoff
 
-A helper can request another capability through VAVE.
+A helper can request another capability through TEJAS.
 
 ``` text
 Coding helper
   -> needs GPU
-  -> VAVE finds ML helper
+  -> TEJAS finds ML helper
   -> ML helper works
   -> result returns
   -> coding helper continues
@@ -280,7 +280,7 @@ or helper/device failure when possible.
 
 Connect: - desktop - laptop - phone - server - NAS - cloud machines
 
-The user should say "run this on my GPU server" and VAVE resolves the
+The user should say "run this on my GPU server" and TEJAS resolves the
 actual machine/worker.
 
 ### 4.8 Cross-Device Files
@@ -292,9 +292,9 @@ Example:
 
 ``` text
 Find my Hackwave presentation
-  -> VAVE searches computer/phone/server/connected storage
+  -> TEJAS searches computer/phone/server/connected storage
   -> returns likely result
-  -> user can open/send/share/use with VAVE
+  -> user can open/send/share/use with TEJAS
 ```
 
 SSH may be an implementation mechanism, but SSH is not the product
@@ -390,7 +390,7 @@ Do not create an event when key details are ambiguous.
 
 ### 4.19 Docs/Sheets/Slides
 
-Support creation/manipulation workflows through VAVE. Do not recreate
+Support creation/manipulation workflows through TEJAS. Do not recreate
 Google editors.
 
 Examples:
@@ -413,7 +413,7 @@ Research helper
  -> create Slides
 ```
 
-VAVE remains the coordinator and access-control layer.
+TEJAS remains the coordinator and access-control layer.
 
 ------------------------------------------------------------------------
 
@@ -447,7 +447,7 @@ Sensitive final actions must not silently execute.
 
 ## F. Intelligence
 
-### 4.23 Shared VAVE Memory
+### 4.23 Shared TEJAS Memory
 
 Shared memory can contain: - projects - preferences - decisions -
 workflows - recent tasks - approved facts - relevant context
@@ -468,7 +468,7 @@ Before data reaches a helper, minimize it to what is actually needed.
 
 ``` text
 User data
- -> VAVE
+ -> TEJAS
  -> relevant subset
  -> helper
 ```
@@ -476,7 +476,7 @@ User data
 ### 4.26 Secret Broker
 
 Do not expose raw credentials unnecessarily. Prefer operation-level
-access through VAVE/secret storage.
+access through TEJAS/secret storage.
 
 ------------------------------------------------------------------------
 
@@ -491,7 +491,7 @@ Example:
 
 ``` text
 CI fails
- -> VAVE
+ -> TEJAS
  -> coding helper investigates
 ```
 
@@ -517,7 +517,7 @@ The desktop UI is for normal users, not infrastructure engineers.
 Primary sidebar:
 
 ``` text
-VAVE
+TEJAS
 
 Home
 My Devices
@@ -528,7 +528,7 @@ Activity
 Settings
 
 ----------------
-● VAVE Online
+● TEJAS Online
 ```
 
 Do not expose these as primary navigation: - agent registry -
@@ -573,7 +573,7 @@ Preparing your project
 
 Quick access cards: - My Files - Google - Web
 
-Include a subtle explanation that users can simply ask VAVE in normal
+Include a subtle explanation that users can simply ask TEJAS in normal
 language.
 
 ------------------------------------------------------------------------
@@ -615,7 +615,7 @@ The System Log is an action/status log, not a model-reasoning window.
 Show simple cards for connected machines. Technical metrics may exist
 under an expandable Details section, but should not dominate the UI.
 
-Device drawer should show: - online state - what VAVE can do on the
+Device drawer should show: - online state - what TEJAS can do on the
 device - connected helpers - recent activity - disconnect action
 
 ------------------------------------------------------------------------
@@ -718,13 +718,13 @@ showing raw orchestration.
 
 ## 5.9 Approvals
 
-Approval cards should answer: - What is VAVE about to do? - Why? -
+Approval cards should answer: - What is TEJAS about to do? - Why? -
 What changes? - What happens if I approve?
 
 Example:
 
 ``` text
-VAVE needs your approval
+TEJAS needs your approval
 
 I'm ready to merge your project changes.
 14 files were changed.
@@ -756,7 +756,7 @@ Include permission management, approvals, and emergency stop.
 ## 5.11 Memory
 
 Keep lightweight. Prefer an optional Settings/advanced area or a simple
-"What VAVE remembers" view.
+"What TEJAS remembers" view.
 
 ------------------------------------------------------------------------
 
@@ -820,8 +820,8 @@ AI helper
 What it can do
 Temporary access
 Working
-VAVE is handling this
-VAVE asked another AI to help
+TEJAS is handling this
+TEJAS asked another AI to help
 Couldn't finish this step
 ```
 
@@ -866,10 +866,10 @@ developer console.
 A practical future boundary is:
 
 ``` text
-Existing Python VAVE Core
+Existing Python TEJAS Core
         |
         v
-VAVE service/API boundary
+TEJAS service/API boundary
         |
         v
 Modern desktop frontend
@@ -987,7 +987,7 @@ SHUTDOWN
 REST/WebSockets are sufficient for the prototype. gRPC/protobuf can be
 considered later.
 
-VAVE owns task state and coordination; external frameworks do not own
+TEJAS owns task state and coordination; external frameworks do not own
 the whole system.
 
 ------------------------------------------------------------------------
@@ -1000,11 +1000,11 @@ Current OpenClaw itself already supports gateway/node concepts and
 file-transfer functionality. Therefore do not position simple SSH/file
 transfer as the unique innovation.
 
-The VAVE differentiator is the higher-level control plane:
+The TEJAS differentiator is the higher-level control plane:
 
 ``` text
 User goal
- -> VAVE
+ -> TEJAS
  -> choose worker/device
  -> control access
  -> coordinate work
@@ -1144,7 +1144,7 @@ User enters:
 Continue my Hackwave project.
 ```
 
-VAVE shows:
+TEJAS shows:
 
 ``` text
 I'm working on it.
@@ -1168,7 +1168,7 @@ Preparing the next step
 Then:
 
 ``` text
-VAVE needs your approval
+TEJAS needs your approval
 
 I'm ready to make the final changes.
 
@@ -1188,7 +1188,7 @@ The demo should communicate:
 
 ``` text
 Natural language
-  -> VAVE
+  -> TEJAS
   -> multiple environments
   -> coordination
   -> security
@@ -1241,7 +1241,7 @@ independently.
 Safe verification commands include:
 
 ``` bash
-python -m compileall -q main.py assistant gui vave_gui.py
+python -m compileall -q main.py assistant gui tejas_gui.py
 python main.py --smoke-test
 ```
 
@@ -1289,9 +1289,9 @@ decision.
 
 The simplest accurate explanation is:
 
-> **VAVE is a personal AI control plane that connects your AI helpers,
+> **TEJAS is a personal AI control plane that connects your AI helpers,
 > computers, phone, Google Workspace, files, and the internet. You give
-> it goals in plain English; VAVE coordinates the work behind the
+> it goals in plain English; TEJAS coordinates the work behind the
 > scenes and keeps you in control of important actions.**
 
 The technical complexity belongs behind the interface.
@@ -1301,7 +1301,7 @@ The user should experience:
 ``` text
 What do you want?
         ↓
-VAVE is working.
+TEJAS is working.
         ↓
 Here's what I'm doing.
         ↓

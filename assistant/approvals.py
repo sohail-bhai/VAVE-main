@@ -46,7 +46,7 @@ _lock = threading.Lock()
 
 
 def _path() -> Path:
-    override = os.environ.get("VAVE_DATA_DIR")
+    override = os.environ.get("TEJAS_DATA_DIR")
     base = Path(override) if override else Path(__file__).resolve().parent.parent / "data"
     return base / "pending_approvals.json"
 
@@ -74,7 +74,7 @@ def _save(data):
         os.replace(tmp, path)
     except OSError as error:
         # Losing a pending approval is a log line, never a crash in the guard.
-        logger.info("[VAVE] could not save pending approvals: %s", error)
+        logger.info("[TEJAS] could not save pending approvals: %s", error)
 
 
 def _prune(data, now=None):
@@ -262,6 +262,6 @@ def notify_pending():
         from assistant.system_tasks import send_telegram_update
         sent = send_telegram_update(format_pending())
     except Exception as error:
-        logger.info("[VAVE] could not send approvals to Telegram: %s", error)
+        logger.info("[TEJAS] could not send approvals to Telegram: %s", error)
         return False
     return str(sent).startswith("Message sent")

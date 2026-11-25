@@ -1,6 +1,6 @@
 """Activity Screen component.
 
-One timeline of what VAVE actually did: the task journal plus the control
+One timeline of what TEJAS actually did: the task journal plus the control
 plane's real web tasks, ordered by recorded time. Nothing is seeded.
 """
 from __future__ import annotations
@@ -88,7 +88,7 @@ class ActivityPage(ctk.CTkScrollableFrame):
 
         ctk.CTkLabel(
             title_col,
-            text="What VAVE has been doing",
+            text="What TEJAS has been doing",
             font=theme.font(20, "bold"),
             text_color=theme.TEXT_PRIMARY,
             anchor="w",
@@ -205,7 +205,7 @@ class ActivityPage(ctk.CTkScrollableFrame):
             # old button state while the work is still running.
             ui_queue.post_to(self, self._after_undo)
 
-        threading.Thread(target=work, daemon=True, name="vave-undo").start()
+        threading.Thread(target=work, daemon=True, name="tejas-undo").start()
 
     def _after_undo(self):
         self._shown = PAGE_SIZE
@@ -231,7 +231,7 @@ class ActivityPage(ctk.CTkScrollableFrame):
             empty_box.pack(fill="x", pady=20, padx=4)
             ctk.CTkLabel(
                 empty_box,
-                text="Nothing recorded here yet.\nAsk VAVE to do something and it will show up here.",
+                text="Nothing recorded here yet.\nAsk TEJAS to do something and it will show up here.",
                 font=theme.font(12),
                 text_color=theme.TEXT_MUTED,
                 pady=30,

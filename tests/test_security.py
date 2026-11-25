@@ -3,7 +3,7 @@
 Three of these cover holes that were open: a tool nobody classified counted as
 safe, so the keyboard and the mouse needed no confirmation from any origin; a
 web page could tell the model what to do and be obeyed; and an API call could
-reach VAVE's own server, the router, or a cloud metadata endpoint.
+reach TEJAS's own server, the router, or a cloud metadata endpoint.
 
 Nothing here touches the network or the desktop.
 """
@@ -71,7 +71,7 @@ class TierTests(unittest.TestCase):
 
 
 class TaintTests(unittest.TestCase):
-    """A page VAVE reads must not be able to drive VAVE."""
+    """A page TEJAS reads must not be able to drive TEJAS."""
 
     def setUp(self):
         from assistant import call_context
@@ -101,7 +101,7 @@ class TaintTests(unittest.TestCase):
         self.assertFalse(self.call_context.is_tainted())
 
     def test_after_reading_a_page_clicking_in_it_still_works(self):
-        # Asking before every click inside the site the user sent VAVE to
+        # Asking before every click inside the site the user sent TEJAS to
         # would make the browser unusable and teach the user to approve
         # without reading.
         from assistant import guard

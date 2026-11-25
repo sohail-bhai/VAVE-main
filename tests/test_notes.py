@@ -14,7 +14,7 @@ class NotesFileTests(unittest.TestCase):
     def setUp(self):
         import assistant.notes as notes
         self.notes = notes
-        self.tmp = TemporaryDirectory(prefix="vave-notes-test-")
+        self.tmp = TemporaryDirectory(prefix="tejas-notes-test-")
         self.addCleanup(self.tmp.cleanup)
         self.missing_dir = Path(self.tmp.name) / "fresh" / "clone"
         self.patch_file = mock.patch.object(

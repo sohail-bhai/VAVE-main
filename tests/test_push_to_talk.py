@@ -40,7 +40,7 @@ class SetupTests(unittest.TestCase):
 class GuiWiringTests(unittest.TestCase):
     def test_press_runs_one_controller_cycle_in_a_worker(self):
         from gui import app as app_module
-        instance = object.__new__(app_module.VaveDashboardApp)
+        instance = object.__new__(app_module.TejasDashboardApp)
         instance.controller = mock.Mock()
         instance._push_to_talk_running = False
         with mock.patch("gui.app.threading.Thread") as thread:
@@ -52,7 +52,7 @@ class GuiWiringTests(unittest.TestCase):
 
     def test_repeat_press_while_running_is_dropped(self):
         from gui import app as app_module
-        instance = object.__new__(app_module.VaveDashboardApp)
+        instance = object.__new__(app_module.TejasDashboardApp)
         instance.controller = mock.Mock()
         instance._push_to_talk_running = True
         with mock.patch("gui.app.threading.Thread") as thread:
@@ -62,7 +62,7 @@ class GuiWiringTests(unittest.TestCase):
 
     def test_register_is_skipped_when_setting_empty(self):
         from gui import app as app_module
-        instance = object.__new__(app_module.VaveDashboardApp)
+        instance = object.__new__(app_module.TejasDashboardApp)
         with mock.patch("gui.app.get_setting", return_value=""), \
                 mock.patch("assistant.interrupter.setup_push_to_talk") as setup:
             instance._register_push_to_talk()
@@ -152,7 +152,7 @@ class DemoHonestyTests(unittest.TestCase):
         statement = re.compile(r"add_system_log\((?:[^()]|\([^()]*\))*\)",
                                re.DOTALL)
         for source in (inspect.getsource(store.AppStore.run_hackwave_demo),
-                       inspect.getsource(app.VaveDashboardApp._handle_demo_command)):
+                       inspect.getsource(app.TejasDashboardApp._handle_demo_command)):
             calls = statement.findall(source)
             self.assertGreater(len(calls), 0, "demo source should log something")
             for call in calls:
@@ -165,7 +165,7 @@ class DemoHonestyTests(unittest.TestCase):
         marked so the answer can never pass for a real summary."""
         import inspect
         from gui import app
-        source = inspect.getsource(app.VaveDashboardApp._handle_demo_command)
+        source = inspect.getsource(app.TejasDashboardApp._handle_demo_command)
         for phrase in ("Summarized 2 unread emails",
                        "Found 4 relevant documentation sources"):
             self.assertIn(phrase, source)

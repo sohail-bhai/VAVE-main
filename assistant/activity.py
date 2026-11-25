@@ -1,6 +1,6 @@
-"""One timeline for everything VAVE did, from real records only.
+"""One timeline for everything TEJAS did, from real records only.
 
-Two sources feed it: the task journal (what VAVE was asked to do and how it
+Two sources feed it: the task journal (what TEJAS was asked to do and how it
 ended) and the tasks the control plane is actually working on. Both are
 normalised here so the Activity page has a single ordering and a single shape
 instead of each page inventing its own list.

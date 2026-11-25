@@ -1,4 +1,4 @@
-"""A short brief of what VAVE did today, from the task journal.
+"""A short brief of what TEJAS did today, from the task journal.
 
 "Give me the daily brief" used to reach the model, which then invented a day.
 This reads the same journal the Activity page reads, counts only work recorded

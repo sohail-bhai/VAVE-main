@@ -1,24 +1,24 @@
-# ⚡ VAVE: The Personal AI Control Plane
+# ⚡ TEJAS: The Personal AI Control Plane
 
 <div align="center">
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![Control Plane](https://img.shields.io/badge/Architecture-Control%20Plane-indigo.svg?style=for-the-badge)](https://github.com/sohail-bhai/vave)
-[![Zero-Trust](https://img.shields.io/badge/Security-Zero--Trust%20Gate-emerald.svg?style=for-the-badge)](https://github.com/sohail-bhai/vave)
+[![Control Plane](https://img.shields.io/badge/Architecture-Control%20Plane-indigo.svg?style=for-the-badge)](https://github.com/sohail-bhai/tejas)
+[![Zero-Trust](https://img.shields.io/badge/Security-Zero--Trust%20Gate-emerald.svg?style=for-the-badge)](https://github.com/sohail-bhai/tejas)
 [![Local LLM](https://img.shields.io/badge/AI-Ollama%20%7C%20Local%20First-orange.svg?style=for-the-badge&logo=ollama&logoColor=white)](https://ollama.ai)
-[![Framework Agnostic](https://img.shields.io/badge/Ecosystem-Framework%20Agnostic-cyan.svg?style=for-the-badge)](https://github.com/sohail-bhai/vave)
+[![Framework Agnostic](https://img.shields.io/badge/Ecosystem-Framework%20Agnostic-cyan.svg?style=for-the-badge)](https://github.com/sohail-bhai/tejas)
 
 <p align="center">
   <b>The Unified Operating Layer for AI Helpers, Multi-Device Execution, Google Workspace, and Autonomous Web Workflows.</b>
 </p>
 
-> *"The user thinks in goals. VAVE handles agents, devices, tools, permissions, services, and execution."*
+> *"The user thinks in goals. TEJAS handles agents, devices, tools, permissions, services, and execution."*
 
 [Official Docs](docs/PROJECT_SUMMARY.md) • [Explore Architecture](#-system-architecture) • [Key Capabilities](#-core-capabilities) • [Live Demo Workflow](#-the-3-minute-demo-workflow) • [Zero-Trust Security](#-zero-trust-safety--human-in-the-loop) • [Quickstart](#-quickstart-guide)
 
 ---
 
-![VAVE AI Control Plane Dashboard](assets/vave_dashboard_mockup.jpg)    
+![TEJAS AI Control Plane Dashboard](assets/tejas_dashboard_mockup.jpg)    
 
 </div>
 
@@ -28,9 +28,9 @@
 
 Most existing AI tools force users to act as **infrastructure managers**: switching between isolated chat windows, pasting API keys, managing Python environments, running separate agent frameworks, and manually synchronizing files across computers, phones, and Google Drive.
 
-**VAVE fundamentally flips this paradigm.** 
+**TEJAS fundamentally flips this paradigm.** 
 
-VAVE is not merely a voice chatbot, a script runner, or an OpenClaw frontend. It is a **Personal AI Control Plane**—a single, elegant, and secure command interface that translates high-level human intent into coordinated, multi-agent execution across every machine, service, and data source you own.
+TEJAS is not merely a voice chatbot, a script runner, or an OpenClaw frontend. It is a **Personal AI Control Plane**—a single, elegant, and secure command interface that translates high-level human intent into coordinated, multi-agent execution across every machine, service, and data source you own.
 
 ```
                   ┌─────────────────────────────────────────────────┐
@@ -40,7 +40,7 @@ VAVE is not merely a voice chatbot, a script runner, or an OpenClaw frontend. It
                                            │
                                            ▼
                   ┌─────────────────────────────────────────────────┐
-                  │           ⚡ VAVE AI CONTROL CORE             │
+                  │           ⚡ TEJAS AI CONTROL CORE             │
                   │   • Intent Resolution  • Task Decomposition    │
                   │   • Shared Semantic RAG • Zero-Trust Gate       │
                   └──────┬─────────────────┬─────────────────┬──────┘
@@ -58,11 +58,11 @@ VAVE is not merely a voice chatbot, a script runner, or an OpenClaw frontend. It
 
 ## 🏛️ System Architecture
 
-VAVE is architected as a modular, resilient, and framework-agnostic control fabric:
+TEJAS is architected as a modular, resilient, and framework-agnostic control fabric:
 
 <div align="center">
 
-![VAVE Technical Architecture Diagram](assets/vave_architecture_diagram.jpg)
+![TEJAS Technical Architecture Diagram](assets/tejas_architecture_diagram.jpg)
 
 </div>
 
@@ -83,8 +83,8 @@ VAVE is architected as a modular, resilient, and framework-agnostic control fabr
 ## 🚀 Core Capabilities
 
 ### 1. 🤖 Framework-Agnostic AI Helper Mesh
-Never be locked into a single AI agent ecosystem. VAVE abstracts agent frameworks into a unified **AI Helper Registry**:
-- **Capability-Based Discovery**: Don't pick servers or protocols—tell VAVE *"Train this model"*, and it automatically discovers and assigns the ML Helper.
+Never be locked into a single AI agent ecosystem. TEJAS abstracts agent frameworks into a unified **AI Helper Registry**:
+- **Capability-Based Discovery**: Don't pick servers or protocols—tell TEJAS *"Train this model"*, and it automatically discovers and assigns the ML Helper.
 - **Inter-Helper Handoff**: A coding helper needing a GPU passes context to an ML Helper on a remote machine, collects the output, and continues its task.
 - **Actor-Critic Research Swarms**: Spawns concurrent research, review, and verification sub-agents that autonomously critique and refine deliverables.
 
@@ -97,7 +97,7 @@ Autonomous agents should never have blanket access to your life or filesystem.
 
 <div align="center">
 
-![Zero-Trust Human Approval Modal](assets/vave_approval_flow.jpg)
+![Zero-Trust Human Approval Modal](assets/tejas_approval_flow.jpg)
 
 </div>
 
@@ -120,14 +120,14 @@ Say goodbye to cryptic terminal outputs and dangerous hallucinated hidden reason
   [12:34:03] [INFO]   Found 3 matching project documents.
   [12:34:04] [INFO]   Searching connected Google Drive for supplementary slides...
   [12:34:06] [TOOL]   Activating Web Research Helper for latest market data...
-  [12:34:10] [WARN]   VAVE needs your approval: Ready to commit 14 modified files.
+  [12:34:10] [WARN]   TEJAS needs your approval: Ready to commit 14 modified files.
   ```
 
 ### 6. 🎨 Minimalist Control Dashboard
 A completely redesigned, true dark-mode CustomTkinter interface inspired by premium tools like ChatGPT and Linear.
 - **Dynamic Conversational UI**: Starts as an ultra-minimal void. Upon interaction, morphs into an auto-scrolling chat window with clean right/left aligned message bubbles.
 - **Native In-App Overlays**: Popups like Notifications, Command Palettes, and Approval Modals render natively as floating frames inside the app, avoiding cluttered OS windows.
-- **Live System Log Dual-View**: Your natural conversation stays centered in the chat view, while VAVE's internal background thoughts and actions stream independently into the right-hand System Log.
+- **Live System Log Dual-View**: Your natural conversation stays centered in the chat view, while TEJAS's internal background thoughts and actions stream independently into the right-hand System Log.
 - **Devices Management**: Inspect paired device health, view token expiry status, and rotate credentials on the fly.
 
 ### 7. 🔐 Capability-Scoped Secrets & Token Lifecycle
@@ -146,13 +146,13 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - **Verified Communication Guard**: RFC email syntax validation, safe drafting (`draft_gmail_message`), zero-trust send approvals, and capability-scoped credential protection (`google.gmail.*`).
 
 ### 10. 🔥 Desktop Presence
-- **Always-on-top pill**: a small always-on-top window (`gui/overlay.py`) shows what VAVE is doing - standing by, listening, thinking, speaking, or needing attention - while the dashboard is behind other windows.
+- **Always-on-top pill**: a small always-on-top window (`gui/overlay.py`) shows what TEJAS is doing - standing by, listening, thinking, speaking, or needing attention - while the dashboard is behind other windows.
 - **Tray residency**: the window's X hides the dashboard to the system tray (`gui/tray.py`) instead of ending the session; the tray menu brings it back, toggles the pill, or quits.
 - **Shortcuts**: `Ctrl+Shift+H` shows or hides the pill; the pill itself is draggable (its position is remembered) with a right-click menu for open, hide and quit.
 - **Settings**: `presence_enabled`, `presence_position`, `presence_hold_seconds`, `close_to_tray` in `config.json`. Set `presence_enabled` to `false` for the old close-and-exit behaviour.
 
 ### 11. 🎯 Point and Ask
-- **Drag, don't describe**: press `Ctrl+Shift+T`, drag a box around anything on screen (an error, a form, a chart, a paragraph) and VAVE answers about that box only.
+- **Drag, don't describe**: press `Ctrl+Shift+T`, drag a box around anything on screen (an error, a form, a chart, a paragraph) and TEJAS answers about that box only.
 - **Reads, never acts**: the region's text goes through RapidOCR (Tesseract fallback) and the local brain (`assistant/point_at.py`); a region with no text goes to the local vision model (`moondream`). There is no click or type path in this feature at all.
 - **Answer lands in the pill**: spoken, written to the system log, and shown on the presence pill.
 - **Settings**: `point_at_enabled`, `point_at_question` in `config.json`.
@@ -174,7 +174,7 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - **Why**: a canned success looks exactly like a real one. Nothing claims work that did not happen unless you explicitly turn the demo on.
 
 ### 15. 🩺 Checkup & Plan Preview
-- **`vave doctor`** (or `python main.py --doctor`, or Settings → Doctor) runs read-only checks: Python version, virtualenv, `config.json` validity, the data folder, control-database integrity, the credential key, Ollama plus whether the model named in `config.json` is pulled, the Chromium browser work needs, whether port 8765 is free, and that configured knowledge folders exist. It starts nothing and changes nothing; the only write is a temp probe file that is deleted immediately.
+- **`tejas doctor`** (or `python main.py --doctor`, or Settings → Doctor) runs read-only checks: Python version, virtualenv, `config.json` validity, the data folder, control-database integrity, the credential key, Ollama plus whether the model named in `config.json` is pulled, the Chromium browser work needs, whether port 8765 is free, and that configured knowledge folders exist. It starts nothing and changes nothing; the only write is a temp probe file that is deleted immediately.
 - **Preview plan**: the Web page's **Preview plan** button asks the planner what steps a task would take and shows them in the progress card without creating or running anything. The same thing is available as `POST /api/tasks/plan`.
 - **Why**: most setup problems are one missing piece. A checkup that names the missing piece beats a failed run that only says something went wrong.
 
@@ -182,13 +182,13 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 
 ## ⏱️ The 3-Minute Demo Workflow
 
-Experience how VAVE turns a high-level goal into reality:
+Experience how TEJAS turns a high-level goal into reality:
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor User as 👤 User
-    participant J as ⚡ VAVE Control Core
+    participant J as ⚡ TEJAS Control Core
     participant W as 🤖 AI Helpers (Coder/Researcher)
     participant D as 💻 Device & Google Workspace
     participant S as 🛡️ Zero-Trust Gate
@@ -209,9 +209,9 @@ sequenceDiagram
 
 ---
 
-## 🕹️ Comparison: Why VAVE Wins
+## 🕹️ Comparison: Why TEJAS Wins
 
-| Capability | Traditional Chatbots | Single-Agent Tools | OpenClaw Alone | ⚡ VAVE Control Plane |
+| Capability | Traditional Chatbots | Single-Agent Tools | OpenClaw Alone | ⚡ TEJAS Control Plane |
 | :--- | :---: | :---: | :---: | :---: |
 | **Paradigm** | Question / Answer | Single Task Execution | Gateway / Node Transport | **Goal-Oriented Control Plane** |
 | **Framework Independence** | ❌ None | ❌ Framework Locked | ❌ Custom Protocol | **✅ Agnostic (OpenClaw/CrewAI/MCP)** |
@@ -234,8 +234,8 @@ sequenceDiagram
 
 ```bash
 # Clone the repository
-git clone https://github.com/sohail-bhai/VAVE-main.git
-cd VAVE-main
+git clone https://github.com/sohail-bhai/TEJAS-main.git
+cd TEJAS-main
 
 # Create and activate a clean virtual environment
 python -m venv venv
@@ -246,19 +246,19 @@ venv\Scripts\activate      # On Windows
 pip install -r requirements.txt
 ```
 
-Or install VAVE itself as a package (same dependencies, plus the `vave`
+Or install TEJAS itself as a package (same dependencies, plus the `tejas`
 command). Development still happens from the repo; the install is for
 running:
 ```bash
 pip install .
-vave smoke                 # 11/11 safe checks, no microphone needed
-vave gui                   # dashboard
-vave serve --host 0.0.0.0  # API server for the phone
-vave once                  # one microphone command
-vave pair --port 8765      # pairing code from a running server
-vave doctor                # read-only checkup of this machine
+tejas smoke                 # 11/11 safe checks, no microphone needed
+tejas gui                   # dashboard
+tejas serve --host 0.0.0.0  # API server for the phone
+tejas once                  # one microphone command
+tejas pair --port 8765      # pairing code from a running server
+tejas doctor                # read-only checkup of this machine
 ```
-Every `vave <word>` above also works as `python main.py --<flag>`. Note:
+Every `tejas <word>` above also works as `python main.py --<flag>`. Note:
 an installed copy reads its config next to the installed package, so keep
 day-to-day use in the repo checkout.
 
@@ -268,7 +268,7 @@ Personalize names, models, and safety levels directly in `config.json`:
 ```json
 {
   "user_name": "Sohail",
-  "assistant_name": "Vave",
+  "assistant_name": "Tejas",
   "llm_model": "qwen2.5:3b",
   "wake_word_enabled": true,
   "safety": {
@@ -286,11 +286,11 @@ Personalize names, models, and safety levels directly in `config.json`:
 }
 ```
 
-### 3. Launching VAVE
+### 3. Launching TEJAS
 
 #### 🖥️ Launch the Modern Desktop Control Dashboard
 ```bash
-python vave_gui.py
+python tejas_gui.py
 ```
 *Access the ultra-minimalist, dark-mode ChatGPT-style interface with native in-app overlays, a dynamic conversational chat layout, Live System Log, and single-click task approvals.*
 
@@ -319,7 +319,7 @@ installed. Calling `python -m assistant.api` from a shell that has not run
        -H 'Content-Type: application/json' \
        -d '{"goal": "Summarize my notes and check battery", "autoplan": true, "run": true}'
   ```
-  `autoplan` lets VAVE break the goal into steps; independent steps run at
+  `autoplan` lets TEJAS break the goal into steps; independent steps run at
   the same time, and a running step can be stopped mid-flight.
 - Full API data model and endpoint reference: [`docs/control-plane.md`](docs/control-plane.md).
 
@@ -336,7 +336,7 @@ Only the SHA-256 hash of a token is stored, and `DELETE /api/devices/{id}/token`
 revokes one device without disturbing the others.
 
 #### 📱 Phone to Desktop Agent Work
-Run VAVE on the desktop or server that owns the model, browser, files and OS tools:
+Run TEJAS on the desktop or server that owns the model, browser, files and OS tools:
 ```bash
 python main.py --server --host 0.0.0.0 --port 8765
 ```
@@ -374,7 +374,7 @@ checked, and each transfer is written to the timeline with the device that
 asked. See [`docs/remote-files.md`](docs/remote-files.md).
 
 #### 🗣️ Personal Voice Shortcuts
-Teach VAVE your own shorthand once, and it survives restarts:
+Teach TEJAS your own shorthand once, and it survives restarts:
 ```
 "When I say coffee mode, do open youtube."
 "Delete shortcut coffee mode."
@@ -386,7 +386,7 @@ Shortcuts and the most-used command patterns are also reachable over REST:
 `GET /api/commands/frequent`, `GET|POST|DELETE /api/commands/shortcuts`.
 
 #### 🏠 Smart Home (Home Assistant)
-Point VAVE at Home Assistant and speak plainly — "turn off the bedroom
+Point TEJAS at Home Assistant and speak plainly — "turn off the bedroom
 light", "dim the kitchen to 40", "set the living room to 24 degrees":
 ```json
 "home_assistant_url": "http://homeassistant.local:8123"
@@ -405,7 +405,7 @@ moment a tool runs:
 curl -X POST localhost:8765/api/secrets/import-config   # move existing ones
 ```
 The encryption key lives outside the database (`data/secret.key`, or
-`VAVE_SECRET_KEY`), so a copied `control.db` is not a copied set of
+`TEJAS_SECRET_KEY`), so a copied `control.db` is not a copied set of
 credentials. Back it up separately.
 
 
@@ -424,8 +424,8 @@ python main.py --text "what time is it" --no-speech
 
 | Shortcut | Action | Scope |
 | :--- | :--- | :--- |
-| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> | **Push-to-Talk** | From any app: press, say one command, VAVE answers. Set `push_to_talk_hotkey` to `""` in config.json to disable. |
-| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> | **Interrupt Speech** | Instantly silences VAVE TTS speech output. |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> | **Push-to-Talk** | From any app: press, say one command, TEJAS answers. Set `push_to_talk_hotkey` to `""` in config.json to disable. |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> | **Interrupt Speech** | Instantly silences TEJAS TTS speech output. |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> | **GLOBAL KILL-SWITCH** | Freezes all active tasks, revokes temporary tokens, and blocks all tool calls. |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd> | **Next Walkthrough Step** | Advances the running guided walkthrough, if one is active. |
 
@@ -494,7 +494,7 @@ python main.py --text "what time is it" --no-speech
 - [x] **Phase 14: Everyday Refinements**:
   - One timeline and one task list: the Web page and Activity page both read the control plane's real tasks, ordered by recorded time, with "Show more" paging and a real Undo for reversible actions.
   - Preview then run: a plan preview has a "Run this plan" button, and the task list no longer drifts from the task that is actually running.
-  - Doctor chip in Settings and `vave doctor --json` for machine-readable results; a Health score built from check failures and recent task outcomes.
+  - Doctor chip in Settings and `tejas doctor --json` for machine-readable results; a Health score built from check failures and recent task outcomes.
   - Settings additions: type a memory directly, refresh knowledge folders on demand with the last-run time, back up the credential vault with a passphrase, and a measured model-speed table.
   - Devices show platform and last-seen time, plus a Check button that verifies the pairing locally (token present and not expired - it is not a network ping).
   - My Files searches real file names in the folders you opted into (`file_shares` and `knowledge_folders`), in a worker thread; it no longer offers Phone/Server sources it cannot read.
@@ -505,7 +505,7 @@ python main.py --text "what time is it" --no-speech
 - [x] **Phase 22: Follow-up Hardening**:
   - **Free cloud brain, spread across providers.** Eleven free OpenAI-compatible tiers ship as presets, each with its own key (`cloud_api_keys`) and its own daily count, and a request that finds a provider spent, paused after a 429 or broken moves to the next. Only a fully spent chain hands the turn back to Ollama. Keys are stored per provider in `config.local.json`; the settings card shows the live failover order, gives every provider its own Save/Test/Get key/Remove row with its last check and today's count, and the same steps exist in a terminal (`--set-key <provider>`, `--test <provider>`, `--set-key <provider> --remove`). One click of **Test all** walks every saved key in order. A key its provider rejects is remembered and skipped until it is replaced, so a rotated key stops costing a failed round trip on every turn. Signup steps for every provider are in [docs/cloud-keys.md](docs/cloud-keys.md).
   - **Cloud vision for screen work (experimental).** Gemini, Groq and GitHub Models read a screen crop when one of them is keyed and `cloud_vision_enabled` is on; anything else falls through to the local moondream model. A hosted look costs one request from that provider's budget. It is written and unit-tested but has never been called against a live provider in this build, so the first real look is a test: `python -m assistant.cloud_brain --test-vision` sends a generated picture and prints the answer or the honest failure, `--test-vision <provider>` checks one provider's vision model, and the **Vision** button on a vision-capable row does the same from Settings.
-  - **`vave doctor --repair`.** Fixes what can be fixed mechanically: creates the data, config and screenshot folders, prunes expired approvals, moves a corrupt `cloud_usage.json` aside and clears stray `.tmp` files. It never edits settings or touches notes, and it prints what it did.
+  - **`tejas doctor --repair`.** Fixes what can be fixed mechanically: creates the data, config and screenshot folders, prunes expired approvals, moves a corrupt `cloud_usage.json` aside and clears stray `.tmp` files. It never edits settings or touches notes, and it prints what it did.
   - **Approvals that can be scoped.** `python main.py --approve <id> --always` allows that tool for an hour instead of one exact action (still one tool, still audited, still expiring). `--approvals --notify` sends the waiting list to Telegram, and the phone bridge answers the same queue with `/approvals`, `/approve <id>` (which re-runs the stored request) and `/deny <id>`.
   - **Shell blocklist, anchored.** `run_terminal_command` cuts a command into the segments a shell runs (`&&`, `||`, `;`, newline), strips wrappers such as `sudo` and `cmd /c`, then matches each segment from the start. `ls && rm -rf /` is refused; `echo halt` and `grep "rm -rf /" notes.txt` are not, because a word is not a command. Recursive deletes are judged by their target: root, home, wildcard and absolute drive paths are refused, `rm -rf ./build` is allowed. A guard against accidents, not a sandbox.
   - **Speed without guessing.** `assistant/fast_path.py` answers `open notepad`, a screenshot and the battery without a model call, through the guard like any other call. The app rule is an allowlist: only names the launcher already resolves, plus websites in `websites`, are answered here, so "open my project folder" still goes to the brain rather than becoming `open_app("my project folder")`. `assistant/cloud_plan.py` remains as a manual tool (`python -m assistant.cloud_plan "goal"`); it is deliberately not wired into `ask_ai`, because a second execution path that skips the conversation history, taint clearing and task journal was more complexity than the request it saved.
@@ -516,7 +516,7 @@ python main.py --text "what time is it" --no-speech
   - A run with no microphone - `python main.py --text "..."`, a cron job - used to deny every destructive step outright and stop. `assistant/approvals.py` now stores the question, prints its id and exits with nothing run. Answer it from a terminal: `python main.py --approvals`, then `python main.py --approve <id>` (which re-runs the stored request) or `--deny <id>`.
   - An approval is one exact action, not a blank cheque: the grant is a hash of the confirmation message (tool, tier and redacted arguments), it is consumed by the first matching call and expires in ten minutes. If the re-run picks different arguments, the grant does not match and a fresh question is recorded. Hard-deny invariants still win over any approval.
   - A retrying agent records one question, not seven: an identical pending action refreshes the existing entry and returns its id. Unanswered questions expire after a day; at most 20 are kept, in `data/pending_approvals.json` (same trust boundary as `config.json`, redacted arguments only).
-  - `vave doctor` lists any waiting approvals, so a cron job that stopped for approval does not go unnoticed.
+  - `tejas doctor` lists any waiting approvals, so a cron job that stopped for approval does not go unnoticed.
 - [x] **Phase 19: A Free Cloud Brain**:
   - `assistant/cloud_brain.py` puts the free hosted tiers that need no card behind one OpenAI-compatible path: Groq (`gpt-oss-120b`, 1,000 requests/day), Google AI Studio (Gemini Flash), Cerebras, Mistral, OpenRouter's `:free` variants, SambaNova, NVIDIA NIM, GitHub Models, Together's `-Free` models and Hugging Face's router. Featherless became one more provider on that path, so there is one hosted-brain code path and one settings card; an old `featherless_enabled`/`featherless_api_key` config still works until the new switch is used. Off by default; used only when the switch is on and a key is stored, so the local engine stays the default.
   - Every provider keeps its own key (`cloud_api_keys`, in `config.local.json`) and its own daily count, and a request walks a chain: the picked provider first, then every other provider with a key. A provider that is spent, paused after a 429, or simply broken is skipped and the next one answers, so one free tier running dry no longer ends the day. Only when the whole chain is spent does the local model take over.
@@ -543,7 +543,7 @@ python main.py --text "what time is it" --no-speech
   - Installed-app detection is exact. It used to substring-match any word, so "play lofi hip hop" counted as a desktop app request ("hop" lived inside an unrelated shortcut name) and took the browser away from a web task.
   - When no app is installed the same request keeps its browser route, so "desktop app only" never leaves a service with nowhere to go.
   - `choose_from_list` clicks the closest row on a chooser screen (a profile, a menu), and every click now reports whether the focused window changed, so a dead click reads as dead instead of as progress.
-  - OpenClaw is installed at `E:\programs\openclaw` and reachable as `ask_openclaw`: it runs one embedded agent turn (local Ollama, no API key) and hands the reply back. Guarded as `agent.delegate` (sensitive), with a doctor line. VAVE still works with OpenClaw absent, as CLAUDE.md requires. A long job can run with `background=true`: the turn returns at once and the outcome is written to the task journal.
+  - OpenClaw is installed at `E:\programs\openclaw` and reachable as `ask_openclaw`: it runs one embedded agent turn (local Ollama, no API key) and hands the reply back. Guarded as `agent.delegate` (sensitive), with a doctor line. TEJAS still works with OpenClaw absent, as CLAUDE.md requires. A long job can run with `background=true`: the turn returns at once and the outcome is written to the task journal.
   - `create_spreadsheet` writes a real `.xlsx` workbook when openpyxl is installed (now in `requirements.txt`), and still falls back to CSV without it.
   - A multi-word service name counts as one app ("prime video" used to be checked word by word and could never be detected as installed).
   - `find_and_click_text` looks twice in a Store app that was just focused, so a first-frame screenshot no longer reads as "text not found".

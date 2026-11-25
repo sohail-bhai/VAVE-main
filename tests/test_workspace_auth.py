@@ -95,7 +95,7 @@ class VaultTokenTests(unittest.TestCase):
         from pathlib import Path
         from assistant.workspace import auth
         creds = _fake_creds()
-        with tempfile.TemporaryDirectory(prefix="vave-oauth-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="tejas-oauth-") as tmp:
             token_file = Path(tmp) / "token_workspace.json"
             token_file.write_text(json.dumps({"token": "abc"}),
                                   encoding="utf-8")
@@ -126,7 +126,7 @@ class VaultTokenTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from assistant.workspace import auth
-        with tempfile.TemporaryDirectory(prefix="vave-oauth-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="tejas-oauth-") as tmp:
             token_file = Path(tmp) / "token_workspace.json"
             token_file.write_text("{}", encoding="utf-8")
             store = _fake_store(values={auth.OAUTH_SECRET_NAME: "x"})

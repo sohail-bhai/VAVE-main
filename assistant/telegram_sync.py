@@ -293,11 +293,11 @@ def _telegram_worker():
     chat_id = get_setting("telegram_chat_id", "")
 
     if not token:
-        logger.info("[VAVE] Telegram bot token not configured, or its secret "
+        logger.info("[TEJAS] Telegram bot token not configured, or its secret "
                     "could not be resolved. Remote execution disabled.")
         return
         
-    logger.info(f"[VAVE] Connecting to Telegram Bot from PID {os.getpid()}...")
+    logger.info(f"[TEJAS] Connecting to Telegram Bot from PID {os.getpid()}...")
     
     # Pre-emptively delete any existing webhooks that might cause a 409 Conflict with getUpdates
     try:
@@ -354,22 +354,22 @@ def _telegram_worker():
                             if clean_t.lower().startswith("/pair ") or clean_t.lower().startswith("pair "):
                                 code_entered = clean_t.split(" ", 1)[1].strip()
                                 if _telegram_pairing_code and time.time() < _telegram_pairing_expiry and code_entered == _telegram_pairing_code:
-                                    logger.info(f"[VAVE] Telegram successfully paired with Chat ID: {sender_chat_id}")
+                                    logger.info(f"[TEJAS] Telegram successfully paired with Chat ID: {sender_chat_id}")
                                     update_setting("telegram_chat_id", sender_chat_id)
                                     chat_id = sender_chat_id
                                     _telegram_pairing_code = None
-                                    send_telegram_message(token, chat_id, "✅ VAVE Remote Link Established. Paired successfully!")
+                                    send_telegram_message(token, chat_id, "✅ TEJAS Remote Link Established. Paired successfully!")
                                     continue
                                 else:
                                     send_telegram_message(token, sender_chat_id, "❌ Invalid or expired pairing code. Ask your desktop assistant for a new code by saying 'pair telegram'.")
                                     continue
                             else:
-                                send_telegram_message(token, sender_chat_id, "🔒 This VAVE assistant is unpaired. To link your phone, say 'pair telegram' on your desktop and reply with: /pair <6-digit-code>")
+                                send_telegram_message(token, sender_chat_id, "🔒 This TEJAS assistant is unpaired. To link your phone, say 'pair telegram' on your desktop and reply with: /pair <6-digit-code>")
                                 continue
 
                         if sender_chat_id != chat_id:
                             if text or voice:
-                                logger.info(f"[VAVE] Unauthorized access attempt from Chat ID: {sender_chat_id}")
+                                logger.info(f"[TEJAS] Unauthorized access attempt from Chat ID: {sender_chat_id}")
                             continue
 
                         # Process photo if received
@@ -412,7 +412,7 @@ def _telegram_worker():
                                 send_telegram_message(
                                     token,
                                     chat_id,
-                                    "Greetings! VAVE Remote Link is active and connected to your desktop. How can I assist you, Sir?"
+                                    "Greetings! TEJAS Remote Link is active and connected to your desktop. How can I assist you, Sir?"
                                 )
                                 continue
 
@@ -420,7 +420,7 @@ def _telegram_worker():
                                 send_telegram_message(
                                     token,
                                     chat_id,
-                                    "VAVE Telegram Bridge Commands:\n"
+                                    "TEJAS Telegram Bridge Commands:\n"
                                     "- Ask any question (uses local Ollama AI brain)\n"
                                     "- Send a photo (analyzed with local moondream vision AI)\n"
                                     "- Send a voice note (transcribed and executed)\n"
@@ -501,7 +501,7 @@ def _telegram_worker():
                                 
         except urllib.error.HTTPError as e:
             if e.code == 409:
-                logger.info(f"[Telegram Error 409 Conflict]: Another VAVE process is already running and listening to this bot. Please close all other terminal windows running VAVE!")
+                logger.info(f"[Telegram Error 409 Conflict]: Another TEJAS process is already running and listening to this bot. Please close all other terminal windows running TEJAS!")
                 time.sleep(15) # Wait longer so it doesn't spam
             elif e.code in (401, 404):
                 # A rejected token never becomes valid by retrying, and the old

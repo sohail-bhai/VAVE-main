@@ -4,17 +4,17 @@ import importlib.util
 import unittest
 from unittest import mock
 
-from tests.support import VaveTestCase
+from tests.support import TejasTestCase
 
 HAS_TKINTER = importlib.util.find_spec("tkinter") is not None
 
 if HAS_TKINTER:
-    from gui.app import VaveDashboardApp
+    from gui.app import TejasDashboardApp
     from gui.pages.activity_page import journal_items, _journal_item
 
 
 @unittest.skipUnless(HAS_TKINTER, "tkinter is not installed on this machine")
-class ActivityJournalTests(VaveTestCase):
+class ActivityJournalTests(TejasTestCase):
     def test_journal_item_shapes_timeline_row(self):
         item = _journal_item({
             "ts": 0, "request": "what time is it", "origin": "voice",
@@ -72,13 +72,13 @@ class ActivityJournalTests(VaveTestCase):
 
         from assistant import audit, task_journal
 
-        # Bootstrap (inside the app) points the ledger at VAVE_DATA_DIR,
-        # which VaveTestCase already aimed at this test's temp dir. Match
+        # Bootstrap (inside the app) points the ledger at TEJAS_DATA_DIR,
+        # which TejasTestCase already aimed at this test's temp dir. Match
         # that filename so the probe lands where the page reads.
         audit.configure(Path(self.temp_dir) / "audit.jsonl",
                         max_bytes=1_000_000, backup_count=3)
 
-        app = VaveDashboardApp(reveal=False)
+        app = TejasDashboardApp(reveal=False)
         try:
             task_journal.record_task_attempt(request="gui journal probe",
                                              outcome="completed", tools_run=["tell_time"])

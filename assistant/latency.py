@@ -1,7 +1,7 @@
 """Per-command latency: how long each stage actually took, per command class.
 
 The dashboard already shows model latency; this measures the whole voice
-round trip so "VAVE feels slow" becomes a number you can point at:
+round trip so "TEJAS feels slow" becomes a number you can point at:
 
 - act: recognized text -> reply ready (the controller's execute path)
 - stt: microphone opened -> text recognized (or gave up), per attempt
@@ -29,7 +29,7 @@ _Classes = ("act", "speak")
 
 def _store_path() -> Path:
     from assistant.config import get_setting
-    data_dir = get_setting("vave_data_dir", "")
+    data_dir = get_setting("tejas_data_dir", "")
     base = Path(data_dir) if data_dir else (
         Path(__file__).resolve().parent.parent / "data")
     base.mkdir(parents=True, exist_ok=True)
@@ -119,7 +119,7 @@ def flagged(budget_seconds: float = 12.0) -> list:
     """Stage keys whose p95 is over budget - the ones users feel.
 
     Per-stage budgets instead of one flat number: a listen that took 9 s
-    often means the user thought for 9 s, not that VAVE is slow, so the
+    often means the user thought for 9 s, not that TEJAS is slow, so the
     stt stages are never flagged. `stt:empty` and `stt:heard` both include
     that wait-for-speech wall time; they inform, they do not judge.
     """

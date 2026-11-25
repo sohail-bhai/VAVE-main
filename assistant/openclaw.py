@@ -1,6 +1,6 @@
 """Optional OpenClaw worker bridge.
 
-OpenClaw is a worker, not the core: VAVE has to stay useful without it
+OpenClaw is a worker, not the core: TEJAS has to stay useful without it
 (CLAUDE.md section 12), so everything here answers "not installed" instead of
 raising. What it adds is delegation - a second agent with its own sessions and
 tools, for work that is too long or too parallel to hold in the main loop.
@@ -165,11 +165,11 @@ def _final_text(payload):
 
 
 def default_model():
-    """The model OpenClaw should run, taken from VAVE's own Ollama setting.
+    """The model OpenClaw should run, taken from TEJAS's own Ollama setting.
 
     Without one, OpenClaw falls back to whatever provider it was configured
     with at install time - a hosted key that may be dead - and the run fails
-    after a minute of waiting. The local model VAVE already uses is the right
+    after a minute of waiting. The local model TEJAS already uses is the right
     default.
     """
     try:

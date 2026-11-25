@@ -1,4 +1,4 @@
-"""Cross-process advisory lock for the small JSON state files VAVE writes.
+"""Cross-process advisory lock for the small JSON state files TEJAS writes.
 
 The GUI and a CLI run can both touch ``routine_state.json`` or
 ``model_stats.json``. Each write is atomic, but without a shared lock two

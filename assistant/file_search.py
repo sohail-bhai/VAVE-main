@@ -1,7 +1,7 @@
 """Find files by name in the folders the user actually opted into.
 
 The My Files page had no data source: it filtered an always-empty list. This
-searches the two places the user has already said VAVE may look - ``file_shares``
+searches the two places the user has already said TEJAS may look - ``file_shares``
 and ``knowledge_folders`` - and nothing else. A fresh install has neither, and
 the page says so instead of pretending to search the whole drive.
 

@@ -1,10 +1,10 @@
 import os
 import zipfile
 
-print('Building VAVE Desktop Release...')
+print('Building TEJAS Desktop Release...')
 
 start_bat_content = """@echo off
-echo Starting VAVE Desktop App...
+echo Starting TEJAS Desktop App...
 echo First time setup might take a minute...
 if not exist "venv" (
     echo Creating virtual environment...
@@ -13,18 +13,18 @@ if not exist "venv" (
 call venv\\Scripts\\activate.bat
 echo Installing dependencies...
 pip install -r requirements.txt >nul 2>&1
-echo Launching VAVE...
-python vave_gui.py
+echo Launching TEJAS...
+python tejas_gui.py
 """
-with open('Start_VAVE.bat', 'w') as f:
+with open('Start_TEJAS.bat', 'w') as f:
     f.write(start_bat_content)
 
-zip_filename = 'VAVE_Desktop_App.zip'
+zip_filename = 'TEJAS_Desktop_App.zip'
 if os.path.exists(zip_filename):
     os.remove(zip_filename)
 
 ignore_dirs = ['venv', '.venv', '__pycache__', '.git', '.gemini', 'build', 'dist', 'data']
-ignore_files = ['credentials.json', 'token.json', 'token_workspace.json', 'VAVE_Desktop_App.zip', 'config.json']
+ignore_files = ['credentials.json', 'token.json', 'token_workspace.json', 'TEJAS_Desktop_App.zip', 'config.json']
 
 with zipfile.ZipFile(zip_filename, 'w', zipfile.ZIP_DEFLATED) as zipf:
     for root, dirs, files in os.walk('.'):
@@ -46,10 +46,10 @@ with zipfile.ZipFile(zip_filename, 'w', zipfile.ZIP_DEFLATED) as zipf:
     # Write a default safe config.json
     default_config = '''{
     "user_name": "User",
-    "assistant_name": "VAVE",
+    "assistant_name": "TEJAS",
     "llm_model": "qwen2.5:3b"
 }'''
     zipf.writestr('config.json', default_config)
 
-os.remove('Start_VAVE.bat')
+os.remove('Start_TEJAS.bat')
 print(f'Done! Created {zip_filename}.')

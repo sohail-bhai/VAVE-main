@@ -34,7 +34,7 @@ def check_for_update(url: str = "", timeout: float = 5.0) -> dict:
     current = app_version()
     try:
         request = urllib.request.Request(
-            url, headers={"User-Agent": "VAVE-update-check"})
+            url, headers={"User-Agent": "TEJAS-update-check"})
         with urllib.request.urlopen(request, timeout=timeout) as response:
             payload = json.loads(response.read().decode("utf-8"))
         latest = str(payload.get("version", "")).strip()
@@ -49,5 +49,5 @@ def check_for_update(url: str = "", timeout: float = 5.0) -> dict:
                 "detail": f"up to date ({current})"}
     return {"status": "outdated",
             "detail": f"installed {current}, published {latest} "
-                      "(download from the release page; VAVE never "
+                      "(download from the release page; TEJAS never "
                       "self-installs)"}

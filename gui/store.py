@@ -1,5 +1,5 @@
 """
-Central state store for VAVE desktop interface.
+Central state store for TEJAS desktop interface.
 Maintains data for pages, system log, drawer details, and the core demo flow.
 Seeded values are limited to things that are true on this machine; everything
 else starts empty and fills from real events.
@@ -25,9 +25,9 @@ class AppStore:
         self.current_page = "home"
         self.active_drawer: Optional[Dict[str, Any]] = None  # {"type": "device"|"file"|"task"|"activity"|"approval", "data": ...}
         
-        # VAVE Status
-        self.vave_online = True
-        self.vave_status_text = "All systems running"
+        # TEJAS Status
+        self.tejas_online = True
+        self.tejas_status_text = "All systems running"
         self.voice_listening = False
         
         # System Log Entries
@@ -41,7 +41,7 @@ class AppStore:
         self.current_task: Dict[str, Any] = {
             "id": "task-idle",
             "title": "No task running",
-            "subtitle": "Ask VAVE to do something and its progress will appear here.",
+            "subtitle": "Ask TEJAS to do something and its progress will appear here.",
             "status": "idle",
             "steps": [],
             "helper": "",
@@ -70,13 +70,13 @@ class AppStore:
             "state": "idle",   # idle | preview | active
         }
         
-        # Memory / What VAVE Remembers. Filled from the real vector store by
+        # Memory / What TEJAS Remembers. Filled from the real vector store by
         # refresh_memories(); the GUI keeps no memory facts of its own.
         self.memories: List[Dict[str, str]] = []
         
         # Pending Approval State
         self.pending_approval: Optional[Dict[str, Any]] = None
-        # Every approval VAVE asked for this session, newest first. The
+        # Every approval TEJAS asked for this session, newest first. The
         # Notifications popup shows the inbox; nothing here is seeded.
         self.approval_history: List[Dict[str, Any]] = []
         
@@ -187,7 +187,7 @@ class AppStore:
 
     @staticmethod
     def _local_device() -> Dict[str, Any]:
-        """The computer VAVE is running on, named from the real machine."""
+        """The computer TEJAS is running on, named from the real machine."""
         import platform
         import socket
 
@@ -208,7 +208,7 @@ class AppStore:
             "icon": "monitor",
             "capabilities": ["Access your files", "Run local tasks", "Use your browser"],
             "connected_helpers": [],
-            "recent_activity": "This is the computer VAVE runs on.",
+            "recent_activity": "This is the computer TEJAS runs on.",
         }
 
     def rename_device(self, device_id: str, name: str) -> bool:
@@ -548,7 +548,7 @@ class AppStore:
         def _worker():
             # Step 1
             self.current_task["title"] = "[demo] Preparing your project"
-            self.current_task["subtitle"] = "VAVE is researching your files and the web and preparing everything for you."
+            self.current_task["subtitle"] = "TEJAS is researching your files and the web and preparing everything for you."
             self.current_task["status"] = "working"
             self.current_task["steps"] = [
                 {"id": 1, "text": "Finding relevant files", "status": "active"},
@@ -592,7 +592,7 @@ class AppStore:
                     on_complete()
 
             self.trigger_approval(
-                title="VAVE needs your approval",
+                title="TEJAS needs your approval",
                 description="[Demo script - nothing real ran or changed.]\n\n"
                             "I'm ready to merge your project changes.\n"
                             "14 files were changed.\n"

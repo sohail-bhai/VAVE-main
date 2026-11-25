@@ -49,7 +49,7 @@ class TestSafetyHardStop(unittest.TestCase):
             self.assertFalse(engine._active)
 
     def test_hard_stop_stops_control_plane(self):
-        tempdir = tempfile.mkdtemp(prefix="vave-stop-test-")
+        tempdir = tempfile.mkdtemp(prefix="tejas-stop-test-")
         db_path = Path(tempdir) / "control.db"
         plane = ControlPlane(store=ControlStore(db_path))
         task = plane.create_task("Running task", steps=["Step 1"])
@@ -127,7 +127,7 @@ class TestOverwatchSafety(unittest.TestCase):
 
 class TestControlStoreCleanup(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.mkdtemp(prefix="vave-store-cleanup-")
+        self.tempdir = tempfile.mkdtemp(prefix="tejas-store-cleanup-")
         self.db_path = Path(self.tempdir) / "control.db"
 
     def tearDown(self):
@@ -370,7 +370,7 @@ class TestWave4PolishAndPerformance(unittest.TestCase):
         from assistant.ai_brain import _prune_conversation_context
         # Create a conversation with 24 messages
         messages = [
-            {"role": "system", "content": "You are VAVE desktop assistant."},
+            {"role": "system", "content": "You are TEJAS desktop assistant."},
             {"role": "user", "content": "Initial complex user task."}
         ]
         for i in range(11):

@@ -4,7 +4,7 @@ The desktop app and the phone should be looking at the same tasks, the same
 approvals and the same files. They are when they share one control plane, so
 the API runs in this process rather than beside it - starting it from the GUI
 is what makes the phone a client of *this* computer instead of a second,
-unrelated VAVE.
+unrelated TEJAS.
 
 Nothing here is reachable without pairing, and the pairing code is issued
 directly by the same security object the API checks tokens against, so no code
@@ -76,7 +76,7 @@ class LocalServer:
         busy = self._port_in_use()
         if busy:
             self._error = (f"Port {self.port} is already in use. Another copy of "
-                           "VAVE, or another program, is using it.")
+                           "TEJAS, or another program, is using it.")
             logger.warning("Cannot start the phone connection: %s", self._error)
             return False
 
@@ -94,7 +94,7 @@ class LocalServer:
         self._server.install_signal_handlers = lambda: None
 
         self._thread = threading.Thread(target=self._run, daemon=True,
-                                        name="vave-api")
+                                        name="tejas-api")
         self._thread.start()
 
         deadline = time.monotonic() + timeout
@@ -132,7 +132,7 @@ class LocalServer:
             # How uvicorn reports a bind failure once it is already running.
             if not self._error:
                 self._error = (f"Port {self.port} is already in use. Another copy "
-                               "of VAVE, or another program, is using it.")
+                               "of TEJAS, or another program, is using it.")
             logger.warning("Phone connection could not bind port %s", self.port)
         except OSError as error:
             # Almost always "address already in use", which is worth saying

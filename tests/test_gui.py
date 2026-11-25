@@ -5,11 +5,11 @@ HAS_TKINTER = importlib.util.find_spec("tkinter") is not None
 
 if HAS_TKINTER:
     from gui.store import AppStore
-    from gui.app import VaveDashboardApp
+    from gui.app import TejasDashboardApp
 
 
 @unittest.skipUnless(HAS_TKINTER, "tkinter is not installed on this machine")
-class TestVaveGUI(unittest.TestCase):
+class TestTejasGUI(unittest.TestCase):
     def test_store_operations(self):
         store = AppStore()
         self.assertEqual(store.current_page, "home")
@@ -45,7 +45,7 @@ class TestVaveGUI(unittest.TestCase):
 
     def test_app_lifecycle_and_page_switching(self):
         # Instantiate full CustomTkinter dashboard
-        app = VaveDashboardApp(reveal=False)
+        app = TejasDashboardApp(reveal=False)
         
         # Verify initial layout and widgets
         self.assertIsNotNone(app.sidebar)
@@ -75,7 +75,7 @@ class TestVaveGUI(unittest.TestCase):
 
         with mock.patch("assistant.bootstrap.resume_interrupted_tasks",
                         return_value=1) as mock_resume:
-            app = VaveDashboardApp(reveal=False)
+            app = TejasDashboardApp(reveal=False)
             try:
                 deadline = time.monotonic() + 10
                 while mock_resume.call_count == 0 \
@@ -120,7 +120,7 @@ class TestVaveGUI(unittest.TestCase):
         from assistant import events
         from gui.widgets.approval_modal import ApprovalModal
 
-        app = VaveDashboardApp(reveal=False)
+        app = TejasDashboardApp(reveal=False)
         try:
             bus = events.EventBus()
             confirm.configure(bus)
