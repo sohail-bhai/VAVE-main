@@ -1116,7 +1116,6 @@ def describe():
     lines.append("  python -m assistant.cloud_brain --test groq     # check that key")
     lines.append("  python -m assistant.cloud_brain --test         # one call, whole chain")
     lines.append("  python -m assistant.cloud_brain --test-vision groq  # check its vision model")
-    state = status()
     lines.append(f"chain: {chain_summary() or 'none - no keys stored'}")
     return "\n".join(lines)
 
