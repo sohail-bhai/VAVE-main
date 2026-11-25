@@ -383,6 +383,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         raw = get_setting("scheduled_routines", []) or []
         if not isinstance(raw, list):
             raw = []
+        self._editing_routine = None
         if not raw:
             ctk.CTkLabel(card, text="No routines configured yet.",
                          font=theme.font(11), text_color=theme.TEXT_MUTED,
@@ -423,6 +424,15 @@ class SettingsPage(ctk.CTkScrollableFrame):
                                     command=lambda n=name: self._delete_routine(n))
             del_btn.pack(side="right")
             a11y.name_button(del_btn, f"Delete routine {name}")
+            edit_btn = ctk.CTkButton(row, text="Edit", width=44, height=24,
+                                     fg_color="transparent", border_width=1,
+                                     border_color=theme.CARD_BORDER,
+                                     hover_color=theme.MAIN_BG,
+                                     text_color=theme.TEXT_SECONDARY,
+                                     command=lambda n=name, c=command, e=every:
+                                     self._open_routine_editor(n, c, e))
+            edit_btn.pack(side="right", padx=(0, 6))
+            a11y.name_button(edit_btn, f"Edit routine {name}")
 
         # Add form. Stored on save, validated by the same rules
         # routines.load_routines applies (name + command + interval).
@@ -437,16 +447,76 @@ class SettingsPage(ctk.CTkScrollableFrame):
         self._routine_every = ctk.CTkEntry(form, width=70,
                                            placeholder_text="min")
         self._routine_every.pack(side="left", padx=(0, 6))
-        ctk.CTkButton(form, text="Add", width=64,
-                      command=self._add_routine).pack(side="left")
+        self._routine_save_btn = ctk.CTkButton(form, text="Add", width=64,
+                                               command=self._on_routine_save)
+        self._routine_save_btn.pack(side="left")
         self._routine_note = ctk.CTkLabel(card, text="", font=theme.font(10),
                                           text_color=theme.TEXT_MUTED,
                                           anchor="w", wraplength=480)
         self._routine_note.pack(fill="x", padx=16, pady=(0, 12))
 
+    def _on_routine_save(self):
+        """The one save button: add a routine, or commit the open edit."""
+        if getattr(self, "_editing_routine", None):
+            self._save_routine_edit()
+        else:
+            self._add_routine()
+
     def _write_routines(self, raw):
         update_setting("scheduled_routines", raw)
         self._switch_section(self.active_section)
+
+    def _open_routine_editor(self, name, command, every):
+        """An inline edit form for one routine, opened below its row.
+
+        The card re-renders on every save, so the editor is rebuilt each
+        time and the old widgets die with their row. Saving validates with
+        the same rules adding applies; the name is not editable here -
+        renaming would silently strand the routine's last-run state.
+        """
+        self._editing_routine = name
+        self._routine_note.configure(
+            text=f"Editing '{name}': change the command or interval, then Save.",
+            text_color=theme.TEXT_MUTED)
+        self._routine_command.delete(0, "end")
+        self._routine_command.insert(0, command)
+        self._routine_every.delete(0, "end")
+        self._routine_every.insert(0, f"{every:g}")
+        # The add button becomes the save button for the edit; the name
+        # entry is disabled so the key the state file is keyed on stays.
+        self._routine_name.configure(state="disabled")
+        self._routine_save_btn.configure(text="Save")
+
+    def _save_routine_edit(self):
+        name = self._editing_routine
+        command = str(self._routine_command.get() or "").strip()
+        try:
+            every = float(str(self._routine_every.get() or "").strip() or 0)
+        except ValueError:
+            every = 0.0
+        from assistant.routines import MIN_INTERVAL_MINUTES
+        if not command:
+            self._routine_note.configure(
+                text="A routine needs a command.", text_color=theme.WARNING)
+            return
+        if every < MIN_INTERVAL_MINUTES:
+            self._routine_note.configure(
+                text=f"Interval must be at least {MIN_INTERVAL_MINUTES:g} minutes.",
+                text_color=theme.WARNING)
+            return
+        raw = get_setting("scheduled_routines", []) or []
+        if not isinstance(raw, list):
+            raw = []
+        for item in raw:
+            if (isinstance(item, dict)
+                    and str(item.get("name") or "").strip() == name):
+                item["command"] = command
+                item["every_minutes"] = every
+        self._editing_routine = None
+        self._routine_name.configure(state="normal")
+        self._routine_name.delete(0, "end")
+        self._routine_save_btn.configure(text="Add")
+        self._write_routines(raw)
 
     def _add_routine(self):
         name = str(self._routine_name.get() or "").strip()

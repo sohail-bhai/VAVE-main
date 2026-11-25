@@ -156,3 +156,106 @@ class StaleStatePruneTests(unittest.TestCase):
             routines.run_due(lambda command: None, now=100.0)
         saved = save.call_args[0][0]
         self.assertEqual({"live"}, set(saved))
+
+
+class EditRoutineTests(unittest.TestCase):
+    """Edit-in-place: the name is fixed (it keys the last-run state), the
+    command and interval change through the same validation as adding."""
+
+    def _page(self, initial):
+        import gui.pages.settings_page as sp
+        page = object.__new__(sp.SettingsPage)
+        page._editing_routine = None
+
+        class Entry:
+            def __init__(self, value=""):
+                self._value = value
+            def get(self):
+                return self._value
+            def delete(self, *a):
+                self._value = ""
+            def insert(self, *a):
+                self._value = a[1]
+            def configure(self, **kw):
+                pass
+
+        class Note:
+            text = ""
+            def configure(self, **kw):
+                self.text = kw.get("text", self.text)
+
+        page._routine_name = Entry()
+        page._routine_command = Entry()
+        page._routine_every = Entry()
+        page._routine_note = Note()
+
+        class Btn:
+            text = "Add"
+            def configure(self, **kw):
+                self.text = kw.get("text", self.text)
+        page._routine_save_btn = Btn()
+        return sp, page
+
+    def _written(self, page, sp, initial):
+        written = []
+        with mock.patch.object(sp, "get_setting",
+                               side_effect=lambda k, d=None:
+                                   list(initial) if k == "scheduled_routines" else d), \
+                mock.patch.object(sp.SettingsPage, "_write_routines",
+                                  side_effect=lambda v: written.append(list(v))):
+            page._save_routine_edit()
+        return written
+
+    def test_edit_opens_the_form_with_current_values(self):
+        sp, page = self._page([])
+        page._open_routine_editor("news", "read my emails", 60.0)
+        self.assertEqual("read my emails", page._routine_command.get())
+        self.assertEqual("60", page._routine_every.get())
+        self.assertEqual("Save", page._routine_save_btn.text)
+        self.assertEqual("news", page._editing_routine)
+
+    def test_save_updates_command_and_interval(self):
+        sp, page = self._page([])
+        initial = [{"name": "news", "command": "old", "every_minutes": 60,
+                    "enabled": True}]
+        page._editing_routine = "news"
+        page._routine_command = type("E", (), {"get": lambda s: "tell the time"})()
+        page._routine_every = type("E", (), {"get": lambda s: "15"})()
+        page._routine_name = type("E", (), {"get": lambda s: "",
+                                            "configure": lambda s, **k: None,
+                                            "delete": lambda s, *a: None})()
+        page._routine_note = type("N", (), {"configure": lambda s, **k: None})()
+        page._routine_save_btn = type("B", (), {"configure": lambda s, **k: None})()
+        written = self._written(page, sp, initial)
+        self.assertEqual("tell the time", written[0][0]["command"])
+        self.assertEqual(15.0, written[0][0]["every_minutes"])
+        self.assertEqual("news", written[0][0]["name"])
+        self.assertIsNone(page._editing_routine)
+
+    def test_save_without_command_is_refused(self):
+        sp, page = self._page([])
+        initial = [{"name": "news", "command": "old", "every_minutes": 60}]
+        page._editing_routine = "news"
+        page._routine_command = type("E", (), {"get": lambda s: ""})()
+        page._routine_every = type("E", (), {"get": lambda s: "15"})()
+        class Note:
+            text = ""
+            def configure(self, **kw):
+                self.text = kw.get("text", self.text)
+        page._routine_note = Note()
+        written = self._written(page, sp, initial)
+        self.assertEqual([], written)
+        self.assertIn("command", page._routine_note.text)
+
+    def test_save_button_dispatches_to_edit_when_editing(self):
+        import gui.pages.settings_page as sp
+        page = object.__new__(sp.SettingsPage)
+        called = []
+        page._editing_routine = "news"
+        page._save_routine_edit = lambda: called.append("edit")
+        page._add_routine = lambda: called.append("add")
+        page._on_routine_save()
+        self.assertEqual(["edit"], called)
+        page._editing_routine = None
+        page._on_routine_save()
+        self.assertEqual(["edit", "add"], called)
