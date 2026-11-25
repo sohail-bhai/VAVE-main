@@ -141,7 +141,7 @@ def schedule_event(summary, start_time_str, duration_minutes=60):
         from dateutil import parser
         try:
             start_time = parser.parse(start_time_str)
-        except:
+        except (ValueError, OverflowError, TypeError):
             return f"Failed to parse time string: {start_time_str}. Please use ISO format like YYYY-MM-DDTHH:MM:SS"
             
         end_time = start_time + datetime.timedelta(minutes=int(duration_minutes))

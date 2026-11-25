@@ -171,3 +171,24 @@ class CalendarFallbackTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CalendarParseValidationTests(unittest.TestCase):
+    """Garbage in a date string is a spoken refusal, never a crash."""
+
+    def test_bad_time_string_is_refused_plainly(self):
+        import assistant.calendar_sync as sync
+        with mock.patch.object(sync, "get_calendar_service",
+                               return_value=object()), \
+                mock.patch.object(sync, "speak") as mock_speak:
+            result = sync.schedule_event("Test", "tomorrow-ish maybe")
+        self.assertIn("Failed to parse time string", result)
+
+    def test_non_numeric_duration_does_not_crash(self):
+        import assistant.calendar_sync as sync
+        with mock.patch.object(sync, "get_calendar_service",
+                               return_value=object()), \
+                mock.patch.object(sync, "speak") as mock_speak:
+            result = sync.schedule_event("Test", "2026-01-01T10:00:00",
+                                         duration_minutes="an hour")
+        self.assertTrue(result.startswith("Error scheduling event"), result)

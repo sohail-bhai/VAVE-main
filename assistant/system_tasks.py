@@ -501,7 +501,9 @@ def provide_morning_briefing():
     # 3. Emails
     try:
         email_data = read_unread_emails()
-    except:
+    except Exception:
+        # The brief degrades to the rest of its parts; it never crashes
+        # because one source is down.
         email_data = "Failed to fetch emails."
         
     # 4. Synthesize with LLM
