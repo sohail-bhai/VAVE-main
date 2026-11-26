@@ -33,9 +33,11 @@ rely on between runs. Fields: `status` (RUNNING / IDLE / STOPPED),
    line, set `status` to IDLE, and end. Never clean up someone else's work.
    Then run the fast suite: `./venv/Scripts/python.exe scripts/run_tests.py --fast`.
    A red baseline is a failure of the run, not a reason to start an item.
-3. **Pick.** The first unchecked `[auto]` item in section 5 whose dependencies
-   are done. One item per run. If the item is small, two are allowed.
-   Budget: about 45 minutes of work; stop starting new work after that.
+3. **Pick.** During overnight mode (0.6) the run works the segment named by
+   `next_segment` in section 8, in the order listed there. Skip items already
+   `[x]`. Otherwise the first unchecked `[auto]` item in section 5 whose
+   dependencies are done. Budget: about 45 minutes of work; stop starting new
+   work after that.
 4. **Build.** Follow section 6 (conventions). Add a test for every behaviour
    change. Keep to the item's listed files.
 5. **Verify.**
@@ -90,6 +92,36 @@ When the user says "stop" in the thread: set the scheduled task to disabled
 (`update_scheduled_task`, `enabled=false`), set `status` to STOPPED in
 section 8, commit the state, and summarise what landed. Anything in progress
 is reverted cleanly first (section 0.2 step 7), not left half-done.
+
+---
+
+### 0.6 Overnight mode (active until segment 5 finishes)
+
+The user sleeps for about five hours. The scheduler triggers one run per hour,
+so the night is five segments. Run N works segment N. Segments are fixed
+work packages, not time slots: a missed trigger simply means the next run
+takes the next segment, and the log shows the gap.
+
+| Seg | Items, in order | Notes |
+|-----|-----------------|-------|
+| 1 Measure | E1, E3, E4 | one live eval after E1 adds the cases; if Ollama is down, do E3/E4 offline and mark the eval skipped |
+| 2 Fix | E2, H1 | E2 needs five live runs of one case; the flake fix is what matters, not the count |
+| 3 Harden | H2, H3, H4 | the guard fixes from H4 get their own commit |
+| 4 Check and prep | H5, H6, R-a, R-b | R-a is written and verified by YAML/structure only |
+| 5 Finish | U1, U2, R-c, then U3/U4 if time | R-c only if every gate in R-c is met; otherwise record why |
+
+Rules for overnight runs:
+
+- **Carry-over.** Any item a segment did not finish (unfinished or blocked)
+  goes to the front of the next segment's list. A blocked item gets one retry
+  in the next segment, then stays blocked and is reported.
+- **No round 2 tonight.** Section 0.3 is suspended until the user is back.
+- **Segment 5 is the last run.** It writes the morning report (section 7:
+  what landed with hashes, blocked items with reasons, carry-over list, eval
+  and suite numbers), sets `status` to DONE, and disables the scheduled task
+  with `update_scheduled_task` (`enabled=false`). Then it ends.
+- **Morning report is the record.** The user reads section 7 and the thread.
+- All rules in 0.2 and 0.4 still apply, including silence and no push.
 
 ---
 
@@ -304,6 +336,9 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 
 ```
 status: IDLE
+night_mode: ON (segments 1-5, section 0.6)
+next_segment: 1
+carry_over: -
 run_started: -
 run_count: 0
 consecutive_failures: 0
