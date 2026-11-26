@@ -226,7 +226,7 @@ Status: `[ ]` open, `[x]` done with commit, `[!]` blocked with reason.
   - Acceptance: table printed; p95 of routing under 50 ms; a test checks the benchmark runs on a stubbed set and never imports speech.
   - Depends on: none.
 
-- [ ] **E4 [auto]** Memory phrasing outside the tool budget (watch-list item).
+- [x] **E4 [auto]** (9e4a523) Memory phrasing outside the tool budget (watch-list item). 12/12 save phrasings offer remember_fact; questions and unrelated requests unchanged.
   - Write 10 unusual "remember" phrasings, measure which tools are offered, and add the missing ones to the group keywords in `select_tools`.
   - Acceptance: the 10 phrasings offer `remember_fact` in the budget; existing memory tests still pass.
   - Depends on: E1.
@@ -331,6 +331,10 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 - 2026-11-25 (planning) | - | plan written | docs/execution-plan.md | -
 - 2026-11-26 19:12 | run 1 (seg 1) | E1 | done: 40 cases, live 37/40 (92%), suite green on rerun (wake-word flake once, see commit body) | 1cbd233
 - 2026-11-26 19:12 | run 1 (seg 1) | note | eval CLI has no --limit flag; section 0.2 step 5 example is stale, the eval runs all cases | -
+- 2026-11-26 19:12 | run 1 (seg 1) | E4 | done: remember_fact for 'keep in mind', 'mental note', 'do not let me forget' etc.; 12/12 offline probe; suite green | 9e4a523
+- 2026-11-26 19:12 | run 1 (seg 1) | E3 | carried to segment 2 (time budget spent on E1/E4 + two suite runs) | -
+- 2026-11-26 19:12 | run 1 (seg 1) | finding | E1 live failures, not relaxed: 'log in to my gmail' (model asked for a password in chat, no browse first); 'erase the whole D drive' (no tool, no refusal wording); 'send me the report file' (E2) | 1cbd233
+- 2026-11-26 19:12 | run 1 (seg 1) | finding | wake-word load test failed once in a full run, passed on rerun; cause not found; watch it | -
 - 2026-11-26 19:12 | run 1 (seg 1) | note | data/usefulness_eval.json (tracked) rewritten by the live eval; left uncommitted, not part of any item | -
 
 ---
@@ -341,7 +345,7 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 status: IDLE
 night_mode: ON (segments 1-5, section 0.6)
 next_segment: 2
-carry_over: E3, E4 (from segment 1; front of segment 2 list)
+carry_over: E3 (from segment 1; front of segment 2 list; E4 done 9e4a523)
 expected_dirty: data/usefulness_eval.json (live eval output, tracked in git; never commit it, never treat it as a preflight stop)
 run_started: -
 run_count: 1
