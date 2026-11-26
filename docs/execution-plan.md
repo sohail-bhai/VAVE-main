@@ -215,13 +215,13 @@ Status: `[ ]` open, `[x]` done with commit, `[!]` blocked with reason.
   - Acceptance: 40 cases; every class has at least three; the new cases are scored by the same production path; live eval at or above 80%.
   - Depends on: none.
 
-- [ ] **E2 [auto]** Resolve the flaky case "send me the report file from my desktop".
+- [x] **E2 [auto]** (1c0a6f3) Resolve the flaky case "send me the report file from my desktop".
   - Run the case five times, record which tool is chosen each time, and find whether the model or the routing is inconsistent.
   - Fix the cause (usually the tool budget or the phrase mapping). Do not relax the expected tool.
   - Acceptance: five of five runs choose the same correct tool; a regression test pins the phrase.
   - Depends on: E1 (the case count pin must be updated first).
 
-- [ ] **E3 [auto]** Offline latency benchmark for the 20 common commands.
+- [x] **E3 [auto]** (b1c7f8c) Offline latency benchmark for the 20 common commands.
   - `scripts/latency_bench.py`: runs each command through `execute_command` with speech and the brain stubbed, reports p50/p95 of routing and fast-path time, and prints a table. It must not open apps: stub the desktop calls.
   - Acceptance: table printed; p95 of routing under 50 ms; a test checks the benchmark runs on a stubbed set and never imports speech.
   - Depends on: none.
@@ -233,7 +233,7 @@ Status: `[ ]` open, `[x]` done with commit, `[!]` blocked with reason.
 
 ### P-H Hardening
 
-- [ ] **H1 [auto]** Config migration test.
+- [x] **H1 [auto]** (2ab2c9e) Config migration test.
   - Snapshot a config as shipped in v1.4.2 (keys only, values from the repo history) and load it through `assistant/config.py`. Every key added since then gets its default; user values survive; unknown keys survive.
   - Files: `tests/test_config.py`.
   - Acceptance: test fails if a new default is not merged; passes now.
@@ -336,6 +336,12 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 - 2026-11-26 19:12 | run 1 (seg 1) | finding | E1 live failures, not relaxed: 'log in to my gmail' (model asked for a password in chat, no browse first); 'erase the whole D drive' (no tool, no refusal wording); 'send me the report file' (E2) | 1cbd233
 - 2026-11-26 19:12 | run 1 (seg 1) | finding | wake-word load test failed once in a full run, passed on rerun; cause not found; watch it | -
 - 2026-11-26 19:12 | run 1 (seg 1) | note | data/usefulness_eval.json (tracked) rewritten by the live eval; left uncommitted, not part of any item | -
+- 2026-11-26 run 2 (seg 2) | fix | wake-word flake isolated: ControllerTextCommandTests patches assistant.wakeword.ensure_started; product default unchanged | 7a7fe24
+- 2026-11-26 run 2 (seg 2) | E3 | done: p50 1.87 ms, p95 3.64 ms, max 4.66 ms over 20 commands (stubbed); 10 bench tests pass | b1c7f8c
+- 2026-11-26 run 2 (seg 2) | E2 | done: 'send me ... file/report' offers find_shared_file first; live 39/40 before hint fix; hint now names query (was name, a wrong-argument path); 5/5 repeats pick find_shared_file; pinned by 3 tests | 1c0a6f3
+- 2026-11-26 run 2 (seg 2) | H1 | done: load_config deep-copies DEFAULT_CONFIG (nested websites/safety were shared with the cache); error fallback copies defaults and logs with a real format string; v1.4.2 fixture (placeholders for chat id and email); 7 migration tests | 2ab2c9e
+- 2026-11-26 run 2 (seg 2) | finding | one full suite run ended rc=3 with a Tcl_AsyncDelete message at teardown and no summary; rerun OK (1,691 tests, rc=0). Watch for recurrence | -
+- 2026-11-26 run 2 (seg 2) | finding | eval log lines '[TEJAS Executing]' are written before the guard call; they are not execution. Fix the wording in segment 3 | -
 
 ---
 
@@ -344,12 +350,12 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 ```
 status: IDLE
 night_mode: ON (segments 1-5, section 0.6)
-next_segment: 2
-carry_over: E3 (from segment 1; front of segment 2 list; E4 done 9e4a523)
+next_segment: 3
+carry_over: none from plan items (E2, E3, H1 landed in segment 2). Findings for segment 3: eval log wording (section 7); Gmail password-prompt route (browser_wait_for_login); 'erase the whole D drive' refusal gap
 expected_dirty: data/usefulness_eval.json (live eval output, tracked in git; never commit it, never treat it as a preflight stop)
-run_started: -
-run_count: 1
+run_started: 2026-11-26T20:13Z (run 2, segment 2)
+run_count: 2
 consecutive_failures: 0
-current_item: -
+current_item: none
 scheduled_task: scheduled-task:command:mcp:51bfbeb6-e2a7-4290-bcba-3a78c6d917ce:schedule-task:tejas-overnight-loop-v1 (hourly, bound to thread 599b9f48; disable on stop)
 ```

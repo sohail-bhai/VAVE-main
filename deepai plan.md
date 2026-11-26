@@ -360,5 +360,14 @@ PowerShell -Recurse, incl. the -rf regression the suite caught),
 
 Suite 1,610 green. Doctor 29/29. Eval 33/33.
 
+Later in session 6 (overnight loop, docs/execution-plan.md section 7):
+2aa1ebc (broken-engine resilience, audit sweep), 9a1cebc (calculator
+leak fix), 855963d/166b460/cf5a6b7 (execution plan, loop task id,
+five-segment mode), 1cbd233 (E1 40-case eval), 9e4a523 (E4 memory
+phrasing), 7a7fe24 (wake-word test isolation), b1c7f8c (E3 latency
+bench), 1c0a6f3 (E2 file handoff routing), 2ab2c9e (H1 config
+migration). Live eval: 37/40 (run 1), 39/40 (run 2, before the E2 hint
+fix; its one failure, the Gmail login case, is kept as a finding).
+
 What remains unchanged: the A/B week (automated), the clean-VM smoke
 (user), R5 measurements (real-usage weeks).
