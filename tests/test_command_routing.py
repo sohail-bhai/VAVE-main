@@ -185,6 +185,45 @@ class ToolSelectionTests(unittest.TestCase):
         return {t["function"]["name"]
                 for t in ai_brain.select_tools(instruction)}
 
+    def test_file_handoff_to_phone_offers_share_tools_first(self):
+        # Roadmap E2: "from my desktop" names a folder, not desktop automation.
+        # Before the alias, the desktop branch's window-click floor filled the
+        # tool budget and find_shared_file was never offered, so the model
+        # could not send the file (about one run in three in the eval).
+        import assistant.ai_brain as ai_brain
+        for instruction in (
+            "send me the report file from my desktop",
+            "send me the report file",
+            "send me the file from my desktop",
+            "send it to my phone the pdf",
+        ):
+            with self.subTest(instruction=instruction):
+                names = [t["function"]["name"]
+                         for t in ai_brain.select_tools(instruction)]
+                self.assertIn("find_shared_file", names[:4])
+
+    def test_share_hint_names_the_real_argument(self):
+        # Roadmap E2: the hint said find_shared_file(name=...) while the schema
+        # and function take query. The guard rejected every call and the model
+        # fell back to listing folders. Every argument the hint names must be
+        # one the tool actually declares.
+        import re
+        from assistant import agent_loop
+        from assistant.tool_registry import _share_hint
+        hint = _share_hint("send me the report file")["content"]
+        pairs = re.findall(r"(\w+)\((\w+)=", hint)
+        self.assertIn(("find_shared_file", "query"), pairs)
+        for func_name, arg in pairs:
+            with self.subTest(func=func_name, arg=arg):
+                self.assertIn(arg, agent_loop._ALLOWED_PARAMS.get(func_name, ()))
+
+    def test_screenshot_request_keeps_telegram_route(self):
+        # The file alias must not steal "send me a screenshot" from Telegram.
+        import assistant.ai_brain as ai_brain
+        names = {t["function"]["name"]
+                 for t in ai_brain.select_tools("send me a screenshot")}
+        self.assertIn("send_telegram_screenshot", names)
+
     def test_atomic_actions_are_offered_for_every_request(self):
         # The fallback strategy only exists if the fallback tools are sent.
         # "select all the text in notepad" matched no computer trigger at all,

@@ -584,6 +584,14 @@ SEMANTIC_TOOL_ALIASES = (
                 r"|\b(?:file|document|folder)\s+named\b"),
      ("find_shared_file", "list_shared_files", "shared_folders",
       "list_directory")),
+    # "send me the report file from my desktop" is a file handoff to the phone.
+    # Only the generic file group matched it, so the share tools never reached
+    # the front: "desktop" sent the request down the desktop branch, whose floor
+    # of window clicks filled the 16-tool budget, and the model never saw
+    # find_shared_file. Screenshots stay with the Telegram alias above.
+    (re.compile(r"\bsend (?:me|it to my phone|this to my phone|that to my phone)\b"
+                r"[^.\n]*?\b(?:file|document|pdf|report)s?\b"),
+     ("find_shared_file", "list_shared_files", "shared_folders")),
     (re.compile(r"\b(excel|spreadsheet|csv|worksheet|xlsx)\b"),
      ("create_spreadsheet", "write_file", "read_file")),
     # Writing a file is a file job, not a screen-typing job. Without this,
@@ -939,7 +947,7 @@ def _share_hint(text):
         "role": "system",
         "content": (
             "SHARED FILES: do not ask the user for a path. Call "
-            "`find_shared_file(name=...)` with the name they gave, or "
+            "`find_shared_file(query=...)` with the name they gave, or "
             "`list_shared_files()` when no name was given, and say what "
             "you found. The file lives in the folders the phone already "
             "reaches."
