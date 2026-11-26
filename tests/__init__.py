@@ -32,8 +32,10 @@ if not os.environ.get("TEJAS_DATA_DIR"):
 
 # The apps the window-automation tests exercise. Deliberately narrow:
 # closing an editor the user was writing in would be worse than the bug.
-_APPS_CLOSED_AT_EXIT = {"Calculator.exe", "Notepad.exe", "calc.exe",
-                        "notepad.exe"}
+# Windows 11's Calculator runs as CalculatorApp.exe - the hook missed it
+# for months because it only matched Calculator.exe.
+_APPS_CLOSED_AT_EXIT = {"Calculator.exe", "CalculatorApp.exe",
+                        "Notepad.exe", "calc.exe", "notepad.exe"}
 
 
 def _close_apps_opened_by_the_run() -> None:
