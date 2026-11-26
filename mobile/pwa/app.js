@@ -328,6 +328,29 @@ async function refreshApprovals() {
     : `<div class="empty">Nothing waiting. Consequential actions will ask here first.</div>`;
 }
 
+/* Background count so the badge and the tab title stay honest even when the
+   Approvals tab is not open. The service worker caches the shell only; a
+   notification here shows while the app is open, not after it is closed
+   (that needs real push, which this build does not set up). */
+let lastApprovalCount = 0;
+
+async function refreshApprovalsQuiet() {
+  try {
+    const approvals = await api("/api/approvals?pending_only=true");
+    const count = Array.isArray(approvals) ? approvals.length : 0;
+    setBadge("badge-approvals", count);
+    document.title = count ? `(${count}) VAVE` : "VAVE";
+    if (count > lastApprovalCount && document.hidden &&
+        "Notification" in window && Notification.permission === "granted") {
+      new Notification("TEJAS needs you", {
+        body: count === 1 ? "One approval is waiting" : `${count} approvals are waiting`,
+        tag: "tejas-approvals",
+      });
+    }
+    lastApprovalCount = count;
+  } catch (e) { /* offline: the next activity event retries */ }
+}
+
 async function decideApproval(id, approved, btn) {
   if (approved && btn.dataset.needsConfirm === "1") {
     // Second tap confirms a potentially destructive choice.
@@ -413,7 +436,7 @@ function startStream() {
     // forever on its own; explicit backoff is kinder to the server.
     setTimeout(startStream, Math.min(30000, 2000 * Math.pow(2, Math.min(streamFails, 4))));
   };
-  const refresh = () => refreshVisible();
+  const refresh = () => { refreshVisible(); refreshApprovalsQuiet(); };
   eventSource.addEventListener("activity", refresh);
   eventSource.addEventListener("connected", () => setConn(true));
 }
@@ -494,7 +517,15 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.querySelectorAll(".tabs .tab").forEach((t) =>
-    t.addEventListener("click", () => switchTab(t.dataset.tab)));
+    t.addEventListener("click", () => {
+      // Asking here means the browser prompt follows a real tap on Approvals,
+      // not a page load the user never connected to notifications.
+      if (t.dataset.tab === "approvals" && "Notification" in window &&
+          Notification.permission === "default") {
+        Notification.requestPermission().catch(() => {});
+      }
+      switchTab(t.dataset.tab);
+    }));
 
   $("goal-form").addEventListener("submit", submitGoal);
 

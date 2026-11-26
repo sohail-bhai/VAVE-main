@@ -95,7 +95,7 @@ class OverwatchEngine:
             
         from assistant import guard
         if guard.is_killed():
-            logger.warning(f"Overwatch auto-click blocked: kill switch active.")
+            logger.warning("Overwatch auto-click blocked: kill switch active.")
             return
 
         ctrl = element["control"]

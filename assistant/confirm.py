@@ -36,7 +36,7 @@ class ConfirmationBroker:
         if origin == "voice":
             return self._ask_voice(message, tool, tier)
             
-        return self._ask_async_channel(message, origin)
+        return self._ask_async_channel(message, origin, tool, tier)
     
     def _ask_voice(self, message: str, tool: str = "", tier: str = "") -> bool:
         if not _interactive:
@@ -61,10 +61,20 @@ class ConfirmationBroker:
         lower = response.lower()
         return is_affirmative(lower)
         
-    def _ask_async_channel(self, message: str, origin: str) -> bool:
+    def _ask_async_channel(self, message: str, origin: str,
+                            tool: str = "", tier: str = "") -> bool:
         if not self._bus:
             logger.warning("ConfirmationBroker has no EventBus. Denying.")
             return False
+
+        # A stored grant answers this exact question whichever channel asks
+        # it. Without this, "--approve <id> --always" stopped the terminal
+        # asking but the phone kept prompting for the same tool. Checked
+        # after the bus, so a process with nowhere to ask does not burn it.
+        from assistant import approvals
+        if approvals.consume_grant(message, tool):
+            logger.info("[TEJAS] acting on a stored approval (%s)", origin)
+            return True
 
         # Short enough to type back on a phone. Only one phone command runs at a
         # time, so a 6-character id is plenty to avoid a clash.
@@ -93,6 +103,14 @@ class ConfirmationBroker:
             return result
         except queue.Empty:
             logger.warning(f"Confirmation {req_id} timed out.")
+            # A question nobody answered in the window is not a no. Keep it
+            # where it can still be answered instead of dropping it.
+            try:
+                approvals.record(message, origin, "", tool=tool, tier=tier)
+                logger.warning("[TEJAS] nothing was run; the question is in "
+                               "data/pending_approvals.json")
+            except Exception as error:
+                logger.debug("Could not store the timed-out approval: %s", error)
             return False
         finally:
             with self._lock:

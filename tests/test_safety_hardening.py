@@ -326,14 +326,20 @@ class TestWave3RemainingHighAndMedium(unittest.TestCase):
 
     def test_telegram_pairing_handshake_flow(self):
         from assistant import telegram_sync
-        # 1. Issue a pairing code
-        code = telegram_sync.issue_telegram_pairing_code()
-        self.assertEqual(len(code), 6)
-        self.assertTrue(code.isdigit())
+        try:
+            # 1. Issue a pairing code
+            code = telegram_sync.issue_telegram_pairing_code()
+            self.assertEqual(len(code), 6)
+            self.assertTrue(code.isdigit())
 
-        # 2. Active code returns same code while valid
-        active = telegram_sync.get_active_telegram_pairing_code()
-        self.assertEqual(active, code)
+            # 2. Active code returns same code while valid
+            active = telegram_sync.get_active_telegram_pairing_code()
+            self.assertEqual(active, code)
+        finally:
+            # Module-level state: whatever this test leaves behind is what a
+            # later patch restores instead of None. Clean it here.
+            telegram_sync._telegram_pairing_code = None
+            telegram_sync._telegram_pairing_expiry = 0.0
 
 
 class TestWave4PolishAndPerformance(unittest.TestCase):

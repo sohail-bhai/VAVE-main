@@ -125,3 +125,62 @@ class ConfirmationBridgeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PairingWorkerTests(unittest.TestCase):
+    """The worker must be able to *write* the chat id and clear the code.
+
+    The assignment to module state made it local unless declared global, so
+    every unpaired message raised UnboundLocalError and no code could ever
+    match. This drives the real worker loop with a fake getUpdates.
+    """
+
+    class _Response:
+        def __init__(self, payload):
+            self._payload = payload
+
+        def read(self):
+            import json
+            return json.dumps(self._payload).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def test_a_correct_code_pairs_the_phone_and_is_cleared(self):
+        import time
+
+        update = {"update_id": 7, "message": {
+            "chat": {"id": 4242}, "text": "/pair 123456"}}
+        replies = [
+            self._Response({"ok": True}),                     # deleteWebhook
+            self._Response({"ok": True, "result": [update]}),  # the pairing text
+            self._Response({"ok": True, "result": []}),        # loop end
+        ]
+
+        def fake_urlopen(request, timeout=None):
+            reply = replies.pop(0)
+            if request.full_url.endswith("getUpdates?offset=8&timeout=30"):
+                telegram_sync._telegram_active = False
+            return reply
+
+        with mock.patch.object(telegram_sync, "_telegram_active", True), \
+                mock.patch.object(telegram_sync, "_telegram_pairing_code",
+                                  "123456"), \
+                mock.patch.object(telegram_sync, "_telegram_pairing_expiry",
+                                  time.time() + 60), \
+                mock.patch.object(telegram_sync, "get_setting",
+                                  side_effect=lambda key, default=None:
+                                  {"telegram_bot_token": "1:x",
+                                   "telegram_chat_id": ""}.get(key, default)), \
+                mock.patch("assistant.control.secrets.resolve_setting",
+                            return_value="1:x"), \
+                mock.patch.object(telegram_sync, "update_setting") as save, \
+                mock.patch.object(telegram_sync, "send_telegram_message"), \
+                mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            telegram_sync._telegram_worker()
+
+        save.assert_called_once_with("telegram_chat_id", "4242")
+        self.assertIsNone(telegram_sync._telegram_pairing_code)

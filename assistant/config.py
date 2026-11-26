@@ -285,6 +285,28 @@ DEFAULT_CONFIG = {
             "confirm_sensitive": False,
             "confirm_destructive": True
         },
+        # Work ordered from the API or the phone lives here. It is not a
+        # spoken request in front of a person, so it gets the phone's limits
+        # rather than inheriting voice's allow_sensitive.
+        "mobile": {
+            "mode": "allow",
+            "allow_safe": True,
+            "allow_sensitive": False,
+            "allow_destructive": False,
+            "confirm_sensitive": True,
+            "confirm_destructive": True
+        },
+        # A command typed into the dashboard is not spoken: it is answered
+        # by the in-app approval card. Same limits as voice otherwise, so
+        # typing is not a way around the destructive-step confirmation.
+        "desktop": {
+            "mode": "allow",
+            "allow_safe": True,
+            "allow_sensitive": True,
+            "allow_destructive": False,
+            "confirm_sensitive": False,
+            "confirm_destructive": True
+        },
         "telegram": {
             "mode": "allow",
             "allow_safe": True,

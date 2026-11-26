@@ -5,6 +5,7 @@ logger = logging.getLogger(__name__)
 import functools
 import json
 import time
+import urllib.parse
 import urllib.request
 import urllib.error
 import traceback
@@ -116,6 +117,35 @@ def ask_document(question):
     return answer if answer else "Could not generate an answer."
 
 
+# A server-level fault (the engine itself cannot start - e.g. llama-server.exe
+# missing after an interrupted Ollama update) makes EVERY model fail
+# identically. Treating that as per-model evidence would strike every model
+# off the escalation chain, and the brain would stay broken until a restart
+# even after Ollama is repaired. So a fault is one flag with a short window,
+# cleared by the first successful call: escalation skips it, no strikes are
+# recorded, and the user gets one clear message instead of five dead ends.
+_SERVER_FAULT_MARKERS = ("llama-server binary not found",
+                         "error starting llama-server")
+_SERVER_FAULT_WINDOW = 600.0  # seconds to trust the flag; then retry normally
+_server_fault: dict = {}
+
+
+def _record_server_fault(detail: str) -> None:
+    import time as _time
+    _server_fault["since"] = _time.monotonic()
+    _server_fault["detail"] = detail[:300]
+    logger.warning("[TEJAS] local brain engine is broken: %s", detail[:200])
+
+
+def server_fault_active() -> str:
+    """Fault detail when the model server itself is broken, still fresh."""
+    import time as _time
+    since = _server_fault.get("since")
+    if since is not None and (_time.monotonic() - since) < _SERVER_FAULT_WINDOW:
+        return str(_server_fault.get("detail", ""))
+    return ""
+
+
 def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
     """
     Queries the local Ollama instance using the /api/chat endpoint. A
@@ -173,6 +203,13 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
     data = json.dumps(payload).encode('utf-8')
     req = urllib.request.Request(url, data=data, headers={'Content-Type': 'application/json'})
 
+    # `url` comes from config.json. Only real HTTP endpoints are opened; a
+    # `file:` URL here would read local files instead of talking to Ollama.
+    _scheme = urllib.parse.urlparse(req.full_url).scheme.lower()
+    if _scheme not in ("http", "https"):
+        raise ValueError(
+            f"Ollama URL must use http or https, not '{_scheme or 'empty'}'.")
+
     import time as _time
     _started = _time.monotonic()
 
@@ -192,6 +229,10 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
         try:
             with urllib.request.urlopen(req, timeout=int(get_setting("llm_timeout_seconds", 300))) as response:
                 result = json.loads(response.read().decode('utf-8'))
+            # A real answer proves the engine runs - any earlier fault flag
+            # was from before the repair, so routing goes back to normal
+            # without a restart.
+            _server_fault.clear()
             # Measured, not estimated: the Settings latency table reads these back.
             try:
                 from assistant import model_stats
@@ -214,11 +255,6 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
             last_error = e
             break
 
-    try:
-        from assistant import model_stats
-        model_stats.record(model, _time.monotonic() - _started, ok=False)
-    except Exception:
-        pass
     if isinstance(last_error, urllib.error.HTTPError):
         e = last_error
         # Ollama puts the real reason in the body and throws a bare 500 otherwise.
@@ -230,10 +266,26 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
         except Exception:
             pass
         logger.info(f"[AI Brain Error] {model} returned {e.code}: {detail or e}")
+        lowered = detail.lower()
+        if any(marker in lowered for marker in _SERVER_FAULT_MARKERS):
+            # The engine cannot start - a server fault, not a model problem.
+            # No strike and no latency sample: the model never got a chance.
+            _record_server_fault(detail)
+            return None
+        try:
+            from assistant import model_stats
+            model_stats.record(model, _time.monotonic() - _started, ok=False)
+        except Exception:
+            pass
         if _looks_like_a_load_failure(detail):
             _write_off_model(model, f"{model} cannot be loaded on this machine "
                                     f"right now (out of memory)")
         return None
+    try:
+        from assistant import model_stats
+        model_stats.record(model, _time.monotonic() - _started, ok=False)
+    except Exception:
+        pass
     if isinstance(last_error, urllib.error.URLError):
         logger.info(f"[AI Brain Error] Could not connect to local LLM: {last_error}")
         return None
@@ -291,6 +343,14 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
 
     import time as _time
     _started = _time.monotonic()
+    fault = server_fault_active()
+    if fault:
+        # The engine itself cannot start; walking the tier chain just burns a
+        # timeout per model and strikes every model off its list. One clear
+        # miss here, and the flag clears itself on the first real answer.
+        logger.info("[TEJAS] skipping brain call, engine reported broken: %s",
+                    fault[:140])
+        return None
     reply = query_local_llm_chat(messages, model=chosen, tools=tools)
     _note_latency(chosen, _time.monotonic() - _started)
     if reply:

@@ -414,7 +414,7 @@ def analyze_screen(prompt="Describe what is on the screen in detail.", image_pat
             answer = result.get("response", "").strip()
             return answer if answer else "I could not analyze the screen."
             
-    except urllib.error.URLError as e:
+    except urllib.error.URLError:
         return f"Error: Could not connect to local Vision Model. Make sure Ollama is running and '{vlm_model}' is installed."
     except Exception as e:
         logger.info(f"[Vision Error] Screen analysis failed: {e}")

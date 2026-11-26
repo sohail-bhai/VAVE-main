@@ -6,7 +6,6 @@ import time
 import uuid
 from pathlib import Path
 from assistant.speech import speak
-import datetime
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 

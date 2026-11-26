@@ -152,6 +152,24 @@ def entries():
         return _prune(_load())["entries"]
 
 
+def load_error():
+    """Why the store cannot be read, or '' when it is fine or absent.
+
+    "Empty" and "unreadable" are different answers: the GUI and the doctor
+    must not report "nothing waiting" for a corrupt file.
+    """
+    path = _path()
+    if not path.exists():
+        return ""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        return f"{path.name} could not be read: {error}"
+    if not isinstance(data, dict):
+        return f"{path.name} does not contain an approval store"
+    return ""
+
+
 def get(approval_id):
     wanted = str(approval_id or "").strip().lower()
     for entry in entries():

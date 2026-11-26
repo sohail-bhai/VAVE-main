@@ -78,7 +78,10 @@ def doctor_report() -> str:
     """The doctor's JSON checkup, or the failure if it cannot run."""
     try:
         from assistant.doctor import run_checks
-        return json.dumps(run_checks(), indent=2, default=str)
+        # A bundle is made on demand for a bug report or support ticket -
+        # include the live inference probe so a "models listed but engine
+        # broken" Ollama shows up in what we send.
+        return json.dumps(run_checks(include_inference=True), indent=2, default=str)
     except Exception as error:
         return json.dumps({"error": f"doctor unavailable: {error}"})
 

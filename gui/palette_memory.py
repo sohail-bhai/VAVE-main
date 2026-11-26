@@ -7,6 +7,7 @@ than trusted. Pure functions, no UI, so the palette and tests both use it.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from pathlib import Path
@@ -21,7 +22,7 @@ def _store_path() -> Path:
     if _path_override:
         return Path(_path_override)
     from assistant.config import get_setting
-    data_dir = get_setting("tejas_data_dir", "")
+    data_dir = os.environ.get("TEJAS_DATA_DIR") or get_setting("tejas_data_dir", "")
     base = Path(data_dir) if data_dir else (
         Path(__file__).resolve().parent.parent / "data")
     base.mkdir(parents=True, exist_ok=True)

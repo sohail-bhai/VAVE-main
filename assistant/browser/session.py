@@ -177,7 +177,13 @@ class BrowserSession:
 
             if cdp_url:
                 try:
+                    import urllib.parse
                     import urllib.request
+                    # The CDP URL is a setting; a file: or bare path here would
+                    # be fetched by urlopen instead of probing a browser.
+                    if urllib.parse.urlparse(str(cdp_url)).scheme.lower() not in (
+                            "http", "https"):
+                        raise ValueError("CDP url must use http or https")
                     # Non-blocking ping to verify if an active browser is listening on CDP port
                     req = urllib.request.Request(f"{str(cdp_url).rstrip('/')}/json/version")
                     with urllib.request.urlopen(req, timeout=0.3):

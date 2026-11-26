@@ -1,5 +1,4 @@
 import re
-import time
 import logging
 import webbrowser
 import urllib.parse

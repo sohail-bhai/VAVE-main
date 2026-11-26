@@ -2,7 +2,6 @@ import os
 import re
 import logging
 from typing import Callable, Any
-from functools import wraps
 
 from assistant import config
 from assistant import call_context
@@ -217,7 +216,13 @@ def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
         return False
 
     policy = config.get_setting("safety", {})
-    origin_policy = policy.get(origin, {})
+    # An origin added after this config.json was written ("desktop", say) has
+    # no block of its own. Falling back to the voice policy keeps the safe
+    # answer; the empty block would deny every action instead.
+    origin_policy = policy.get(origin)
+    if not isinstance(origin_policy, dict) or not origin_policy:
+        fallback = policy.get("voice")
+        origin_policy = fallback if isinstance(fallback, dict) else {}
     
     if origin_policy.get("mode") == "deny_all":
         return False

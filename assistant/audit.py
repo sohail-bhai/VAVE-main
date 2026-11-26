@@ -1,9 +1,12 @@
 import json
+import logging
 import threading
 import uuid
 from pathlib import Path
 import re
 import datetime
+
+logger = logging.getLogger(__name__)
 
 _log_lock = threading.Lock()
 _audit_path = None
@@ -54,9 +57,12 @@ def append(record: dict) -> str:
             with open(_audit_path, "a", encoding="utf-8") as f:
                 f.write(line)
                 f.flush()
-        except Exception as e:
-            pass
-            
+        except Exception as error:
+            # The ledger is the safety record. A failed write must be visible,
+            # otherwise the journal reads as "nothing happened" when the truth
+            # is "nothing was recorded".
+            logger.warning("Could not write the audit ledger: %s", error)
+
     return audit_id
 
 _redact_key_pattern = re.compile(r'(?i)(?:pass|password|app_password|token|secret|api_key|apikey|credential|auth|bearer|private_key)')

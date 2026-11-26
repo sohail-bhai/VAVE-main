@@ -1089,7 +1089,6 @@ def select_tools(instruction, tools=None):
         "close_window", "click_element", "choose_from_list", "click_at",
         "type_text", "press_key", "scroll", "wait"
     )
-    desktop_core = ("open_app", "focus_window", "type_text", "press_key", "wait", "click_element", "click_at", "get_clickable_elements", "list_windows", "close_app", "close_window")
     web_core = ("browse", "browser_elements", "browser_click",
                 "browser_type", "browser_press", "browser_wait_for",
                 "browser_wait_for_login", "browser_read", "wait")

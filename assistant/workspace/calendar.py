@@ -86,7 +86,7 @@ def create_calendar_event(
 
     event_body = {
         "summary": summary,
-        "description": description or f"Created autonomously via TEJAS Control Plane.",
+        "description": description or "Created autonomously via TEJAS Control Plane.",
         "start": {"dateTime": start_dt.isoformat()},
         "end": {"dateTime": end_dt.isoformat()}
     }

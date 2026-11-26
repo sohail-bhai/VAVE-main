@@ -349,7 +349,6 @@ def open_app(app_name):
             }
             if query in win32_apps or query in store_apps:
                 # If window is already open, activate it instead of launching a duplicate blank window
-                target_cls = None  # initialize before try so it's always defined below
                 try:
                     import time
                     existing = system_tasks._find_window(display_name) or system_tasks._find_window(query)
@@ -694,7 +693,6 @@ def move_mouse(x, y):
 
 def type_text(text, window_title=None):
     """Types the given text automatically into the active window (or specified window_title)."""
-    global _LAST_OPENED_APP
     system_tasks._ensure_com()
     target_win = window_title or _LAST_OPENED_APP
     if target_win:
@@ -1686,7 +1684,6 @@ def _list_windows_macos():
     names = [part.strip() for part in out.split(",") if part.strip()]
     if not names:
         return "No open application windows were found."
-    marker = ""
     rc_fg, front = system_tasks._osascript(
         'tell application "System Events" to get name of first window of '
         "(first process whose frontmost is true)")
@@ -2331,4 +2328,11 @@ def organize_workspace(left_app, right_app):
     left_name = getattr(left_win, "Name", clean_left) if left_win else clean_left
     right_name = getattr(right_win, "Name", clean_right) if right_win else clean_right
 
+    # Honest report: a snap can fail (window closed itself, position
+    # unsupported) - claiming both landed would be a lie the desktop shows.
+    failed = [f"'{name}' did not snap: {detail}"
+              for name, detail in ((left_name, res_left), (right_name, res_right))
+              if isinstance(detail, str) and detail.startswith(("Could not", "Please", "Window snapping"))]
+    if failed:
+        return f"Workspace partly organized: {'; '.join(failed)}"
     return f"Workspace organized: '{left_name}' snapped to left half, '{right_name}' snapped to right half."

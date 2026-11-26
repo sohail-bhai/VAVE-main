@@ -12,9 +12,6 @@ import logging
 logger = logging.getLogger(__name__)
 
 import platform
-import shutil
-import subprocess
-import time
 
 # The functions below are reached through the system_tasks facade so that
 # existing patches (assistant.system_tasks._ensure_com and friends) apply.

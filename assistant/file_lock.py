@@ -12,7 +12,6 @@ time out), callers still write rather than dropping data.
 from __future__ import annotations
 
 import contextlib
-import os
 from pathlib import Path
 from typing import Iterator
 

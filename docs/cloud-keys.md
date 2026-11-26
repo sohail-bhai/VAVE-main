@@ -27,8 +27,9 @@ is opt-in and the local model stays the default.
 chain in a few minutes, and the first two also read pictures for the screen-crop
 feature. Every other provider is additive; the chain does not need them all.
 
-Do these in any order, or press **Get key ↗** on a provider's row in Settings to open
-its page directly.
+The first run offers one optional key on the wizard's third step (with a **Test key** button); that step is skippable and changes nothing if you leave it alone. Everything below also works from **Settings → Connected Services**, where every provider has its own row.
+
+Do these in any order, or press **Get key ↗** on a provider's row in Settings to open its page directly.
 
 | Provider | Where | What to do |
 | --- | --- | --- |

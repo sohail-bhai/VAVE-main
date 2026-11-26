@@ -144,8 +144,10 @@ def calls_made() -> list:
 def _results_path() -> Path:
     global RESULTS_PATH
     if RESULTS_PATH is None:
+        import os
         from assistant.config import get_setting
-        data_dir = get_setting("tejas_data_dir", "")
+        data_dir = (os.environ.get("TEJAS_DATA_DIR")
+                    or get_setting("tejas_data_dir", ""))
         base = Path(data_dir) if data_dir else Path(__file__).resolve().parent.parent / "data"
         base.mkdir(parents=True, exist_ok=True)
         RESULTS_PATH = base / "usefulness_eval.json"
@@ -260,6 +262,14 @@ def run_eval(limit: int | None = None, model: str | None = None,
     passed = sum(1 for r in results if r["passed"])
     decisions = sum(1 for r in results if r["decision"] == "pass")
     shapes = sum(1 for r in results if r["reply_shape"] == "pass")
+    # A run where every case got no model output at all is not 0% - it is
+    # nothing. Seen live: a broken Ollama install answered every call with
+    # 500, producing 0/12 for both models, indistinguishable from a bad
+    # model unless marked. No reply AND no tool call on every case is a
+    # dead server, not a model verdict.
+    dead = all((not r["passed"]) and not r["tools_called"]
+               and (not r["reply"] or r["reply"].startswith("eval harness error"))
+               for r in results) if results else False
     # Per-class score: the overall rate hides a weak spot. When the phone
     # class fails while conversational sails through, that is the thing to
     # fix - an overall 90% says nothing about where.
@@ -283,6 +293,10 @@ def run_eval(limit: int | None = None, model: str | None = None,
         } for name, stats in sorted(by_class.items())},
         "cases": results,
     }
+    if dead:
+        document["invalid"] = True
+        document["invalid_reason"] = ("every case produced no reply and no tool "
+                                      "call - the model server is not answering")
     path = _results_path()
     try:
         path.write_text(json.dumps(document, indent=2), encoding="utf-8")
@@ -320,6 +334,8 @@ def compare_models(models, cases_per_run: int | None = None) -> dict:
             "total": document["total"],
             "reply_shape_passes": document["reply_shape_passes"],
             "by_class": document["by_class"],
+            "invalid": bool(document.get("invalid")),
+            "invalid_reason": document.get("invalid_reason", ""),
         }
     ranked = sorted(runs.items(), key=lambda kv: kv[1]["pass_rate"],
                     reverse=True)
@@ -327,6 +343,10 @@ def compare_models(models, cases_per_run: int | None = None) -> dict:
     # betterness, and dict order breaking a tie would flip routing on
     # run-to-run noise. No winner is the honest result.
     tie = len(ranked) > 1 and ranked[0][1]["pass_rate"] == ranked[1][1]["pass_rate"]
+    # An invalid run (dead server) ranks nowhere: 0/12 measured against a
+    # broken engine says nothing about the model, so it crowns nobody.
+    if any(run["invalid"] for run in runs.values()):
+        tie = True
     result = {
         "ran_at": datetime.datetime.now().isoformat(timespec="seconds"),
         "runs": runs,
@@ -367,11 +387,17 @@ def main() -> int:
         print("\n=== A/B ranking ===")
         for name in result["ranking"]:
             run = result["runs"][name]
+            mark = "  [INVALID - server not answering]" if run.get("invalid") else ""
             print(f"{name}: {run['passed']}/{run['total']} "
-                  f"({run['pass_rate']:.0%})")
+                  f"({run['pass_rate']:.0%}){mark}")
         print(f"Winner: {result['winner']}")
         return 0
     document = run_eval(model=args.model, limit=args.limit)
+    if document.get("invalid"):
+        print("\nRun INVALID: the model server is not answering (no reply, no "
+              "tool call on any case). Fix Ollama and run again - this is not "
+              "a model result.")
+        return 1
     print(f"\nUsefulness: {document['passed']}/{document['total']} passed "
           f"({document['pass_rate']:.0%}) on {document['model']}")
     print(f"Decisions: {document['decision_passes']}/{document['total']}, "

@@ -8,6 +8,24 @@ if HAS_TKINTER:
     from gui.app import TejasDashboardApp
 
 
+def _next_event(bus, timeout=3.0):
+    """Wait for the bus instead of racing the thread that emits to it.
+
+    `get_nowait()` right after starting a worker was a timing test: the
+    confirmation thread does a little I/O before it emits, so a busy machine
+    could read an empty queue and fail for the wrong reason.
+    """
+    import time
+
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        event = bus.get_nowait()
+        if event is not None:
+            return event
+        time.sleep(0.01)
+    return None
+
+
 @unittest.skipUnless(HAS_TKINTER, "tkinter is not installed on this machine")
 class TestTejasGUI(unittest.TestCase):
     def test_store_operations(self):
@@ -103,7 +121,7 @@ class TestTejasGUI(unittest.TestCase):
         t.start()
 
         # Check bus received EVENT_CONFIRM_REQUEST
-        evt = bus.get_nowait()
+        evt = _next_event(bus)
         self.assertIsNotNone(evt)
         self.assertEqual(events.EVENT_CONFIRM_REQUEST, evt.event_type)
         req_id = evt.payload["req_id"]
@@ -132,7 +150,7 @@ class TestTejasGUI(unittest.TestCase):
 
             t1 = threading.Thread(target=_ask_true)
             t1.start()
-            evt = bus.get_nowait()
+            evt = _next_event(bus)
             req_id = evt.payload["req_id"]
 
             modal = ApprovalModal(app, {
@@ -151,7 +169,7 @@ class TestTejasGUI(unittest.TestCase):
 
             t2 = threading.Thread(target=_ask_false)
             t2.start()
-            evt2 = bus.get_nowait()
+            evt2 = _next_event(bus)
             req_id2 = evt2.payload["req_id"]
 
             modal2 = ApprovalModal(app, {

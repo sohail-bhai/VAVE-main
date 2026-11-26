@@ -24,6 +24,45 @@ class ControllerTextCommandTests(unittest.TestCase):
         self.assertTrue(result)
         self.assertEqual(seen_commands, ["open notepad"])
 
+    def test_a_desktop_command_carries_its_origin_into_the_guard(self):
+        # A dashboard command must confirm through the in-app approval card,
+        # not by speaking into a microphone nobody is at.
+        from assistant import call_context
+
+        seen = {}
+        controller = AssistantController(
+            configure_speech_hooks=False, speech_enabled=False)
+
+        def fake_process(command):
+            seen["origin"] = call_context.get_origin()
+            return True
+
+        with patch.object(controller, "process_command",
+                          side_effect=fake_process):
+            controller.handle_text_command("open notepad",
+                                          origin="desktop")
+
+        self.assertEqual("desktop", seen["origin"])
+        # The contextvar is put back, so the next voice command is voice again.
+        self.assertEqual("voice", call_context.get_origin())
+
+    def test_the_origin_defaults_to_voice(self):
+        from assistant import call_context
+
+        seen = {}
+        controller = AssistantController(
+            configure_speech_hooks=False, speech_enabled=False)
+
+        def fake_process(command):
+            seen["origin"] = call_context.get_origin()
+            return True
+
+        with patch.object(controller, "process_command",
+                          side_effect=fake_process):
+            controller.handle_text_command("what time is it")
+
+        self.assertEqual("voice", seen["origin"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -32,6 +32,17 @@ data/site_notes.json
 data/pending_approvals.json
 data/cloud_usage.json
 
+# Runtime telemetry: rewritten on every run, not source. Kept out of git so a
+# normal session does not leave the tree dirty.
+data/latency.json
+data/model_stats.json
+data/model_stats.json.lock
+data/routine_state.json
+data/routine_state.json.lock
+data/palette_recents.json
+data/eval_ab.json
+data/eval_ab_log.txt
+
 # Google OAuth client secret from the Cloud Console, and the tokens it earns.
 # These identify you to Google. Keep them on the machine that uses them.
 credentials.json

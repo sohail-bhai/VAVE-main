@@ -271,6 +271,10 @@ class TaskExecutor:
         if agent is not None:
             self.plane.set_helper_working(agent.id, task_id)
         last_error = None
+        # Work ordered from a phone or the API is not spoken input. Without
+        # its own origin it inherited the "voice" default, which allows
+        # sensitive tools - more than the phone policy grants.
+        origin_token = call_context.set_origin("mobile")
 
         try:
             for attempt in range(1, self.max_attempts + 1):
@@ -324,6 +328,7 @@ class TaskExecutor:
             # another task - inherits confirmations it never earned. (Matches
             # ask_ai/run_task_step, which also scope taint per request.)
             call_context.clear_taint()
+            call_context.reset_origin(origin_token)
 
     def _agent_for(self, task_id, step):
         """The agent that should do this step: the step's own, or the task's."""
@@ -340,6 +345,9 @@ class TaskExecutor:
         if agent is not None:
             self.plane.set_helper_working(agent.id, task.id)
         started = time.monotonic()
+        # Same reason as _run_step: a goal that never split into steps is
+        # still remote work, not something spoken to this computer.
+        origin_token = call_context.set_origin("mobile")
         try:
             try:
                 outcome = self._call_runner(task.goal, "", agent=agent, token=token,
@@ -354,6 +362,7 @@ class TaskExecutor:
             self._report_health(agent, started, ok=True)
             return self.plane.complete_task(task.id, outcome)
         finally:
+            call_context.reset_origin(origin_token)
             if agent is not None:
                 self.plane.set_helper_idle(agent.id)
 

@@ -60,8 +60,82 @@ def _ago(timestamp):
     return f"{int(seconds // 86400)}d ago"
 
 
+def headless_waiting():
+    """Questions a run with no mouth left for a person to answer.
+
+    Read straight from the approval broker, so a task that stalled under
+    `--text` or a schedule is visible without opening a terminal.
+    """
+    try:
+        from assistant import approvals
+        return list(approvals.entries())
+    except Exception:
+        return []
+
+
+def headless_error():
+    """Why the headless queue cannot be read, or '' when it can.
+
+    "Nothing waiting" and "could not read the file" must not look the same:
+    a corrupt store would otherwise hide every question.
+    """
+    try:
+        from assistant import approvals
+        return str(approvals.load_error() or "")
+    except Exception as error:
+        return f"The approval store could not be read: {error}"
+
+
+def actions_waiting(control_plane_waiting=0):
+    """Both approval queues: the control plane's and the headless broker's.
+
+    The card used to count only the in-session approval, so a scheduled run
+    waiting for an answer showed zero waiting actions.
+    """
+    return int(control_plane_waiting or 0) + len(headless_waiting())
+
+
+def approve_waiting(approval_id, scope="once", on_command=None):
+    """Answer one waiting question. Returns (ok, message).
+
+    `scope="tool"` is "stop asking for this tool for an hour". A one-shot
+    approval consumes the next matching call; when the original run left an
+    instruction, it is handed to `on_command` so the work actually continues.
+    """
+    try:
+        from assistant import approvals
+        entry = approvals.approve(approval_id, scope)
+    except Exception as error:
+        return False, f"Could not approve that: {error}"
+    if not entry:
+        return False, "That approval was already answered or has expired."
+    if str(scope).lower() == "tool":
+        return True, f"Allowed {entry.get('tool') or 'that action'} for the next hour."
+    stored = str(entry.get("instruction") or "").strip()
+    shown = str(entry.get("action") or "")[:120]
+    if not stored:
+        return True, (f"Approved {shown}. Nothing was stored to re-run, so "
+                      "that task has to be started again.")
+    if on_command is None:
+        return True, f"Approved. Re-run this to continue: {stored[:120]}"
+    on_command(stored)
+    return True, f"Approved and re-running: {stored[:120]}"
+
+
+def deny_waiting(approval_id):
+    """Throw one waiting question away. Returns (ok, message)."""
+    try:
+        from assistant import approvals
+        entry = approvals.deny(approval_id)
+    except Exception as error:
+        return False, f"Could not deny that: {error}"
+    if not entry:
+        return False, "That approval was already answered or has expired."
+    return True, f"Denied: {str(entry.get('action') or '')[:120]}"
+
+
 class SettingsPage(ctk.CTkScrollableFrame):
-    def __init__(self, parent):
+    def __init__(self, parent, on_execute_command=None):
         super().__init__(
             parent,
             fg_color="transparent",
@@ -69,6 +143,9 @@ class SettingsPage(ctk.CTkScrollableFrame):
         )
         self.active_section = "General"
         self.section_buttons = {}
+        # Approving a headless question should finish the work it stopped,
+        # so the page can hand that instruction back to the dashboard.
+        self.on_execute_command = on_execute_command
         # Tk drops an image nothing references, so glyphs are kept here.
         self._glyphs = []
 
@@ -713,7 +790,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
         stat_row = ctk.CTkFrame(inner, fg_color="transparent")
         stat_row.pack(fill="x")
-        waiting = 1 if store.pending_approval else 0
+        waiting = actions_waiting(1 if store.pending_approval else 0)
         online_devices = [d for d in store.devices
                           if d.get("status") in ("Online", "Connected")]
         for label, val in [("Connected Devices", str(len(online_devices))),
@@ -723,6 +800,12 @@ class SettingsPage(ctk.CTkScrollableFrame):
             col.pack(side="left", padx=(0, 24))
             ctk.CTkLabel(col, text=val, font=theme.font(16, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
             ctk.CTkLabel(col, text=label, font=theme.font(10), text_color=theme.TEXT_MUTED, anchor="w").pack(anchor="w")
+
+        # 1b. What each channel is allowed to do, in one place.
+        self._render_origins_card()
+
+        # 1c. Questions that stopped a run nobody was watching.
+        self._render_waiting_card()
 
         # 2. Temporary Permissions Card
         perm_card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG, corner_radius=theme.RADIUS, border_width=1, border_color=theme.CARD_BORDER)
@@ -817,6 +900,186 @@ class SettingsPage(ctk.CTkScrollableFrame):
             ).pack(anchor="w", pady=(10, 0))
 
         self._render_backup_card()
+
+    _ORIGINS = (
+        ("voice", "Spoken commands"),
+        ("desktop", "Typed in this window"),
+        ("mobile", "Phone or API"),
+        ("telegram", "Telegram"),
+        ("routine", "Scheduled routines"),
+    )
+
+    def _render_origins_card(self):
+        """Read-only view of the safety policy per origin.
+
+        The policy lived only in config.json, so the four channels could
+        disagree silently. Showing the tiers makes the model legible.
+        """
+        policy = get_setting("safety", {}) or {}
+        card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG,
+                            corner_radius=theme.RADIUS, border_width=1,
+                            border_color=theme.CARD_BORDER)
+        card.pack(fill="x", pady=12)
+
+        ctk.CTkLabel(card, text="What each channel may do",
+                     font=theme.font(13, "bold"),
+                     text_color=theme.TEXT_PRIMARY, anchor="w").pack(
+            anchor="w", padx=16, pady=(14, 2))
+        ctk.CTkLabel(
+            card,
+            text=("Set in config.json (safety). An origin with no block of "
+                  "its own follows the voice policy."),
+            font=theme.font(10), text_color=theme.TEXT_MUTED, anchor="w",
+            justify="left", wraplength=520,
+        ).pack(anchor="w", padx=16, pady=(0, 8))
+
+        for key, label in self._ORIGINS:
+            rule = policy.get(key)
+            if not isinstance(rule, dict) or not rule:
+                summary = "follows the voice policy"
+            elif str(rule.get("mode", "")).lower() == "deny_all":
+                summary = "everything denied"
+            else:
+                allowed = [tier for tier in ("safe", "sensitive", "destructive")
+                           if rule.get(f"allow_{tier}")]
+                asks = [tier for tier in ("safe", "sensitive", "destructive")
+                        if rule.get(f"confirm_{tier}")]
+                summary = "allowed: " + (", ".join(allowed) or "nothing")
+                if asks:
+                    summary += " \u00b7 asks first: " + ", ".join(asks)
+            row = ctk.CTkFrame(card, fg_color=theme.MAIN_BG,
+                               corner_radius=theme.RADIUS_SM)
+            row.pack(fill="x", padx=14, pady=3)
+            ctk.CTkLabel(row, text=label, font=theme.font(11, "bold"),
+                         text_color=theme.TEXT_PRIMARY, anchor="w",
+                         width=170).pack(side="left", padx=12, pady=8)
+            ctk.CTkLabel(row, text=summary, font=theme.font(11),
+                         text_color=theme.TEXT_SECONDARY, anchor="w",
+                         justify="left").pack(side="left", fill="x",
+                                               expand=True, pady=8)
+
+        ctk.CTkFrame(card, height=8, fg_color="transparent").pack()
+
+    def _render_waiting_card(self):
+        """The headless approval queue, answerable without a terminal.
+
+        Only drawn when something is waiting: an empty "nothing here" card
+        every day trains people to ignore the one that matters.
+        """
+        waiting = headless_waiting()
+        problem = headless_error()
+        if not waiting and not problem:
+            return
+
+        card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG,
+                            corner_radius=theme.RADIUS, border_width=1,
+                            border_color=theme.DANGER_BORDER if problem else (
+                                theme.WARNING_BORDER
+                                if hasattr(theme, "WARNING_BORDER")
+                                else theme.CARD_BORDER))
+        card.pack(fill="x", pady=12)
+
+        heading = ctk.CTkFrame(card, fg_color="transparent")
+        heading.pack(fill="x", padx=16, pady=(14, 2))
+        ctk.CTkLabel(heading, text="Waiting for your answer",
+                     font=theme.font(13, "bold"),
+                     text_color=theme.TEXT_PRIMARY, anchor="w").pack(side="left")
+        ctk.CTkLabel(heading, text=str(len(waiting)),
+                     font=theme.font(12, "bold"),
+                     text_color=theme.TEXT_MUTED).pack(side="left", padx=8)
+
+        if problem:
+            # A file we cannot read is not an empty file. Say which one.
+            ctk.CTkLabel(
+                card, text=f"{problem}", font=theme.font(11),
+                text_color=theme.DANGER, anchor="w", justify="left",
+                wraplength=520,
+            ).pack(fill="x", padx=16, pady=(0, 10))
+
+        if not waiting:
+            ctk.CTkFrame(card, height=8, fg_color="transparent").pack()
+            return
+
+        ctk.CTkLabel(
+            card,
+            text=("A run with no microphone - a scheduled task, or "
+                  "--text - stopped here instead of guessing. Answering "
+                  "applies to that one action."),
+            font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w",
+            justify="left", wraplength=520,
+        ).pack(fill="x", padx=16, pady=(0, 8))
+
+        for entry in waiting:
+            self._render_waiting_row(card, entry)
+
+        ctk.CTkFrame(card, height=8, fg_color="transparent").pack()
+
+    def _render_waiting_row(self, card, entry):
+        row = ctk.CTkFrame(card, fg_color=theme.MAIN_BG,
+                           corner_radius=theme.RADIUS_SM)
+        row.pack(fill="x", padx=14, pady=4)
+
+        inner = ctk.CTkFrame(row, fg_color="transparent")
+        inner.pack(fill="x", padx=12, pady=10)
+
+        text_col = ctk.CTkFrame(inner, fg_color="transparent")
+        text_col.pack(side="left", fill="both", expand=True)
+        ctk.CTkLabel(
+            # Untruncated: approving a prefix of a destructive command is
+            # approving something nobody read.
+            text_col, text=str(entry.get("action") or "Action"),
+            font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY,
+            anchor="w", justify="left", wraplength=330,
+        ).pack(anchor="w")
+        meta = f"asked {_ago(entry.get('created'))}"
+        try:
+            left = float(entry.get("expires") or 0) - time.time()
+            if left > 0:
+                meta += (f" \u00b7 expires in {int(left // 3600)}h"
+                         if left >= 3600 else
+                         f" \u00b7 expires in {max(1, int(left // 60))}m")
+        except (TypeError, ValueError):
+            pass
+        if entry.get("tool"):
+            meta += f" · tool: {entry['tool']}"
+        if entry.get("tier"):
+            meta += f" · {entry['tier']}"
+        ctk.CTkLabel(text_col, text=meta, font=theme.font(10),
+                     text_color=theme.TEXT_MUTED, anchor="w").pack(anchor="w")
+
+        buttons = ctk.CTkFrame(inner, fg_color="transparent")
+        buttons.pack(side="right")
+        stored = str(entry.get("instruction") or "").strip()
+        ctk.CTkButton(
+            buttons, text="Approve & run" if stored else "Approve once",
+            font=theme.font(10, "bold"), width=112, height=28,
+            corner_radius=8,
+            command=lambda e=entry: self._approve_waiting(e, "once"),
+        ).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(
+            buttons, text="Allow 1 hour", font=theme.font(10), width=94,
+            height=28, corner_radius=8, fg_color=theme.CARD_BG,
+            hover_color=theme.CARD_HOVER, text_color=theme.TEXT_SECONDARY,
+            border_width=1, border_color=theme.CARD_BORDER,
+            command=lambda e=entry: self._approve_waiting(e, "tool"),
+        ).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(
+            buttons, text="Deny", font=theme.font(10), width=64, height=28,
+            corner_radius=8, fg_color="transparent",
+            hover_color=theme.DANGER_LIGHT, text_color=theme.DANGER,
+            command=lambda e=entry: self._deny_waiting(e),
+        ).pack(side="left")
+
+    def _approve_waiting(self, entry, scope):
+        ok, message = approve_waiting(
+            entry.get("id"), scope, on_command=self.on_execute_command)
+        store.add_system_log(message, "completed" if ok else "waiting")
+        self._render_content()
+
+    def _deny_waiting(self, entry):
+        ok, message = deny_waiting(entry.get("id"))
+        store.add_system_log(message, "completed" if ok else "waiting")
+        self._render_content()
 
     def _resume_tejas(self):
         try:
@@ -1118,7 +1381,6 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
         google = integrations.cached("google", _refresh)
         local_ai = integrations.cached("local_ai", _refresh)
-        cloud = integrations.cloud_brain_status()
         phone = get_local_server().running
 
         services = [
@@ -1270,7 +1532,10 @@ class SettingsPage(ctk.CTkScrollableFrame):
         def work():
             from assistant.doctor import run_checks
             try:
-                results = run_checks()
+                # A person clicked the button, so the full checkup runs:
+                # the live inference probe catches a brain that lists
+                # models but cannot run them - the silent failure mode.
+                results = run_checks(include_inference=True)
             except Exception as error:  # keep the button usable
                 results = [{"name": "Checkup", "status": "fail",
                             "detail": str(error), "fix": "Run tejas doctor in a terminal."}]

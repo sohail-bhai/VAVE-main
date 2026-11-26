@@ -17,8 +17,9 @@ import os
 import socket
 import sqlite3
 import sys
+import time
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Dict, List
 
 OK = "ok"
 WARN = "warn"
@@ -193,6 +194,68 @@ def check_ollama(timeout: float = 1.5) -> Dict[str, str]:
         return _result("Ollama", OK, f"{base}, model {wanted} is pulled")
     return _result("Ollama", WARN, f"reachable, but {wanted} is not pulled",
                    f"Run: ollama pull {wanted}")
+
+
+def check_ollama_inference(timeout: float = 20.0) -> Dict[str, str]:
+    """One tiny completion: a model list can lie about a working brain.
+
+    Failure mode seen live: /api/tags listed every model while every actual
+    generate call failed with 500 - llama-server.exe was missing from the
+    install after an interrupted update. Listing models is not running them,
+    so this check runs one. It is a slower, heavier probe than the tags
+    check (a cold model load costs seconds), so run_checks only includes it
+    when asked: the doctor CLI, the Settings button and diagnostics bundles
+    pass include_inference=True; the startup health bar stays cheap.
+    """
+    from time import monotonic
+    from urllib.error import HTTPError, URLError
+    from urllib.request import Request, urlopen
+
+    from assistant.config import get_setting
+
+    base = str(get_setting("ollama_url", "http://localhost:11434")).rstrip("/")
+    model = (str(get_setting("llm_model_fast", "") or "")
+             or str(get_setting("llm_model", "") or ""))
+    if not model:
+        return _result("Brain inference", WARN, "no model configured",
+                       "Set llm_model_fast in config.json or run the first-run wizard.")
+    payload = json.dumps({
+        "model": model, "prompt": "Say OK.", "stream": False,
+        # keep_alive 0: the probe unloads the model right after, so a checkup
+        # never leaves RAM held for a user who only wanted the doctor.
+        "keep_alive": 0, "options": {"num_predict": 4},
+    }).encode("utf-8")
+    request = Request(f"{base}/api/generate", data=payload,
+                      headers={"Content-Type": "application/json"})
+    started = monotonic()
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            body = json.loads(response.read().decode("utf-8"))
+    except HTTPError as error:
+        detail = ""
+        try:
+            detail = error.read().decode("utf-8", "replace").strip()
+        except Exception:
+            pass
+        if "llama-server" in detail or "error starting" in detail:
+            return _result(
+                "Brain inference", FAIL,
+                f"{model} is listed but its engine cannot start: {detail[:140]}",
+                "Ollama's install is damaged - rerun the Ollama installer from "
+                "ollama.com (your models in the models folder are kept).")
+        return _result("Brain inference", WARN,
+                       f"server returned {error.code}: {detail[:140] or error}",
+                       "Check the Ollama console for the real error.")
+    except (URLError, OSError) as error:
+        return _result("Brain inference", WARN, f"not reachable: {error}",
+                       "Start Ollama (`ollama serve`) for AI tasks.")
+    if not str(body.get("response", "")).strip():
+        return _result("Brain inference", WARN,
+                       f"{model} answered with an empty body",
+                       "Run the model once by hand: ollama run "
+                       f"{model.split(':')[0]}")
+    return _result("Brain inference", OK,
+                   f"{model} answered in {monotonic() - started:.1f}s")
 
 
 def check_browser_engine() -> Dict[str, str]:
@@ -401,6 +464,11 @@ def check_pending_approvals() -> Dict[str, str]:
     """Destructive steps a headless run left for a person to answer."""
     from assistant import approvals
 
+    problem = approvals.load_error()
+    if problem:
+        return _result("Pending approvals", WARN, problem,
+                       "Delete or repair data/pending_approvals.json; a "
+                       "corrupt store hides every waiting question.")
     waiting = approvals.entries()
     if not waiting:
         return _result("Pending approvals", OK, "none waiting")
@@ -473,6 +541,42 @@ def check_update() -> Dict[str, str]:
                    else "Download the newer release from the release page.")
 
 
+def check_journal_health() -> Dict[str, str]:
+    """Whether the audit ledger can still record, and how recent it is.
+
+    The ledger is the safety record. A failed write is now logged, but a log
+    nobody reads is the same as silence - so this looks at the file directly.
+    """
+    from assistant import audit, task_journal
+
+    path = getattr(audit, "_audit_path", None)
+    if not path:
+        return _result("Journal health", OK, "ledger not configured yet")
+    path = Path(path)
+    if not path.exists():
+        return _result("Journal health", OK, "writable, no entries yet")
+    if not os.access(path, os.W_OK):
+        return _result("Journal health", FAIL, f"{path} is not writable",
+                       "Fix the file's permissions; the journal is the "
+                       "safety record.")
+
+    try:
+        newest = task_journal.recent_entries(limit=1)
+        stamp = float(newest[0].get("ts") or 0) if newest else 0.0
+    except Exception:
+        stamp = 0.0
+    if not stamp:
+        return _result("Journal health", OK, "writable, no entries yet")
+
+    age_days = max(0.0, (time.time() - stamp) / 86400)
+    detail = f"writable, newest entry {age_days:.1f} days old"
+    if age_days > 30:
+        return _result("Journal health", WARN, detail,
+                       "Nothing recorded in a month; check that tasks reach "
+                       "the journal.")
+    return _result("Journal health", OK, detail)
+
+
 CHECKS = [
     check_python,
     check_venv,
@@ -488,6 +592,7 @@ CHECKS = [
     check_cloud_brain,
     check_speech_engine,
     check_pending_approvals,
+    check_journal_health,
     check_browser_engine,
     check_openclaw,
     check_phone_port,
@@ -496,14 +601,26 @@ CHECKS = [
 ]
 
 
-def run_checks(include_packages: bool = True) -> List[Dict[str, str]]:
-    """Run every check. A check that explodes becomes a failed result."""
+def run_checks(include_packages: bool = True,
+               include_inference: bool = False) -> List[Dict[str, str]]:
+    """Run every check. A check that explodes becomes a failed result.
+
+    include_inference adds a live one-token completion probe - slower and
+    network-touching, so it is opt-in (CLI doctor, Settings button,
+    diagnostics), never the startup health path.
+    """
     results: List[Dict[str, str]] = []
     for check in CHECKS:
         try:
             results.append(check())
         except Exception as error:  # a broken check must not stop the report
             results.append(_result(check.__name__, FAIL, f"check crashed: {error}"))
+    if include_inference:
+        try:
+            results.append(check_ollama_inference())
+        except Exception as error:
+            results.append(_result("Brain inference", FAIL,
+                                   f"check crashed: {error}"))
     if include_packages:
         try:
             results.extend(check_packages())
@@ -630,7 +747,10 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
 
     repairs = repair() if args.repair else []
-    results = run_checks()
+    # The CLI doctor is the full checkup: a person asked for it, so a few
+    # seconds of live inference probe is the right price for catching a
+    # brain that lists models but cannot run them.
+    results = run_checks(include_inference=True)
     if args.json:
         print(json.dumps({"repairs": repairs, "results": results,
                           "summary": summarize(results)}, indent=2))

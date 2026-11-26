@@ -495,7 +495,8 @@ class TejasDashboardApp(ctk.CTk):
             "google": lambda: GooglePage(self.page_container),
             "web": lambda: WebPage(self.page_container),
             "activity": lambda: ActivityPage(self.page_container),
-            "settings": lambda: SettingsPage(self.page_container),
+            "settings": lambda: SettingsPage(
+                self.page_container, on_execute_command=self.handle_user_command),
         }
         self.pages = {}
 
@@ -601,7 +602,9 @@ class TejasDashboardApp(ctk.CTk):
         # Pass through to the real AssistantController in a background thread
         def _exec():
             try:
-                self.controller.handle_text_command(cmd_clean)
+                # Typed in the dashboard: confirm through the approval card,
+                # not by speaking a question into the microphone.
+                self.controller.handle_text_command(cmd_clean, origin="desktop")
             except Exception as ex:
                 logger.error(f"Error handling command: {ex}")
                 self.event_bus.emit(EVENT_ERROR, f"Could not complete '{cmd_clean}'.")
@@ -679,6 +682,12 @@ class TejasDashboardApp(ctk.CTk):
         # they queue callbacks rather than touching widgets themselves.
         ui_queue.drain()
 
+        # Every three seconds, not every poll: a badge is not worth reading
+        # the approval file ten times a second.
+        self._badge_tick = getattr(self, "_badge_tick", 0) + 1
+        if self._badge_tick % 30 == 0:
+            self._refresh_waiting_badge()
+
         try:
             while not self.event_bus.empty():
                 evt = self.event_bus.get_nowait()
@@ -742,6 +751,20 @@ class TejasDashboardApp(ctk.CTk):
             # Reschedule from a finally block: one failing event must never
             # stop the loop and freeze the whole UI.
             self.after(100, self._poll_events)
+
+    def _refresh_waiting_badge(self):
+        """Keep the sidebar count in step with both approval queues."""
+        try:
+            from gui.pages.settings_page import headless_waiting
+            count = len(headless_waiting())
+        except Exception:
+            count = 0
+        if store.pending_approval:
+            count += 1
+        try:
+            self.sidebar.update_waiting_badge(count)
+        except Exception:
+            pass
 
     def _open_crash_dialog(self, report_text: str):
         """Calm, copyable crash dialog. Must never itself raise."""

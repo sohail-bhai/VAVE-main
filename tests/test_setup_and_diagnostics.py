@@ -172,6 +172,46 @@ class WizardLogicTests(TejasTestCase):
         self.assertFalse(result["ok"])
         self.assertIn("Did not hear", result["detail"])
 
+    def test_cloud_choices_skip_custom_endpoint(self):
+        from gui import wizard
+        names = [row["provider"] for row in wizard.cloud_choices()]
+        self.assertIn("groq", names)
+        self.assertNotIn("custom", names)
+
+    def test_save_cloud_key_needs_a_key(self):
+        from gui import wizard
+        ok, message = wizard.save_cloud_key("groq", "   ")
+        self.assertFalse(ok)
+        self.assertIn("Paste a key", message)
+
+    def test_save_cloud_key_refuses_a_duplicate(self):
+        from gui import wizard
+        with mock.patch("assistant.cloud_brain.duplicate_of",
+                        return_value="gemini"):
+            ok, message = wizard.save_cloud_key("groq", "gsk_1234567890")
+        self.assertFalse(ok)
+        self.assertIn("gemini", message)
+
+    def test_save_cloud_key_stores_and_says_it_is_off(self):
+        from gui import wizard
+        with mock.patch("assistant.cloud_brain.duplicate_of",
+                        return_value=""), \
+                mock.patch("assistant.cloud_brain.set_key",
+                           return_value=True) as set_key:
+            ok, message = wizard.save_cloud_key("groq", "gsk_1234567890")
+        self.assertTrue(ok)
+        set_key.assert_called_once_with("groq", "gsk_1234567890")
+        self.assertIn("switched on", message)
+
+    def test_check_cloud_key_reports_the_provider_answer(self):
+        from gui import wizard
+        with mock.patch("assistant.cloud_brain.test_provider",
+                        return_value={"ok": True,
+                                      "detail": "Groq answered: ready"}):
+            ok, message = wizard.check_cloud_key("groq")
+        self.assertTrue(ok)
+        self.assertEqual("Groq answered: ready", message)
+
     def test_check_microphone_reports_mic_errors(self):
         from gui import wizard
         with mock.patch("assistant.speech.listen",

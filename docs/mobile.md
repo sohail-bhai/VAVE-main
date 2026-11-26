@@ -90,3 +90,9 @@ net while the app is open, and SSE reconnects with backoff capped at 30s.
   screen on its next 401/403.
 - Approvals pause execution until decided: a destructive action can be held
   on the desktop and answered from the phone.
+- The Approvals tab offers a browser notification the first time it is opened
+  (the permission prompt only appears after that tap). While the PWA is open
+  and a new question arrives, the tab title becomes `(2) VAVE` and a system
+  notification appears if allowed. This is in-tab only: once the app is
+  closed or backgrounded by the OS, nothing arrives until it is opened again.
+  Real background push needs a push service, which this build does not use.

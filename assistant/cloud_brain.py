@@ -30,6 +30,7 @@ import os
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -720,6 +721,12 @@ def _post(candidate, payload, timeout=None):
     `_Refused` with its reason attached, and a transport or body error is left
     to the caller's own except clause.
     """
+    # The base URL is user-editable for the custom endpoint, so the scheme is
+    # checked here: `file:` or a bare path must never reach urlopen.
+    scheme = urllib.parse.urlparse(str(candidate["base"])).scheme.lower()
+    if scheme not in ("http", "https"):
+        raise _Refused(0, f"endpoint must use http or https, got '{scheme or 'none'}'")
+
     headers = {"Content-Type": "application/json"}
     if candidate["key"]:
         headers["Authorization"] = f"Bearer {candidate['key']}"
@@ -1074,9 +1081,9 @@ def status():
             return state
         if paused_rows and len(paused_rows) == len(rows):
             state.update(label="Paused",
-                         detail=(f"Every free provider asked us to slow down. "
-                                 f"Local models take over for a few minutes, then "
-                                 f"the cloud brain comes back."))
+                         detail=("Every free provider asked us to slow down. "
+                                 "Local models take over for a few minutes, then "
+                                 "the cloud brain comes back."))
         else:
             state.update(label="Daily limit reached",
                          detail=(f"All {len(rows)} free provider(s) are spent "

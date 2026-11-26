@@ -72,7 +72,7 @@ class AssistantController:
         try:
             import assistant.control.service
             import assistant.control.secrets
-            import assistant.control.executor
+            import assistant.control.executor  # noqa: F401 - pre-import only
         except Exception:
             pass
 
@@ -142,10 +142,23 @@ class AssistantController:
 
         self.set_state(AssistantState.STOPPED)
 
-    def handle_text_command(self, command_text):
-        self.events.emit(EVENT_STATUS, "Processing text command.")
-        self.set_state(AssistantState.IDLE)
-        return self.process_command(command_text)
+    def handle_text_command(self, command_text, origin="voice"):
+        """Run one typed command.
+
+        `origin` is where it was typed. A dashboard command passes
+        "desktop" so the confirmation goes to the in-app approval card
+        instead of asking the microphone a question nobody spoke to.
+        """
+        from assistant import call_context
+
+        token = call_context.set_origin(origin) if origin else None
+        try:
+            self.events.emit(EVENT_STATUS, "Processing text command.")
+            self.set_state(AssistantState.IDLE)
+            return self.process_command(command_text)
+        finally:
+            if token is not None:
+                call_context.reset_origin(token)
 
     def stop(self):
         self._running = False

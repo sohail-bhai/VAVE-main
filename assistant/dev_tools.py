@@ -1,9 +1,7 @@
 import os
 import subprocess
-import threading
 import time
 import webbrowser
-from pathlib import Path
 from assistant.speech import speak
 from assistant.config import get_setting, update_setting
 
@@ -100,7 +98,6 @@ def scrape_project_ideas(project_path="."):
     Scans the local project to understand it, then uses the LLM to synthesize open source templates and ideas.
     """
     from assistant.ai_brain import query_local_llm_chat
-    import os
     
     speak("Scraping for project ideas.")
     
@@ -137,8 +134,6 @@ def deep_test_project(start_command="npm run dev", url="http://localhost:3000"):
     """
     from assistant.ai_brain import query_local_llm_chat
     from assistant.vision import analyze_screen
-    import pyautogui
-    import os
     
     speak("Initiating deep test. Upgrading brain to qwen 3 point 5 9 B.")
     

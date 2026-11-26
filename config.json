@@ -147,6 +147,22 @@
             "confirm_sensitive": false,
             "confirm_destructive": true
         },
+        "mobile": {
+            "mode": "allow",
+            "allow_safe": true,
+            "allow_sensitive": false,
+            "allow_destructive": false,
+            "confirm_sensitive": true,
+            "confirm_destructive": true
+        },
+        "desktop": {
+            "mode": "allow",
+            "allow_safe": true,
+            "allow_sensitive": true,
+            "allow_destructive": false,
+            "confirm_sensitive": false,
+            "confirm_destructive": true
+        },
         "telegram": {
             "mode": "allow",
             "allow_safe": true,

@@ -114,7 +114,7 @@ def send_telegram_message(token, chat_id, text, reply_markup=None):
                                           else str(reply_markup))
             data = urllib.parse.urlencode(params).encode('utf-8')
             req = urllib.request.Request(url, data=data)
-            with urllib.request.urlopen(req, timeout=10) as response:
+            with urllib.request.urlopen(req, timeout=10):
                 pass
     except Exception as e:
         logger.info(f"[Telegram Error] Could not send message: {e}")
@@ -286,7 +286,10 @@ def _transcribe_telegram_voice(token, file_id):
         return None
 
 def _telegram_worker():
-    global _telegram_active
+    # The pairing code is cleared on success; without this declaration that
+    # assignment made it a local and every unpaired message raised
+    # UnboundLocalError instead of comparing the code.
+    global _telegram_pairing_code
 
     from assistant.control.secrets import resolve_setting
     token = resolve_setting(get_setting("telegram_bot_token", ""))
@@ -501,7 +504,10 @@ def _telegram_worker():
                                 
         except urllib.error.HTTPError as e:
             if e.code == 409:
-                logger.info(f"[Telegram Error 409 Conflict]: Another TEJAS process is already running and listening to this bot. Please close all other terminal windows running TEJAS!")
+                logger.info("[Telegram Error 409 Conflict]: Another TEJAS "
+                            "process is already running and listening to "
+                            "this bot. Please close all other terminal "
+                            "windows running TEJAS!")
                 time.sleep(15) # Wait longer so it doesn't spam
             elif e.code in (401, 404):
                 # A rejected token never becomes valid by retrying, and the old

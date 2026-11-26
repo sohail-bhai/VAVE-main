@@ -54,7 +54,6 @@ def _load_wakeword_model():
 
 
 def _wakeword_worker():
-    global _wakeword_active
     try:
         # The model is loaded on the first active pass, not at thread start.
         # openwakeword pulls in scikit-learn (about 1.5s of CPU), and a paused

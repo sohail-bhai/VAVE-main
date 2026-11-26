@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import customtkinter as ctk
 from gui import icons, theme
-from gui.store import store
 
 
 class Sidebar(ctk.CTkFrame):
@@ -121,7 +120,15 @@ class Sidebar(ctk.CTkFrame):
         )
         bottom_frame.pack(side="bottom", fill="x", padx=14, pady=16)
 
-        status_row = ctk.CTkFrame(bottom_frame, fg_color="transparent")
+        # Only shown when something waits; an always-on badge trains people
+        # to ignore the one that matters.
+        self.waiting_label = ctk.CTkLabel(
+            bottom_frame, text="", font=theme.font(10, "bold"),
+            text_color=theme.DANGER, anchor="w",
+        )
+
+        self.status_row = ctk.CTkFrame(bottom_frame, fg_color="transparent")
+        status_row = self.status_row
         status_row.pack(fill="x", padx=12, pady=(12, 4))
 
         self.dot_label = ctk.CTkLabel(
@@ -172,6 +179,20 @@ class Sidebar(ctk.CTkFrame):
 
     def _toggle_voice(self):
         self.on_voice_toggle()
+
+    def update_waiting_badge(self, count: int):
+        """Show how many questions are waiting for an answer, or nothing."""
+        try:
+            if count:
+                self.waiting_label.configure(
+                    text=f"{count} waiting for approval")
+                if not self.waiting_label.winfo_ismapped():
+                    self.waiting_label.pack(fill="x", padx=16, pady=(8, 0),
+                                            before=self.status_row)
+            else:
+                self.waiting_label.pack_forget()
+        except Exception:
+            pass
 
     def update_voice_state(self, is_listening: bool):
         if is_listening:

@@ -96,8 +96,6 @@ def _apply_voice_settings(engine):
     engine.setProperty("volume", float(get_setting("voice_volume", 1.0)))
 
 
-import asyncio
-
 def _get_engine():
     # Deprecated
     pass
@@ -128,7 +126,6 @@ def _get_piper_voice():
     if _piper_voice is None:
         try:
             from piper.voice import PiperVoice
-            import os
             from pathlib import Path
             
             voice_model_path = Path(__file__).resolve().parent.parent / "data" / "voices" / "en_US-ryan-medium.onnx"

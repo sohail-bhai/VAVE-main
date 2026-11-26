@@ -63,7 +63,7 @@ def delete_model(model: str) -> bool:
             headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(request, timeout=30) as response:
             return response.status == 200
-    except urllib.error.HTTPError as error:
+    except urllib.error.HTTPError:
         return False
     except Exception:
         return False
@@ -111,6 +111,58 @@ def speech_choices() -> dict:
         "local_label": "Local (private, offline)",
         "online_label": "Google (online - your audio leaves this machine)",
     }
+
+
+def cloud_choices() -> list:
+    """Providers worth offering on a first run, in the order they are tried.
+
+    `custom` is left out: a private endpoint needs a base URL and a model
+    name, which is a Settings job, not a two-minute wizard.
+    """
+    from assistant.cloud_brain import PRESETS
+    rows = []
+    for name, entry in PRESETS.items():
+        if name == "custom":
+            continue
+        rows.append({"provider": name, "label": entry["label"],
+                     "note": entry.get("note", "")})
+    return rows
+
+
+def save_cloud_key(provider: str, key: str) -> tuple:
+    """Store one optional free-tier key. Returns (ok, message).
+
+    Storing a key is not switching the cloud brain on: the wizard does not
+    decide where requests go. One key now means the Settings card has
+    something real to test later.
+    """
+    from assistant import cloud_brain
+    value = str(key or "").strip()
+    if not value:
+        return False, "Paste a key first, or leave this step as it is."
+    name = str(provider or "").strip().lower()
+    entry = cloud_brain.PRESETS.get(name)
+    if not entry:
+        return False, "Choose a provider first."
+    duplicate = cloud_brain.duplicate_of(name, value)
+    if duplicate:
+        return False, (f"That key is already saved for {duplicate}. "
+                       "One key, one provider.")
+    if not cloud_brain.set_key(name, value):
+        return False, "That provider could not be saved."
+    return True, (f"Saved the {entry['label']} key. TEJAS uses it only when "
+                  "the online brain is switched on in Settings.")
+
+
+def check_cloud_key(provider: str) -> tuple:
+    """One real request to the provider just saved. Returns (ok, message).
+
+    The same check the Settings card runs, called here so a key that was
+    pasted wrong is discovered now instead of on the first real request.
+    """
+    from assistant import cloud_brain
+    result = cloud_brain.test_provider(provider)
+    return bool(result.get("ok")), str(result.get("detail") or "")
 
 
 def choose_speech(engine: str) -> None:
@@ -196,7 +248,7 @@ class SetupWizard(ctk.CTkToplevel):
     """Modal, five-step setup. Steps may be skipped; nothing blocks."""
 
     # Index of the last step in the list _render walks; bump together.
-    _LAST_STEP = 4
+    _LAST_STEP = 5
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -229,6 +281,20 @@ class SetupWizard(ctk.CTkToplevel):
         self._next.pack(side="right")
         self._render()
 
+    @staticmethod
+    def _alive(*widgets):
+        """Whether every widget still exists.
+
+        A check finishes after the user may already have pressed Next; the
+        step's widgets are gone then, and configuring one raises TclError.
+        The answer is simply dropped, not reported as an error.
+        """
+        try:
+            return all(widget is not None and widget.winfo_exists()
+                       for widget in widgets)
+        except Exception:
+            return False
+
     # ---- step rendering -------------------------------------------------
     def _render(self):
         for child in self._body.winfo_children():
@@ -237,6 +303,7 @@ class SetupWizard(ctk.CTkToplevel):
             self._step_welcome,
             self._step_brain,
             self._step_speech,
+            self._step_cloud,
             self._step_microphone,
             self._step_test,
         ][self._step]()
@@ -313,6 +380,8 @@ class SetupWizard(ctk.CTkToplevel):
                 return
         except Exception:
             return
+        if not self._alive(getattr(self, "_brain_status", None)):
+            return
         if result["ok"]:
             self._pull_row.pack_forget()
             self._brain_status.configure(
@@ -361,6 +430,9 @@ class SetupWizard(ctk.CTkToplevel):
             if not self.winfo_exists():
                 return
         except Exception:
+            return
+        if not self._alive(getattr(self, "_pull_button", None),
+                           getattr(self, "_pull_status", None)):
             return
         self._pull_button.configure(state="normal")
         if ok:
@@ -426,6 +498,8 @@ class SetupWizard(ctk.CTkToplevel):
                 return
         except Exception:
             return
+        if not self._alive(getattr(self, "_speech_status", None)):
+            return
         if ok:
             from assistant import speech
             speech.reset_engine_cache() if hasattr(speech, "reset_engine_cache") else None
@@ -449,6 +523,138 @@ class SetupWizard(ctk.CTkToplevel):
             text="Google will be used for voice input (online). You can "
                  "switch to local later in Settings.")
 
+    def _step_cloud(self):
+        """Optional: one free hosted key, so a weak local model is not the end.
+
+        Skippable and empty by default: this step must not make a local-first
+        product feel like it is asking for an account.
+        """
+        frame = ctk.CTkFrame(self._body, fg_color="transparent")
+        ctk.CTkLabel(
+            frame,
+            text=("TEJAS works fully offline. A free hosted provider is a "
+                  "backup for hard questions and for a small local model. "
+                  "Skip this and nothing changes."),
+            font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w",
+            justify="left", wraplength=480,
+        ).pack(anchor="w")
+
+        self._cloud_rows = cloud_choices()
+        # label -> provider, so a provider whose label changes cannot move
+        # the wrong key into the wrong row.
+        self._cloud_by_label = {row["label"]: row["provider"]
+                                for row in self._cloud_rows}
+        labels = ["None - stay fully local"] + [
+            row["label"] for row in self._cloud_rows]
+        self._cloud_pick = ctk.CTkOptionMenu(
+            frame, values=labels, width=260,
+            command=lambda _choice: self._cloud_choice_changed())
+        self._cloud_pick.set(labels[0])
+        self._cloud_pick.pack(anchor="w", pady=(10, 6))
+
+        self._cloud_note = ctk.CTkLabel(
+            frame, text="", font=theme.font(10),
+            text_color=theme.TEXT_MUTED, anchor="w", justify="left",
+            wraplength=480)
+        self._cloud_note.pack(anchor="w")
+
+        self._cloud_entry = ctk.CTkEntry(
+            frame, width=320, show="\u2022",
+            placeholder_text="Paste the key from the provider's site")
+        self._cloud_entry.pack(anchor="w", pady=8)
+
+        buttons = ctk.CTkFrame(frame, fg_color="transparent")
+        buttons.pack(anchor="w")
+        self._cloud_save = ctk.CTkButton(
+            buttons, text="Save key", width=110, command=self._save_cloud)
+        self._cloud_save.pack(side="left")
+        self._cloud_test = ctk.CTkButton(
+            buttons, text="Test key", width=110,
+            fg_color=theme.CARD_BG, border_width=1,
+            border_color=theme.CARD_BORDER,
+            command=self._test_cloud_async)
+        self._cloud_test.pack(side="left", padx=(8, 0))
+
+        self._cloud_status = ctk.CTkLabel(
+            frame, text="", font=theme.font(11), anchor="w",
+            justify="left", wraplength=480)
+        self._cloud_status.pack(anchor="w", pady=(8, 0))
+
+        ctk.CTkLabel(
+            frame,
+            text=("Keys live in config.local.json on this machine, never "
+                  "in config.json or the repo."),
+            font=theme.font(10), text_color=theme.TEXT_MUTED,
+            anchor="w", justify="left", wraplength=480,
+        ).pack(anchor="w", pady=(6, 0))
+
+        self._cloud_choice_changed()
+        return "3. Optional: a free online brain", frame
+
+    def _cloud_provider(self) -> str:
+        """The provider picked in the dropdown, or '' for "stay local"."""
+        return self._cloud_by_label.get(self._cloud_pick.get(), "")
+
+    def _cloud_choice_changed(self):
+        provider = self._cloud_provider()
+        if not provider:
+            self._cloud_note.configure(text="")
+            self._cloud_entry.configure(state="disabled")
+            self._cloud_save.configure(state="disabled")
+            self._cloud_test.configure(state="disabled")
+            return
+        row = next(r for r in self._cloud_rows if r["provider"] == provider)
+        from assistant.cloud_brain import PRESETS
+        key_url = PRESETS[provider].get("key_url", "")
+        self._cloud_note.configure(
+            text=f"{row['note']}  Get a key: {key_url}".strip())
+        self._cloud_entry.configure(state="normal")
+        self._cloud_save.configure(state="normal")
+        self._cloud_test.configure(state="normal")
+
+    def _save_cloud(self):
+        provider = self._cloud_provider()
+        ok, message = save_cloud_key(provider, self._cloud_entry.get())
+        colour = (theme.SUCCESS if hasattr(theme, "SUCCESS") else "#3fb950") \
+            if ok else "#d29922"
+        self._cloud_status.configure(text=("\u2714  " if ok else "\u2716  ") +
+                                     message, text_color=colour)
+        if ok:
+            self._cloud_entry.delete(0, "end")
+
+    def _test_cloud_async(self):
+        provider = self._cloud_provider()
+        if not provider:
+            return
+        self._cloud_status.configure(
+            text="Sending one request to check the key...",
+            text_color=theme.TEXT_MUTED)
+        self._cloud_test.configure(state="disabled")
+
+        def work():
+            # The network call must not run on Tk's thread; only the result
+            # is handed back to it.
+            ok, message = check_cloud_key(provider)
+            ui_queue.post_to(self, lambda: self._show_cloud_test(ok, message))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_cloud_test(self, ok, message):
+        try:
+            if not self.winfo_exists():
+                return
+        except Exception:
+            return
+        if not self._alive(getattr(self, "_cloud_test", None),
+                           getattr(self, "_cloud_status", None)):
+            return
+        self._cloud_test.configure(state="normal")
+        colour = (theme.SUCCESS if hasattr(theme, "SUCCESS") else "#3fb950") \
+            if ok else "#d29922"
+        self._cloud_status.configure(
+            text=("\u2714  " if ok else "\u2716  ") + message,
+            text_color=colour)
+
     def _step_microphone(self):
         frame = ctk.CTkFrame(self._body, fg_color="transparent")
         ctk.CTkLabel(
@@ -466,7 +672,7 @@ class SetupWizard(ctk.CTkToplevel):
         self._mic_status.pack(anchor="w", pady=(10, 4))
         ctk.CTkButton(frame, text="Say something", width=140,
                       command=self._check_mic_async).pack(anchor="w")
-        return "3. Microphone", frame
+        return "4. Microphone", frame
 
     def _check_mic_async(self):
         self._mic_status.configure(text="Listening... say anything.")
@@ -482,6 +688,8 @@ class SetupWizard(ctk.CTkToplevel):
             if not self.winfo_exists():
                 return
         except Exception:
+            return
+        if not self._alive(getattr(self, "_mic_status", None)):
             return
         self._advance_running = False
         if result["ok"]:
@@ -508,7 +716,7 @@ class SetupWizard(ctk.CTkToplevel):
         self._test_status.pack(anchor="w", pady=(10, 4))
         ctk.CTkButton(frame, text='Say this', width=110,
                       command=self._run_test_async).pack(anchor="w")
-        return "4. Live test", frame
+        return "5. Live test", frame
 
     def _run_test_async(self):
         self._test_status.configure(text="Asking the model...")
@@ -524,6 +732,8 @@ class SetupWizard(ctk.CTkToplevel):
             if not self.winfo_exists():
                 return
         except Exception:
+            return
+        if not self._alive(getattr(self, "_test_status", None)):
             return
         self._advance_running = False
         if result["ok"]:
