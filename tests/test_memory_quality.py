@@ -91,6 +91,29 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual("remember_fact", names[0])
         self.assertNotIn("recall_memories", names)
 
+    def test_save_phrasings_without_remember_get_record(self):
+        # Roadmap E4: people say "keep in mind" or "make a mental note"
+        # too. Each must offer remember_fact and never recall_memories.
+        from assistant.tool_registry import select_tools
+        phrases = [
+            "keep in mind that my sister lives in Pune",
+            "make a mental note that the wifi password changed",
+            "commit to memory that I am allergic to peanuts",
+            "do not let me forget to call mum",
+            "i want you to know that I work nights",
+            "burn into your memory that my blood type is O+",
+        ]
+        for phrase in phrases:
+            names = [t["function"]["name"] for t in select_tools(phrase)]
+            self.assertIn("remember_fact", names, phrase)
+            self.assertNotIn("recall_memories", names, phrase)
+
+    def test_unrelated_request_is_not_a_save(self):
+        from assistant.tool_registry import select_tools
+        names = [t["function"]["name"]
+                 for t in select_tools("turn on the lights")]
+        self.assertNotIn("remember_fact", names)
+
     def test_recall_tool_is_safe_tier(self):
         # Tier registration runs at ai_brain import, which is always the
         # case in production; the test imports it explicitly.

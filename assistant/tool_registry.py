@@ -514,6 +514,16 @@ _NAMED_FILE_RE = re.compile(
     r"[\w./\\-]+\.(?:py|txt|md|json|csv|xlsx|tsv|js|ts|html|css|sh|ya?ml|"
     r"toml|ini|log)\b")
 
+# Ways people ask to SAVE a fact without the word "remember" (roadmap E4).
+# Questions such as "what do you remember" are matched earlier by
+# recall_memories, so these phrases only ever mean save.
+_REMEMBER_RE = re.compile(
+    r"\bremember\b|\bdon'?t forget\b|(?:\bdon'?t|\bdo not) (?:let me )?forget\b"
+    r"|\bmental note\b|\bkeep in mind\b|\bfile (?:this|that) away\b"
+    r"|\bcommit (?:this|that )?to memory\b|\bmemori[sz]e\b"
+    r"|\bstore (?:this|that) for later\b|\bhold on to (?:this|that)\b"
+    r"|\bfor future reference\b|\bi want you to know\b|\binto your memory\b")
+
 SEMANTIC_TOOL_ALIASES = (
     # Requests the voice path answers by exact route must reach the same tool
     # through the brain: "remember that ..." is permanent memory, "lock my
@@ -521,7 +531,7 @@ SEMANTIC_TOOL_ALIASES = (
     # google for ..." is search_google. Before these were offered, the 3B
     # model pressed keys to lock, or wrote a remembered birthday into the
     # notes file, because the right tool sat outside the 16-tool budget.
-    (re.compile(r"\bremember\b|\bdon'?t forget\b"), ("remember_fact",)),
+    (_REMEMBER_RE, ("remember_fact",)),
     # "What do you remember about my sister" is a question, not a fact to
     # file. Before this alias the only memory tool on the list was
     # remember_fact, so the model dutifully recorded the question.
@@ -1200,7 +1210,7 @@ def select_tools(instruction, tools=None):
         wanted = (["recall_memories"]
                   + [name for name in wanted if name != "recall_memories"
                      and name != "remember_fact"])
-    elif re.search(r"\bremember\b|\bdon'?t forget\b", text):
+    elif _REMEMBER_RE.search(text):
         wanted = (["remember_fact"]
                   + [name for name in wanted
                      if name != "remember_fact" and name != "recall_memories"])
