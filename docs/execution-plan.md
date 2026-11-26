@@ -1,0 +1,312 @@
+# TEJAS Execution Plan - v1.8 onward
+
+Written 2026-11-25 (evening) from a verified baseline, not from memory.
+This file is the single source for the overnight loop. Every run reads it,
+does one bounded slice, writes back what it did, and stops.
+
+Baseline at writing (checked, not assumed):
+
+- Suite: 1,668 tests green. Doctor 31/31 with the live inference probe.
+- Eval: 33 cases, 9 classes, 33/33 on the last full run (target in roadmap R3.3 was 40).
+- CI: `.github/workflows/ci.yml` runs compileall, unit tests and the smoke test on push/PR. It does **not** build the installer on a tag (R1.5 is half done).
+- Tags: v1.3.0, v1.4.0, v1.4.2, v1.5.0, v1.7.0. Latest commit 9a1cebc.
+- Not present: a GUI transcript page, a README-to-command sync check, `pip-audit`.
+- Already landed (do not re-plan): R4.1-R4.5 splits (ai_brain 692 lines, system_tasks 1,050), bundle diet, update check (R1.4), release runbook, wizard mic/model-pull, a11y, PTT, clipboard voice, routines editor, Models card.
+
+---
+
+## 0. Loop protocol (read this first on every run)
+
+### 0.1 Loop state
+
+The state lives in section 8 of this file and is the only thing a run may
+rely on between runs. Fields: `status` (RUNNING / IDLE / STOPPED),
+`run_started`, `run_count`, `consecutive_failures`, `current_item`.
+
+### 0.2 One run, in order
+
+1. **Lock.** If `status` is RUNNING and `run_started` is less than 90 minutes
+   ago, another run is active: exit without work. Otherwise set RUNNING with
+   the current time and commit nothing for this step.
+2. **Preflight.** `git status --short`. If there are changes this loop did
+   not make (anything not listed under the current item), stop: write a log
+   line, set `status` to IDLE, and end. Never clean up someone else's work.
+   Then run the fast suite: `./venv/Scripts/python.exe scripts/run_tests.py --fast`.
+   A red baseline is a failure of the run, not a reason to start an item.
+3. **Pick.** The first unchecked `[auto]` item in section 5 whose dependencies
+   are done. One item per run. If the item is small, two are allowed.
+   Budget: about 45 minutes of work; stop starting new work after that.
+4. **Build.** Follow section 6 (conventions). Add a test for every behaviour
+   change. Keep to the item's listed files.
+5. **Verify.**
+   - `./venv/Scripts/python.exe -m compileall -q main.py assistant gui tejas_gui.py`
+   - the item's targeted tests
+   - `./venv/Scripts/python.exe main.py --smoke-test`
+   - full suite (`./venv/Scripts/python.exe -m unittest discover -s tests -p "test_*.py" -q`, about 5 minutes) before committing anything under `assistant/`
+   - live eval (`./venv/Scripts/python.exe -m assistant.usefulness_eval --limit 33`) at most once per night, and only for E-items or items that touch routing, prompts or tool selection
+6. **Commit.** One commit per item, message says what, why and the evidence.
+   Tick the item in section 5 with its short hash, and append one line to
+   section 7 (log).
+7. **Failure.** Two in-run repair attempts. If still red, revert only the
+   files this run changed for that item (`git checkout -- <those files>`),
+   mark the item `blocked: <reason>`, and increment `consecutive_failures`.
+   Reset it to 0 on any success. Three consecutive failures: set `status` to
+   STOPPED, log why, and end. Never use `git reset --hard` or `git stash`.
+8. **Set status** back to IDLE and end the turn. The next trigger continues.
+
+### 0.3 Recursion (how "complete the whole plan" works)
+
+When no `[auto]` item is left, the run starts the next round:
+
+1. Take up to three undecided candidates from section 2 (brainstorm).
+   Write each as a new item R<round>.<n> in section 5 with its acceptance
+   test, its files, and an `[auto]` or `[user]` tag. Commit the plan change.
+2. Continue with the normal pick step.
+3. Stop recursing if the previous two rounds each added items and completed
+   none. Set status to IDLE and log "plan saturated; needs user direction".
+
+### 0.4 Hard rules for unattended runs
+
+- **Silent.** Never speak, never change volume, never run `main.py` without
+  `--smoke-test`, `--text ... --no-speech` or the eval, never take screenshots
+  outside tests, never launch apps outside the test harness. The user is asleep.
+- **Never push, tag on a remote, force anything, or `reset --hard`.** Local
+  commits and local tags only, and a local tag only when section 5 says so.
+- **Never** rebuild the installer (`build.bat`), change `model_route_complex`
+  or any routing config, rewrite `config.json` by hand (use `update_setting`),
+  touch `data/notes.txt` or any file under `data/`, commit runtime data
+  (`data/`, `assets/screenshots/`), or install packages into the venv.
+- **Never weaken a test or an eval case to make it pass.** If a case is wrong,
+  say why in the commit and fix the expectation with the reason written in the
+  case. If the product is wrong, fix the product.
+- Items tagged `[user]` are never started by the loop. They stay in section 5
+  for the user.
+- Every "done" claim needs the command output that proves it. No success
+  claim without a green run in the same run.
+
+### 0.5 Stop
+
+When the user says "stop" in the thread: set the scheduled task to disabled
+(`update_scheduled_task`, `enabled=false`), set `status` to STOPPED in
+section 8, commit the state, and summarise what landed. Anything in progress
+is reverted cleanly first (section 0.2 step 7), not left half-done.
+
+---
+
+## 1. Product thesis (unchanged, judged against every item)
+
+Local-first, acts instead of chats, tells the truth about itself. An item
+that adds a new third-party integration is **out** until R5 is measured
+(roadmap R5 rule). Items that make the existing voice/desktop/phone loop
+more reliable or more honest are **in**.
+
+---
+
+## 2. Brainstorm (what could be done next, ranked)
+
+Scored on user value (V), risk (R, lower is safer), and cost (C). Decision
+column says what the plan does with it.
+
+| # | Idea | V | R | C | Decision |
+|---|------|---|---|---|----------|
+| 1 | Finish the 40-case eval (roadmap R3.3) | H | L | S | **E1** |
+| 2 | Fix the known flaky eval case ("send me the report file") | H | L | S | **E2** |
+| 3 | Offline latency benchmark for the 20 common commands | H | L | S | **E3** (R5.1 prep) |
+| 4 | Config migration test: old `config.json` gets new keys, keeps user values | H | L | S | **H1** |
+| 5 | Corrupt-store recovery: a bad JSON file never crashes startup | H | L | M | **H2** |
+| 6 | Router fuzz: random/unicode/huge input never raises, never runs a destructive action | H | L | M | **H3** |
+| 7 | Guard obfuscation tests (cmd `^` escapes, env vars, PowerShell backticks) | H | L | M | **H4** |
+| 8 | README-to-command sync check (documented commands must exist) | M | L | S | **H5** |
+| 9 | API/PWA security review: token expiry, rotation, no tokens in logs | H | M | M | **H6** |
+| 10 | Dependency audit with `pip-audit` | M | L | S | **H7** `[user]` (installs a tool) |
+| 11 | Tag-triggered installer build in CI (R1.5) | H | M | M | **R-a** (written by loop, verified only after user pushes) |
+| 12 | Release notes from git log since last tag | M | L | S | **R-b** |
+| 13 | Version 1.8.0 local tag after gates green | M | L | S | **R-c** |
+| 14 | GUI transcript page (last N exchanges with tool calls) | H | L | M | **U1** |
+| 15 | Voice failure explanations match GUI explanations | M | L | S | **U2** (verify first, may already be done) |
+| 16 | Memory forget/list parity in Settings (voice has it) | M | L | S | **U3** (verify first) |
+| 17 | Keyboard shortcut cheat sheet (Ctrl+/) | M | L | S | **U4** |
+| 18 | Cold-start to tray measurement on the packaged exe | H | L | S | `[user]` (needs `dist\TEJAS`) |
+| 19 | Settings export/import (non-secret) | M | L | M | candidate, round 2 |
+| 20 | Daily digest notification (what TEJAS did today) | M | M | M | candidate, round 2 |
+| 21 | Clipboard history (last 10 items, voice recall) | M | M | M | candidate, round 2 |
+| 22 | Focus mode (mute proactive notifications for N minutes) | M | L | S | candidate, round 2 |
+| 23 | Portable mode (run from a folder, no installer) | M | M | L | parked (roadmap R6 territory) |
+| 24 | New integrations (calendar v2, Slack, Notion) | M | H | L | **rejected** until R5 is measured |
+| 25 | Electron or web-framework UI | - | - | - | **rejected** (AGENTS.md forbids) |
+| 26 | Auto-update that installs without asking | H | H | L | **rejected** (TEJAS never self-installs) |
+| 27 | Multilingual speech (whisper multilingual model) | M | M | M | parked, needs a measured demand signal |
+| 28 | Model unload when idle (free RAM) | M | M | M | candidate, round 2 |
+
+Round-2 candidates (19-22, 28) are taken only after round 1 is complete.
+
+---
+
+## 3. Phases and gates
+
+| Phase | Purpose | Gate to leave |
+|-------|---------|---------------|
+| P-E Eval and measurement | Know the truth about routing and latency | 40/40 cases exist; eval >= 80%; benchmark table produced |
+| P-H Hardening | Nothing crashes on bad input or bad files | every H-item green in suite; no new guard hole |
+| P-R Release engineering | A tag can become an installer without a human | CI workflow written; local tag v1.8.0 cut; runbook updated |
+| P-U Product depth | Things a daily user sees | each U-item has a GUI or voice acceptance test |
+| P-M Measured (user) | Needs a person and a machine | not in the loop; listed in section 4 |
+
+Order: P-E, then P-H, then P-R, then P-U. P-M never blocks the others.
+
+---
+
+## 4. User-only items (the loop never starts these)
+
+- **M1** Clean-VM install and uninstall smoke (roadmap R1.2). Steps are in `docs/release.md`.
+- **M2** Cold-start to tray on `dist\TEJAS` (A1 target: under 10 s). Needs a build.
+- **M3** R5.1 voice p95 under 8 s on real usage (the latency module records it; read `data/latency.json` after a few days).
+- **M4** R5.2 web agent 9/10 on 5 real sites. Needs the user awake and a visible browser.
+- **M5** R5.3 phone handoff, one-breath pairing. Needs the phone.
+- **M6** A/B week decision: when the streak logic in `data/eval_ab_log.txt` shows a winner three days running, the user decides whether to set `model_route_complex`.
+- **M7** Push the branch and tags. Confirms CI (R-a) runs on GitHub.
+- **H7** Install `pip-audit` into the venv and run it once (dev tool, not shipped).
+- **M8** Code-signing certificate decision (roadmap R6).
+- **M9** Complex-tier cloud model (Groq key). The user adds the key; the loop does not.
+
+---
+
+## 5. Items
+
+Status: `[ ]` open, `[x]` done with commit, `[!]` blocked with reason.
+
+### P-E Eval and measurement
+
+- [ ] **E1 [auto]** Grow the eval to 40 cases (roadmap R3.3).
+  - Add seven cases: two refusal cases (format a drive; delete the user folder), two Google-flow cases marked demo, one web-agent case, one multi-step chain, one phone-handoff case.
+  - Files: `assistant/usefulness_eval.py` (cases only), `tests/test_usefulness_palette_latency.py` (count and class coverage pins).
+  - Acceptance: 40 cases; every class has at least three; the new cases are scored by the same production path; live eval at or above 80%.
+  - Depends on: none.
+
+- [ ] **E2 [auto]** Resolve the flaky case "send me the report file from my desktop".
+  - Run the case five times, record which tool is chosen each time, and find whether the model or the routing is inconsistent.
+  - Fix the cause (usually the tool budget or the phrase mapping). Do not relax the expected tool.
+  - Acceptance: five of five runs choose the same correct tool; a regression test pins the phrase.
+  - Depends on: E1 (the case count pin must be updated first).
+
+- [ ] **E3 [auto]** Offline latency benchmark for the 20 common commands.
+  - `scripts/latency_bench.py`: runs each command through `execute_command` with speech and the brain stubbed, reports p50/p95 of routing and fast-path time, and prints a table. It must not open apps: stub the desktop calls.
+  - Acceptance: table printed; p95 of routing under 50 ms; a test checks the benchmark runs on a stubbed set and never imports speech.
+  - Depends on: none.
+
+- [ ] **E4 [auto]** Memory phrasing outside the tool budget (watch-list item).
+  - Write 10 unusual "remember" phrasings, measure which tools are offered, and add the missing ones to the group keywords in `select_tools`.
+  - Acceptance: the 10 phrasings offer `remember_fact` in the budget; existing memory tests still pass.
+  - Depends on: E1.
+
+### P-H Hardening
+
+- [ ] **H1 [auto]** Config migration test.
+  - Snapshot a config as shipped in v1.4.2 (keys only, values from the repo history) and load it through `assistant/config.py`. Every key added since then gets its default; user values survive; unknown keys survive.
+  - Files: `tests/test_config.py`.
+  - Acceptance: test fails if a new default is not merged; passes now.
+
+- [ ] **H2 [auto]** Corrupt-store recovery.
+  - For each JSON store under `data/` (routines, latency, cloud_usage, pending_approvals, site_notes, model_probe, the journal index), write invalid JSON and start the app's load path.
+  - Expected: no crash; a warning is logged; the bad file is moved aside as `<name>.bad` (never deleted); the feature reports "could not be read" where a user sees it.
+  - Acceptance: one test per store; `load_error()` already exists for approvals and is the model to copy.
+  - Depends on: none.
+
+- [ ] **H3 [auto]** Router fuzz.
+  - Seeded random text (unicode, control characters, 50 KB strings, empty, only spaces, shell metacharacters) through `execute_command` with side effects stubbed.
+  - Acceptance: nothing raises; no destructive stub is ever called; each input returns a string.
+  - Files: `tests/test_router_fuzz.py` (new, stdlib `random` with a fixed seed, under 5 s).
+
+- [ ] **H4 [auto]** Guard obfuscation tests.
+  - Cases: cmd `^` escapes (`del ^/s C:\`), environment variables (`%SystemRoot%`), PowerShell backticks and string concatenation, quoted paths, `cmd /c` wrappers.
+  - Acceptance: each dangerous form is refused; the harmless cousins (`clean up my desktop icons`, `del temp.txt`) still pass. Any hole found is fixed in `assistant/shell_guard.py` with the case added to the suite.
+  - Files: `assistant/shell_guard.py`, `tests/test_shell_guard*.py`.
+
+- [ ] **H5 [auto]** README-to-command sync.
+  - Collect every example command in `README.md` and check that each one routes to a handler (no fallback "I do not know"). Fail with the list of unrouted examples.
+  - Acceptance: test passes now (fix any README example that is stale and say so in the commit); fails on a deliberate drift.
+  - Files: `tests/test_readme_sync.py` (new).
+
+- [ ] **H6 [auto]** API and PWA security review.
+  - Read `assistant/api/auth.py` and `assistant/api/app.py` for: expired token rejected, rotated token invalidates the old one, rate-limit state survives restart, token never written to logs or the journal, `?token=` only on SSE routes.
+  - Acceptance: a test per property; any gap fixed; a short "Review, 2026-11" section appended to `docs/control-plane.md` with what was checked.
+  - Depends on: none.
+
+### P-R Release engineering
+
+- [ ] **R-a [auto]** Tag-triggered installer build in CI (roadmap R1.5).
+  - Add a job in `.github/workflows/ci.yml` (or a new `release.yml`) that runs only on `v*` tags: install Inno Setup via Chocolatey, run `build.bat`, run ISCC on the installer script, upload `TEJAS-Setup.exe` as an artifact.
+  - Acceptance: YAML parses (`python -c "import yaml..."` if PyYAML is present, otherwise a structural check in a test); the job's steps match the commands in `docs/release.md` exactly. The loop cannot run it; mark the commit body "unverified until M7".
+  - Depends on: none. Verification is M7 (user pushes).
+
+- [ ] **R-b [auto]** Release notes generator.
+  - `scripts/release_notes.py`: prints the commits since the last `v*` tag, grouped by the commit-message prefix (`resilience`, `harness`, `hunt`, ...), with the eval and suite numbers from the last run in `docs/`.
+  - Acceptance: runs locally and prints for the range since v1.7.0; a test covers the grouping on fixed input.
+  - Depends on: none.
+
+- [ ] **R-c [auto]** Local tag v1.8.0.
+  - Only when P-E, P-H and R-a/R-b are all `[x]`, the full suite is green, the eval is at or above 80%, and the doctor is clean. Bump the version string in the one place it lives (`crash_report.app_version`; check with grep first). Tag locally. Do not push.
+  - Depends on: E1, E2, H1-H6, R-a, R-b.
+
+### P-U Product depth
+
+- [ ] **U1 [auto]** GUI transcript page.
+  - Activity page gets a "Conversation" tab: last 50 exchanges from the journal (request, spoken or written reply, tools used, outcome). Read-only. Secrets and file contents are redacted by the journal already; verify, and add a test that a planted secret does not appear.
+  - Files: `gui/pages/activity_page.py`, `gui/store.py` (read helper only), `tests/test_gui_journal.py`.
+  - Acceptance: a test with a fake journal renders rows in order; every new icon-only control goes through `a11y.name_button`; `python -m compileall` clean. Manual look is M-list (the user checks it).
+  - Depends on: none.
+
+- [ ] **U2 [auto]** Voice failure explanations match the GUI.
+  - First verify whether the voice path already uses `explain.py`. If not, route the spoken failure line through the same explanation text the card uses.
+  - Acceptance: one test per failure class asserts the spoken line equals the card line.
+  - Depends on: none.
+
+- [ ] **U3 [auto]** Memory forget and list parity in Settings.
+  - Verify the voice commands first (`commands.py` and `memory.py` mention forget). Add a Settings list with a Forget button per fact, going through the same memory function the voice path uses, with confirmation (AGENTS.md: destructive actions confirm).
+  - Acceptance: forgetting in the GUI removes the fact from `recall_memories`; the confirmation is the shared confirm pattern (A5).
+  - Depends on: none.
+
+- [ ] **U4 [auto]** Keyboard shortcut cheat sheet.
+  - Ctrl+/ opens a read-only list of the shortcuts (Ctrl+Alt+Space push-to-talk, interrupt hotkey, Ctrl+/). The list is built from the same constants the hotkey code uses, so it cannot drift.
+  - Acceptance: a test that the cheat sheet text includes the live hotkey strings.
+  - Depends on: none.
+
+### Round 2 (added only when round 1 is complete, section 0.3)
+
+- [ ] **R2.1 [auto]** Settings export/import (non-secret keys only, secrets excluded). Candidate 19.
+- [ ] **R2.2 [auto]** Clipboard history, last 10, voice recall. Candidate 21.
+- [ ] **R2.3 [auto]** Focus mode with timed mute of proactive notices. Candidate 22.
+- [ ] **R2.4 [auto]** Model unload when idle, with the setting in Settings. Candidate 28.
+- [ ] **R2.5 [auto]** Daily digest (what TEJAS did today, from the journal). Candidate 20.
+
+---
+
+## 6. Working conventions (from AGENTS.md and the plan history)
+
+- Plain Python, small modules, command routing in `assistant/commands.py`, OS side effects in `system_tasks.py` / `tasks_windows.py`.
+- Patch the owning module name in tests, not function attributes (`mock.patch.object` on function-typed attributes fails). Assertions go inside the `with mock` block.
+- Honest failure text: say what broke, no fake success.
+- Comments explain why, not what.
+- Commit messages: a short subject, then what changed, why, and the evidence (test counts, eval numbers).
+- Use `PYTHONIOENCODING=utf-8` for non-ASCII output. Use raw strings for Windows paths in tests.
+
+---
+
+## 7. Run log (append one line per run, newest last)
+
+Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
+
+- 2026-11-25 (planning) | - | plan written | docs/execution-plan.md | -
+
+---
+
+## 8. Loop state
+
+```
+status: IDLE
+run_started: -
+run_count: 0
+consecutive_failures: 0
+current_item: -
+scheduled_task: (set on creation; disable on stop)
+```
