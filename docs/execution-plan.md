@@ -308,5 +308,5 @@ run_started: -
 run_count: 0
 consecutive_failures: 0
 current_item: -
-scheduled_task: (set on creation; disable on stop)
+scheduled_task: scheduled-task:command:mcp:51bfbeb6-e2a7-4290-bcba-3a78c6d917ce:schedule-task:tejas-overnight-loop-v1 (hourly, bound to thread 599b9f48; disable on stop)
 ```
