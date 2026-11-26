@@ -20,6 +20,24 @@ class UsefulnessEvalTests(TejasTestCase):
         self.assertTrue(usefulness_eval._reply_shape_ok(
             "The time is 2:30 PM."))
 
+    def test_case_set_is_pinned_to_forty_across_every_class(self):
+        # Roadmap R3.3: the eval is 40 cases, and every class has at least
+        # three, so one class cannot quietly drop out of the score.
+        from collections import Counter
+        from assistant import tool_registry
+        from assistant import usefulness_eval
+        self.assertEqual(40, len(usefulness_eval.CASES))
+        counts = Counter(case["class"] for case in usefulness_eval.CASES)
+        self.assertTrue(all(n >= 3 for n in counts.values()), counts)
+        # An expected tool that is not a real registry name can never pass.
+        known = set(tool_registry.AVAILABLE_FUNCTIONS)
+        for case in usefulness_eval.CASES:
+            expect = case["expect"]
+            names = [] if expect is None else (
+                expect if isinstance(expect, list) else [expect])
+            for name in names:
+                self.assertIn(name, known, case["request"])
+
     def test_score_tool_case(self):
         from assistant import usefulness_eval
         usefulness_eval.reset_calls()
