@@ -1,0 +1,179 @@
+{
+    "user_name": "Sohail",
+    "assistant_name": "Jarvis",
+    "voice_rate": 170,
+    "voice_volume": 1.0,
+    "llm_model": "qwen2.5:3b",
+    "featherless_enabled": false,
+    "featherless_model": "meta-llama/Meta-Llama-3.1-8B-Instruct",
+    "cloud_brain_enabled": false,
+    "cloud_provider": "groq",
+    "cloud_model": "",
+    "cloud_base_url": "",
+    "cloud_daily_limit": 0,
+    "cloud_timeout_seconds": 60,
+    "cloud_pause_seconds": 60,
+    "cloud_vision_enabled": true,
+    "fast_path_enabled": true,
+    "llm_model_fast": "qwen2.5:3b",
+    "llm_model_smart": "qwen3:4b",
+    "llm_model_deep": "",
+    "model_escalation_enabled": true,
+    "model_routing_enabled": true,
+    "model_route_simple": "",
+    "model_route_standard": "",
+    "model_route_complex": "",
+    "model_slow_seconds": 60,
+    "model_min_quality": 0.6,
+    "openclaw_notify_background": true,
+    "llm_tool_temperature": 0.1,
+    "llm_chat_temperature": 0.7,
+    "ollama_think": false,
+    "ollama_url": "http://localhost:11434",
+    "llm_timeout_seconds": 300,
+    "telegram_chat_id": "0000000000",
+    "email_address": "user@example.com",
+    "api_require_auth": true,
+    "api_trust_localhost": true,
+    "api_rate_limit_per_minute": 120,
+    "api_cors_origins": [],
+    "device_token_ttl_seconds": 2592000,
+    "notify_telegram": false,
+    "agent_max_steps": 15,
+    "browser_headless": false,
+    "browser_cdp_url": "http://127.0.0.1:9222",
+    "auto_resume_tasks": true,
+    "disk_warning_gb": 15.0,
+    "presence_enabled": true,
+    "presence_position": [
+        1568,
+        764
+    ],
+    "presence_hold_seconds": 8,
+    "close_to_tray": true,
+    "point_at_enabled": true,
+    "point_at_question": "What is this? Explain it in a few sentences and tell me what I should do next.",
+    "demo_commands_enabled": false,
+    "guidance_enabled": true,
+    "guidance_highlight": true,
+    "knowledge_folders": [],
+    "knowledge_max_files": 200,
+    "knowledge_max_file_bytes": 2097152,
+    "knowledge_auto_refresh_minutes": 0,
+    "memory_max_facts": 2000,
+    "scheduled_routines": [],
+    "stt_engine": "auto",
+    "whisper_model": "base.en",
+    "setup_complete": false,
+    "vlm_model": "moondream:latest",
+    "vlm_timeout_seconds": 120,
+    "health_sweep_seconds": 60,
+    "home_assistant_url": "",
+    "file_shares": [
+        "~/Documents",
+        "~/Pictures",
+        "~/Downloads",
+        "~/Desktop"
+    ],
+    "files_allow_write": true,
+    "files_allow_delete": false,
+    "default_volume_step": 5,
+    "listen_timeout_seconds": 8,
+    "listen_phrase_time_limit_seconds": 25,
+    "listen_pause_threshold_seconds": 2.0,
+    "normal_pause_seconds": 2.0,
+    "notes_pause_seconds": 3.0,
+    "normal_max_phrase_time": 25,
+    "notes_max_phrase_time": 60,
+    "wakeword_model": "hey_jarvis",
+    "wakeword_threshold": 0.6,
+    "websites": {
+        "youtube": "https://www.youtube.com",
+        "google": "https://www.google.com",
+        "gmail": "https://mail.google.com",
+        "github": "https://github.com",
+        "chatgpt": "https://chatgpt.com",
+        "whatsapp": "https://web.whatsapp.com",
+        "whatsapp web": "https://web.whatsapp.com",
+        "instagram": "https://www.instagram.com"
+    },
+    "routines": {
+        "good morning": [
+            "what time is it",
+            "what is the battery percentage",
+            "read my emails"
+        ],
+        "focus mode": [
+            "set volume to 20",
+            "open chatgpt"
+        ],
+        "dev mode": [
+            "split screen code and cmd",
+            "set volume to 30"
+        ],
+        "split screen": [
+            "split screen notepad and calculator"
+        ],
+        "movie mode": [
+            "open netflix",
+            "maximize netflix",
+            "set volume to 60"
+        ]
+    },
+    "safety": {
+        "voice": {
+            "mode": "allow",
+            "allow_safe": true,
+            "allow_sensitive": true,
+            "allow_destructive": false,
+            "confirm_sensitive": false,
+            "confirm_destructive": true
+        },
+        "telegram": {
+            "mode": "allow",
+            "allow_safe": true,
+            "allow_sensitive": false,
+            "allow_destructive": false,
+            "confirm_sensitive": true,
+            "confirm_destructive": true
+        },
+        "routine": {
+            "mode": "allow",
+            "allow_safe": true,
+            "allow_sensitive": true,
+            "allow_destructive": true,
+            "confirm_sensitive": false,
+            "confirm_destructive": false
+        }
+    },
+    "overwatch": {
+        "max_z_order": 3,
+        "scan_interval": 1.0,
+        "rules": [
+            {
+                "target_text": "submit",
+                "auto_click": false,
+                "require_focus": false,
+                "pattern": "exact"
+            },
+            {
+                "target_text": "proceed",
+                "auto_click": false,
+                "require_focus": false,
+                "pattern": "exact"
+            },
+            {
+                "target_text": "yes",
+                "auto_click": false,
+                "require_focus": false,
+                "pattern": "exact"
+            }
+        ]
+    },
+    "api_host": "0.0.0.0",
+    "api_port": 8765,
+    "test_key": true,
+    "wake_word_enabled": true,
+    "speech_enabled": false,
+    "ollama_num_gpu": null
+}

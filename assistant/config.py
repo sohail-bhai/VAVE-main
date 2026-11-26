@@ -413,7 +413,10 @@ def load_config():
             with open(CONFIG_FILE, "r", encoding="utf-8") as file:
                 user_config = json.load(file)
 
-            merged = deep_merge(DEFAULT_CONFIG, user_config)
+            # Deep-copy the defaults: deep_merge copies only the top level, so a
+            # nested default (websites, safety) would otherwise be shared with the
+            # cached config and a later edit would change DEFAULT_CONFIG itself.
+            merged = deep_merge(copy.deepcopy(DEFAULT_CONFIG), user_config)
             _config_cache = deep_merge(merged, local_config)
             _config_mtime = current_mtime
             _local_mtime = local_mtime
@@ -421,9 +424,8 @@ def load_config():
             return _config_cache
 
         except Exception as error:
-            logger.info("Config error:", error)
-            logger.info("Using default config.")
-            return DEFAULT_CONFIG
+            logger.warning("Config error: %s. Using default config.", error)
+            return copy.deepcopy(DEFAULT_CONFIG)
 
 def save_config(config):
     data = json.dumps(config, indent=4)

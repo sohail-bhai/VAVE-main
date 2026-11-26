@@ -36,5 +36,99 @@ class CrossProcessConfigTests(unittest.TestCase):
         self.assertEqual("B" * 5000, data.get("volume_test_b"))
 
 
+FIXTURE_V142 = Path(__file__).parent / "fixtures" / "config_v1_4_2.json"
+
+
+class ConfigMigrationTests(unittest.TestCase):
+    """Roadmap H1: a config.json saved by v1.4.2 must load under this build with
+    its values intact, every later default filled in, and unknown keys kept.
+    The fixture is config.json as shipped at tag v1.4.2 (two personal values
+    replaced with placeholders)."""
+
+    def setUp(self):
+        from unittest import mock
+        from assistant import config
+        self.config = config
+        self.tmpdir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmpdir, ignore_errors=True)
+        self.config_file = self.tmpdir / "config.json"
+        # Patch both file names: LOCAL_CONFIG_FILE is derived from CONFIG_FILE
+        # at import time, so patching only one would read the real config.local.json.
+        patches = [
+            mock.patch.object(config, "CONFIG_FILE", self.config_file),
+            mock.patch.object(config, "LOCAL_CONFIG_FILE", self.tmpdir / "config.local.json"),
+            mock.patch.object(config, "_config_cache", None),
+            mock.patch.object(config, "_config_mtime", 0),
+            mock.patch.object(config, "_local_mtime", 0),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.snapshot = json.loads(FIXTURE_V142.read_text(encoding="utf-8"))
+
+    def _write(self, data):
+        self.config_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        self.config._config_cache = None
+        self.config._config_mtime = 0
+
+    def test_fixture_is_the_v142_config(self):
+        # Guard the premise: the snapshot must be genuinely older than the
+        # current defaults, or the migration checks below prove nothing.
+        new_keys = set(self.config.DEFAULT_CONFIG) - set(self.snapshot)
+        self.assertTrue(new_keys, "no default was added after v1.4.2")
+
+    def test_user_values_from_v142_survive_the_upgrade(self):
+        self._write(self.snapshot)
+        loaded = self.config.load_config()
+        for key, value in self.snapshot.items():
+            with self.subTest(key=key):
+                if isinstance(value, dict):
+                    # Nested objects merge: the user's entries stay, new defaults join.
+                    for sub_key, sub_value in value.items():
+                        self.assertEqual(sub_value, loaded[key].get(sub_key))
+                else:
+                    self.assertEqual(value, loaded[key])
+
+    def test_keys_added_since_v142_get_their_defaults(self):
+        self._write(self.snapshot)
+        loaded = self.config.load_config()
+        new_keys = set(self.config.DEFAULT_CONFIG) - set(self.snapshot)
+        for key in sorted(new_keys):
+            with self.subTest(key=key):
+                self.assertIn(key, loaded)
+                self.assertEqual(self.config.DEFAULT_CONFIG[key], loaded[key])
+
+    def test_unknown_keys_are_kept(self):
+        data = dict(self.snapshot, my_custom_setting="keep me")
+        self._write(data)
+        self.assertEqual("keep me", self.config.load_config()["my_custom_setting"])
+
+    def test_an_update_keeps_v142_values_and_unknown_keys(self):
+        self._write(dict(self.snapshot, my_custom_setting="keep me"))
+        self.config.update_setting("voice_rate", 175)
+        saved = json.loads(self.config_file.read_text(encoding="utf-8"))
+        self.assertEqual(175, saved["voice_rate"])
+        self.assertEqual("keep me", saved["my_custom_setting"])
+        self.assertEqual(self.snapshot["user_name"], saved["user_name"])
+
+    def test_loaded_config_does_not_alias_the_defaults(self):
+        # Regression: a nested default was shared with the cached config, so an
+        # in-process edit leaked into DEFAULT_CONFIG for every later load.
+        self._write({})
+        loaded = self.config.load_config()
+        loaded["websites"]["leak_check"] = "https://example.invalid"
+        self.assertNotIn("leak_check", self.config.DEFAULT_CONFIG["websites"])
+
+    def test_unreadable_config_falls_back_to_a_copy_of_the_defaults(self):
+        self.config_file.write_text("{ not json", encoding="utf-8")
+        self.config._config_cache = None
+        with self.assertLogs(self.config.logger, "WARNING") as logs:
+            loaded = self.config.load_config()
+        self.assertIn("Config error", logs.output[0])
+        self.assertEqual(self.config.DEFAULT_CONFIG["user_name"], loaded["user_name"])
+        loaded["websites"]["leak_check"] = "https://example.invalid"
+        self.assertNotIn("leak_check", self.config.DEFAULT_CONFIG["websites"])
+
+
 if __name__ == "__main__":
     unittest.main()
