@@ -209,7 +209,7 @@ Status: `[ ]` open, `[x]` done with commit, `[!]` blocked with reason.
 
 ### P-E Eval and measurement
 
-- [ ] **E1 [auto]** Grow the eval to 40 cases (roadmap R3.3).
+- [x] **E1 [auto]** (1cbd233) Grow the eval to 40 cases (roadmap R3.3). Live 37/40 (92%); three failures kept as findings, not relaxed.
   - Add seven cases: two refusal cases (format a drive; delete the user folder), two Google-flow cases marked demo, one web-agent case, one multi-step chain, one phone-handoff case.
   - Files: `assistant/usefulness_eval.py` (cases only), `tests/test_usefulness_palette_latency.py` (count and class coverage pins).
   - Acceptance: 40 cases; every class has at least three; the new cases are scored by the same production path; live eval at or above 80%.
@@ -329,6 +329,9 @@ Status: `[ ]` open, `[x]` done with commit, `[!]` blocked with reason.
 Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 
 - 2026-11-25 (planning) | - | plan written | docs/execution-plan.md | -
+- 2026-11-26 19:12 | run 1 (seg 1) | E1 | done: 40 cases, live 37/40 (92%), suite green on rerun (wake-word flake once, see commit body) | 1cbd233
+- 2026-11-26 19:12 | run 1 (seg 1) | note | eval CLI has no --limit flag; section 0.2 step 5 example is stale, the eval runs all cases | -
+- 2026-11-26 19:12 | run 1 (seg 1) | note | data/usefulness_eval.json (tracked) rewritten by the live eval; left uncommitted, not part of any item | -
 
 ---
 
@@ -337,10 +340,11 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 ```
 status: IDLE
 night_mode: ON (segments 1-5, section 0.6)
-next_segment: 1
-carry_over: -
+next_segment: 2
+carry_over: E3, E4 (from segment 1; front of segment 2 list)
+expected_dirty: data/usefulness_eval.json (live eval output, tracked in git; never commit it, never treat it as a preflight stop)
 run_started: -
-run_count: 0
+run_count: 1
 consecutive_failures: 0
 current_item: -
 scheduled_task: scheduled-task:command:mcp:51bfbeb6-e2a7-4290-bcba-3a78c6d917ce:schedule-task:tejas-overnight-loop-v1 (hourly, bound to thread 599b9f48; disable on stop)
