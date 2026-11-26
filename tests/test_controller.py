@@ -5,6 +5,16 @@ from assistant.controller import AssistantController
 
 
 class ControllerTextCommandTests(unittest.TestCase):
+    def setUp(self):
+        # A controller starts the wake-word worker when hands-free is on, which
+        # is the default. The real worker imports openwakeword on a background
+        # thread, and that import can race a later test and leave the module
+        # half-built for the rest of the run. These tests are about text
+        # commands, so keep the engine out of them.
+        patcher = patch("assistant.wakeword.ensure_started", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_handle_text_command_dispatches_normalized_command_once(self):
         seen_commands = []
 
