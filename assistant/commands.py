@@ -26,6 +26,12 @@ from assistant.system_tasks import (
 )
 from assistant.notes import add_note, read_notes, clear_notes
 
+# ai_brain registers the full tool tiers, but it loads on first use. Register
+# the destructive routes this file calls directly here too, so a voice "clear
+# notes" in a fresh start is not classed sensitive (which voice allows).
+for _destructive_name in ("clear_notes", "shutdown_laptop", "restart_laptop"):
+    guard.register_name("destructive", _destructive_name)
+
 # The model stack (ai_brain -> vector store) and the developer tools cost about
 # a second to import between them. A dashboard start needs neither until a
 # command actually reaches them, so they are imported on first use instead.
