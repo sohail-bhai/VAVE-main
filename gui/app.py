@@ -130,6 +130,8 @@ class TejasDashboardApp(ctk.CTk):
         self.bind("<Command-k>", lambda e: self.open_command_palette())
         self.bind("<Control-k>", lambda e: self.open_command_palette())
         self.bind("<F1>", lambda e: self.open_help_sheet())
+        self.bind("<Control-slash>", lambda e: self.open_shortcut_sheet())
+        self.bind("<Command-slash>", lambda e: self.open_shortcut_sheet())
 
         # 5. Clean Window Close Handling
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -579,6 +581,11 @@ class TejasDashboardApp(ctk.CTk):
         """Searchable cheatsheet generated from the tool registry."""
         from gui.widgets.help_sheet import HelpSheet
         HelpSheet(self)
+
+    def open_shortcut_sheet(self):
+        """Ctrl+/: read-only list of the global hotkeys."""
+        from gui.widgets.shortcut_sheet import ShortcutSheet
+        ShortcutSheet(self)
 
     def open_notifications(self):
         store.refresh_approvals()
