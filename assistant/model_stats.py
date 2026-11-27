@@ -15,6 +15,8 @@ import os
 import threading
 import time
 from pathlib import Path
+
+from assistant import store_recovery
 from typing import Dict, List
 
 MAX_SAMPLES = 60
@@ -30,10 +32,7 @@ def _path() -> Path:
 def _load() -> Dict[str, Dict[str, object]]:
     """Every well-formed entry. A hand-edited or truncated file is skipped
     rather than crashing the Settings table."""
-    try:
-        data = json.loads(_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    data = store_recovery.read_json(_path(), {})
     if not isinstance(data, dict):
         return {}
     clean: Dict[str, Dict[str, object]] = {}

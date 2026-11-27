@@ -23,6 +23,8 @@ import threading
 import time
 from pathlib import Path
 
+from assistant import store_recovery
+
 _lock = threading.Lock()
 _MAX_SAMPLES = 400
 _Classes = ("act", "speak")
@@ -41,13 +43,8 @@ def _store_path() -> Path:
 
 
 def _load() -> dict:
-    try:
-        document = json.loads(_store_path().read_text(encoding="utf-8"))
-        if isinstance(document, dict):
-            return document
-    except Exception:
-        pass
-    return {}
+    document = store_recovery.read_json(_store_path(), {})
+    return document if isinstance(document, dict) else {}
 
 
 def record_act(seconds: float, used_tools: bool) -> None:

@@ -31,6 +31,8 @@ import time
 import uuid
 from pathlib import Path
 
+from assistant import store_recovery
+
 logger = logging.getLogger(__name__)
 
 # A question nobody answers stops being a question.
@@ -53,10 +55,7 @@ def _path() -> Path:
 
 def _load():
     """The store, tolerating a hand-edited or truncated file."""
-    try:
-        data = json.loads(_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
+    data = store_recovery.read_json(_path(), {})
     if not isinstance(data, dict):
         data = {}
     entries = data.get("entries")
@@ -159,6 +158,9 @@ def load_error():
     must not report "nothing waiting" for a corrupt file.
     """
     path = _path()
+    set_aside = store_recovery.problem(path)
+    if set_aside:
+        return set_aside
     if not path.exists():
         return ""
     try:

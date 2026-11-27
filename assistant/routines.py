@@ -21,6 +21,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from assistant import store_recovery
+
 logger = logging.getLogger(__name__)
 
 MIN_INTERVAL_MINUTES = 1.0
@@ -37,10 +39,7 @@ def _state_path() -> Path:
 
 
 def _load_state() -> Dict[str, float]:
-    try:
-        data = json.loads(_state_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    data = store_recovery.read_json(_state_path(), {})
     if not isinstance(data, dict):
         return {}
     clean: Dict[str, float] = {}

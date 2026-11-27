@@ -18,6 +18,8 @@ import threading
 import urllib.parse
 from pathlib import Path
 
+from assistant import store_recovery
+
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -47,10 +49,7 @@ class SiteMemory:
         self._lock = threading.RLock()
 
     def _load(self):
-        try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+        return store_recovery.read_json(self.path, {})
 
     def _save(self, data):
         try:

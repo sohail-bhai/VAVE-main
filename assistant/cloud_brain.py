@@ -34,6 +34,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from assistant import store_recovery
+
 logger = logging.getLogger(__name__)
 
 PREFIX = "cloud:"
@@ -412,10 +414,7 @@ def _today():
 
 
 def _load_usage():
-    try:
-        data = json.loads(_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    data = store_recovery.read_json(_path(), {})
     return data if isinstance(data, dict) else {}
 
 
