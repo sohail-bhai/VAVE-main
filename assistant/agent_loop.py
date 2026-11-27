@@ -28,6 +28,7 @@ from assistant.tool_registry import (
     _named_web_services,
     _note_hint,
     _share_hint,
+    _sign_in_hint,
     _site_hint,
 )
 from assistant.model_selection import next_stronger_model, select_model
@@ -574,6 +575,9 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         share_hint = _share_hint(latest_request)
         if share_hint:
             injected.append(share_hint)
+        sign_in_hint = _sign_in_hint(latest_request)
+        if sign_in_hint:
+            injected.append(sign_in_hint)
     if len(planned_steps) > 1:
         injected.append({
             "role": "system",
@@ -718,7 +722,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
 
                 if func_name in AVAILABLE_FUNCTIONS:
                     func_to_call = AVAILABLE_FUNCTIONS[func_name]
-                    logger.info(f"[TEJAS Executing] {func_name}({args_dict})")
+                    logger.info(f"[TEJAS tool requested] {func_name}({args_dict})")
 
                     args_dict = _repair_named_path(
                         func_name, args_dict,

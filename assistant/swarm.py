@@ -96,7 +96,7 @@ def run_sub_agent(role_prompt, task, max_steps=15, event_bus=None,
                 args_dict = _parse_swarm_args(tool.get("function", {}).get("arguments", {}))
                 if func_name in AVAILABLE_FUNCTIONS:
                     func_to_call = AVAILABLE_FUNCTIONS[func_name]
-                    logger.info(f"[Sub-Agent Executing] {func_name}({args_dict})")
+                    logger.info(f"[Sub-Agent tool requested] {func_name}({args_dict})")
                     try:
                         args_dict = guard.coerce_args(func_to_call, args_dict)
                         result = str(guard.call(func_to_call,

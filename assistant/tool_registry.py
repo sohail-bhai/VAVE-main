@@ -955,6 +955,31 @@ def _share_hint(text):
     }
 
 
+def _sign_in_hint(text):
+    """A system message for a sign-in request: open the site, then wait.
+
+    "log in to my gmail" was answered by asking the user for their password
+    in chat, with no page opened. The password is typed by the user in the
+    browser window; the brain only opens the site and waits for that.
+    """
+    lowered = str(text or "").lower()
+    if not re.search(
+            r"\b(?:log|sign)\s*in\s+(?:to|into|on)\b"
+            r"|\b(?:log|sign)\s+into\b|\blogin\s+(?:to|on)\b", lowered):
+        return None
+    return {
+        "role": "system",
+        "content": (
+            "SIGN-IN: the user wants you to sign in to a site. First call "
+            "`browse(url=...)` for that site. Then call "
+            "`browser_wait_for_login()` and let the user type their own "
+            "password in the window. Do not call mail, drive or other account "
+            "tools until the sign-in is done. Never ask the user for a "
+            "password in chat, and never type one."
+        ),
+    }
+
+
 def _site_hint(text):
     """A system message pointing the request at the right tools.
 

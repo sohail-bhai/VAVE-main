@@ -217,6 +217,40 @@ class ToolSelectionTests(unittest.TestCase):
             with self.subTest(func=func_name, arg=arg):
                 self.assertIn(arg, agent_loop._ALLOWED_PARAMS.get(func_name, ()))
 
+    def test_sign_in_hint_opens_the_site_and_never_asks_for_a_password(self):
+        # E1 live failure: "log in to my gmail" was answered by asking for the
+        # password in chat without opening anything. The hint must name the
+        # browser route and forbid asking for, or typing, the password.
+        import re
+        from assistant import agent_loop
+        from assistant.tool_registry import _sign_in_hint
+        hint = _sign_in_hint("log in to my gmail and read the newest email")
+        self.assertEqual(hint["role"], "system")
+        text = hint["content"]
+        self.assertIn("browse(url=", text)
+        self.assertIn("browser_wait_for_login()", text)
+        self.assertIn("Never ask the user for a password", text)
+        for func_name in re.findall(r"`(\w+)\(", text):
+            self.assertIn(func_name, agent_loop.AVAILABLE_FUNCTIONS)
+
+    def test_sign_in_hint_only_for_sign_in_to_a_site(self):
+        from assistant.tool_registry import _sign_in_hint
+        for text in ("sign in to github", "login to netflix",
+                     "sign into my bank", "log in to my gmail"):
+            with self.subTest(text=text):
+                self.assertIsNotNone(_sign_in_hint(text))
+        for text in ("what is a login page", "open notepad",
+                     "what time is it", ""):
+            with self.subTest(text=text):
+                self.assertIsNone(_sign_in_hint(text))
+
+    def test_gmail_request_offers_browser_login_tools(self):
+        from assistant.ai_brain import select_tools
+        names = [t["function"]["name"] for t in select_tools(
+            "log in to my gmail and read the newest email")]
+        self.assertIn("browse", names)
+        self.assertIn("browser_wait_for_login", names)
+
     def test_screenshot_request_keeps_telegram_route(self):
         # The file alias must not steal "send me a screenshot" from Telegram.
         import assistant.ai_brain as ai_brain
