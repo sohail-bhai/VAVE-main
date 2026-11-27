@@ -463,15 +463,19 @@ class ControlPlane:
             (step.label for step in steps if step.status == StepStatus.ACTIVE), "")
         return detail
 
-    def start_step(self, task_id, position):
-        """Mark a step as the one being worked on now."""
+    def start_step(self, task_id, position, exclusive=True):
+        """Mark a step as the one being worked on now.
+
+        `exclusive` closes out any other active step first. Parallel steps pass
+        False: a step still running must not be recorded as done.
+        """
         steps = self.store.list_steps(task_id)
         target = next((step for step in steps if step.position == position), None)
         if target is None:
             return None
 
         for step in steps:
-            if step.status == StepStatus.ACTIVE:
+            if exclusive and step.status == StepStatus.ACTIVE:
                 step.status = StepStatus.DONE
                 self.store.save_step(step)
 
@@ -613,6 +617,18 @@ class ControlPlane:
         return [task for task in self.store.list_tasks(limit=500, active_only=True)
                 if task.status in (TaskStatus.RUNNING, TaskStatus.PENDING,
                                    TaskStatus.WAITING_APPROVAL)]
+
+    # -- task claims ----------------------------------------------------------
+
+    def claim_task(self, task_id, owner, lease_seconds):
+        """Become the one process working this task. False if another holds it."""
+        return self.store.claim_task(task_id, owner, now() + lease_seconds, now())
+
+    def renew_claim(self, task_id, owner, lease_seconds):
+        return self.store.renew_task_claim(task_id, owner, now() + lease_seconds)
+
+    def release_claim(self, task_id, owner):
+        self.store.release_task_claim(task_id, owner)
 
     def save_checkpoint(self, task_id, checkpoint):
         """Persist enough state to resume this task after an interruption."""

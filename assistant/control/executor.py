@@ -11,13 +11,15 @@ the control plane.
 """
 
 import logging
+import os
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 from assistant.control.adapters import AdapterRegistry, NativeAdapter
-from assistant.control.capabilities import capability_for_tool
-from assistant.control.models import StepResult, StepStatus, TaskStatus
+from assistant.control.capabilities import capability_for_tool, risk_for
+from assistant.control.models import RiskLevel, StepResult, StepStatus, TaskStatus
 from assistant.control.planner import Planner
 from assistant.control.service import get_control_plane
 from assistant import call_context
@@ -50,6 +52,11 @@ MAX_RESUME_ATTEMPTS = 2
 # What an interrupted task gets when it is picked up again.
 RESUME_NOTE = ("Picking this back up where it stopped. Steps already finished "
                "are kept; the one that was running is tried once more.")
+
+# A task is owned by one process at a time. The owner renews its lease while it
+# works; if the process dies the lease runs out and another process may take
+# the task. Renewing every third of the lease tolerates a slow write.
+CLAIM_LEASE_SECONDS = 30
 
 
 def _origin_of(task):
@@ -96,7 +103,8 @@ class TaskExecutor:
     def __init__(self, plane=None, runner=None,
                  approval_timeout=DEFAULT_APPROVAL_TIMEOUT, adapters=None,
                  planner=None, max_parallel=MAX_PARALLEL_STEPS,
-                 max_attempts=MAX_ATTEMPTS, backoff=RETRY_BACKOFF_SECONDS):
+                 max_attempts=MAX_ATTEMPTS, backoff=RETRY_BACKOFF_SECONDS,
+                 lease_seconds=CLAIM_LEASE_SECONDS):
         self.plane = plane or get_control_plane()
         self._runner = runner
         self.adapters = adapters or AdapterRegistry(
@@ -109,6 +117,9 @@ class TaskExecutor:
         self._threads = {}
         self._tokens = {}
         self._lock = threading.RLock()
+        self.lease_seconds = lease_seconds
+        # Identifies this executor in the task claims, across processes.
+        self.owner = f"{os.getpid()}:{uuid.uuid4().hex[:12]}"
 
     # -- running ------------------------------------------------------------
 
@@ -126,8 +137,9 @@ class TaskExecutor:
             thread = threading.Thread(target=self._run_quietly, args=(task_id,),
                                       name=f"task-{task_id[:8]}", daemon=True)
             self._threads[task_id] = thread
-
-        thread.start()
+            # Started under the lock, so a second caller sees a live thread
+            # rather than one registered but not yet running.
+            thread.start()
         return task
 
     def start(self, goal, steps=None, capability=None, plan=None):
@@ -171,12 +183,68 @@ class TaskExecutor:
                     "for what it did last, then ask for it again if needed.")
                 continue
 
+            unsafe = self._unsafe_interrupted_step(steps)
+            if unsafe is not None:
+                # It may already have changed something, and running it again
+                # could repeat that. A person checks it instead.
+                self.plane.finish_step(
+                    task.id, unsafe.position, failed=True,
+                    detail="Stopped while it was running, so it was not run again.")
+                self.plane.fail_task(
+                    task.id,
+                    f"'{unsafe.label}' was running when TEJAS stopped. It may "
+                    "already have changed something, so it was not run again. "
+                    "Check what it did, then ask again if you still want it.")
+                continue
+            for step in steps:
+                if step.status == StepStatus.ACTIVE:
+                    # No access needed, or only low-risk access: safe to retry.
+                    step.status = StepStatus.PENDING
+                    self.plane.store.save_step(step)
+
             checkpoint["resume_count"] = attempts + 1
             self.plane.save_checkpoint(task.id, checkpoint)
             self.plane.record(RESUME_NOTE, task_id=task.id)
             self.submit(task.id)
             resumed.append(task)
         return resumed
+
+    @staticmethod
+    def _unsafe_interrupted_step(steps):
+        """The first step that was running and must not be replayed, or None.
+
+        A step still ACTIVE was started and never finished, so its side effect
+        may or may not have happened. Only steps with no access or low-risk
+        access are replayed; anything riskier waits for a person.
+        """
+        for step in steps:
+            if step.status != StepStatus.ACTIVE:
+                continue
+            if step.capability and risk_for(step.capability) != RiskLevel.LOW:
+                return step
+        return None
+
+    def _keep_claim(self, task_id, token):
+        """Renew this task's lease while it runs. Set the returned event to stop.
+
+        If the lease can no longer be renewed, another process has taken the
+        task. This run is cancelled rather than duplicated.
+        """
+        done = threading.Event()
+
+        def renew():
+            while not done.wait(self.lease_seconds / 3):
+                try:
+                    if not self.plane.renew_claim(task_id, self.owner,
+                                                  self.lease_seconds):
+                        token.cancel()
+                        return
+                except Exception:
+                    logger.exception("Could not renew the claim on task %s", task_id)
+
+        threading.Thread(target=renew, name=f"lease-{task_id[:8]}",
+                         daemon=True).start()
+        return done
 
     def stop(self, task_id, reason="You stopped this."):
         """Stop a running task now, without waiting for the current step."""
@@ -222,7 +290,14 @@ class TaskExecutor:
 
         token = CancelToken()
         with self._lock:
+            if task_id in self._tokens:
+                # Already being worked in this process.
+                return task
+            if not self.plane.claim_task(task_id, self.owner, self.lease_seconds):
+                # Another process holds a live lease on it.
+                return self.plane.get_task(task_id)
             self._tokens[task_id] = token
+        keep_claim = self._keep_claim(task_id, token)
 
         try:
             steps = self.plane.store.list_steps(task_id)
@@ -231,8 +306,10 @@ class TaskExecutor:
                 return self._run_single(task, token)
             return self._run_graph(task, steps, token)
         finally:
+            keep_claim.set()
             with self._lock:
                 self._tokens.pop(task_id, None)
+            self.plane.release_claim(task_id, self.owner)
 
     def _run_graph(self, task, steps, token):
         """Run the step graph, widest first, until it finishes or stops."""
@@ -318,7 +395,7 @@ class TaskExecutor:
         take the thread pool, or the rest of the task's bookkeeping, with it.
         """
         agent = self._agent_for(task_id, step)
-        self.plane.start_step(task_id, step.position)
+        self.plane.start_step(task_id, step.position, exclusive=False)
         if agent is not None:
             self.plane.set_helper_working(agent.id, task_id)
         last_error = None

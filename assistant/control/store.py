@@ -270,6 +270,10 @@ MIGRATIONS = [
     ("0020_task_origin", [
         ("tasks", "origin", "ALTER TABLE tasks ADD COLUMN origin TEXT DEFAULT ''"),
     ]),
+    ("0021_task_claims", [
+        ("tasks", "owner", "ALTER TABLE tasks ADD COLUMN owner TEXT DEFAULT ''"),
+        ("tasks", "lease_until", "ALTER TABLE tasks ADD COLUMN lease_until REAL DEFAULT 0"),
+    ]),
 ]
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "control.db"
@@ -485,6 +489,27 @@ class ControlStore:
         sql += " ORDER BY updated_at DESC LIMIT ?"
         params.append(limit)
         return [_to_task(row) for row in self._rows(sql, tuple(params))]
+
+    def claim_task(self, task_id, owner, lease_until, now):
+        """Take a task for `owner` unless someone else holds a live lease.
+
+        One conditional UPDATE, so two processes sharing the database cannot
+        both win. A lease that has run out (its owner crashed) can be taken.
+        """
+        return self._write(
+            "UPDATE tasks SET owner = ?, lease_until = ? WHERE id = ? AND "
+            "(owner = '' OR owner = ? OR lease_until < ?)",
+            (owner, lease_until, task_id, owner, now)).rowcount == 1
+
+    def renew_task_claim(self, task_id, owner, lease_until):
+        """Extend a lease. False when this owner no longer holds the task."""
+        return self._write(
+            "UPDATE tasks SET lease_until = ? WHERE id = ? AND owner = ?",
+            (lease_until, task_id, owner)).rowcount == 1
+
+    def release_task_claim(self, task_id, owner):
+        self._write("UPDATE tasks SET owner = '', lease_until = 0 "
+                    "WHERE id = ? AND owner = ?", (task_id, owner))
 
     # -- steps --------------------------------------------------------------
 
