@@ -162,7 +162,10 @@ class PairingWorkerTests(unittest.TestCase):
 
         def fake_urlopen(request, timeout=None):
             reply = replies.pop(0)
-            if request.full_url.endswith("getUpdates?offset=8&timeout=30"):
+            # The poller sends offset/timeout in the POST body (not the query
+            # string), so the loop-end marker is in the request data.
+            body = request.data or b""
+            if request.full_url.endswith("getUpdates") and b"offset=8" in body:
                 telegram_sync._telegram_active = False
             return reply
 

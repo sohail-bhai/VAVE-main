@@ -100,6 +100,16 @@ class TelegramChannel:
         if not token or not chat_id:
             return          # not configured; not an error
 
+        # The phone stays quiet unless the person asked for pushes. Anything
+        # not sent is held for /digest instead of vanishing. The master switch
+        # (notify_telegram) must be on AND the policy must allow this event:
+        # two deliberate steps away from silence, one step back.
+        from assistant import notify_policy
+        master_on = bool(get_setting("notify_telegram", False))
+        if not master_on or notify_policy.decide(notification.urgency) != "send":
+            notify_policy.digest_add(notification.as_text(), notification.urgency)
+            return
+
         send_telegram_message(token, chat_id, notification.as_text())
 
 

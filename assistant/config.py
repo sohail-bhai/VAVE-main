@@ -108,6 +108,8 @@ DEFAULT_CONFIG = {
     # Where Ollama is listening. Point this elsewhere for a second instance
     # (a CPU-only one, say) or for Ollama on another machine.
     "ollama_url": "http://localhost:11434",
+    # Passed through to Ollama as num_gpu; null leaves the server default.
+    "ollama_num_gpu": None,
     # A model running on the CPU needs longer to read a long prompt than one
     # on a GPU. A timeout is indistinguishable from "no model", so be generous.
     "llm_timeout_seconds": 300,
@@ -122,6 +124,11 @@ DEFAULT_CONFIG = {
     # machine are trusted so the desktop app keeps working without a token.
     "api_require_auth": True,
     "api_trust_localhost": True,
+    # The embedded local server's bind address. These were read through
+    # get_setting() but were missing from the defaults, so config drift could
+    # not tell a typo from a supported setting.
+    "api_host": "0.0.0.0",
+    "api_port": 8765,
     "api_rate_limit_per_minute": 120,
     # Extra origins allowed to READ cross-origin API responses (same-origin
     # callers like the served PWA need nothing). Empty = same-origin only.
@@ -129,8 +136,16 @@ DEFAULT_CONFIG = {
     "api_cors_origins": [],
     "device_token_ttl_seconds": 2592000,
     # Send approvals, failures and security events to Telegram as well as the
-    # phone's own connection.
+    # phone's own connection. This is the master switch for automatic pushes;
+    # even when it is on, the policy below keeps the phone quiet by default.
     "notify_telegram": False,
+    # What may reach the phone without being asked: "off" (nothing automatic -
+    # notifications wait for the chat's /digest pull), "urgent" (approvals and
+    # security only), or "all". Never audio, never calls: one text message.
+    "notify_telegram_policy": "off",
+    # Hours when no push may arrive except security events, e.g. "08:30-17:00".
+    # Empty = no quiet window. Set from the phone with /quiet.
+    "notify_quiet_hours": "",
 
     # Web work is many small tool calls, so one task step gets a longer loop.
     "agent_max_steps": 15,
@@ -158,6 +173,10 @@ DEFAULT_CONFIG = {
     # The window's X hides the dashboard and leaves TEJAS running in the tray
     # instead of quitting. Off restores plain close.
     "close_to_tray": True,
+
+    # Voice output on/off. The mute commands write this, and the controller
+    # reads it, so it belongs with the other defaults.
+    "speech_enabled": True,
 
     # Point and ask: Ctrl+Shift+T, drag a box over the screen, TEJAS reads that
     # area and answers. It only reads - it never clicks or types there.

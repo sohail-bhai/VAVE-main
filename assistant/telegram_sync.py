@@ -23,6 +23,8 @@ _telegram_active = False
 # together, and the polling loop itself used to block for the whole LLM answer,
 # which backed the inbox up behind every long task.
 _command_queue: "queue.Queue" = queue.Queue()
+# A stuck loop plus an impatient chat user must not grow the queue forever.
+MAX_QUEUED_COMMANDS = 20
 _worker_thread = None
 
 # One-time Telegram Pairing PIN state
@@ -94,6 +96,29 @@ def _release_lock():
     except Exception:
         pass
 
+def _post_with_retry(url, params, timeout=10, attempts=3):
+    """POST form data to the Telegram API, honoring 429 back-off."""
+    data = urllib.parse.urlencode(params).encode('utf-8')
+    for attempt in range(attempts):
+        req = urllib.request.Request(url, data=data)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout):
+                return True
+        except urllib.error.HTTPError as error:
+            if error.code == 429 and attempt < attempts - 1:
+                retry_after = 5
+                try:
+                    body = json.loads(error.read().decode('utf-8'))
+                    retry_after = max(1, min(int(body.get("parameters", {}).get("retry_after", 5)), 60))
+                except Exception:
+                    pass
+                logger.info(f"[Telegram] Rate limited (429); retrying in {retry_after}s.")
+                time.sleep(retry_after)
+                continue
+            raise
+    return False
+
+
 def send_telegram_message(token, chat_id, text, reply_markup=None):
     if not text:
         return
@@ -112,10 +137,7 @@ def send_telegram_message(token, chat_id, text, reply_markup=None):
                 params['reply_markup'] = (json.dumps(reply_markup)
                                           if isinstance(reply_markup, dict)
                                           else str(reply_markup))
-            data = urllib.parse.urlencode(params).encode('utf-8')
-            req = urllib.request.Request(url, data=data)
-            with urllib.request.urlopen(req, timeout=10):
-                pass
+            _post_with_retry(url, params, timeout=10)
     except Exception as e:
         logger.info(f"[Telegram Error] Could not send message: {e}")
 
@@ -312,9 +334,12 @@ def _telegram_worker():
     
     while _telegram_active:
         try:
-            # Use Long Polling (timeout=30s) so it doesn't spam the API
-            url = f"https://api.telegram.org/bot{token}/getUpdates?offset={offset}&timeout=30"
-            req = urllib.request.Request(url)
+            # Use Long Polling (timeout=30s) so it doesn't spam the API.
+            # The parameters travel in the POST body, not the query string,
+            # so proxies and access logs don't record this side of the token.
+            url = f"https://api.telegram.org/bot{token}/getUpdates"
+            params = urllib.parse.urlencode({"offset": offset, "timeout": 30}).encode('utf-8')
+            req = urllib.request.Request(url, data=params)
             
             with urllib.request.urlopen(req, timeout=40) as response:
                 result = json.loads(response.read().decode('utf-8'))
@@ -343,6 +368,13 @@ def _telegram_worker():
                                             token, chat_id,
                                             f"{'✅ Approved' if approved else '❌ Denied'} task request: {parts[1]}"
                                         )
+                            continue
+
+                        # 1b. Edits must never re-run a command: correcting a
+                        # typo has to stay a cosmetic change. Silent on purpose -
+                        # the phone must not chatter.
+                        if update.get("edited_message"):
+                            logger.info("[Telegram] Ignoring an edited message (never re-runs).")
                             continue
 
                         # 2. Handle standard messages
@@ -383,6 +415,13 @@ def _telegram_worker():
                             send_telegram_message(token, chat_id, "🔍 Analyzing photo with local vision AI...")
                             analysis = _analyze_telegram_photo(token, file_id, caption)
                             send_telegram_message(token, chat_id, f"🔍 Vision Analysis:\n{analysis}")
+                            continue
+
+                        # Documents have no handler yet; say so instead of
+                        # leaving the person waiting for an answer.
+                        if not text and message.get("document"):
+                            send_telegram_message(token, chat_id,
+                                                  "📎 Documents aren't supported yet - send a photo or text.")
                             continue
 
                         # Transcribe voice note if received
@@ -435,6 +474,9 @@ def _telegram_worker():
                                     "- Tap [Approve] / [Deny] buttons or '/yes <id>' / '/no <id>'\n"
                                     "- '/approvals' (steps waiting for you)\n"
                                     "- '/approve <id>' or '/deny <id>' (answer one; approve re-runs it)\n"
+                                    "- '/digest' (see what was held back while the phone stayed quiet)\n"
+                                    "- '/policy off|urgent|all' (automatic pushes; off by default)\n"
+                                    "- '/quiet HH:MM-HH:MM' (hours when no push may arrive)\n"
                                     "- '/kill' (emergency kill switch)"
                                 )
                                 continue
@@ -493,10 +535,77 @@ def _telegram_worker():
                                 hard_stop(source="telegram")
                                 send_telegram_message(token, chat_id, "🚨 Kill switch activated. All tasks halted and overwatch stopped.")
                                 continue
+
+                            if text_lower == "/digest":
+                                from assistant import notify_policy
+                                entries = notify_policy.digest_take()
+                                if not entries:
+                                    send_telegram_message(token, chat_id,
+                                                          "Nothing held back. The phone stays quiet unless you ask.")
+                                else:
+                                    lines = [f"Held back while the phone stayed quiet ({len(entries)}):"]
+                                    for entry in entries:
+                                        lines.append(f"• [{entry.get('urgency', 'info')}] "
+                                                     f"{entry.get('text', '')} ({entry.get('ts', '')})")
+                                    send_telegram_message(token, chat_id, "\n".join(lines))
+                                continue
+
+                            if text_lower == "/policy" or text_lower.startswith("/policy "):
+                                from assistant import notify_policy
+                                parts = text_lower.split(" ", 1)
+                                if len(parts) == 1:
+                                    send_telegram_message(
+                                        token, chat_id,
+                                        f"Push policy: {notify_policy.current_policy()}\n"
+                                        f"Quiet hours: {get_setting('notify_quiet_hours', '') or 'none'}\n"
+                                        "off = no automatic messages (default). "
+                                        "urgent = approvals and security only. all = everything.\n"
+                                        "Change with '/policy off|urgent|all' or '/quiet HH:MM-HH:MM'.")
+                                    continue
+                                wanted = parts[1].strip()
+                                if wanted not in notify_policy.POLICIES:
+                                    send_telegram_message(token, chat_id,
+                                                          "Use: /policy off|urgent|all")
+                                    continue
+                                update_setting("notify_telegram_policy", wanted)
+                                if wanted == "off":
+                                    send_telegram_message(
+                                        token, chat_id,
+                                        "Push policy set to off. The phone stays quiet; "
+                                        "use /digest to pull anything held back.")
+                                else:
+                                    # Opting in also flips the master switch, or
+                                    # the policy alone would change nothing.
+                                    update_setting("notify_telegram", True)
+                                    send_telegram_message(
+                                        token, chat_id,
+                                        f"Push policy set to {wanted}. Automatic messages "
+                                        f"are now on. Use /policy off to silence the phone.")
+                                continue
+
+                            if text_lower.startswith("/quiet "):
+                                from assistant import notify_policy
+                                spec = text_clean.split(" ", 1)[1].strip()
+                                if spec.lower() in ("none", "off"):
+                                    update_setting("notify_quiet_hours", "")
+                                    send_telegram_message(token, chat_id, "Quiet hours removed.")
+                                    continue
+                                if notify_policy.quiet_window(spec) is None:
+                                    send_telegram_message(token, chat_id,
+                                                          "Use: /quiet HH:MM-HH:MM (e.g. 08:30-17:00), or /quiet none.")
+                                    continue
+                                update_setting("notify_quiet_hours", spec)
+                                send_telegram_message(token, chat_id, f"Quiet hours set to {spec}.")
+                                continue
                                 
                             speak(f"Incoming remote command: {text_clean}")
                             queued = _enqueue_command(text_clean)
-                            if queued > 1:
+                            if queued is None:
+                                send_telegram_message(
+                                    token, chat_id,
+                                    "I'm still working through earlier commands. "
+                                    "Try again in a bit.")
+                            elif queued > 1:
                                 send_telegram_message(
                                     token, chat_id,
                                     f"Queued. {queued - 1} command(s) "
@@ -534,7 +643,13 @@ def _telegram_worker():
     _release_lock()
 
 def _enqueue_command(text):
-    """Hand a command to the single worker. Returns how many are waiting."""
+    """Hand a command to the single worker.
+
+    Returns how many are waiting, or None when the queue is at its cap -
+    the caller must tell the person instead of silently dropping work.
+    """
+    if _command_queue.qsize() >= MAX_QUEUED_COMMANDS:
+        return None
     _command_queue.put(text)
     return _command_queue.qsize()
 

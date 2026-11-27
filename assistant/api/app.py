@@ -243,8 +243,10 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     runner = executor or get_executor(plane=plane)
     guard = security if security is not None else ApiSecurity(plane.store)
     alerts = notifier if notifier is not None else Notifier(
-        plane, channels=[TelegramChannel()]
-        if get_setting("notify_telegram", False) else [])
+        plane, channels=[TelegramChannel()])
+        # The channel is always attached so held-back notifications reach the
+        # phone's /digest pull. Whether anything is ever *pushed* is decided
+        # inside the channel (notify_telegram master switch + policy).
 
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI):
@@ -1656,30 +1658,32 @@ def main(argv=None):
 
     import uvicorn
 
-    from assistant.bootstrap import bootstrap_safety, warm_start
-    bootstrap_safety()
-    # Only the real server process warms the app index. create_app() is also
-    # used in-process by tests and embedders, where a PowerShell warm-up thread
-    # would compete with the request being served.
-    warm_start()
+    from assistant import instance_guard
+    from assistant.bootstrap import warm_start
 
-    if args.host not in ("127.0.0.1", "localhost"):
-        logger.warning(
-            "Listening on %s. Anything on your network can control this computer. "
-            "Only do this on a network you trust.", args.host)
+    with instance_guard.startup_lease("server") as lease:
+        if not lease.acquired:
+            print(f"An API server is already running ({lease.holder}).")
+            return 1
 
-    if not _port_available(args.host, args.port):
-        print(
-            f"Port {args.port} is already in use. Stop the existing process or choose "
-            f"another port:\n\n"
-            f"    python main.py --server --host {args.host} --port {args.port + 1}"
-        )
-        return 1
+        if args.host not in ("127.0.0.1", "localhost"):
+            logger.warning(
+                "Listening on %s. Anything on your network can control this computer. "
+                "Only do this on a network you trust.", args.host)
 
-    _print_welcome(args.host, args.port)
+        if not _port_available(args.host, args.port):
+            print(
+                f"Port {args.port} is already in use. Stop the existing process or choose "
+                f"another port:\n\n"
+                f"    python main.py --server --host {args.host} --port {args.port + 1}"
+            )
+            return 1
 
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="info",
-                log_config=access_log_config())
+        app = create_app()
+        warm_start()
+        _print_welcome(args.host, args.port)
+        uvicorn.run(app, host=args.host, port=args.port, log_level="info",
+                    log_config=access_log_config())
     return 0
 
 
