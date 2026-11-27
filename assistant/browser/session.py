@@ -382,52 +382,53 @@ class BrowserSession:
 
     @_on_browser_thread
     def type_text(self, target, text, submit=False):
-        # Auto-recover if target and text were swapped by small model
         body_text = str(text or "")
         target_str = str(target or "")
         if not body_text and target_str:
-            # Check if target is not actually an element on the page
-            inputs = [e for e in self.elements() if e.get("role") in ("input", "combobox", "textbox", "search")]
-            if inputs and not any(target_str == str(e.get("index")) or target_str.lower() in e.get("label", "").lower() for e in self.elements()):
+            # Small models sometimes put the intended text in the target slot.
+            elements = self.elements()
+            inputs = [item for item in elements
+                      if item["role"] in ("input", "combobox", "textbox", "search")]
+            if inputs and not any(target_str == str(item["index"])
+                                  or target_str.lower() in item["label"].lower()
+                                  for item in elements):
                 body_text = target_str
                 target = inputs[0]["index"]
 
+        return self._fill_text(target, body_text, submit)
+
+    def _fill_text(self, target, text, submit=False):
+        """Fill the resolved handle and submit from that same field."""
         match = self.find(target)
+        label = match["label"]
         handle = match["handle"]
-        try:
-            handle.click(timeout=3000)
-        except Exception:
-            try:
-                handle.click(force=True, timeout=3000)
-            except Exception:
-                try:
-                    self._page.evaluate("(el) => el.focus()", handle)
-                except Exception:
-                    pass
+        input_type = (handle.get_attribute("type") or "").lower()
+        if input_type == "password" or "password" in label.lower():
+            return {
+                "typed_into": label,
+                "submitted": False,
+                "warning": ("TEJAS security policy: TEJAS does not type passwords. "
+                            "Please sign in directly in the browser window."),
+            }
 
-        # TEJAS security policy: Never type passwords
-        try:
-            input_type = (handle.get_attribute("type") or "").lower()
-            if input_type == "password" or "password" in match.get("label", "").lower():
-                return {
-                    "typed_into": match["label"],
-                    "submitted": False,
-                    "warning": "TEJAS security policy: TEJAS does not type passwords. Please sign in directly in the browser window."
-                }
-        except Exception:
-            pass
+        text_field = handle.evaluate("""
+            node => (node.hasAttribute("contenteditable") && node.isContentEditable) ||
+                node.tagName === "TEXTAREA" ||
+                (node.tagName === "INPUT" &&
+                 !["hidden", "button", "submit", "reset", "image", "checkbox",
+                   "radio", "file"].includes(node.type))
+        """)
+        if not text_field or not handle.is_editable():
+            raise LookupError(f"'{label}' is not an editable field.")
 
-        try:
-            handle.fill(body_text)
-        except Exception:
-            # Rich editors (ChatGPT's box among them) are not real inputs.
-            self._page.keyboard.type(body_text)
-
+        # Playwright fills text inputs, textareas and contenteditable elements.
+        # Let fill failures surface rather than sending keys to the page's focus.
+        handle.fill(text)
         if submit:
-            self._page.keyboard.press("Enter")
+            handle.press("Enter")
             self._settle()
             self._elements = []
-        return {"typed_into": match["label"], "submitted": submit}
+        return {"typed_into": label, "submitted": submit}
 
     @_on_browser_thread
     def press(self, key):
@@ -499,14 +500,10 @@ class BrowserSession:
         """Fill several boxes at once. `fields` is {label or number: value}."""
         filled = []
         for target, value in fields.items():
-            match = self.find(target)
-            handle = match["handle"]
-            handle.click()
-            try:
-                handle.fill(str(value))
-            except Exception:
-                self._page.keyboard.type(str(value))
-            filled.append(match["label"])
+            result = self._fill_text(target, str(value))
+            if result.get("warning"):
+                raise LookupError(result["warning"])
+            filled.append(result["typed_into"])
             self._elements = []
             self.elements()
         return filled
@@ -585,7 +582,21 @@ class BrowserSession:
 
 def _label_for(handle):
     """The words a person would use for this element."""
-    for source in ("aria-label", "placeholder", "value", "title", "name"):
+    aria_label = handle.get_attribute("aria-label")
+    if aria_label and aria_label.strip():
+        return " ".join(aria_label.split())
+
+    # HTML labels can be associated via "for" or by wrapping the field.
+    try:
+        label = handle.evaluate(
+            "node => Array.from(node.labels || [], label => label.innerText).join(' ')"
+        )
+    except Exception:
+        label = ""
+    if label and label.strip():
+        return " ".join(label.split())
+
+    for source in ("placeholder", "value", "title", "name"):
         try:
             value = handle.get_attribute(source)
         except Exception:

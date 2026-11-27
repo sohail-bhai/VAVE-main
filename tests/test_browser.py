@@ -1,18 +1,13 @@
-"""Tests for driving the browser.
-
-The session is stood in for, so these run with no Chromium, no network and no
-model. What they check is the loop TEJAS actually relies on: act, look at
-what the page became, decide again.
-"""
-
-import unittest
+"""Test browser tools with fake sessions and real Chromium form fixtures."""
 
 import shutil
 import tempfile
+import unittest
 from pathlib import Path
+from unittest import mock
 
 from assistant.browser import actions
-from assistant.browser.session import BrowserUnavailable, set_session, reset_session
+from assistant.browser.session import BrowserSession, BrowserUnavailable, set_session, reset_session
 from assistant.site_memory import SiteMemory, set_site_memory
 
 
@@ -333,6 +328,58 @@ class FormAndTabTests(BrowserTestCase):
 
     def test_switching_to_a_tab_that_is_not_there_says_so(self):
         self.assertIn("There is no tab 9", actions.browser_switch_tab(9))
+
+
+class ChromiumFormTests(unittest.TestCase):
+    """Check the production form tools against real, local DOM controls."""
+
+    def setUp(self):
+        profile = self.enterContext(tempfile.TemporaryDirectory(prefix="tejas-form-"))
+        self.session = BrowserSession(headless=True, profile_dir=profile, timeout_ms=3000)
+        set_session(self.session)
+        self.addCleanup(reset_session)
+        with mock.patch("assistant.browser.session.get_setting", return_value=""):
+            try:
+                self.session.start()
+            except BrowserUnavailable as error:
+                self.skipTest(str(error))
+
+        self.session._worker.call(lambda: self.session.start().set_content("""
+            <form onsubmit="event.preventDefault();
+                      document.querySelector('#status').textContent =
+                      'Recorded ' + document.querySelector('#ticket').value">
+                <label for="ticket">Ticket</label>
+                <input id="ticket">
+                <button>Record ticket</button>
+            </form>
+            <p id="status">Waiting</p>
+            <input aria-label="Reference" readonly value="Read only">
+            <div role="textbox" aria-label="Message" contenteditable="true"></div>
+        """))
+
+    def test_label_only_input_accepts_unicode(self):
+        self.assertIn("[1] input: Ticket", actions.browser_elements())
+        self.assertIn("Typed into 'Ticket'", actions.browser_type("Ticket", "Café Ω-418"))
+        self.assertIn("Recorded Café Ω-418", actions.browser_click("Record ticket"))
+
+    def test_enter_submits_the_numbered_field(self):
+        self.assertIn("Typed into 'Ticket' and pressed Enter",
+                      actions.browser_type(1, "QA-submit", submit=True))
+        self.assertIn("Recorded QA-submit", actions.browser_read(full=True))
+
+    def test_typing_and_batch_fill_refuse_a_button_without_clicking(self):
+        typed = actions.browser_type("Record ticket", "unexpected", submit=True)
+        self.assertIn("not an editable field", typed)
+        filled = actions.browser_fill_form({"Record ticket": "unexpected"})
+        self.assertIn("not an editable field", filled)
+        self.assertIn("Waiting", actions.browser_read(full=True))
+
+    def test_readonly_is_refused_and_contenteditable_still_works(self):
+        self.assertIn("not an editable field", actions.browser_type("Reference", "new value"))
+        self.assertIn("Filled: Ticket, Message", actions.browser_fill_form(
+            {"Ticket": "QA-42", "Message": "First\nSecond"}))
+        self.assertIn("First Second", actions.browser_read(full=True))
+        self.assertIn("Recorded QA-42", actions.browser_click("Record ticket"))
 
 
 if __name__ == "__main__":
