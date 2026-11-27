@@ -55,6 +55,20 @@ _DISABLE_AFTER_MISSES = 3
 # look like two, so an identical line is logged once per couple of seconds.
 _LAST_ROUTE_LOG = {"key": None, "ts": 0.0}
 
+# The eval harness (and tests) force one model so a recorded model is the
+# model that actually answered. Empty means normal routing.
+_FORCED_MODEL = ""
+
+
+def force_model(name: str = "") -> str:
+    """Make select_model answer ``name`` regardless of routing. Returns the
+    previous pin; pass "" to restore normal routing. Model fallback in the
+    call layer still applies."""
+    global _FORCED_MODEL
+    previous = _FORCED_MODEL
+    _FORCED_MODEL = str(name or "")
+    return previous
+
 # What Ollama actually has, asked for once. A model named in config but never
 # pulled - qwen3.5:9b is the current default and does not exist - otherwise
 # costs a full generation timeout on the first escalated request before the
@@ -292,6 +306,11 @@ def select_model(instruction=""):
     every level falls back towards the small model, so routing cannot strand a
     task on a model this machine cannot run.
     """
+    if _FORCED_MODEL:
+        # A pinned run (the eval harness) must answer on the model whose name
+        # it records; routing never overrides it.
+        return _FORCED_MODEL
+
     simple, standard, complex_model = _tier_models()
 
     pinned = _pinned_model()

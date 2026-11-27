@@ -10,7 +10,7 @@
 ; user's, and an upgrade must not replace them.
 
 #define AppName "VAVE"
-#define AppVersion "1.4"
+#define AppVersion "1.8.0"
 #define AppExe "VAVE.exe"
 
 [Setup]

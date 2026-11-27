@@ -5,6 +5,7 @@ the safety boundary (guard, audit, confirm, overwatch) is always initialized.
 """
 
 import os
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -24,6 +25,7 @@ def bootstrap_safety(event_bus: Optional[events.EventBus] = None,
                      backup_count: int = 20) -> events.EventBus:
     """Configures the global event bus, logging, audit ledger, and safety subsystems."""
     global _bootstrapped
+    started = time.monotonic()
 
     bus = event_bus or events.get_global_event_bus()
     if bus is None:
@@ -39,7 +41,13 @@ def bootstrap_safety(event_bus: Optional[events.EventBus] = None,
         if data_dir_env:
             log_path = Path(data_dir_env) / "audit.jsonl"
         else:
-            log_path = Path("logs/audit.jsonl")
+            # Never the caller's working directory: a packaged app can be
+            # started from anywhere, and that directory may hold an ordinary
+            # file named `logs` (real failure: startup with only an
+            # 'unauthorised' dialog and no other log). Same anchor as the
+            # log directory uses for tejas.log.
+            log_path = (Path(__file__).resolve().parent.parent
+                        / "logs" / "audit.jsonl")
 
     audit.configure(log_path, max_bytes=max_bytes, backup_count=backup_count)
     guard.configure(event_bus=bus)
@@ -56,6 +64,15 @@ def bootstrap_safety(event_bus: Optional[events.EventBus] = None,
         pass
 
     _bootstrapped = True
+
+    # The dashboard's first paint waits on this function, so its duration is
+    # measured rather than estimated. The doctor reports it against a budget.
+    try:
+        from assistant import startup_budget
+        startup_budget.record(time.monotonic() - started)
+    except Exception:
+        pass
+
     return bus
 
 
@@ -88,6 +105,10 @@ def resume_interrupted_tasks() -> int:
     failure must not block startup.
     """
     try:
+        from assistant.config import get_setting
+
+        if not get_setting("auto_resume_tasks", True):
+            return 0
         from assistant.control.executor import get_executor
         resumed = get_executor().resume_interrupted()
     except Exception as error:

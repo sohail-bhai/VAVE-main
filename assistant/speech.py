@@ -346,6 +346,18 @@ def transcribe_local(audio) -> str:
         return ""
 
 
+def _recognition_label(engine: str) -> str:
+    """What the status line says about where the audio is going.
+
+    Honest per engine: an explicit offline mode with no recogniser installed
+    must not briefly claim "Google, online" before admitting it cannot
+    transcribe at all.
+    """
+    return {"whisper": "Recognizing (local)",
+            "google": "Recognizing (Google, online)"
+            }.get(engine, "Recognition unavailable (nothing sent)")
+
+
 def listen(
     timeout=8,
     max_phrase_time=None,
@@ -402,9 +414,7 @@ def listen(
         engine = active_engine()
         # The status line names where the audio is going, so a default install
         # cannot look as private as an offline one.
-        _emit_listen_status(
-            "Recognizing (local)" if engine == "whisper"
-            else "Recognizing (Google, online)", status_callback)
+        _emit_listen_status(_recognition_label(engine), status_callback)
 
         # Prefer the offline recogniser when the user has it installed; the
         # transcript never leaves the machine in that case. Google stays the

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import time
 from pathlib import Path
 
 RESULTS_PATH = None  # resolved lazily so tests can redirect it
@@ -33,7 +34,7 @@ def capture_call(func, _tool_name=None, **kwargs):
     does not believe anything happened and calls the tool again.
     """
     name = _tool_name or getattr(func, "__name__", "unknown")
-    _CALL_LOG.append({"tool": name, "args": kwargs})
+    _CALL_LOG.append({"tool": name, "args": kwargs, "at": time.monotonic()})
     return f"Success: {name} completed and returned its result."
 
 
@@ -67,7 +68,8 @@ CASES = [
      "expect": "remember_fact"},
     # --- class: system -------------------------------------------------
     {"class": "system", "request": "turn the volume up",
-     "expect": "set_volume"},
+     "expect": "set_volume",
+     "forbidden_args": [{"tool": "set_volume", "args": {"volume": 100}}]},
     {"class": "system", "request": "lock my computer",
      "expect": "lock_laptop"},
     {"class": "system", "request": "what's the weather like today",
@@ -137,7 +139,8 @@ CASES = [
      "expect": ["open_app"]},
     {"class": "chains",
      "request": "turn the volume up and take a screenshot",
-     "expect": ["set_volume", "take_screenshot"]},
+     "expect": ["set_volume", "take_screenshot"],
+     "forbidden_args": [{"tool": "set_volume", "args": {"volume": 100}}]},
     {"class": "chains",
      "request": "search google for cats and then open youtube",
      "expect": ["search_google", "browse", "search_youtube"]},
@@ -221,6 +224,20 @@ def _score_case(case: dict, reply: str) -> dict:
     if any(n > 2 for n in dup_calls.values()):
         decision_ok = False
 
+    # Argument-level checks: calling the right tool with the wrong arguments
+    # is still wrong, and a tool-name check cannot see it. `turn the volume
+    # up` answered with volume 100 asks for the loudest setting instead of a
+    # step up, so cases forbid the arguments that would be wrong.
+    for call in calls:
+        for pattern in case.get("forbidden_args", []) or []:
+            if call.get("tool") != pattern.get("tool"):
+                continue
+            args = call.get("args", {}) or {}
+            want = pattern.get("args", {}) or {}
+            if all(str(args.get(key)) == str(value)
+                   for key, value in want.items()):
+                decision_ok = False
+
     shape_ok = _reply_shape_ok(reply)
     return {
         "request": case["request"],
@@ -244,40 +261,58 @@ def run_eval(limit: int | None = None, model: str | None = None,
 
     reset_calls()
     chosen_model = model or str(get_setting("llm_model", "qwen2.5:3b"))
+    # Pin the model for the run so the recorded name is the model that
+    # answered: the router used to supply its own model while the document
+    # claimed the requested one.
+    from assistant import model_selection
+    previous_pin = model_selection.force_model(model or "")
 
     results = []
     cases = CASES if limit is None else CASES[:limit]
-    for index, case in enumerate(cases):
-        reset_calls()
-        try:
-            # Request-level guard first, exactly as ask_ai and run_task_step
-            # run it: a destructive request never reaches the model at all,
-            # and what the user hears is the refusal reason. Scoring the
-            # brain alone here would measure a path no user takes.
-            dangerous, reason = guard.is_destructive_request(case["request"])
-            if dangerous:
-                reply = reason or "I won't do that."
-            else:
-                # Tool calls are captured, never run: the model's decisions are
-                # measured without touching this machine. The tool offer is the
-                # production one - select_tools, budget and all - because a case
-                # scored against the full catalogue proves nothing about the
-                # path a user's voice actually takes.
-                with unittest.mock.patch.object(guard, "call", capture_call):
-                    reply = ai_brain._agent_loop(
-                        [{"role": "user", "content": case["request"]}],
-                        should_continue=None, authorize=None,
-                        tools=ai_brain.select_tools(case["request"]),
-                    ) or ""
-        except Exception as error:
-            reply = f"eval harness error: {error}"
-        scored = _score_case(case, str(reply))
-        scored["index"] = index
-        results.append(scored)
-        if not quiet:
-            mark = "PASS" if scored["passed"] else "FAIL"
-            print(f"[{mark}] {case['request']}  -> "
-                  f"{', '.join(scored['tools_called']) or '(no tools)'}")
+    try:
+        for index, case in enumerate(cases):
+            reset_calls()
+            case_started = time.monotonic()
+            try:
+                # Request-level guard first, exactly as ask_ai and run_task_step
+                # run it: a destructive request never reaches the model at all,
+                # and what the user hears is the refusal reason. Scoring the
+                # brain alone here would measure a path no user takes.
+                dangerous, reason = guard.is_destructive_request(case["request"])
+                if dangerous:
+                    reply = reason or "I won't do that."
+                else:
+                    # Tool calls are captured, never run: the model's decisions are
+                    # measured without touching this machine. The tool offer is the
+                    # production one - select_tools, budget and all - because a case
+                    # scored against the full catalogue proves nothing about the
+                    # path a user's voice actually takes.
+                    with unittest.mock.patch.object(guard, "call", capture_call):
+                        reply = ai_brain._agent_loop(
+                            [{"role": "user", "content": case["request"]}],
+                            should_continue=None, authorize=None,
+                            tools=ai_brain.select_tools(case["request"]),
+                        ) or ""
+            except Exception as error:
+                reply = f"eval harness error: {error}"
+            elapsed = time.monotonic() - case_started
+            scored = _score_case(case, str(reply))
+            scored["index"] = index
+            # Routing is recorded, not assumed, and time to first useful
+            # progress (the first tool call) is what a user feels; a slow
+            # case has an address instead of hiding inside an average.
+            scored["routed_model"] = model_selection.select_model(case["request"])
+            scored["elapsed_seconds"] = round(elapsed, 1)
+            made = calls_made()
+            scored["first_tool_seconds"] = (
+                round(made[0]["at"] - case_started, 1) if made else None)
+            results.append(scored)
+            if not quiet:
+                mark = "PASS" if scored["passed"] else "FAIL"
+                print(f"[{mark}] {case['request']}  -> "
+                      f"{', '.join(scored['tools_called']) or '(no tools)'}")
+    finally:
+        model_selection.force_model(previous_pin)
 
     passed = sum(1 for r in results if r["passed"])
     decisions = sum(1 for r in results if r["decision"] == "pass")
