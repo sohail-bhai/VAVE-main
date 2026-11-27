@@ -91,8 +91,30 @@ def journal_items(limit: int = 50) -> List[Dict[str, Any]]:
             "outcome": outcome,
             "reason": reason,
             "reply": reply,
+            "tools": [str(tool) for tool in tools],
         })
     return items
+
+
+def conversation_items(limit: int = 50) -> List[Dict[str, Any]]:
+    """The last exchanges as request and reply, newest first. Read-only.
+
+    Replies and requests are redacted when the journal writes them, so this
+    only reads what is already stored.
+    """
+    rows: List[Dict[str, Any]] = []
+    for item in journal_items(limit):
+        reply = item.get("reply") or ""
+        tools = item.get("tools") or []
+        bits = [f"TEJAS: {reply}" if reply else "No reply recorded"]
+        if tools:
+            extra = f" +{len(tools) - 4} more" if len(tools) > 4 else ""
+            bits.append("used " + ", ".join(tools[:4]) + extra)
+        bits.append(str(item.get("outcome") or "completed").replace("_", " "))
+        if item.get("reason"):
+            bits.append(str(item["reason"]))
+        rows.append({**item, "category": "Conversation", "detail": " · ".join(bits)})
+    return rows
 
 
 def web_items(tasks: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:

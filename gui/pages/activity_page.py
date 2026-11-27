@@ -125,7 +125,7 @@ class ActivityPage(ctk.CTkScrollableFrame):
         filters_row.pack(fill="x", padx=16, pady=(0, 14))
 
         # Only views backed by a real record.
-        filters = ["All", "Web", "Journal"]
+        filters = ["All", "Web", "Journal", "Conversation"]
         for f in filters:
             btn = ctk.CTkButton(
                 filters_row,
@@ -178,6 +178,8 @@ class ActivityPage(ctk.CTkScrollableFrame):
 
     def _collect(self):
         """Timeline items from real records only, newest first."""
+        if self.selected_filter == "Conversation":
+            return activity.conversation_items(50)
         items = activity.collect(store.web_tasks, journal_limit=50)
         if self.selected_filter == "All":
             return items

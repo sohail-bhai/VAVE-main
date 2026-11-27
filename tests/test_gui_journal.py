@@ -88,6 +88,11 @@ class ActivityJournalTests(TejasTestCase):
             app.update_idletasks()
             cards = page.timeline_container.winfo_children()
             self.assertTrue(cards)
+
+            page._set_filter("Conversation")
+            app.update_idletasks()
+            self.assertTrue(page.timeline_container.winfo_children())
+            self.assertIn("Conversation", page.filter_buttons)
         finally:
             app.destroy()
 
