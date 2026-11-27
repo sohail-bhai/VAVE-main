@@ -42,6 +42,28 @@ MAX_PARALLEL_STEPS = 3
 MAX_ATTEMPTS = 3
 RETRY_BACKOFF_SECONDS = 0.5
 
+# How many times one task may be picked back up after a crash. Re-running an
+# interrupted step is not free: its tool call may already have happened, so a
+# task that keeps killing the process must stop instead of looping forever.
+MAX_RESUME_ATTEMPTS = 2
+
+# What an interrupted task gets when it is picked up again.
+RESUME_NOTE = ("Picking this back up where it stopped. Steps already finished "
+               "are kept; the one that was running is tried once more.")
+
+
+def _origin_of(task):
+    """The channel a task came from, defaulting to the API.
+
+    Only a real string counts: a stand-in object in a test, or an older row
+    with no origin, must fall back to the conservative answer rather than
+    becoming a truthy non-origin that no policy matches.
+    """
+    origin = getattr(task, "origin", "") or ""
+    if isinstance(origin, str) and origin.strip():
+        return origin.strip()
+    return "mobile"
+
 
 class Cancelled(Exception):
     """The work was stopped part-way, by the user or by an emergency stop."""
@@ -132,8 +154,26 @@ class TaskExecutor:
             steps = self.plane.store.list_steps(task.id)
             if not steps or all(step.is_finished for step in steps):
                 continue
-            self.plane.record("Picking this back up where it stopped.",
-                              task_id=task.id)
+
+            checkpoint = dict(getattr(task, "checkpoint", None) or {})
+            try:
+                attempts = int(checkpoint.get("resume_count", 0) or 0)
+            except (TypeError, ValueError):
+                attempts = 0
+            if attempts >= MAX_RESUME_ATTEMPTS:
+                # It was resumed this many times and stopped this way each
+                # time. Repeating it would keep re-running the same step - and
+                # whatever side effect it already had - forever.
+                self.plane.fail_task(
+                    task.id,
+                    "This stopped while it was running each time it was "
+                    "resumed, so it was not started again. Check the journal "
+                    "for what it did last, then ask for it again if needed.")
+                continue
+
+            checkpoint["resume_count"] = attempts + 1
+            self.plane.save_checkpoint(task.id, checkpoint)
+            self.plane.record(RESUME_NOTE, task_id=task.id)
             self.submit(task.id)
             resumed.append(task)
         return resumed
@@ -204,6 +244,11 @@ class TaskExecutor:
         # so later steps still see what was already done. Finished flags come
         # from the database, never from here: only context is restored.
         checkpoint = getattr(task, "checkpoint", None) or {}
+        try:
+            resume_count = int(checkpoint.get("resume_count", 0) or 0) \
+                if isinstance(checkpoint, dict) else 0
+        except (TypeError, ValueError):
+            resume_count = 0
         if isinstance(checkpoint, dict):
             seen_labels = set()
             for item in checkpoint.get("outcomes", []) or []:
@@ -234,8 +279,10 @@ class TaskExecutor:
                         task_id, "These steps depend on work that never finished.")
 
                 batch = ready[:self.max_parallel]
+                origin = _origin_of(task)
                 results = list(pool.map(
-                    lambda step: self._run_step(task_id, step, outcomes, token),
+                    lambda step: self._run_step(task_id, step, outcomes, token,
+                                                origin),
                     batch))
 
                 for step, (ok, outcome) in zip(batch, results):
@@ -252,15 +299,19 @@ class TaskExecutor:
                 # Re-read the graph: a step may have delegated work into it.
                 remaining = [step for step in self.plane.store.list_steps(task_id)
                              if not step.is_finished and step.position not in done]
-                self.plane.save_checkpoint(task_id, {
+                state = {
                     "completed": sorted(done),
                     "outcomes": [{"step": label, "outcome": text}
                                  for label, text in outcomes],
-                })
+                }
+                if resume_count:
+                    # Keep the resume budget: this write must not reset it.
+                    state["resume_count"] = resume_count
+                self.plane.save_checkpoint(task_id, state)
 
         return self.plane.complete_task(task_id, outcomes[-1][1] if outcomes else "Done.")
 
-    def _run_step(self, task_id, step, outcomes, token):
+    def _run_step(self, task_id, step, outcomes, token, origin="mobile"):
         """Run one step, retrying a failure. Returns (ok, outcome or error).
 
         Exceptions are returned rather than raised so one failing step cannot
@@ -271,10 +322,11 @@ class TaskExecutor:
         if agent is not None:
             self.plane.set_helper_working(agent.id, task_id)
         last_error = None
-        # Work ordered from a phone or the API is not spoken input. Without
-        # its own origin it inherited the "voice" default, which allows
-        # sensitive tools - more than the phone policy grants.
-        origin_token = call_context.set_origin("mobile")
+        # The task knows where it came from: a goal typed into the dashboard
+        # is "desktop", one sent through the API or the phone is "mobile".
+        # Without an origin of its own a step inherited the "voice" default,
+        # which allows sensitive tools - more than either channel grants.
+        origin_token = call_context.set_origin(origin)
 
         try:
             for attempt in range(1, self.max_attempts + 1):
@@ -345,9 +397,9 @@ class TaskExecutor:
         if agent is not None:
             self.plane.set_helper_working(agent.id, task.id)
         started = time.monotonic()
-        # Same reason as _run_step: a goal that never split into steps is
-        # still remote work, not something spoken to this computer.
-        origin_token = call_context.set_origin("mobile")
+        # Same reason as _run_step: the channel that asked decides the policy,
+        # not the voice default. A task with no origin is API work.
+        origin_token = call_context.set_origin(_origin_of(task))
         try:
             try:
                 outcome = self._call_runner(task.goal, "", agent=agent, token=token,

@@ -390,13 +390,20 @@ class ControlPlane:
 
     # -- tasks --------------------------------------------------------------
 
-    def create_task(self, goal, steps=None, capability=None, device_id=""):
-        """Accept a goal and lay out the steps the user will see."""
+    def create_task(self, goal, steps=None, capability=None, device_id="",
+                    origin=""):
+        """Accept a goal and lay out the steps the user will see.
+
+        ``origin`` is the channel that asked - "desktop" for the dashboard,
+        empty for the API/phone. The executor reads it back when it decides
+        which safety policy a step runs under.
+        """
         if self._stopped:
             raise RuntimeError("TEJAS is stopped. Reset before starting new work.")
 
         task = Task(goal=goal, status=TaskStatus.PENDING,
-                    device_id=device_id or self.local_device.id)
+                    device_id=device_id or self.local_device.id,
+                    origin=str(origin or ""))
 
         helper = self.find_helper_for(capability) if capability else None
         if helper is not None:

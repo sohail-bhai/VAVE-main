@@ -309,6 +309,11 @@ class Task:
     helper_id: str = ""
     device_id: str = ""
     summary: str = ""               # plain-language outcome once finished
+    # Where the request came from, so the safety policy is the right one:
+    # "desktop" for a goal typed into the dashboard, "mobile" for one sent
+    # through the API or the phone. Empty means the API (the conservative
+    # answer) rather than inheriting the voice policy.
+    origin: str = ""
     checkpoint: dict = field(default_factory=dict)
     created_at: float = field(default_factory=now)
     updated_at: float = field(default_factory=now)

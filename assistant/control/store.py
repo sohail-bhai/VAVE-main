@@ -264,6 +264,12 @@ MIGRATIONS = [
             last_used REAL
         );
     """),
+    # Where the goal came from. The executor used to assume every control
+    # plane task was remote, so a goal typed into the dashboard's Web page ran
+    # under the phone's stricter policy. The column lets the caller say.
+    ("0020_task_origin", [
+        ("tasks", "origin", "ALTER TABLE tasks ADD COLUMN origin TEXT DEFAULT ''"),
+    ]),
 ]
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "control.db"
@@ -453,13 +459,15 @@ class ControlStore:
     def save_task(self, task):
         self._write(
             "INSERT INTO tasks (id, goal, status, helper_id, device_id, summary, "
-            "checkpoint, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "origin, checkpoint, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET goal=excluded.goal, status=excluded.status, "
             "helper_id=excluded.helper_id, device_id=excluded.device_id, "
-            "summary=excluded.summary, checkpoint=excluded.checkpoint, "
-            "updated_at=excluded.updated_at",
+            "summary=excluded.summary, origin=excluded.origin, "
+            "checkpoint=excluded.checkpoint, updated_at=excluded.updated_at",
             (task.id, task.goal, task.status.value, task.helper_id, task.device_id,
-             task.summary, dumps(task.checkpoint), task.created_at, task.updated_at),
+             task.summary, str(getattr(task, "origin", "") or ""),
+             dumps(task.checkpoint), task.created_at, task.updated_at),
         )
         return task
 
@@ -916,7 +924,9 @@ def _to_task(row):
         return None
     return Task(id=row["id"], goal=row["goal"], status=TaskStatus(row["status"]),
                 helper_id=row["helper_id"] or "", device_id=row["device_id"] or "",
-                summary=row["summary"] or "", checkpoint=loads(row["checkpoint"], {}),
+                summary=row["summary"] or "",
+                origin=(row["origin"] or "") if "origin" in row.keys() else "",
+                checkpoint=loads(row["checkpoint"], {}),
                 created_at=row["created_at"], updated_at=row["updated_at"])
 
 

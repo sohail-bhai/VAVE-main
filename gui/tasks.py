@@ -55,7 +55,11 @@ def start_web_task(goal, on_progress=None, plane=None, executor=None):
         steps = None
 
     try:
-        task = plane.create_task(goal, steps=steps)
+        # Typed into the dashboard, so the desktop policy applies, not the
+        # phone's stricter one. The remote path stays "mobile" on purpose:
+        # the server that receives it decides, and it is still a request from
+        # another machine.
+        task = plane.create_task(goal, steps=steps, origin="desktop")
     except RuntimeError as error:
         # Raised while an emergency stop is latched.
         logger.info("Not starting web task: %s", error)

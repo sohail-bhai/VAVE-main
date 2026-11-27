@@ -6,6 +6,7 @@ import threading
 import unittest
 from pathlib import Path
 
+from assistant import call_context
 from assistant.control.executor import TaskExecutor
 from assistant.control.models import HelperStatus, StepStatus, TaskStatus
 from assistant.control.service import ControlPlane
@@ -223,6 +224,33 @@ class InterruptionTests(ExecutorTestCase):
 
     def test_an_unknown_task_is_reported_as_missing(self):
         self.assertIsNone(self.executor().run("no-such-task"))
+
+
+class TaskOriginTests(ExecutorTestCase):
+    """The channel that asked decides the safety policy a step runs under."""
+
+    def seen_origins(self, origin):
+        seen = []
+
+        def runner(instruction, context):
+            seen.append(call_context.get_origin())
+            return "Done."
+
+        task = self.plane.create_task("Open the page", steps=["Opening"],
+                                      origin=origin)
+        self.executor(runner).run(task.id)
+        return seen
+
+    def test_a_dashboard_goal_runs_under_the_desktop_policy(self):
+        self.assertEqual(["desktop"], self.seen_origins("desktop"))
+
+    def test_a_task_without_an_origin_runs_under_the_api_policy(self):
+        self.assertEqual(["mobile"], self.seen_origins(""))
+
+    def test_origin_survives_the_store(self):
+        task = self.plane.create_task("Open the page", origin="desktop")
+
+        self.assertEqual("desktop", self.store.get_task(task.id).origin)
 
 
 class ApprovalTests(ExecutorTestCase):

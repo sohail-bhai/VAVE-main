@@ -189,7 +189,34 @@ class ResumeTests(RecoveryTestCase):
         executor.wait(task.id, timeout=5)
 
         messages = [event.message for event in self.plane.list_events(task_id=task.id)]
-        self.assertIn("Picking this back up where it stopped.", messages)
+        self.assertTrue(any(message.startswith("Picking this back up where it stopped.")
+                            for message in messages), messages)
+
+    def test_a_task_that_keeps_stopping_is_failed_not_run_again(self):
+        task = self.interrupted_task()
+        self.plane.save_checkpoint(task.id, {"resume_count": 2})
+
+        def run(instruction, context):
+            self.calls.append(instruction)
+            return "Done."
+
+        resumed = self.executor(run).resume_interrupted()
+
+        self.assertEqual([], resumed)
+        self.assertEqual([], self.calls)
+        failed = self.plane.get_task(task.id)
+        self.assertEqual(TaskStatus.FAILED, failed.status)
+        self.assertIn("was not started again", failed.summary)
+
+    def test_each_resume_is_counted_and_the_count_survives_later_checkpoints(self):
+        task = self.interrupted_task()
+
+        executor = self.executor()
+        executor.resume_interrupted()
+        executor.wait(task.id, timeout=5)
+
+        self.assertEqual(TaskStatus.COMPLETED, self.plane.get_task(task.id).status)
+        self.assertEqual(1, self.plane.get_task(task.id).checkpoint["resume_count"])
 
     def test_finished_tasks_are_left_alone(self):
         task = self.plane.create_task("One part", steps=["First"])

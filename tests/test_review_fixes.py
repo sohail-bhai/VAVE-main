@@ -168,7 +168,7 @@ class MobileOriginTests(unittest.TestCase):
         plane = mock.Mock()
         plane.get_helper.return_value = None
         plane.complete_task.return_value = "done"
-        task = mock.Mock(helper_id=None, id="task-1")
+        task = mock.Mock(helper_id=None, id="task-1", origin="")
         executor = TaskExecutor(plane=plane, runner=runner)
 
         pending = call_context.set_origin("voice")

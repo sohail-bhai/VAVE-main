@@ -240,9 +240,9 @@ class CancellationTests(OrchestratorTestCase):
 
         original = executor._run_step
 
-        def capture(task_id, step, outcomes, token):
+        def capture(task_id, step, outcomes, token, origin="mobile"):
             token_holder["token"] = token
-            return original(task_id, step, outcomes, token)
+            return original(task_id, step, outcomes, token, origin)
 
         executor._run_step = capture
         executor.run(task.id)
