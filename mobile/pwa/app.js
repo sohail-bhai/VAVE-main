@@ -199,10 +199,39 @@ async function boot() {
       const status = await api("/api/status");
       $("device-line").textContent = store.name ? ("Signed in as " + store.name) : "";
       showApp();
+      initPush();
       return;
     } catch (e) { /* fall through to login screen */ }
   }
   showLogin();
+}
+
+/* Web Push is optional: when the server has it enabled, subscribe quietly
+   and never block boot on it. Server-side the same quiet policy decides
+   what may buzz the phone. */
+async function initPush() {
+  try {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    const keyInfo = await api("/api/push/vapid-public-key");
+    if (!keyInfo.publicKey) return;
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const raw = keyInfo.publicKey.replace(/-/g, "+").replace(/_/g, "/");
+      const padded = raw + "=".repeat((4 - (raw.length % 4)) % 4);
+      const bytes = Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: bytes
+      });
+    }
+    await api("/api/push/subscribe", {
+      method: "POST",
+      body: JSON.stringify(sub.toJSON())
+    });
+  } catch (e) {
+    /* Push is a convenience, not a dependency. */
+  }
 }
 
 /* ---------------- tasks ---------------- */
@@ -319,9 +348,22 @@ function renderApproval(a) {
   </div>`;
 }
 
-async function refreshApprovals() {
-  const approvals = await api("/api/approvals?pending_only=true");
+function canNotify() {
+  return "Notification" in window && Notification.permission === "granted";
+}
+
+/* One fetch keeps the badge, the tab title and both approval views honest,
+   whether the Approvals tab is open or only polled in the background. */
+async function loadApprovals() {
+  const rows = await api("/api/approvals?pending_only=true");
+  const approvals = Array.isArray(rows) ? rows : [];
   setBadge("badge-approvals", approvals.length);
+  document.title = approvals.length ? `(${approvals.length}) VAVE` : "VAVE";
+  return approvals;
+}
+
+async function refreshApprovals() {
+  const approvals = await loadApprovals();
   const list = $("approval-list");
   list.innerHTML = approvals.length
     ? approvals.map(renderApproval).join("")
@@ -336,12 +378,8 @@ let lastApprovalCount = 0;
 
 async function refreshApprovalsQuiet() {
   try {
-    const approvals = await api("/api/approvals?pending_only=true");
-    const count = Array.isArray(approvals) ? approvals.length : 0;
-    setBadge("badge-approvals", count);
-    document.title = count ? `(${count}) VAVE` : "VAVE";
-    if (count > lastApprovalCount && document.hidden &&
-        "Notification" in window && Notification.permission === "granted") {
+    const count = (await loadApprovals()).length;
+    if (count > lastApprovalCount && document.hidden && canNotify()) {
       new Notification("TEJAS needs you", {
         body: count === 1 ? "One approval is waiting" : `${count} approvals are waiting`,
         tag: "tejas-approvals",

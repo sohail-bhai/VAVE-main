@@ -42,3 +42,30 @@ self.addEventListener("fetch", (event) => {
       .catch(() => caches.match(event.request).then((hit) => hit || caches.match("index.html")))
   );
 });
+
+/* Web Push (opt-in on the server). One visible notification per push;
+   never API data beyond the line the server chose to send. */
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (e) {
+    data = { message: event.data ? event.data.text() : "" };
+  }
+  event.waitUntil(self.registration.showNotification(data.title || "TEJAS", {
+    body: data.message || "",
+    icon: "icon-192.svg",
+    badge: "icon-192.svg"
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true })
+    .then((list) => {
+      for (const client of list) {
+        if ("focus" in client) return client.focus();
+      }
+      return clients.openWindow("./");
+    }));
+});

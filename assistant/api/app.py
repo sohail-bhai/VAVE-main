@@ -53,6 +53,7 @@ from assistant import files as shared_files
 from assistant.control.capabilities import catalog
 from assistant.control.models import EventType
 from assistant.control.notifier import Notifier, TelegramChannel
+from assistant.web_push import WebPushChannel
 from assistant.config import get_setting
 from assistant.control.executor import get_executor
 from assistant.control.service import get_control_plane
@@ -250,7 +251,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     runner = executor or get_executor(plane=plane)
     guard = security if security is not None else ApiSecurity(plane.store)
     alerts = notifier if notifier is not None else Notifier(
-        plane, channels=[TelegramChannel()])
+        plane, channels=[TelegramChannel(), WebPushChannel()])
         # The channel is always attached so held-back notifications reach the
         # phone's /digest pull. Whether anything is ever *pushed* is decided
         # inside the channel (notify_telegram master switch + policy).
@@ -543,6 +544,37 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         else:
             xml = '<?xml version="1.0" encoding="UTF-8"?><Response/>'
         return Response(content=xml, media_type="application/xml")
+
+    # -- web push (opt-in; assistant/web_push.py) ---------------------------
+
+    @app.get("/api/push/vapid-public-key", tags=["push"])
+    def push_public_key():
+        """The public VAPID key, or empty when push is not set up."""
+        from assistant import web_push
+        return {"publicKey": web_push.vapid_public_key()}
+
+    @app.post("/api/push/subscribe", tags=["push"])
+    async def push_subscribe(request: Request):
+        """Store one browser push subscription. Authenticated like all API."""
+        from assistant import web_push
+        try:
+            payload = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Expected JSON.")
+        if not isinstance(payload, dict) or not payload.get("endpoint"):
+            raise HTTPException(status_code=400, detail="No endpoint.")
+        count = web_push.subscribe(payload)
+        return {"ok": True, "subscriptions": count}
+
+    @app.post("/api/push/unsubscribe", tags=["push"])
+    async def push_unsubscribe(request: Request):
+        from assistant import web_push
+        try:
+            payload = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Expected JSON.")
+        removed = web_push.unsubscribe(str((payload or {}).get("endpoint", "")))
+        return {"ok": bool(removed)}
 
     @app.get("/api/tasks", tags=["tasks"])
     def list_tasks(limit: int = 50, active_only: bool = False):

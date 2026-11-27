@@ -167,6 +167,14 @@ DEFAULT_CONFIG = {
     # TEJAS never dials out: it answers, takes one spoken instruction and
     # speaks the reply. Uses the twilio_* credentials above.
     "voice_calls_enabled": False,
+    # Web Push to the PWA (assistant/web_push.py). Off by default; when on,
+    # the same quiet policy as Telegram decides what may buzz the phone.
+    # VAPID keys are generated on first enable (needs pywebpush + py_vapid)
+    # or can be set here manually.
+    "web_push_enabled": False,
+    "web_push_vapid_public": "",
+    "web_push_vapid_private": "",
+    "web_push_vapid_subject": "mailto:tejas@localhost",
 
     # Web work is many small tool calls, so one task step gets a longer loop.
     "agent_max_steps": 15,
@@ -402,6 +410,7 @@ SECRET_KEYS = frozenset({
     "anthropic_api_key",
     "whatsapp_access_token", "whatsapp_verify_token",
     "twilio_account_sid", "twilio_auth_token",
+    "web_push_vapid_private",
 })
 
 _config_cache = None
