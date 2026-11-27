@@ -283,6 +283,165 @@ def _send_file_to_chat(token, chat_id, path_text):
     return f"Failed to send {target.name}."
 
 
+# --- Chat roles ----------------------------------------------------------
+# One owner (the paired chat) runs the machine. A family chat may look and
+# fetch (screen view, files, reminders, digest); a guest may only talk. Any
+# chat without a role is not heard at all.
+_ROLE_DEFAULTS = {
+    "owner": {"kill", "approvals", "settings", "peers", "screen.view",
+              "screen.act", "files", "remind", "digest", "forget", "whoami",
+              "question", "photo", "command"},
+    "family": {"screen.view", "files", "remind", "digest", "forget",
+               "whoami", "question", "photo"},
+    "guest": {"forget", "whoami", "question"},
+}
+
+
+def _role_for(chat_id):
+    """'owner' / 'family' / 'guest' for a chat, or None when unknown."""
+    chat_id = str(chat_id or "").strip()
+    if not chat_id:
+        return None
+    if chat_id == str(get_setting("telegram_chat_id", "")):
+        return "owner"
+    for peer in get_setting("telegram_peers", []) or []:
+        if str(peer.get("chat_id", "")) == chat_id:
+            role = str(peer.get("role", ""))
+            return role if role in _ROLE_DEFAULTS else "guest"
+    return None
+
+
+def _command_action(text_lower):
+    """Name the capability one chat line needs, for the role gate."""
+    text_lower = str(text_lower or "").strip().lower()
+    if text_lower == "/kill":
+        return "kill"
+    if text_lower.startswith(("/approve ", "/deny ", "/yes ", "/no ")) \
+            or text_lower in ("/approvals", "approvals"):
+        return "approvals"
+    if text_lower.startswith("/policy") or text_lower.startswith("/quiet"):
+        return "settings"
+    if text_lower.startswith(("/allow ", "/remove ")) or text_lower == "/peers":
+        return "peers"
+    if text_lower == "/whoami":
+        return "whoami"
+    if text_lower in ("/screen", "/readscreen") or "screenshot" in text_lower:
+        return "screen.view"
+    if text_lower.startswith(("/tap ", "/scroll ")):
+        return "screen.act"
+    if text_lower.startswith("/file"):
+        return "files"
+    if text_lower.startswith("/remind") or text_lower.startswith("remind me"):
+        return "remind"
+    if text_lower == "/digest":
+        return "digest"
+    if text_lower == "/forget":
+        return "forget"
+    return "question"
+
+
+def _role_allows(role, action):
+    return action in _ROLE_DEFAULTS.get(role, set())
+
+
+def _question_answer(text):
+    """Answer for a family/guest chat: words only, no tools, no machine."""
+    try:
+        from assistant.ai_brain import query_local_llm_chat
+        reply = query_local_llm_chat(
+            [{"role": "user", "content": str(text)}],
+            model=get_setting("llm_model", "qwen2.5:3b"))
+        return str(reply.get("content") if isinstance(reply, dict)
+                   else reply or "").strip() or "I have no answer for that."
+    except Exception:
+        return "I could not reach my local brain just now."
+
+
+# --- Interactive screen remote -----------------------------------------
+# The phone may look at the screen (/screen) and tap what it saw (/tap x y).
+# A tap only works against the screenshot that was actually sent to that
+# chat, so a coordinate can never act on an unseen screen state.
+_last_screenshots = {}
+
+
+def _image_size(path):
+    """(width, height) of an image file, or None when it cannot be read."""
+    try:
+        from PIL import Image
+        with Image.open(path) as image:
+            return image.size
+    except Exception:
+        return None
+
+
+def _scale_tap(x, y, img_w, img_h, screen_w, screen_h):
+    """Map a tap in screenshot pixels onto the real screen, clamped."""
+    if not img_w or not img_h or not screen_w or not screen_h:
+        return None
+    scaled_x = int(max(0, min(screen_w - 1, x * screen_w / img_w)))
+    scaled_y = int(max(0, min(screen_h - 1, y * screen_h / img_h)))
+    return scaled_x, scaled_y
+
+
+def _remote_screen(token, chat_id):
+    """Capture the desktop and send it, remembering where it was shown."""
+    from assistant.system_tasks import take_screenshot
+    shot_path = take_screenshot(analyze=False)
+    if not shot_path or not os.path.exists(shot_path):
+        return "Could not capture the screen."
+    size = _image_size(str(shot_path))
+    if size is None:
+        return "Could not read the screenshot size."
+    _last_screenshots[str(chat_id)] = {"path": str(shot_path),
+                                       "w": size[0], "h": size[1]}
+    if send_telegram_photo(token, chat_id, str(shot_path),
+                           caption="Screen. Tap with: /tap <x> <y> "
+                                   "(coordinates as shown in this image)"):
+        return None        # photo carries the reply
+    return "Failed to send the screenshot."
+
+
+def _remote_tap(chat_id, x, y):
+    """Click the real screen at the point tapped on the sent screenshot."""
+    meta = _last_screenshots.get(str(chat_id))
+    if not meta:
+        return ("I have not sent you a screenshot yet. "
+                "Start with /screen, then tap the coordinates it shows.")
+    from assistant.system_tasks import _get_pyautogui
+    pyautogui = _get_pyautogui()
+    screen_w, screen_h = pyautogui.size()
+    scaled = _scale_tap(x, y, meta["w"], meta["h"], screen_w, screen_h)
+    if scaled is None:
+        return "Could not work out where that tap lands."
+    pyautogui.click(scaled[0], scaled[1])
+    from assistant import audit
+    audit.append({"event": "remote_tap", "x": scaled[0], "y": scaled[1],
+                  "source": "telegram"})
+    return f"Tapped ({scaled[0]}, {scaled[1]})."
+
+
+def _remote_scroll(direction):
+    """Scroll the wheel on the desktop, one notch per request."""
+    from assistant.system_tasks import _get_pyautogui
+    # pyautogui: positive scroll is up, negative is down.
+    down = str(direction).lower().startswith("d")
+    _get_pyautogui().scroll(-5 if down else 5)
+    from assistant import audit
+    audit.append({"event": "remote_scroll", "direction": "down" if down else "up"})
+    return f"Scrolled {'down' if down else 'up'}."
+
+
+def _remote_read_screen():
+    """Read the text on screen and send it back as a message."""
+    try:
+        from assistant.tasks_windows import read_screen
+        text = read_screen() or ""
+    except Exception as error:
+        return f"Could not read the screen: {error}"
+    text = str(text).strip()[:3000]
+    return text or "No readable text found on screen."
+
+
 def send_telegram_screenshot(caption=None):
     """Captures a live desktop screenshot and sends it directly to paired Telegram chat."""
     from assistant.system_tasks import take_screenshot
@@ -493,7 +652,8 @@ def _telegram_worker():
                                 send_telegram_message(token, sender_chat_id, "🔒 This TEJAS assistant is unpaired. To link your phone, say 'pair telegram' on your desktop and reply with: /pair <6-digit-code>")
                                 continue
 
-                        if sender_chat_id != chat_id:
+                        role = _role_for(sender_chat_id)
+                        if not role:
                             if text or voice:
                                 logger.info(f"[TEJAS] Unauthorized access attempt from Chat ID: {sender_chat_id}")
                             continue
@@ -501,6 +661,10 @@ def _telegram_worker():
                         # Process photo if received
                         photo = message.get("photo")
                         if not text and photo:
+                            if not _role_allows(role, "photo"):
+                                send_telegram_message(token, chat_id,
+                                                      "That one isn't available to this chat.")
+                                continue
                             file_id = photo[-1]["file_id"]
                             caption = (message.get("caption") or "").strip() or "Describe what you see in this photo in detail."
                             send_telegram_message(token, chat_id, "🔍 Analyzing photo with local vision AI...")
@@ -511,6 +675,10 @@ def _telegram_worker():
                         # Documents land in data/inbox (size-capped) instead
                         # of leaving the person waiting for an answer.
                         if not text and message.get("document"):
+                            if not _role_allows(role, "files"):
+                                send_telegram_message(token, chat_id,
+                                                      "That one isn't available to this chat.")
+                                continue
                             reply = _handle_incoming_document(token, chat_id,
                                                               message.get("document"))
                             send_telegram_message(token, chat_id, f"📎 {reply}")
@@ -533,6 +701,22 @@ def _telegram_worker():
                             logger.info(f"\n[Telegram Message Received]: {text}")
                             text_clean = text.strip()
                             text_lower = text_clean.lower()
+
+                            # One gate for every chat line: the role decides
+                            # what this chat may do. A guest/family question is
+                            # answered in words - no tools, no machine.
+                            action = _command_action(text_lower)
+                            if not _role_allows(role, action):
+                                send_telegram_message(token, chat_id,
+                                                      "That one isn't available to this chat.")
+                                continue
+                            if action == "question" and role != "owner":
+                                from assistant import chat_memory
+                                chat_memory.remember(sender_chat_id, "user", text_clean)
+                                answer = _question_answer(text_clean)
+                                chat_memory.remember(sender_chat_id, "assistant", answer)
+                                send_telegram_message(token, chat_id, answer)
+                                continue
 
                             # Fast-path: Direct desktop screenshot send to phone
                             if text_lower in ["screenshot", "send screenshot", "take screenshot", "/screenshot"]:
@@ -561,6 +745,7 @@ def _telegram_worker():
                                     "- 'screenshot' or 'send screenshot' (receives desktop snapshot)\n"
                                     "- '/file <path>' (send a file from your shared folders)\n"
                                     "- Send a document (saved to data/inbox on the PC)\n"
+                                    "- '/screen' + '/tap <x> <y>' + '/scroll up|down' + '/readscreen' (remote screen)\n"
                                     "- 'time' or 'date' (check system clock)\n"
                                     "- 'battery' (hardware battery status)\n"
                                     "- 'take a note <text>' (save persistent note)\n"
@@ -574,6 +759,7 @@ def _telegram_worker():
                                     "- '/remind <when> <what>' (e.g. 'in 20 minutes tea', 'at 18:30 call mom every day')\n"
                                     "- '/remind list' / '/remind cancel <id>'\n"
                                     "- 'what did I ask earlier' (this chat's memory) / '/forget' (clear it)\n"
+                                    "- '/whoami' (your role); '/allow <chat_id> family|guest', '/peers', '/remove <id>' (owner)\n"
                                     "- '/kill' (emergency kill switch)"
                                 )
                                 continue
@@ -754,6 +940,31 @@ def _telegram_worker():
                                                       _send_file_to_chat(token, chat_id, wanted))
                                 continue
 
+                            if text_lower == "/screen":
+                                result = _remote_screen(token, sender_chat_id)
+                                if result:
+                                    send_telegram_message(token, chat_id, result)
+                                continue
+
+                            if text_lower == "/readscreen":
+                                send_telegram_message(token, chat_id, _remote_read_screen())
+                                continue
+
+                            if text_lower in ("/scroll up", "/scroll down"):
+                                send_telegram_message(
+                                    token, chat_id,
+                                    _remote_scroll(text_lower.split(" ")[1]))
+                                continue
+
+                            tap_match = re.match(r"^/tap\s+(\d+)\s+(\d+)$", text_lower)
+                            if tap_match:
+                                send_telegram_message(
+                                    token, chat_id,
+                                    _remote_tap(sender_chat_id,
+                                                int(tap_match.group(1)),
+                                                int(tap_match.group(2))))
+                                continue
+
                             if text_lower == "/forget":
                                 from assistant import chat_memory
                                 dropped = chat_memory.forget(sender_chat_id)
@@ -761,6 +972,44 @@ def _telegram_worker():
                                     token, chat_id,
                                     f"Forgot this chat's history ({dropped} lines)."
                                     if dropped else "This chat has no history yet.")
+                                continue
+
+                            if text_lower == "/whoami":
+                                send_telegram_message(
+                                    token, chat_id,
+                                    f"This chat is: {role} (id {sender_chat_id})")
+                                continue
+
+                            if text_lower == "/peers":
+                                peers = get_setting("telegram_peers", []) or []
+                                lines = [f"owner: {chat_id}"] + [
+                                    f"{p.get('role', '?')}: {p.get('chat_id', '?')}"
+                                    for p in peers]
+                                send_telegram_message(token, chat_id, "\n".join(lines))
+                                continue
+
+                            if text_lower.startswith("/allow "):
+                                parts = text_clean.split()
+                                if len(parts) != 3 or parts[2] not in ("family", "guest"):
+                                    send_telegram_message(
+                                        token, chat_id,
+                                        "Use: /allow <chat_id> family|guest")
+                                    continue
+                                peers = [p for p in (get_setting("telegram_peers", []) or [])
+                                         if str(p.get("chat_id")) != parts[1]]
+                                peers.append({"chat_id": parts[1], "role": parts[2]})
+                                update_setting("telegram_peers", peers)
+                                send_telegram_message(
+                                    token, chat_id,
+                                    f"Allowed {parts[1]} as {parts[2]}.")
+                                continue
+
+                            if text_lower.startswith("/remove "):
+                                wanted = text_clean.split(" ", 1)[1].strip()
+                                peers = [p for p in (get_setting("telegram_peers", []) or [])
+                                         if str(p.get("chat_id")) != wanted]
+                                update_setting("telegram_peers", peers)
+                                send_telegram_message(token, chat_id, f"Removed {wanted}.")
                                 continue
 
                             from assistant import chat_memory

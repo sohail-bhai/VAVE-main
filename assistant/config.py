@@ -146,6 +146,9 @@ DEFAULT_CONFIG = {
     # Hours when no push may arrive except security events, e.g. "08:30-17:00".
     # Empty = no quiet window. Set from the phone with /quiet.
     "notify_quiet_hours": "",
+    # Extra chats allowed to talk to TEJAS, with lesser roles than the owner:
+    # [{"chat_id": "123", "role": "family"|"guest"}]. Owner-only from chat.
+    "telegram_peers": [],
 
     # Web work is many small tool calls, so one task step gets a longer loop.
     "agent_max_steps": 15,
