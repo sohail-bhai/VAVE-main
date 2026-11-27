@@ -39,6 +39,24 @@ def clear_taint() -> None:
     """Start a fresh task. Taint must not leak from one request into the next."""
     _untrusted_source.set(None)
 
+
+# Compact "earlier in this chat" context for a chat-originated request. Set
+# by the phone bridge per command so the model can follow "do it again" /
+# "the other one" without the voice session's history bleeding in.
+_chat_context = contextvars.ContextVar("chat_context", default="")
+
+
+def set_chat_context(text: str) -> None:
+    _chat_context.set(str(text or ""))
+
+
+def get_chat_context() -> str:
+    return _chat_context.get()
+
+
+def clear_chat_context() -> None:
+    _chat_context.set("")
+
 def set_origin(origin: str) -> contextvars.Token:
     return _call_origin.set(origin)
 

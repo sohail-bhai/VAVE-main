@@ -4,6 +4,7 @@ logger = logging.getLogger(__name__)
 import json
 import os
 import queue
+import re
 import secrets
 import threading
 import time
@@ -25,6 +26,7 @@ _telegram_active = False
 _command_queue: "queue.Queue" = queue.Queue()
 # A stuck loop plus an impatient chat user must not grow the queue forever.
 MAX_QUEUED_COMMANDS = 20
+_reminder_thread = None
 _worker_thread = None
 
 # One-time Telegram Pairing PIN state
@@ -144,20 +146,38 @@ def send_telegram_message(token, chat_id, text, reply_markup=None):
 
 def send_telegram_photo(token, chat_id, photo_path, caption=None):
     """Send a photo file to Telegram via multipart/form-data."""
+    return _send_telegram_file(token, chat_id, photo_path, caption,
+                               method="sendPhoto", field="photo",
+                               default_type="image/jpeg")
+
+
+def send_telegram_document(token, chat_id, file_path, caption=None):
+    """Send any file to Telegram as a document."""
+    return _send_telegram_file(token, chat_id, file_path, caption,
+                               method="sendDocument", field="document",
+                               default_type="application/octet-stream")
+
+
+def _send_telegram_file(token, chat_id, file_path, caption=None,
+                        method="sendPhoto", field="photo",
+                        default_type="application/octet-stream"):
+    """Send one local file to Telegram via multipart/form-data."""
     if not token or str(token).startswith("secret://"):
         return False
-    if not os.path.exists(photo_path):
-        logger.info(f"[Telegram] Photo path does not exist: {photo_path}")
+    if not os.path.exists(file_path):
+        logger.info(f"[Telegram] File path does not exist: {file_path}")
         return False
 
     try:
         import uuid
         boundary = f"----WebKitFormBoundary{uuid.uuid4().hex}"
-        filename = os.path.basename(photo_path)
-        content_type = "image/png" if filename.lower().endswith(".png") else "image/jpeg"
+        filename = os.path.basename(file_path)
+        content_type = ("image/png" if filename.lower().endswith(".png") else
+                        "image/jpeg" if filename.lower().endswith((".jpg", ".jpeg"))
+                        else default_type)
 
-        with open(photo_path, "rb") as f:
-            photo_bytes = f.read()
+        with open(file_path, "rb") as f:
+            file_bytes = f.read()
 
         body = bytearray()
         # chat_id field
@@ -169,17 +189,17 @@ def send_telegram_photo(token, chat_id, photo_path, caption=None):
             body.extend(f"--{boundary}\r\n".encode("utf-8"))
             body.extend(f'Content-Disposition: form-data; name="caption"\r\n\r\n{caption[:1000]}\r\n'.encode("utf-8"))
 
-        # photo file field
+        # file field
         body.extend(f"--{boundary}\r\n".encode("utf-8"))
-        body.extend(f'Content-Disposition: form-data; name="photo"; filename="{filename}"\r\n'.encode("utf-8"))
+        body.extend(f'Content-Disposition: form-data; name="{field}"; filename="{filename}"\r\n'.encode("utf-8"))
         body.extend(f'Content-Type: {content_type}\r\n\r\n'.encode("utf-8"))
-        body.extend(photo_bytes)
+        body.extend(file_bytes)
         body.extend(b"\r\n")
 
         # closing boundary
         body.extend(f"--{boundary}--\r\n".encode("utf-8"))
 
-        url = f"https://api.telegram.org/bot{token}/sendPhoto"
+        url = f"https://api.telegram.org/bot{token}/{method}"
         req = urllib.request.Request(url, data=bytes(body), headers={
             "Content-Type": f"multipart/form-data; boundary={boundary}",
             "Content-Length": str(len(body))
@@ -188,8 +208,79 @@ def send_telegram_photo(token, chat_id, photo_path, caption=None):
             data = json.loads(resp.read().decode("utf-8"))
             return bool(data.get("ok"))
     except Exception as e:
-        logger.info(f"[Telegram Error] Could not send photo: {e}")
+        logger.info(f"[Telegram Error] Could not send file: {e}")
         return False
+
+
+def _download_telegram_file(token, file_id, timeout=25):
+    """Bytes of one file the person sent, or None."""
+    try:
+        info_url = f"https://api.telegram.org/bot{token}/getFile?file_id={file_id}"
+        with urllib.request.urlopen(info_url, timeout=10) as resp:
+            info = json.loads(resp.read().decode("utf-8"))
+        if not info.get("ok"):
+            return None
+        file_path = info["result"]["file_path"]
+        dl_url = f"https://api.telegram.org/file/bot{token}/{file_path}"
+        with urllib.request.urlopen(dl_url, timeout=timeout) as resp_dl:
+            return resp_dl.read()
+    except Exception:
+        logger.info("[Telegram] Could not download file", exc_info=True)
+        return None
+
+
+# Documents the phone may hand over land here, size-capped.
+INBOX_DIR = os.path.join(os.path.dirname(__file__), "..", "data", "inbox")
+MAX_INBOX_BYTES = 25 * 1024 * 1024
+MAX_SEND_BYTES = 50 * 1024 * 1024
+
+
+def _handle_incoming_document(token, chat_id, document):
+    """Save one document the phone sent into data/inbox. Returns the reply."""
+    file_name = os.path.basename(str((document or {}).get("file_name") or "document"))
+    safe = re.sub(r"[^A-Za-z0-9 ._-]", "_", file_name)[:120] or "document"
+    safe = safe.replace("..", "__")      # no dot-dot survives in the name
+    size = int((document or {}).get("file_size") or 0)
+    if size > MAX_INBOX_BYTES:
+        return (f"That document is {size // (1024 * 1024)} MB - over the "
+                "25 MB limit, so I did not save it.")
+    data = _download_telegram_file(token, (document or {}).get("file_id", ""))
+    if not data:
+        return "Could not download that document."
+    if len(data) > MAX_INBOX_BYTES:
+        return "That document is over the 25 MB limit, so I did not save it."
+    try:
+        os.makedirs(INBOX_DIR, exist_ok=True)
+        target = os.path.join(INBOX_DIR, safe)
+        stem, ext = os.path.splitext(safe)
+        counter = 1
+        while os.path.exists(target):
+            target = os.path.join(INBOX_DIR, f"{stem} ({counter}){ext}")
+            counter += 1
+        with open(target, "wb") as handle:
+            handle.write(data)
+        return f"Saved to data/inbox/{os.path.basename(target)}"
+    except OSError as error:
+        return f"Could not save that document: {error}"
+
+
+def _send_file_to_chat(token, chat_id, path_text):
+    """Send one shared file to the chat. Returns the reply."""
+    from assistant.files import FileAccessError, resolve as resolve_shared
+    try:
+        target = resolve_shared(path_text)
+    except FileAccessError as error:
+        return str(error)
+    if not target.is_file():
+        return "That is not a file. Only files in your shared folders can be sent."
+    try:
+        if target.stat().st_size > MAX_SEND_BYTES:
+            return "That file is over 50 MB - too large to send here."
+    except OSError as error:
+        return f"Could not read that file: {error}"
+    if send_telegram_document(token, chat_id, str(target)):
+        return f"Sent {target.name}."
+    return f"Failed to send {target.name}."
 
 
 def send_telegram_screenshot(caption=None):
@@ -417,11 +508,12 @@ def _telegram_worker():
                             send_telegram_message(token, chat_id, f"🔍 Vision Analysis:\n{analysis}")
                             continue
 
-                        # Documents have no handler yet; say so instead of
-                        # leaving the person waiting for an answer.
+                        # Documents land in data/inbox (size-capped) instead
+                        # of leaving the person waiting for an answer.
                         if not text and message.get("document"):
-                            send_telegram_message(token, chat_id,
-                                                  "📎 Documents aren't supported yet - send a photo or text.")
+                            reply = _handle_incoming_document(token, chat_id,
+                                                              message.get("document"))
+                            send_telegram_message(token, chat_id, f"📎 {reply}")
                             continue
 
                         # Transcribe voice note if received
@@ -467,6 +559,8 @@ def _telegram_worker():
                                     "- Send a photo (analyzed with local moondream vision AI)\n"
                                     "- Send a voice note (transcribed and executed)\n"
                                     "- 'screenshot' or 'send screenshot' (receives desktop snapshot)\n"
+                                    "- '/file <path>' (send a file from your shared folders)\n"
+                                    "- Send a document (saved to data/inbox on the PC)\n"
                                     "- 'time' or 'date' (check system clock)\n"
                                     "- 'battery' (hardware battery status)\n"
                                     "- 'take a note <text>' (save persistent note)\n"
@@ -477,6 +571,9 @@ def _telegram_worker():
                                     "- '/digest' (see what was held back while the phone stayed quiet)\n"
                                     "- '/policy off|urgent|all' (automatic pushes; off by default)\n"
                                     "- '/quiet HH:MM-HH:MM' (hours when no push may arrive)\n"
+                                    "- '/remind <when> <what>' (e.g. 'in 20 minutes tea', 'at 18:30 call mom every day')\n"
+                                    "- '/remind list' / '/remind cancel <id>'\n"
+                                    "- 'what did I ask earlier' (this chat's memory) / '/forget' (clear it)\n"
                                     "- '/kill' (emergency kill switch)"
                                 )
                                 continue
@@ -597,9 +694,88 @@ def _telegram_worker():
                                 update_setting("notify_quiet_hours", spec)
                                 send_telegram_message(token, chat_id, f"Quiet hours set to {spec}.")
                                 continue
+
+                            if (text_lower == "/remind" or text_lower.startswith("/remind ")
+                                    or text_lower.startswith("remind me")):
+                                from assistant import reminders
+                                body = text_clean.split(" ", 1)[1].strip() \
+                                    if text_lower.startswith("/remind ") else \
+                                    re.sub(r"^remind me (to |that )?", "", text_clean,
+                                           flags=re.IGNORECASE).strip()
+                                if text_lower == "/remind":
+                                    send_telegram_message(
+                                        token, chat_id,
+                                        "Use: /remind <when> <what> - e.g. '/remind in 20 minutes tea' "
+                                        "or '/remind at 18:30 call mom every day'. "
+                                        "'/remind list' shows what is pending, '/remind cancel <id>' removes one.")
+                                    continue
+                                if body.lower() in ("list", "show"):
+                                    body = ""
+                                    waiting = reminders.pending(chat_id)
+                                    if not waiting:
+                                        send_telegram_message(token, chat_id, "No reminders are pending.")
+                                    else:
+                                        lines = ["Pending reminders:"]
+                                        for entry in waiting[:15]:
+                                            when = time.strftime(
+                                                "%a %H:%M", time.localtime(entry["fire_at"]))
+                                            daily = " (every day)" if entry.get("repeat") == "daily" else ""
+                                            lines.append(f"• {entry['id']}  {when}{daily}  {entry['text']}")
+                                        lines.append("Cancel with: /remind cancel <id>")
+                                        send_telegram_message(token, chat_id, "\n".join(lines))
+                                    continue
+                                if body.lower().startswith("cancel "):
+                                    wanted = body.split(" ", 1)[1].strip()
+                                    gone = reminders.cancel(wanted, chat_id)
+                                    send_telegram_message(
+                                        token, chat_id,
+                                        f"Cancelled {wanted}." if gone else
+                                        f"No reminder with id {wanted}.")
+                                    continue
+                                when, what = reminders.parse_when(body)
+                                if when is None or not what:
+                                    send_telegram_message(
+                                        token, chat_id,
+                                        "Tell me when and what, like: /remind in 20 minutes tea")
+                                    continue
+                                entry = reminders.add(chat_id, what, when)
+                                stamp = time.strftime("%a %H:%M",
+                                                      time.localtime(entry["fire_at"]))
+                                daily = " every day" if entry.get("repeat") == "daily" else ""
+                                send_telegram_message(
+                                    token, chat_id,
+                                    f"⏰ Reminder set for {stamp}{daily}: {what}")
+                                continue
                                 
+                            if text_lower.startswith("/file "):
+                                wanted = text_clean.split(" ", 1)[1].strip()
+                                send_telegram_message(token, chat_id, "📎 Looking for that file...")
+                                send_telegram_message(token, chat_id,
+                                                      _send_file_to_chat(token, chat_id, wanted))
+                                continue
+
+                            if text_lower == "/forget":
+                                from assistant import chat_memory
+                                dropped = chat_memory.forget(sender_chat_id)
+                                send_telegram_message(
+                                    token, chat_id,
+                                    f"Forgot this chat's history ({dropped} lines)."
+                                    if dropped else "This chat has no history yet.")
+                                continue
+
+                            from assistant import chat_memory
+                            chat_memory.remember(sender_chat_id, "user", text_clean)
+
+                            # "What did I ask earlier" is answered from this
+                            # chat's own log - no model, no tools.
+                            recalled = chat_memory.recall(sender_chat_id, text_clean)
+                            if recalled:
+                                chat_memory.remember(sender_chat_id, "assistant", recalled)
+                                send_telegram_message(token, chat_id, recalled)
+                                continue
+
                             speak(f"Incoming remote command: {text_clean}")
-                            queued = _enqueue_command(text_clean)
+                            queued = _enqueue_command(text_clean, sender_chat_id)
                             if queued is None:
                                 send_telegram_message(
                                     token, chat_id,
@@ -642,34 +818,67 @@ def _telegram_worker():
     # Release the lock when the poller stops
     _release_lock()
 
-def _enqueue_command(text):
+def _enqueue_command(text, chat_id=""):
     """Hand a command to the single worker.
 
     Returns how many are waiting, or None when the queue is at its cap -
     the caller must tell the person instead of silently dropping work.
+    With a chat id the item is (chat_id, text) so the worker can carry the
+    chat's own memory into the answer.
     """
     if _command_queue.qsize() >= MAX_QUEUED_COMMANDS:
         return None
-    _command_queue.put(text)
+    _command_queue.put((str(chat_id), text) if chat_id else text)
     return _command_queue.qsize()
 
 
 def _command_worker():
     """Run queued phone commands one after another, forever."""
+    from assistant import chat_memory
     call_context.set_origin("telegram")
     while _telegram_active:
         try:
-            command = _command_queue.get(timeout=1)
+            item = _command_queue.get(timeout=1)
         except queue.Empty:
             continue
 
+        # Older callers queue bare strings; the phone queues (chat, text).
+        chat_id, command = item if isinstance(item, tuple) else ("", item)
         try:
-            execute_command(command, auto_confirm=True)
+            if chat_id:
+                call_context.set_chat_context(chat_memory.context(chat_id))
+            result = execute_command(command, auto_confirm=True)
+            if chat_id and isinstance(result, str) and result.strip():
+                chat_memory.remember(chat_id, "assistant", result)
         except Exception as error:
             logger.error(f"Telegram command error: {error}")
             speak(f"Error executing command: {error}")
         finally:
+            call_context.clear_chat_context()
             _command_queue.task_done()
+
+
+def _reminder_worker():
+    """Fire reminders the person asked for, back to the chat that asked.
+
+    Only /remind ever creates these, so every message here is something
+    the person scheduled themselves - the quiet policy does not apply to
+    promises TEJAS was asked to keep.
+    """
+    from assistant import reminders
+    from assistant.control.secrets import resolve_setting
+    while _telegram_active:
+        try:
+            for entry in reminders.due():
+                token = resolve_setting(get_setting("telegram_bot_token", ""))
+                if token:
+                    send_telegram_message(
+                        token, entry.get("chat_id", ""),
+                        f"⏰ Reminder: {entry.get('text', '')}")
+                reminders.fire(entry)
+        except Exception:
+            logger.debug("Reminder firing failed this round", exc_info=True)
+        time.sleep(15)
 
 
 def start_telegram_sync():
@@ -688,6 +897,12 @@ def start_telegram_sync():
     if _worker_thread is None or not _worker_thread.is_alive():
         _worker_thread = call_context.spawn_thread(
             target=_command_worker, daemon=True, name="telegram-commands")
+
+    global _reminder_thread
+    if _reminder_thread is None or not _reminder_thread.is_alive():
+        _reminder_thread = threading.Thread(
+            target=_reminder_worker, daemon=True, name="telegram-reminders")
+        _reminder_thread.start()
 
     if _telegram_thread is None or not _telegram_thread.is_alive():
         _telegram_thread = threading.Thread(target=_telegram_worker, daemon=True)

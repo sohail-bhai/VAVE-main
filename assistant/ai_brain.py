@@ -474,10 +474,16 @@ def ask_ai(command, auto_confirm=False):
     # 2. Keep history from growing indefinitely.
     conversation_history = trim_history(conversation_history)
 
-    # 3. Retrieve relevant permanent memories based on current query (RAG)
+    # 3. Retrieve relevant permanent memories based on current query (RAG),
+    # and the chat's own "earlier in this chat" block when the request came
+    # from a chat channel (empty for voice).
+    extras = [_memory_message(clean_command)]
+    chat_context = call_context.get_chat_context()
+    if chat_context:
+        extras.insert(0, {"role": "system", "content": chat_context})
     _brain_started = time.time()
     reply = _agent_loop(conversation_history,
-                        extra_messages=[_memory_message(clean_command)],
+                        extra_messages=extras,
                         tools=select_tools(clean_command),
                         auto_confirm=auto_confirm,
                         return_details=True)
