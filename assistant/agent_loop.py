@@ -730,7 +730,9 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                     unexpected = _unexpected_arguments(func_name, args_dict)
                     if unexpected:
                         allowed = sorted(_ALLOWED_PARAMS.get(func_name, ()))
-                        message = (
+                        # Not `message`: that name holds the assistant message
+                        # and is read again in later turns.
+                        failure = (
                             f"FAILED: {func_name} has no argument "
                             f"{', '.join(unexpected)}. Nothing was done. "
                             f"Its arguments are: {', '.join(allowed) or 'none'}. "
@@ -740,13 +742,13 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                         logger.info("[TEJAS] %s called with unexpected %s",
                                     func_name, ", ".join(unexpected))
                         conversation.append({"role": "tool",
-                                             "content": message,
+                                             "content": failure,
                                              "name": func_name})
                         continue
 
                     missing = _missing_required_arguments(func_name, args_dict)
                     if missing:
-                        message = (
+                        failure = (
                             f"FAILED: {func_name} needs "
                             f"{', '.join(missing)}. Call it again with "
                             f"{', '.join(missing)} filled in."
@@ -754,7 +756,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                         logger.info("[TEJAS] %s called without %s",
                                     func_name, ", ".join(missing))
                         conversation.append({"role": "tool",
-                                             "content": message,
+                                             "content": failure,
                                              "name": func_name})
                         continue
 

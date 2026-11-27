@@ -4,7 +4,7 @@ logger = logging.getLogger(__name__)
 import json
 import os
 import queue
-import random
+import secrets
 import threading
 import time
 import urllib.request
@@ -34,7 +34,7 @@ _telegram_pairing_expiry = 0
 def issue_telegram_pairing_code() -> str:
     """Issue a 6-digit one-time pairing code valid for 10 minutes."""
     global _telegram_pairing_code, _telegram_pairing_expiry
-    _telegram_pairing_code = f"{random.randint(100000, 999999)}"
+    _telegram_pairing_code = f"{secrets.randbelow(900000) + 100000}"
     _telegram_pairing_expiry = time.time() + 600
     return _telegram_pairing_code
 
