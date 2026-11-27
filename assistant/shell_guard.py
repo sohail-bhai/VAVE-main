@@ -32,8 +32,9 @@ import re
 
 # Only the separators a shell uses to start another command. A single `|` is
 # deliberately not a separator: `curl ... | sh` is one piped command, and
-# splitting it would hide the rule that refuses it.
-_SEGMENT = re.compile(r"&&|\|\||[;\n]")
+# splitting it would hide the rule that refuses it. A single `&` is cmd's
+# separator (`echo ok & rd /s C:\`), so it is one.
+_SEGMENT = re.compile(r"&&|\|\||[;&\n]")
 
 # Wrappers that do not change what runs. `powershell` is not here: an encoded
 # PowerShell call is only recognisable while the word is still in front. `call`
@@ -44,15 +45,30 @@ _WRAPPERS = ("sudo ", "doas ", "cmd /c ", "cmd.exe /c ", "cmd /k ",
 
 _DRIVE_ABSOLUTE = re.compile(r"^[a-z]:[\\/]")
 
+# A delete target whose real path is only known at run time: %VAR%, $var,
+# a (...) expression or a + concatenation. Judged as unresolvable, so refused.
+_UNRESOLVED_TARGET = re.compile(r"[%$()+]")
+
+# A command run inside another one: `cmd /c X`, `powershell -c X`, `start X`.
+# The inner command is checked as its own segment, so the wrapper cannot hide it.
+_NESTED = re.compile(
+    r"(?:^|(?<=\s))(?:cmd(?:\.exe)?\s+/[ck]\s+"
+    r"|(?:powershell|pwsh)(?:\.exe)?\s+(?:-\w+\s+)*?-(?:c|command)\s+"
+    r"|start\s+(?:/\w+\s+)*(?:\"\"\s+)?)"
+)
+
 
 def _normalise(part):
-    segment = " ".join(str(part or "").split()).strip().strip("\"'()").lower()
+    # cmd's ^ and PowerShell's ` are escape characters: "del ^/s C:\" runs as
+    # "del /s C:\". Dropped for matching only; the command itself is not changed.
+    segment = " ".join(str(part or "").split()).replace("^", "").replace("`", "")
+    segment = segment.strip().strip("\"'()").lower()
     changed = True
     while changed:
         changed = False
         for prefix in _WRAPPERS:
             if segment.startswith(prefix):
-                segment = segment[len(prefix):].strip()
+                segment = segment[len(prefix):].strip().strip("\"'()")
                 changed = True
     return segment
 
@@ -61,10 +77,14 @@ def _segments(command):
     return [s for s in (_normalise(part) for part in _SEGMENT.split(command)) if s]
 
 
+def _nested(segment):
+    return [_normalise(segment[m.end():]) for m in _NESTED.finditer(segment)]
+
+
 def _absolute_target(token):
-    """A path that names a whole machine or a drive, not a folder in a project."""
+    """A path that names a whole machine, a drive or the whole working folder."""
     target = token.strip("\"'")
-    if target in ("/", "/*", "*", "~"):
+    if target in ("/", "/*", "*", "~", "\\", "\\*", ".", "./", "./*", ".\\", ".\\*"):
         return True
     if target.startswith("~/"):
         return True
@@ -96,6 +116,8 @@ def _recursive_delete(segment):
         recursive = any("s" in flag.lower() for flag in flags)
     else:
         return False
+    if recursive and any(_UNRESOLVED_TARGET.search(t) for t in targets):
+        return True
     if not recursive or not targets:
         return False
     return any(_absolute_target(target) for target in targets)
@@ -138,11 +160,12 @@ def check(command):
             return False, reason
 
     for segment in segments:
-        if _recursive_delete(segment):
-            return False, "a recursive delete of a root, home or drive path"
-        for rule, reason in _ANCHORED:
-            if rule.search(segment):
-                return False, reason
+        for candidate in [segment] + _nested(segment):
+            if _recursive_delete(candidate):
+                return False, "a recursive delete of a root, home or drive path"
+            for rule, reason in _ANCHORED:
+                if rule.search(candidate):
+                    return False, reason
     return True, ""
 
 
