@@ -33,6 +33,7 @@ from fastapi import (
     Form,
     HTTPException,
     Request,
+    Response,
     UploadFile,
     WebSocket,
     WebSocketDisconnect,
@@ -226,7 +227,12 @@ class PairRequest(BaseModel):
 
 # Paths that must work before a client holds a token.
 OPEN_PATHS = ("/", "/health", "/docs", "/redoc", "/openapi.json",
-              "/api/pair", "/api/pair/code")
+              "/api/pair", "/api/pair/code",
+              # Provider webhooks (WhatsApp, Twilio) come from the internet
+              # with no bearer token; they authenticate themselves below
+              # (verify-token handshake / signature check) and can only ever
+              # reach the shared chat router.
+              "/api/webhooks/whatsapp", "/api/webhooks/sms")
 
 
 def create_app(control=None, executor=None, security=None, notifier=None):
@@ -446,6 +452,66 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         return device.to_dict()
 
     # -- tasks -------------------------------------------------------------
+
+    # -- channel webhooks (opt-in; assistant/channels/) --------------------
+
+    @app.get("/api/webhooks/whatsapp", tags=["channels"])
+    def whatsapp_verify(request: Request):
+        """Meta's subscribe handshake: the challenge only comes back on a
+        matching verify token. Query params carry hub.mode/hub.challenge."""
+        from assistant.channels import whatsapp
+        challenge = whatsapp.check_verify_token(
+            request.query_params.get("hub.mode", ""),
+            request.query_params.get("hub.verify_token", ""),
+            request.query_params.get("hub.challenge", ""))
+        if challenge is None:
+            raise HTTPException(
+                status_code=403, detail="Verify token mismatch.")
+        return Response(content=challenge, media_type="text/plain")
+
+    @app.post("/api/webhooks/whatsapp", tags=["channels"])
+    async def whatsapp_inbound(request: Request):
+        """One inbound WhatsApp message -> the shared chat router -> a reply."""
+        from assistant.channels import route_text, whatsapp
+        try:
+            payload = await request.json()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Expected JSON.")
+        for sender, text in whatsapp.parse_inbound(payload):
+            reply = route_text("whatsapp", sender, text)
+            if reply:
+                whatsapp.send(sender, reply)
+        return {"ok": True}
+
+    @app.post("/api/webhooks/sms", tags=["channels"])
+    async def sms_inbound(request: Request):
+        """One inbound Twilio SMS -> the shared chat router -> a TwiML reply.
+
+        When an auth token is configured, posts whose X-Twilio-Signature
+        does not verify are refused. The signature is computed over the URL
+        Twilio was given, so a proxy must preserve it.
+        """
+        from html import escape
+        from assistant.channels import route_text, sms_twilio
+        form = dict((await request.form()).items())
+        auth = get_setting("twilio_auth_token", "")
+        if auth and not str(auth).startswith("secret://"):
+            from assistant.control.secrets import resolve_setting
+            auth = resolve_setting(auth)
+        if auth and not str(auth).startswith("secret://"):
+            signature = request.headers.get("x-twilio-signature", "")
+            if not sms_twilio.validate_signature(auth, str(request.url),
+                                                form, signature):
+                raise HTTPException(status_code=403, detail="Bad signature.")
+        reply = ""
+        for sender, text in sms_twilio.parse_inbound(form):
+            reply = route_text("sms", sender, text) or reply
+        if reply:
+            xml = (f'<?xml version="1.0" encoding="UTF-8"?>'
+                   f"<Response><Message>{escape(reply)}</Message></Response>")
+        else:
+            xml = '<?xml version="1.0" encoding="UTF-8"?><Response/>'
+        return Response(content=xml, media_type="application/xml")
 
     @app.get("/api/tasks", tags=["tasks"])
     def list_tasks(limit: int = 50, active_only: bool = False):

@@ -1,0 +1,246 @@
+"""Channel adapters and the shared chat router.
+
+A message from any channel lands in the same gate as the Telegram bridge,
+adapters never touch the network while disabled, and the webhooks refuse
+their handshake unless the shared secret matches.
+"""
+
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from assistant.channels import base, sms_twilio, whatsapp
+
+
+def _settings(**overrides):
+    base_settings = {
+        "telegram_chat_id": "1000", "telegram_peers": [],
+        "channel_peers": [
+            {"channel": "whatsapp", "from": "+100", "role": "family"},
+            {"channel": "sms", "from": "+200", "role": "owner"},
+        ],
+        "whatsapp_enabled": True, "whatsapp_access_token": "EAAG-real",
+        "whatsapp_phone_number_id": "999", "whatsapp_verify_token": "vhook",
+        "whatsapp_api_version": "v20.0",
+        "sms_enabled": True, "twilio_account_sid": "ACreal",
+        "twilio_auth_token": "ttoken", "twilio_from_number": "+300",
+    }
+    base_settings.update(overrides)
+    return lambda key, default=None: base_settings.get(key, default)
+
+
+class RouterTests(unittest.TestCase):
+
+    def test_a_guest_gets_words_and_nothing_else(self):
+        with mock.patch.object(base, "peers_for",
+                               lambda c, s: "guest"), \
+                mock.patch.object(whatsapp, "_config", _settings()), \
+                mock.patch("assistant.telegram_sync._question_answer",
+                           return_value="words") as answer, \
+                mock.patch("assistant.telegram_sync._enqueue_command") as enqueue:
+            reply = base.route_text("whatsapp", "+999", "what is 2+2")
+        self.assertEqual("words", reply)
+        answer.assert_called_once()
+        enqueue.assert_not_called()
+
+    def test_a_guest_cannot_kill(self):
+        with mock.patch.object(base, "peers_for", lambda c, s: "guest"):
+            reply = base.route_text("whatsapp", "+999", "/kill")
+        self.assertIn("isn't available", reply)
+
+    def test_owner_commands_are_queued_on_the_single_queue(self):
+        with mock.patch.object(base, "peers_for", lambda c, s: "owner"), \
+                mock.patch("assistant.telegram_sync._enqueue_command",
+                           return_value=1) as enqueue, \
+                mock.patch("assistant.chat_memory.remember"):
+            reply = base.route_text("sms", "+200", "open notepad")
+        self.assertEqual("On it.", reply)
+        enqueue.assert_called_once()
+        self.assertEqual("sms:+200", enqueue.call_args[0][1])
+
+    def test_remind_is_handled_inline_on_any_channel(self):
+        with mock.patch.object(base, "peers_for", lambda c, s: "family"), \
+                mock.patch("assistant.chat_memory.remember"):
+            reply = base.route_text("whatsapp", "+100",
+                                    "remind me in 10 minutes drink water")
+        self.assertIn("Reminder set", reply)
+
+    def test_unknown_senders_are_guests(self):
+        with mock.patch("assistant.config.get_setting", _settings()):
+            self.assertEqual("guest", base.peers_for("whatsapp", "+999"))
+            self.assertEqual("family", base.peers_for("whatsapp", "+100"))
+            self.assertEqual("owner", base.peers_for("sms", "+200"))
+
+
+class DeliverReplyTests(unittest.TestCase):
+
+    def test_prefixed_chat_ids_go_to_their_adapter(self):
+        fake = mock.MagicMock()
+        fake.name = "whatsapp"
+        with mock.patch.object(base, "_registry", {"whatsapp": fake}):
+            self.assertTrue(base.deliver_reply("whatsapp:+100", "hello"))
+        fake.send.assert_called_once_with("+100", "hello")
+
+    def test_an_unrouted_channel_is_contained(self):
+        with mock.patch.object(base, "_registry", {}):
+            self.assertFalse(base.deliver_reply("carrier:pigeon", "hello"))
+
+    def test_a_plain_chat_id_falls_back_to_telegram(self):
+        with mock.patch("assistant.config.get_setting",
+                        _settings(telegram_bot_token="123:real")), \
+                mock.patch("assistant.control.secrets.resolve_setting",
+                           side_effect=lambda v: v), \
+                mock.patch("assistant.telegram_sync.send_telegram_message",
+                           return_value=None) as send:
+            base.deliver_reply("1000", "hello")
+        send.assert_called_once()
+
+
+class WhatsAppAdapterTests(unittest.TestCase):
+
+    def test_disabled_adapter_never_touches_the_network(self):
+        with mock.patch("assistant.config.get_setting",
+                        _settings(whatsapp_enabled=False)), \
+                mock.patch("urllib.request.urlopen") as urlopen:
+            self.assertFalse(whatsapp.send("+100", "hi"))
+        urlopen.assert_not_called()
+
+    def test_send_builds_a_cloud_api_text_message(self):
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = \
+            b'{"messages": [{"id": "wamid"}]}'
+        with mock.patch("assistant.config.get_setting", _settings()), \
+                mock.patch("urllib.request.urlopen", return_value=response) as urlopen:
+            self.assertTrue(whatsapp.send("+100", "hi"))
+        request = urlopen.call_args[0][0]
+        self.assertIn("/999/messages", request.full_url)
+        self.assertEqual("Bearer EAAG-real", request.headers["Authorization"])
+        self.assertIn(b'"to": "+100"', request.data)
+
+    def test_inbound_payload_is_parsed_to_sender_text_pairs(self):
+        payload = {"entry": [{"changes": [{"value": {"messages": [
+            {"from": "+100", "type": "text", "text": {"body": "hello"}},
+            {"from": "+101", "type": "image", "text": {"body": "ignored"}},
+        ]}}]}]}
+        self.assertEqual([("+100", "hello")], whatsapp.parse_inbound(payload))
+
+    def test_the_handshake_needs_the_right_token(self):
+        self.assertEqual("12345", whatsapp.check_verify_token(
+            "subscribe", "vhook", "12345", expected="vhook"))
+        self.assertIsNone(whatsapp.check_verify_token(
+            "subscribe", "wrong", "12345", expected="vhook"))
+        self.assertIsNone(whatsapp.check_verify_token(
+            "unsubscribe", "vhook", "12345", expected="vhook"))
+
+
+class SmsAdapterTests(unittest.TestCase):
+
+    def test_disabled_adapter_never_touches_the_network(self):
+        with mock.patch("assistant.config.get_setting",
+                        _settings(sms_enabled=False)), \
+                mock.patch("urllib.request.urlopen") as urlopen:
+            self.assertFalse(sms_twilio.send("+200", "hi"))
+        urlopen.assert_not_called()
+
+    def test_send_posts_to_twilio_with_basic_auth(self):
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = b'{"sid": "SM1"}'
+        with mock.patch("assistant.config.get_setting", _settings()), \
+                mock.patch("urllib.request.urlopen", return_value=response) as urlopen:
+            self.assertTrue(sms_twilio.send("+200", "hi"))
+        request = urlopen.call_args[0][0]
+        self.assertIn("/Accounts/ACreal/Messages.json", request.full_url)
+        self.assertTrue(request.headers["Authorization"].startswith("Basic "))
+        self.assertIn(b"To=%2B200", request.data)
+
+    def test_inbound_form_is_parsed(self):
+        self.assertEqual([("+200", "hi")],
+                         sms_twilio.parse_inbound({"From": "+200", "Body": "hi"}))
+        self.assertEqual([], sms_twilio.parse_inbound({"From": "", "Body": "hi"}))
+
+    def test_signature_validation_accepts_a_real_signature_only(self):
+        import base64, hashlib, hmac
+        url = "https://pc:8765/api/webhooks/sms"
+        params = {"From": "+200", "Body": "hi"}
+        joined = "".join(f"{k}{v}" for k, v in sorted(params.items()))
+        good = base64.b64encode(hmac.new(
+            b"ttoken", (url + joined).encode(), hashlib.sha1).digest()).decode()
+        self.assertTrue(sms_twilio.validate_signature("ttoken", url, params, good))
+        self.assertFalse(sms_twilio.validate_signature("ttoken", url, params, "bad"))
+        self.assertFalse(sms_twilio.validate_signature("", url, params, good))
+
+
+class WebhookEndpointTests(unittest.TestCase):
+    """The webhooks end to end through the app, with the router faked out."""
+
+    def setUp(self):
+        from fastapi.testclient import TestClient
+        from assistant.api import create_app
+        from assistant.api.auth import ApiSecurity
+        from assistant.control.executor import TaskExecutor
+        from assistant.control.service import ControlPlane
+        from assistant.control.store import ControlStore
+
+        self.tempdir = tempfile.mkdtemp(prefix="tejas-channels-test-")
+        self.store = ControlStore(Path(self.tempdir) / "control.db")
+        self.plane = ControlPlane(store=self.store)
+        self.executor = TaskExecutor(plane=self.plane,
+                                     runner=lambda i, c: f"Handled: {i}")
+        self.security = ApiSecurity(self.store, require_auth=False,
+                                    rate_limit_per_minute=10000)
+        self.client = TestClient(create_app(control=self.plane,
+                                            executor=self.executor,
+                                            security=self.security))
+
+    def tearDown(self):
+        shutil.rmtree(self.tempdir, ignore_errors=True)
+
+    def test_whatsapp_handshake_requires_the_verify_token(self):
+        with mock.patch("assistant.config.get_setting",
+                        _settings(whatsapp_verify_token="vhook")):
+            ok = self.client.get("/api/webhooks/whatsapp", params={
+                "hub.mode": "subscribe", "hub.verify_token": "vhook",
+                "hub.challenge": "abc"})
+            bad = self.client.get("/api/webhooks/whatsapp", params={
+                "hub.mode": "subscribe", "hub.verify_token": "nope",
+                "hub.challenge": "abc"})
+        self.assertEqual(200, ok.status_code)
+        self.assertEqual("abc", ok.text)
+        self.assertEqual(403, bad.status_code)
+
+    def test_whatsapp_inbound_reaches_the_router_and_replies(self):
+        payload = {"entry": [{"changes": [{"value": {"messages": [
+            {"from": "+100", "type": "text", "text": {"body": "hello"}}]}}]}]}
+        with mock.patch("assistant.channels.route_text",
+                        return_value="hi there") as route, \
+                mock.patch("assistant.channels.whatsapp.send",
+                           return_value=True) as send:
+            res = self.client.post("/api/webhooks/whatsapp", json=payload)
+        self.assertEqual(200, res.status_code)
+        route.assert_called_once()
+        send.assert_called_once_with("+100", "hi there")
+
+    def test_sms_inbound_answers_with_twiml(self):
+        with mock.patch("assistant.api.app.get_setting",
+                        _settings(twilio_auth_token="")), \
+                mock.patch("assistant.channels.route_text",
+                           return_value="hi <there>"):
+            res = self.client.post("/api/webhooks/sms",
+                                   data={"From": "+200", "Body": "hello"})
+        self.assertEqual(200, res.status_code)
+        self.assertIn("<Message>hi &lt;there&gt;</Message>", res.text)
+
+    def test_sms_inbound_rejects_a_bad_signature(self):
+        with mock.patch("assistant.api.app.get_setting",
+                        _settings(twilio_auth_token="ttoken")), \
+                mock.patch("assistant.channels.sms_twilio.validate_signature",
+                           return_value=False):
+            res = self.client.post("/api/webhooks/sms",
+                                   data={"From": "+200", "Body": "hello"})
+        self.assertEqual(403, res.status_code)
+
+
+if __name__ == "__main__":
+    unittest.main()

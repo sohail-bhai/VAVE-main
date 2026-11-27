@@ -1,0 +1,29 @@
+"""Chat channels other than Telegram: one inbound router, thin adapters.
+
+Every channel says the same two things - who sent it, and what they said -
+and lands in the same place: `route_text` applies the same role gate the
+Telegram bridge uses, answers recall questions from chat memory, and hands
+anything else to the single command queue. Replies come back through
+`deliver_reply`, which routes by the "channel:sender" chat id.
+
+Adapters are opt-in: with their settings off they never touch the network.
+WhatsApp uses the Cloud API (a Meta app token and a webhook), SMS uses
+Twilio. Neither speaks first: a message is only ever sent because someone
+in that chat wrote first (reminders aside, which were asked for there).
+"""
+
+from assistant.channels.base import (  # noqa: F401
+    ChannelError,
+    CommandChannel,
+    deliver_reply,
+    peers_for,
+    register,
+    route_text,
+)
+
+# Adapters register themselves so deliver_reply can find them by name.
+from assistant.channels.whatsapp import WhatsAppChannel  # noqa: E402
+from assistant.channels.sms_twilio import SmsChannel  # noqa: E402
+
+register(WhatsAppChannel())
+register(SmsChannel())

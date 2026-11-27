@@ -149,6 +149,20 @@ DEFAULT_CONFIG = {
     # Extra chats allowed to talk to TEJAS, with lesser roles than the owner:
     # [{"chat_id": "123", "role": "family"|"guest"}]. Owner-only from chat.
     "telegram_peers": [],
+    # Other chat channels (assistant/channels/). Both are opt-in and silent
+    # until someone in that chat writes first; unknown senders are guests.
+    # channel_peers: [{"channel": "whatsapp"|"sms", "from": "+91...",
+    #                  "role": "owner"|"family"|"guest"}]
+    "whatsapp_enabled": False,
+    "whatsapp_access_token": "",
+    "whatsapp_phone_number_id": "",
+    "whatsapp_verify_token": "",
+    "whatsapp_api_version": "v20.0",
+    "sms_enabled": False,
+    "twilio_account_sid": "",
+    "twilio_auth_token": "",
+    "twilio_from_number": "",
+    "channel_peers": [],
 
     # Web work is many small tool calls, so one task step gets a longer loop.
     "agent_max_steps": 15,
@@ -382,6 +396,8 @@ SECRET_KEYS = frozenset({
     "telegram_bot_token", "email_app_password", "featherless_api_key",
     "cloud_api_key", "cloud_api_keys", "gitlab_token", "openai_api_key",
     "anthropic_api_key",
+    "whatsapp_access_token", "whatsapp_verify_token",
+    "twilio_account_sid", "twilio_auth_token",
 })
 
 _config_cache = None

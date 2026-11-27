@@ -1093,12 +1093,20 @@ def _command_worker():
 
         # Older callers queue bare strings; the phone queues (chat, text).
         chat_id, command = item if isinstance(item, tuple) else ("", item)
+        # speak() forwards replies to the Telegram owner chat when the origin
+        # is "telegram"; other channels get their reply delivered below
+        # instead, so nothing is sent twice and nothing leaks sideways.
+        origin = chat_id.split(":", 1)[0] if ":" in chat_id else "telegram"
+        call_context.set_origin(origin)
         try:
             if chat_id:
                 call_context.set_chat_context(chat_memory.context(chat_id))
             result = execute_command(command, auto_confirm=True)
             if chat_id and isinstance(result, str) and result.strip():
                 chat_memory.remember(chat_id, "assistant", result)
+                if ":" in chat_id:
+                    from assistant import channels
+                    channels.deliver_reply(chat_id, result)
         except Exception as error:
             logger.error(f"Telegram command error: {error}")
             speak(f"Error executing command: {error}")
@@ -1115,15 +1123,13 @@ def _reminder_worker():
     promises TEJAS was asked to keep.
     """
     from assistant import reminders
-    from assistant.control.secrets import resolve_setting
     while _telegram_active:
         try:
             for entry in reminders.due():
-                token = resolve_setting(get_setting("telegram_bot_token", ""))
-                if token:
-                    send_telegram_message(
-                        token, entry.get("chat_id", ""),
-                        f"⏰ Reminder: {entry.get('text', '')}")
+                from assistant import channels
+                channels.deliver_reply(
+                    entry.get("chat_id", ""),
+                    f"⏰ Reminder: {entry.get('text', '')}")
                 reminders.fire(entry)
         except Exception:
             logger.debug("Reminder firing failed this round", exc_info=True)
