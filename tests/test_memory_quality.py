@@ -1,5 +1,6 @@
 """A6: memory retrieval keeps what matches, drops word-overlap junk, and
 the question 'what do you remember' reads back instead of recording."""
+import importlib.util
 import unittest
 from unittest import mock
 
@@ -130,3 +131,91 @@ class RoutingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _FakeMemoryCollection:
+    """Just enough of a ChromaDB collection for add, get and delete."""
+
+    def __init__(self):
+        self.rows = {}
+
+    def add(self, documents, ids, metadatas=None):
+        for doc, fact_id in zip(documents, ids):
+            self.rows[fact_id] = doc
+
+    def get(self, limit=200):
+        ids = list(self.rows)[:limit]
+        return {"ids": ids, "documents": [self.rows[i] for i in ids]}
+
+    def delete(self, ids):
+        for fact_id in ids:
+            self.rows.pop(fact_id, None)
+
+
+class ForgetTests(unittest.TestCase):
+    """U3: a forgotten fact is gone from what TEJAS recalls."""
+
+    def setUp(self):
+        from assistant import memory
+        self.memory = memory
+        self.collection = _FakeMemoryCollection()
+        patches = [
+            mock.patch.object(memory, "_memory_enabled", True),
+            mock.patch.object(memory, "memory_collection", self.collection),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_forgotten_fact_no_longer_appears_in_recall(self):
+        m = self.memory
+        m.remember_fact("my sister's birthday is March 4", announce=False)
+        m.remember_fact("I prefer tea over coffee", announce=False)
+        self.assertIn("March 4", m.recall_memories(""))
+
+        target = next(row for row in m.list_memories() if "March 4" in row["fact"])
+        self.assertTrue(m.forget_memory(target["id"]))
+
+        recalled = m.recall_memories("")
+        self.assertNotIn("March 4", recalled)
+        self.assertIn("tea", recalled)
+
+    def test_forgetting_an_unknown_id_changes_nothing(self):
+        self.memory.remember_fact("keep this", announce=False)
+        self.assertFalse(self.memory.forget_memory(""))
+        self.assertIn("keep this", self.memory.recall_memories(""))
+
+
+@unittest.skipUnless(importlib.util.find_spec("tkinter") is not None,
+                     "tkinter is not installed on this machine")
+class ForgetButtonTests(unittest.TestCase):
+    """U3: the Settings Forget button asks first, then uses the store."""
+
+    def _page(self):
+        from gui.pages.settings_page import SettingsPage
+        page = SettingsPage.__new__(SettingsPage)
+        patches = [
+            mock.patch.object(SettingsPage, "winfo_toplevel", return_value=None),
+            mock.patch.object(SettingsPage, "_render_content"),
+        ]
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return page
+
+    def test_declining_the_prompt_keeps_the_fact(self):
+        from gui.store import store
+        page = self._page()
+        with mock.patch("tkinter.messagebox.askyesno", return_value=False), \
+                mock.patch.object(store, "forget_memory") as forget:
+            page._forget_memory("abc", "my sister's birthday is March 4")
+        forget.assert_not_called()
+
+    def test_confirming_the_prompt_forgets_through_the_store(self):
+        from gui.store import store
+        page = self._page()
+        with mock.patch("tkinter.messagebox.askyesno", return_value=True) as ask, \
+                mock.patch.object(store, "forget_memory") as forget:
+            page._forget_memory("abc", "my sister's birthday is March 4")
+        forget.assert_called_once_with("abc")
+        self.assertIn("March 4", ask.call_args.args[1])

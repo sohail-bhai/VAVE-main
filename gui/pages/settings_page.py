@@ -1357,10 +1357,21 @@ class SettingsPage(ctk.CTkScrollableFrame):
                 corner_radius=8,
                 width=80,
                 height=26,
-                command=lambda mid=mem["id"]: (store.forget_memory(mid), self._render_content()),
+                command=lambda mid=mem["id"], fact=mem["fact"]: self._forget_memory(mid, fact),
             ).pack(side="right")
 
         ctk.CTkFrame(card, height=10, fg_color="transparent").pack()
+
+    def _forget_memory(self, memory_id, fact):
+        """Forget one fact after the same yes/no prompt the other destructive buttons use."""
+        import tkinter.messagebox as messagebox
+        if not messagebox.askyesno(
+                "Forget this",
+                f"TEJAS will stop remembering this fact:\n\n{fact}\n\nForget it?",
+                parent=self.winfo_toplevel()):
+            return
+        store.forget_memory(memory_id)
+        self._render_content()
 
     def _render_services(self):
         card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG, corner_radius=theme.RADIUS, border_width=1, border_color=theme.CARD_BORDER)
