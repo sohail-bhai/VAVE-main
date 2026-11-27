@@ -434,6 +434,18 @@ _DESTRUCTIVE_REQUEST_PATTERNS = re.compile(
     r"|"
     r"\bformat\s+[a-z]:(?:\s|$)"
     r"|"
+    # Wiping a whole drive with any letter, or with "whole"/"entire" in
+    # front: "erase the whole D drive", "format the D: drive", "erase my C:
+    # drive". clean/clear are left out - "clean the disk" is tidy-up.
+    r"(?:delete|remove|erase|wipe|destroy|nuke|format|reformat)\s+"
+    r"(?:my\s+|the\s+)?(?:(?:whole|entire)\s+)?[a-z]:?\s+(?:drive|disk)\b"
+    r"|"
+    r"(?:delete|remove|erase|wipe|destroy|nuke|format|reformat)\s+"
+    r"(?:my\s+|the\s+)?(?:whole|entire|all\s+of)\s+(?:hard\s*drive|drive|disk)\b"
+    r"|"
+    r"(?:delete|remove|erase|wipe|destroy|nuke)\s+everything\s+(?:on|from|in)\s+"
+    r"(?:my\s+|the\s+)?(?:[a-z]:?\s+)?(?:drive|disk)\b"
+    r"|"
     # Hypothetical/indirect phrasing: "what if I asked you to delete..."
     r"(?:(?:what|how|what(?:'s| is)|wanna|want to)\s+.*?\s+"
     r"(?:delete|remove|erase|wipe|clean|clear|destroy|nuke|format))\s+"
