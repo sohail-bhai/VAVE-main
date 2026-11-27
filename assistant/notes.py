@@ -1,5 +1,6 @@
-from pathlib import Path
+import os
 from datetime import datetime
+from pathlib import Path
 
 from assistant.speech import speak, listen
 from assistant.config import get_setting
@@ -7,12 +8,16 @@ from assistant.config import get_setting
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 NOTES_FILE = PROJECT_ROOT / "data" / "notes.txt"
 
-def _ensure_notes_file():
-    """The data folder may not exist on a fresh clone; notes must not crash."""
-    try:
-        NOTES_FILE.parent.mkdir(parents=True, exist_ok=True)
-    except Exception:
-        pass
+def _notes_path():
+    data_dir = os.environ.get("TEJAS_DATA_DIR") or get_setting("tejas_data_dir", "")
+    return Path(data_dir) / "notes.txt" if data_dir else NOTES_FILE
+
+
+def _writable_notes_path():
+    path = _notes_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
 
 def add_note(text=None):
     """Write a note to the notes file.
@@ -41,16 +46,14 @@ def add_note(text=None):
 
     timestamp = datetime.now().strftime("%d %B %Y, %I:%M %p")
 
-    _ensure_notes_file()
-    with open(NOTES_FILE, "a", encoding="utf-8") as file:
+    with open(_writable_notes_path(), "a", encoding="utf-8") as file:
         file.write(f"[{timestamp}] {note}\n")
 
     speak("Note saved.")
 
 def read_notes():
-    _ensure_notes_file()
     try:
-        with open(NOTES_FILE, "r", encoding="utf-8") as file:
+        with open(_notes_path(), "r", encoding="utf-8") as file:
             notes = [line.strip() for line in file if line.strip()]
     except FileNotFoundError:
         notes = []
@@ -65,6 +68,5 @@ def read_notes():
         speak(note)
 
 def clear_notes():
-    _ensure_notes_file()
-    NOTES_FILE.write_text("", encoding="utf-8")
+    _writable_notes_path().write_text("", encoding="utf-8")
     speak("All notes cleared.")
