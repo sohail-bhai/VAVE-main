@@ -5,6 +5,7 @@ so these cover the closed default rather than the open one the endpoint tests
 use.
 """
 
+import logging
 import shutil
 import tempfile
 import time
@@ -327,6 +328,108 @@ class StartupAutoResumeTests(SecurityTestCase):
             time.sleep(0.05)
 
         self.assertIn("called", resumed_calls)
+
+
+class ReviewPropertyTests(SecurityTestCase):
+    """H6 review properties, one test each (docs/control-plane.md, Review 2026-11)."""
+
+    def test_a_rotated_token_is_refused_at_the_api(self):
+        client = self.client(trusted_hosts=("testclient",), trust_local=False)
+        code = self.security.issue_pairing_code()["code"]
+        old = client.post("/api/pair", json={"code": code, "name": "Phone"}).json()["token"]
+        auth = {"Authorization": f"Bearer {old}"}
+
+        rotated = client.post("/api/auth/rotate", headers=auth)
+        self.assertEqual(200, rotated.status_code)
+        new = rotated.json()["token"]
+
+        self.assertEqual(401, client.get("/api/status", headers=auth).status_code)
+        fresh = {"Authorization": f"Bearer {new}"}
+        self.assertEqual(200, client.get("/api/status", headers=fresh).status_code)
+
+    def test_an_expired_token_is_refused_at_the_api(self):
+        client = self.client(trusted_hosts=("testclient",), trust_local=False)
+        security = self.security
+        code = security.issue_pairing_code()["code"]
+        _device, token = security.pair(code, "Phone", ttl_seconds=60)
+        device = security.device_for_token(token)
+        device.token_expires_at = now() - 1
+        self.store.save_device(device)
+
+        response = client.get("/api/status", headers={"Authorization": f"Bearer {token}"})
+
+        self.assertEqual(401, response.status_code)
+
+    def test_the_rate_limit_survives_a_restart(self):
+        # The same store backs a fresh bucket, as a restarted server would.
+        bucket = TokenBucket(per_minute=2, store=self.store)
+        self.assertEqual(0, bucket.take("device-1"))
+        self.assertEqual(0, bucket.take("device-1"))
+        self.assertGreater(bucket.take("device-1"), 0)
+
+        restarted = TokenBucket(per_minute=2, store=self.store)
+        self.assertGreater(restarted.take("device-1"), 0)
+
+    def test_a_token_never_reaches_a_log_or_the_store(self):
+        client = self.client(trusted_hosts=("testclient",), trust_local=False)
+        code = self.security.issue_pairing_code()["code"]
+        token = client.post("/api/pair", json={"code": code, "name": "Phone"}).json()["token"]
+        auth = {"Authorization": f"Bearer {token}"}
+
+        captured = []
+
+        class _Capture(logging.Handler):
+            def emit(self, record):
+                # httpx logs this test client's own request URL. The property is
+                # about what the server writes, so client-side records are skipped.
+                if not record.name.startswith("httpx"):
+                    captured.append(record.getMessage())
+
+        handler = _Capture(level=logging.DEBUG)
+        root = logging.getLogger()
+        root.addHandler(handler)
+        try:
+            client.post("/api/auth/rotate", headers=auth)
+            client.get("/api/status", headers=auth)
+            client.get("/api/tasks?token=" + token)
+        finally:
+            root.removeHandler(handler)
+
+        self.assertNotIn(token, "\n".join(captured))
+        # Every file the store wrote (database, WAL) must hold only hashes.
+        for path in Path(self.tempdir).rglob("*"):
+            if path.is_file():
+                self.assertNotIn(token.encode(), path.read_bytes(), path.name)
+
+    def test_the_access_log_redacts_the_stream_token(self):
+        from assistant.api.app import RedactTokenFilter, access_log_config
+
+        # uvicorn's access line for the event stream: the URL carries ?token=.
+        record = logging.LogRecord(
+            "uvicorn.access", logging.INFO, __file__, 0,
+            '%s - "%s %s HTTP/%s" %d', ("127.0.0.1:5000", "GET",
+                                        "/api/events/stream?token=abc123&x=1", "1.1", 200), None)
+        RedactTokenFilter().filter(record)
+
+        self.assertIn("token=REDACTED&x=1", record.getMessage())
+        self.assertNotIn("abc123", record.getMessage())
+        self.assertIn("redact_token", access_log_config()["loggers"]["uvicorn.access"]["filters"])
+
+    def test_a_query_token_is_refused_outside_the_event_stream(self):
+        client = self.client(trusted_hosts=("testclient",), trust_local=False)
+        code = self.security.issue_pairing_code()["code"]
+        token = client.post("/api/pair", json={"code": code, "name": "Phone"}).json()["token"]
+
+        self.assertEqual(401, client.get(f"/api/status?token={token}").status_code)
+        self.assertEqual(200, client.get("/api/status",
+                                         headers={"Authorization": f"Bearer {token}"}).status_code)
+
+    def test_the_event_stream_refuses_a_bad_query_token(self):
+        # The stream itself is not opened here (it runs until disconnect);
+        # the gate that decides it is what is checked.
+        client = self.client(trusted_hosts=("testclient",), trust_local=False)
+
+        self.assertEqual(401, client.get("/api/events/stream?token=nope").status_code)
 
 
 if __name__ == "__main__":

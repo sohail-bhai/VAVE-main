@@ -605,3 +605,23 @@ audit fields, notification routing including a channel that throws, secret
 storage, resolution, redaction and key handling, and the HTTP and WebSocket
 surface. The executor tests use an
 injected runner, so none of them need Ollama.
+
+## Review, 2026-11
+
+A review of the pairing, token and rate-limit code checked five properties,
+each with its own test in `tests/test_api_auth.py` (`ReviewPropertyTests`):
+
+- An expired device token is refused by the API.
+- A rotated token is refused by the API once replaced.
+- The rate limit is stored in the database, so it survives a restart.
+- A token never reaches a log line or any file under the data folder; only
+  its hash is stored.
+- A token in the URL is accepted only on `/api/events/stream`. EventSource
+  cannot send headers, so the event stream is the one place that takes it.
+
+Two gaps were found and fixed. A `?token=` was accepted on every HTTP route,
+not just the event stream, and uvicorn's access log printed the stream URL with
+the token in it. The access log now redacts `token=` values
+(`RedactTokenFilter`, installed through `access_log_config()`). Browsers and
+proxies can still record the stream URL, so keep the server on localhost or a
+trusted network until TLS is in place.

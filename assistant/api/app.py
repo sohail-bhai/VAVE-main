@@ -18,8 +18,10 @@ device token; see `assistant/api/auth.py`.
 import argparse
 import asyncio
 from contextlib import asynccontextmanager
+import copy
 import json
 import logging
+import re
 from pathlib import Path
 import threading
 import time
@@ -313,7 +315,11 @@ def create_app(control=None, executor=None, security=None, notifier=None):
                     return JSONResponse(status_code=403,
                                         content=error_body(403, str(error)))
 
-        token = bearer_token(request.headers.get("authorization")) or request.query_params.get("token", "")
+        # A token in a URL reaches browser history, proxy logs and Referer
+        # headers, so only the event stream takes one: EventSource cannot set
+        # headers. Everywhere else the bearer header is the only way in.
+        url_token = request.query_params.get("token", "") if path == "/api/events/stream" else ""
+        token = bearer_token(request.headers.get("authorization")) or url_token
         if (path in OPEN_PATHS or path.startswith("/docs") or path.startswith("/static")
                 or path.startswith("/m/") or path == "/m"
                 or path.startswith("/handoff/")):
@@ -1607,6 +1613,34 @@ def _port_available(host, port):
         probe.close()
 
 
+_TOKEN_IN_URL = re.compile(r"token=[^&\s\"']+")
+
+
+class RedactTokenFilter(logging.Filter):
+    """Blank ?token= values in access-log lines.
+
+    EventSource cannot send headers, so the event stream takes the device token
+    in its URL, and uvicorn's access log prints that URL. Redacting here keeps
+    the bearer out of stdout and any log file that captures it.
+    """
+
+    def filter(self, record):
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                _TOKEN_IN_URL.sub("token=REDACTED", a) if isinstance(a, str) else a
+                for a in record.args)
+        return True
+
+
+def access_log_config():
+    """uvicorn's own logging config, plus the token redaction on its access log."""
+    from uvicorn.config import LOGGING_CONFIG
+    config = copy.deepcopy(LOGGING_CONFIG)
+    config["filters"] = {"redact_token": {"()": RedactTokenFilter}}
+    config["loggers"]["uvicorn.access"]["filters"] = ["redact_token"]
+    return config
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Run the TEJAS control plane API.")
     parser.add_argument("--host", default="127.0.0.1",
@@ -1644,7 +1678,8 @@ def main(argv=None):
 
     _print_welcome(args.host, args.port)
 
-    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="info")
+    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="info",
+                log_config=access_log_config())
     return 0
 
 
