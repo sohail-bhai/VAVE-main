@@ -10,6 +10,12 @@ import customtkinter as ctk
 from typing import Dict, Any, Callable
 from gui import a11y, icons, scrolling, theme, ui_queue
 from gui.store import store
+from assistant.explain import why_text
+
+
+def failure_why_row(data: Dict[str, Any]) -> str:
+    """The "Why:" row text for a failed activity card."""
+    return why_text(data.get("reason"))
 
 
 class DetailDrawer(ctk.CTkFrame):
@@ -311,15 +317,9 @@ class DetailDrawer(ctk.CTkFrame):
         if reply:
             items.insert(1, ("Said:", reply))
         if outcome != "completed":
-            # The one row a red card exists for. A reason recorded at the
-            # time beats anything invented now; with none, the point at the
-            # tool that stopped is the honest line.
-            why = str(data.get("reason") or "")
-            if not why:
-                why = ("No reason was recorded - the detail above names the "
-                       "tool that stopped. Ask me \u201cwhy did that fail\u201d "
-                       "for the full account.")
-            items.insert(1, ("Why:", why))
+            # The one row a red card exists for. Worded by the same function
+            # the spoken failure answer uses.
+            items.insert(1, ("Why:", failure_why_row(data)))
         for lbl, val in items:
             row = ctk.CTkFrame(info_card, fg_color="transparent")
             row.pack(fill="x", padx=12, pady=6)

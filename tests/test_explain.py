@@ -1,5 +1,6 @@
 """Tests for "why did you do that?", answered from the task journal."""
 
+import importlib.util
 import time
 import unittest
 from unittest import mock
@@ -61,6 +62,35 @@ class ExplainTests(unittest.TestCase):
                         return_value=[_entry(ts=0)]):
             text = explain.explain_last_actions()
         self.assertIn("open my project folder", text)
+
+
+FAILURE_CLASSES = ["out_of_steps", "stopped_short", "cancelled", "error", "failed"]
+
+
+@unittest.skipUnless(importlib.util.find_spec("tkinter") is not None,
+                     "tkinter is not installed on this machine")
+class FailureParityTests(unittest.TestCase):
+    """U2: the spoken failure line carries the same Why text as the card."""
+
+    def _spoken(self, outcome, reason):
+        with mock.patch("assistant.task_journal.recent_entries",
+                        return_value=[_entry(outcome=outcome, reason=reason)]):
+            return explain.explain_last_failure()
+
+    def test_each_failure_class_speaks_the_card_line_with_a_reason(self):
+        from gui.widgets.drawer import failure_why_row
+        for outcome in FAILURE_CLASSES:
+            with self.subTest(outcome=outcome):
+                card = failure_why_row({"outcome": outcome, "reason": "disk full"})
+                self.assertIn(card, self._spoken(outcome, "disk full"))
+
+    def test_each_failure_class_speaks_the_card_line_without_a_reason(self):
+        from gui.widgets.drawer import failure_why_row
+        for outcome in FAILURE_CLASSES:
+            with self.subTest(outcome=outcome):
+                card = failure_why_row({"outcome": outcome, "reason": ""})
+                self.assertEqual("No reason was recorded for it.", card)
+                self.assertIn(card, self._spoken(outcome, ""))
 
 
 class ExplainRoutingTests(unittest.TestCase):

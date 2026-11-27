@@ -29,6 +29,18 @@ def outcome_text(outcome: str) -> str:
     return _OUTCOME_TEXT.get(text, text.replace("_", " "))
 
 
+def why_text(reason: Any) -> str:
+    """The sentence on why a request did not finish.
+
+    The Activity card's "Why:" row and the spoken failure answer both use this,
+    so the same failure is worded the same way in both places.
+    """
+    text = str(reason or "").strip()
+    if text:
+        return f"Recorded reason: {text}."
+    return "No reason was recorded for it."
+
+
 def recent_actions(limit: int = 5) -> List[Dict[str, Any]]:
     """The last `limit` recorded requests, newest first. Never raises."""
     from assistant import task_journal
@@ -72,9 +84,7 @@ def explain_last_failure() -> str:
                 f"{outcome_text(action['outcome'])}.")
         if action["tools"]:
             line += f" Tools that ran: {', '.join(action['tools'][:4])}."
-        line += (f" Recorded reason: {action['reason']}." if action["reason"]
-                 else " No reason was recorded for it.")
-        return line
+        return line + " " + why_text(action["reason"])
     return ("Nothing in the recent record failed, so there is no failure to "
             "explain. If something just went wrong, tell me what you saw and "
             "I will look at that instead.")
