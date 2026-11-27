@@ -596,6 +596,10 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         except RuntimeError as error:
             # Raised while an emergency stop is latched.
             raise HTTPException(status_code=409, detail=str(error))
+        except ValueError as error:
+            # A blank goal or a step graph that could never run: rejected
+            # before anything is persisted, and answered with 422.
+            raise HTTPException(status_code=422, detail=str(error))
 
         if body.run:
             runner.submit(task.id)
@@ -681,6 +685,9 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     @app.post("/api/tasks/plan", tags=["tasks"])
     def plan_goal(request: CreateTaskRequest):
         """Break a goal into steps without committing to running them."""
+        if not request.goal.strip():
+            raise HTTPException(status_code=422,
+                                detail="A task needs a goal.")
         return {"goal": request.goal, "steps": runner.planner.plan(request.goal)}
 
     # -- capabilities and policy -------------------------------------------

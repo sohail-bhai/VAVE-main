@@ -401,6 +401,11 @@ class ControlPlane:
         if self._stopped:
             raise RuntimeError("TEJAS is stopped. Reset before starting new work.")
 
+        goal = str(goal or "").strip()
+        if not goal:
+            raise ValueError("A task needs a goal.")
+        self._validate_steps(steps)
+
         task = Task(goal=goal, status=TaskStatus.PENDING,
                     device_id=device_id or self.local_device.id,
                     origin=str(origin or ""))
@@ -421,6 +426,34 @@ class ControlPlane:
                         task_id=task.id)
 
         return task
+
+    @staticmethod
+    def _validate_steps(steps):
+        """Reject a step graph that could never run, before saving anything.
+
+        A dependency must name an earlier step. That one rule makes a cycle
+        unrepresentable: what used to return 201 and then die hours later in
+        the runner with 'depend on work that never finished' is refused up
+        front, and so is a forward or unknown reference.
+        """
+        for position, entry in enumerate(steps or []):
+            if isinstance(entry, str):
+                continue
+            if not isinstance(entry, dict):
+                raise ValueError(
+                    f"Step {position} is not a step description.")
+            for value in entry.get("depends_on", []) or []:
+                try:
+                    dependency = int(value)
+                except (TypeError, ValueError):
+                    raise ValueError(
+                        f"Step {position} depends on {value!r}, which is not "
+                        "a step number.")
+                if not 0 <= dependency < position:
+                    raise ValueError(
+                        f"Step {position} depends on step {dependency}, which "
+                        "does not run before it. Steps may only depend on "
+                        "earlier steps.")
 
     @staticmethod
     def _build_step(task_id, position, entry):
@@ -474,6 +507,12 @@ class ControlPlane:
         if target is None:
             return None
 
+        task = self.store.get_task(task_id)
+        if task is not None and task.status.is_terminal:
+            # The task already ended (a cancellation may have just landed):
+            # no step may start after that.
+            return None
+
         for step in steps:
             if exclusive and step.status == StepStatus.ACTIVE:
                 step.status = StepStatus.DONE
@@ -482,7 +521,6 @@ class ControlPlane:
         target.status = StepStatus.ACTIVE
         self.store.save_step(target)
 
-        task = self.store.get_task(task_id)
         if task and task.status == TaskStatus.PENDING:
             self._set_task_status(task, TaskStatus.RUNNING)
             self.record(f"Started: {task.goal}", EventType.TASK_STARTED,
@@ -564,13 +602,17 @@ class ControlPlane:
         if task is None:
             return None
 
+        if not self._set_task_status(task, TaskStatus.COMPLETED, summary):
+            # A cancellation or failure already ended this task. Its status,
+            # summary and its one terminal event stand: the losing writer
+            # must not replace them or tidy the steps behind them.
+            return self.store.get_task(task_id)
+
         for step in self.store.list_steps(task_id):
             if step.status in (StepStatus.PENDING, StepStatus.ACTIVE):
                 step.status = StepStatus.DONE
                 self.store.save_step(step)
 
-        task.summary = summary
-        self._set_task_status(task, TaskStatus.COMPLETED)
         self._release_task_permissions(task_id, "the task finished")
         if task.helper_id:
             self.set_helper_idle(task.helper_id)
@@ -584,8 +626,9 @@ class ControlPlane:
         if task is None:
             return None
 
-        task.summary = reason
-        self._set_task_status(task, TaskStatus.FAILED)
+        if not self._set_task_status(task, TaskStatus.FAILED, reason):
+            return self.store.get_task(task_id)
+
         self._release_task_permissions(task_id, "the task stopped")
         if task.helper_id:
             self.set_helper_idle(task.helper_id)
@@ -596,10 +639,13 @@ class ControlPlane:
 
     def cancel_task(self, task_id, reason="You stopped this."):
         task = self.store.get_task(task_id)
-        if task is None or task.status.is_terminal:
+        if task is None:
             return task
 
-        self._set_task_status(task, TaskStatus.CANCELLED)
+        if not self._set_task_status(task, TaskStatus.CANCELLED):
+            # Already ended: completed or failed is the recorded truth.
+            return self.store.get_task(task_id)
+
         self._release_task_permissions(task_id, "the task was stopped")
         if task.helper_id:
             self.set_helper_idle(task.helper_id)
@@ -637,12 +683,20 @@ class ControlPlane:
             return None
         task.checkpoint = checkpoint
         task.updated_at = now()
-        return self.store.save_task(task)
+        # Status is never part of a checkpoint write: a worker busy in one
+        # process must not resurrect a task another connection cancelled.
+        self.store.save_task_checkpoint(task_id, checkpoint)
+        return task
 
-    def _set_task_status(self, task, status):
+    def _set_task_status(self, task, status, summary=None):
+        """Move a task's status. False when it already reached an ending."""
+        if not self.store.transition_task(task.id, status, summary):
+            return False
         task.status = status
+        if summary is not None:
+            task.summary = summary
         task.updated_at = now()
-        self.store.save_task(task)
+        return True
 
     # -- permissions --------------------------------------------------------
 

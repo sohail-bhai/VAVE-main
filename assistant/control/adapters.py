@@ -8,6 +8,7 @@ Keeping this seam narrow is what lets MCP, LangGraph or a Dockerised agent join
 later without the orchestrator learning anything about them.
 """
 
+import inspect
 import json
 import logging
 import urllib.error
@@ -35,10 +36,23 @@ class NativeAdapter:
 
     def __init__(self, runner=None):
         self._runner = runner
+        # A runner may accept (instruction, context, authorize=..., token=...)
+        # so tests can drive the real authorization path; plain two-argument
+        # runners keep working. Decided once - a TypeError fallback would be
+        # able to run a failing runner twice.
+        self._rich_runner = False
+        if runner is not None:
+            try:
+                self._rich_runner = "authorize" in inspect.signature(runner).parameters
+            except (TypeError, ValueError):
+                self._rich_runner = False
 
     def run_step(self, instruction, context="", agent=None, token=None,
                  authorize=None, resolve_secrets=None):
         if self._runner is not None:
+            if self._rich_runner:
+                return self._runner(instruction, context,
+                                    authorize=authorize, token=token)
             return self._runner(instruction, context)
 
         # Imported late so the control plane stays importable without the

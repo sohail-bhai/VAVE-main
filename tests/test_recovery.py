@@ -7,13 +7,14 @@ agent better suited to it without starting a second task.
 
 import shutil
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from assistant.control.adapters import AdapterRegistry, HttpAdapter, NativeAdapter
 from assistant.control.executor import TaskExecutor
-from assistant.control.models import StepResult, StepStatus, TaskStatus
+from assistant.control.models import EventType, StepResult, StepStatus, TaskStatus
 from assistant.control.service import ControlPlane
 from assistant.control.store import ControlStore
 
@@ -353,6 +354,187 @@ class DelegationTests(RecoveryTestCase):
 
         details = [step.detail for step in self.store.list_steps(task.id)]
         self.assertEqual(["local", "remote"], details)
+
+
+class DraftRecoveryTests(RecoveryTestCase):
+    """A draft must stay dormant across restarts (readiness audit P1)."""
+
+    def test_a_draft_is_not_started_by_recovery(self):
+        task = self.plane.create_task("Harmless draft", steps=["Do the thing"])
+
+        resumed = self.executor().resume_interrupted()
+
+        self.assertEqual([], resumed)
+        self.assertEqual([], self.calls)
+        self.assertEqual(TaskStatus.PENDING, self.plane.get_task(task.id).status)
+
+    def test_a_task_whose_run_was_requested_is_still_resumed(self):
+        task = self.plane.create_task("Wanted work", steps=["Do the thing"])
+        executor = self.executor()
+        # What submit() records when Run is pressed.
+        executor._mark_run_intent(task.id)
+
+        resumed = executor.resume_interrupted()
+        executor.wait(task.id, timeout=5)
+
+        self.assertEqual([task.id], [item.id for item in resumed])
+        self.assertEqual(TaskStatus.COMPLETED, self.plane.get_task(task.id).status)
+
+    def test_submit_records_the_intent_to_run(self):
+        task = self.plane.create_task("Wanted work", steps=["Do the thing"])
+        executor = self.executor()
+        executor.submit(task.id)
+        executor.wait(task.id, timeout=5)
+
+        self.assertEqual("run", self.plane.get_task(task.id).checkpoint.get("intent"))
+
+
+class TerminalTransitionTests(RecoveryTestCase):
+    """A confirmed ending is never replaced by the losing writer (P1)."""
+
+    def _finished_events(self, task_id):
+        return [event for event in self.plane.list_events(task_id=task_id)
+                if getattr(event, "type", None) == EventType.TASK_COMPLETED]
+
+    def test_a_confirmed_cancellation_stays_cancelled(self):
+        task = self.plane.create_task("Two parts", steps=["First", "Second"])
+        self.plane.start_step(task.id, 0)
+        self.plane.cancel_task(task.id, "You stopped this.")
+
+        # The worker's late completion write arrives after the cancellation.
+        self.plane.complete_task(task.id, "Done anyway.")
+
+        final = self.plane.get_task(task.id)
+        self.assertEqual(TaskStatus.CANCELLED, final.status)
+        self.assertNotEqual("Done anyway.", final.summary)
+        self.assertEqual([], self._finished_events(task.id))
+
+    def test_a_late_cancellation_does_not_undo_a_completion(self):
+        task = self.plane.create_task("One part", steps=["First"])
+        self.plane.complete_task(task.id, "All done.")
+
+        self.plane.cancel_task(task.id, "Too late.")
+
+        self.assertEqual(TaskStatus.COMPLETED, self.plane.get_task(task.id).status)
+
+    def test_a_failure_does_not_overwrite_a_cancellation(self):
+        task = self.plane.create_task("One part", steps=["First"])
+        self.plane.cancel_task(task.id, "You stopped this.")
+
+        self.plane.fail_task(task.id, "It broke.")
+
+        self.assertEqual(TaskStatus.CANCELLED, self.plane.get_task(task.id).status)
+
+    def test_a_checkpoint_write_never_resurrects_a_cancelled_task(self):
+        task = self.plane.create_task("One part", steps=["First"])
+        self.plane.start_step(task.id, 0)
+        self.plane.cancel_task(task.id, "You stopped this.")
+
+        self.plane.save_checkpoint(task.id, {"intent": "run", "outcomes": []})
+
+        self.assertEqual(TaskStatus.CANCELLED, self.plane.get_task(task.id).status)
+
+    def test_a_step_may_not_start_after_the_task_ended(self):
+        task = self.plane.create_task("One part", steps=["First"])
+        self.plane.cancel_task(task.id, "You stopped this.")
+
+        self.assertIsNone(self.plane.start_step(task.id, 0))
+        steps = self.store.list_steps(task.id)
+        self.assertNotEqual(StepStatus.ACTIVE, steps[0].status)
+
+    def test_a_cancel_through_a_second_connection_beats_the_workers_completion(self):
+        release = threading.Event()
+        started = threading.Event()
+
+        def run(instruction, context):
+            started.set()
+            release.wait(10)
+            return "Done."
+
+        task = self.plane.create_task("One part", steps=["First"])
+        executor = self.executor(run)
+        executor.submit(task.id)
+        self.assertTrue(started.wait(10))
+
+        # The phone cancels through its own connection while the worker is
+        # still busy - exactly the boundary the audit held.
+        other = ControlPlane(store=ControlStore(self.path))
+        try:
+            other.cancel_task(task.id, "You stopped this.")
+        finally:
+            other.store.close()
+        release.set()
+        executor.wait(task.id, timeout=10)
+
+        final = self.plane.get_task(task.id)
+        self.assertEqual(TaskStatus.CANCELLED, final.status)
+        self.assertEqual([], self._finished_events(task.id))
+
+
+class AmbiguousReplayTests(RecoveryTestCase):
+    """A step that may already have changed something is not replayed (P1)."""
+
+    def _granted_task(self, capability, label="Add the note"):
+        task = self.plane.create_task("Add a note", steps=[label])
+        self.plane.grant(capability, [capability], task_id=task.id)
+        return task
+
+    def test_a_failed_attempt_that_changed_something_is_not_retried(self):
+        calls = []
+
+        def run(instruction, context, authorize=None, token=None):
+            calls.append(instruction)
+            allowed, _ = authorize("write_file")
+            self.assertTrue(allowed)
+            raise RuntimeError("the model timed out")
+
+        task = self._granted_task("filesystem.write")
+        self.executor(run).run(task.id)
+
+        self.assertEqual(1, len(calls))   # one attempt, no silent replay
+        final = self.plane.get_task(task.id)
+        self.assertEqual(TaskStatus.FAILED, final.status)
+        self.assertIn("may already have changed something", final.summary)
+        self.assertIn("write_file", final.summary)
+
+    def test_a_failed_attempt_that_only_read_is_still_retried(self):
+        calls = []
+
+        def run(instruction, context, authorize=None, token=None):
+            calls.append(instruction)
+            allowed, _ = authorize("read_file")
+            self.assertTrue(allowed)
+            if len(calls) == 1:
+                raise RuntimeError("the model was busy")
+            return "Done."
+
+        task = self._granted_task("filesystem.read")
+        self.executor(run).run(task.id)
+
+        self.assertEqual(2, len(calls))
+        self.assertEqual(TaskStatus.COMPLETED, self.plane.get_task(task.id).status)
+
+    def test_the_timeline_says_what_may_have_happened(self):
+        def run(instruction, context, authorize=None, token=None):
+            authorize("write_file")
+            raise RuntimeError("the model timed out")
+
+        task = self._granted_task("filesystem.write")
+        self.executor(run).run(task.id)
+
+        messages = [event.message for event in self.plane.list_events(task_id=task.id)]
+        self.assertTrue(any("may already have changed something" in message
+                            and "write_file" in message for message in messages),
+                        messages)
+
+    def test_reads_and_benign_actions_are_replayable(self):
+        from assistant.control.executor import TaskExecutor as Executor
+        self.assertFalse(Executor._changes_things("filesystem.read"))
+        self.assertFalse(Executor._changes_things("system.screen.read"))
+        self.assertFalse(Executor._changes_things("web.search"))
+        self.assertTrue(Executor._changes_things("filesystem.write"))
+        self.assertTrue(Executor._changes_things("system.shell.run"))
+        self.assertTrue(Executor._changes_things(""))   # unknown: assume it changed things
 
 
 if __name__ == "__main__":

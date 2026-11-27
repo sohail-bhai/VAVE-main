@@ -58,6 +58,14 @@ RESUME_NOTE = ("Picking this back up where it stopped. Steps already finished "
 # the task. Renewing every third of the lease tolerates a slow write.
 CLAIM_LEASE_SECONDS = 30
 
+# Capabilities whose tools leave nothing behind that a second run could
+# double: notifications, media keys, window placement, page loads, searches.
+# Anything else is a possible side effect and is never replayed blindly.
+_REPLAYABLE = frozenset({
+    "browser.navigate", "system.notify", "system.action",
+    "system.window.manage", "web.search",
+})
+
 
 def _origin_of(task):
     """The channel a task came from, defaulting to the API.
@@ -66,7 +74,7 @@ def _origin_of(task):
     with no origin, must fall back to the conservative answer rather than
     becoming a truthy non-origin that no policy matches.
     """
-    origin = getattr(task, "origin", "") or ""
+    origin = getattr(task, "origin", "")
     if isinstance(origin, str) and origin.strip():
         return origin.strip()
     return "mobile"
@@ -134,6 +142,11 @@ class TaskExecutor:
             if existing is not None and existing.is_alive():
                 return task
 
+            # Run was explicitly requested for this task. Recovery reads this:
+            # a draft created with `run: false` must stay dormant across
+            # restarts, while started work may be picked back up.
+            self._mark_run_intent(task_id)
+
             thread = threading.Thread(target=self._run_quietly, args=(task_id,),
                                       name=f"task-{task_id[:8]}", daemon=True)
             self._threads[task_id] = thread
@@ -141,6 +154,17 @@ class TaskExecutor:
             # rather than one registered but not yet running.
             thread.start()
         return task
+
+    def _mark_run_intent(self, task_id):
+        """Record that this task was explicitly started (not left as a draft)."""
+        task = self.plane.get_task(task_id)
+        if task is None:
+            return
+        checkpoint = dict(getattr(task, "checkpoint", None) or {})
+        if checkpoint.get("intent") == "run":
+            return
+        checkpoint["intent"] = "run"
+        self.plane.save_checkpoint(task_id, checkpoint)
 
     def start(self, goal, steps=None, capability=None, plan=None):
         """Create a task and immediately begin working it.
@@ -163,11 +187,17 @@ class TaskExecutor:
         """
         resumed = []
         for task in self.plane.interrupted_tasks():
+            checkpoint = dict(getattr(task, "checkpoint", None) or {})
+            if (task.status == TaskStatus.PENDING
+                    and checkpoint.get("intent") != "run"):
+                # A draft. It was created but Run was never requested, so a
+                # restart must not start it.
+                continue
+
             steps = self.plane.store.list_steps(task.id)
             if not steps or all(step.is_finished for step in steps):
                 continue
 
-            checkpoint = dict(getattr(task, "checkpoint", None) or {})
             try:
                 attempts = int(checkpoint.get("resume_count", 0) or 0)
             except (TypeError, ValueError):
@@ -384,6 +414,7 @@ class TaskExecutor:
                 if resume_count:
                     # Keep the resume budget: this write must not reset it.
                     state["resume_count"] = resume_count
+                state["intent"] = "run"
                 self.plane.save_checkpoint(task_id, state)
 
         return self.plane.complete_task(task_id, outcomes[-1][1] if outcomes else "Done.")
@@ -409,12 +440,17 @@ class TaskExecutor:
             for attempt in range(1, self.max_attempts + 1):
                 started = time.monotonic()
                 self.plane.record_attempt(task_id, step.position)
+                # Tools this attempt really ran that change something. If the
+                # attempt then fails, the change may already have happened:
+                # replaying could do it twice (three notes from one request),
+                # so the step stops with an honest ambiguity instead.
+                effects = []
 
                 try:
                     token.check()
                     result = StepResult.of(self._call_runner(
                         step.label, self._context(outcomes), agent=agent,
-                        token=token, task_id=task_id))
+                        token=token, task_id=task_id, record=effects))
                 except Cancelled as stopped:
                     self.plane.finish_step(task_id, step.position,
                                            detail="Stopped part-way.", failed=True)
@@ -424,6 +460,8 @@ class TaskExecutor:
                                    step.position, task_id, attempt, error)
                     self._report_health(agent, started, ok=False)
                     last_error = error
+                    if effects:
+                        return self._ambiguous_failure(task_id, step, effects)
                     if attempt < self.max_attempts and not token.cancelled:
                         self.plane.record(
                             f"That didn't work. Trying '{step.label}' again.",
@@ -436,6 +474,8 @@ class TaskExecutor:
                     # The agent answered, but said it could not do the work.
                     last_error = RuntimeError(result.error or "The agent could not do this.")
                     self._report_health(agent, started, ok=False)
+                    if effects:
+                        return self._ambiguous_failure(task_id, step, effects)
                     if attempt < self.max_attempts and not token.cancelled:
                         time.sleep(self.backoff * (2 ** (attempt - 1)))
                         continue
@@ -458,6 +498,42 @@ class TaskExecutor:
             # ask_ai/run_task_step, which also scope taint per request.)
             call_context.clear_taint()
             call_context.reset_origin(origin_token)
+
+    @staticmethod
+    def _changes_things(capability):
+        """True when running a tool behind this capability may change state.
+
+        Reads are replayable; anything else - a write, a click, a send - may
+        already have happened when an attempt fails, and must not be replayed
+        blindly.
+        """
+        capability = str(capability or "")
+        return not (capability.endswith(".read") or capability in _REPLAYABLE)
+
+    @staticmethod
+    def _note_effect(record, tool_name, capability):
+        """Remember that this tool really ran before it was allowed to."""
+        if record is None:
+            return
+        if TaskExecutor._changes_things(capability):
+            record.append(str(tool_name))
+
+    def _ambiguous_failure(self, task_id, step, effects):
+        """Stop honestly when a failed attempt may already have changed things.
+
+        The alternative - running the step again - could repeat a write the
+        first attempt already made. The step is failed with what may have
+        happened, and a person decides whether to ask again.
+        """
+        tools = ", ".join(dict.fromkeys(effects))
+        message = (
+            f"'{step.label}' may already have changed something ({tools}) "
+            "before the problem, so it was not run again. Check what it did, "
+            "then ask again if you still want it.")
+        self.plane.record(message, task_id=task_id)
+        self.plane.finish_step(task_id, step.position, detail=message,
+                               failed=True)
+        return False, RuntimeError(message)
 
     def _agent_for(self, task_id, step):
         """The agent that should do this step: the step's own, or the task's."""
@@ -498,21 +574,22 @@ class TaskExecutor:
     # -- collaborators ------------------------------------------------------
 
     def _call_runner(self, instruction, context, agent=None, token=None,
-                     task_id=""):
+                     task_id="", record=None):
         """Hand one step to whichever adapter can drive this agent."""
         adapter = self.adapters.for_agent(agent)
 
         try:
             return adapter.run_step(instruction, context=context, agent=agent,
                                     token=token,
-                                    authorize=self._authorizer(task_id, agent, token),
+                                    authorize=self._authorizer(task_id, agent,
+                                                               token, record),
                                     resolve_secrets=self.plane.secrets.resolve)
         except TypeError:
             # An adapter that predates cancellation still works, it just
             # cannot be interrupted part-way.
             return adapter.run_step(instruction, context=context, agent=agent)
 
-    def _authorizer(self, task_id, agent, token=None):
+    def _authorizer(self, task_id, agent, token=None, record=None):
         """Decides, per tool, whether the running step may use it.
 
         This is where a brokered capability stops being advice: a tool whose
@@ -531,6 +608,7 @@ class TaskExecutor:
                                "cannot run inside a task.")
 
             if self.plane.has_capability(capability, task_id=task_id):
+                self._note_effect(record, tool_name, capability)
                 return True, ""
 
             result = self.plane.request_capability(
@@ -538,6 +616,7 @@ class TaskExecutor:
                 reason="A running step needs this.")
 
             if result["status"] == "granted":
+                self._note_effect(record, tool_name, capability)
                 return True, ""
             if result["status"] == "waiting":
                 # Stay in this turn while the user decides. Ending the turn

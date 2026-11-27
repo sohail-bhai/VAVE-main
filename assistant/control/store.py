@@ -34,6 +34,7 @@ from assistant.control.models import (
     TaskStep,
     dumps,
     loads,
+    now,
 )
 
 SCHEMA = """
@@ -477,6 +478,38 @@ class ControlStore:
 
     def get_task(self, task_id):
         return _to_task(self._row("SELECT * FROM tasks WHERE id = ?", (task_id,)))
+
+    def transition_task(self, task_id, status, summary=None):
+        """Move a task's status only while it is not already terminal.
+
+        The loser of a race must not replace the winner's ending: when the
+        task has already completed, failed or been cancelled, this writes
+        nothing and returns False. `summary=None` leaves the summary alone,
+        so a late writer cannot overwrite it either.
+        """
+        terminal = [s.value for s in TaskStatus if s.is_terminal]
+        sets = "status = ?, updated_at = ?"
+        params = [status.value, now()]
+        if summary is not None:
+            sets += ", summary = ?"
+            params.append(str(summary))
+        params.append(task_id)
+        params.extend(terminal)
+        cursor = self._write(
+            f"UPDATE tasks SET {sets} WHERE id = ? "
+            f"AND status NOT IN ({','.join('?' * len(terminal))})",
+            tuple(params))
+        return bool(cursor.rowcount)
+
+    def save_task_checkpoint(self, task_id, checkpoint):
+        """Persist progress context without touching status or summary.
+
+        A full save_task would write the status the caller last saw, which
+        resurrects a task that was cancelled while the worker was busy.
+        """
+        self._write(
+            "UPDATE tasks SET checkpoint = ?, updated_at = ? WHERE id = ?",
+            (dumps(checkpoint), now(), task_id))
 
     def list_tasks(self, limit=50, active_only=False):
         sql = "SELECT * FROM tasks"
