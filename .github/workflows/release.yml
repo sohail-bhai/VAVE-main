@@ -1,0 +1,46 @@
+name: Release
+
+# Builds the installer when a version tag is pushed (roadmap R1.5).
+# Mirrors docs/release.md steps 1 and 3. Unverified until the first pushed
+# tag runs it (plan M7).
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Create venv and install dependencies
+        run: |
+          python -m venv venv
+          venv\Scripts\python.exe -m pip install --upgrade pip
+          venv\Scripts\python.exe -m pip install -r requirements.txt pyinstaller
+
+      - name: Build the app bundle
+        run: build.bat
+
+      - name: Compile the installer
+        run: '"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" build\installer.iss'
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: TEJAS-Setup
+          path: build/output/*-Setup.exe
+          if-no-files-found: error
