@@ -238,18 +238,18 @@ Status: `[ ]` open, `[x]` done with commit, `[!]` blocked with reason.
   - Files: `tests/test_config.py`.
   - Acceptance: test fails if a new default is not merged; passes now.
 
-- [ ] **H2 [auto]** Corrupt-store recovery.
+- [x] **H2 [auto]** (747b157) Corrupt-store recovery.
   - For each JSON store under `data/` (routines, latency, cloud_usage, pending_approvals, site_notes, model_probe, the journal index), write invalid JSON and start the app's load path.
   - Expected: no crash; a warning is logged; the bad file is moved aside as `<name>.bad` (never deleted); the feature reports "could not be read" where a user sees it.
   - Acceptance: one test per store; `load_error()` already exists for approvals and is the model to copy.
   - Depends on: none.
 
-- [ ] **H3 [auto]** Router fuzz.
+- [x] **H3 [auto]** (92bb40b) Router fuzz.
   - Seeded random text (unicode, control characters, 50 KB strings, empty, only spaces, shell metacharacters) through `execute_command` with side effects stubbed.
   - Acceptance: nothing raises; no destructive stub is ever called; each input returns a string.
   - Files: `tests/test_router_fuzz.py` (new, stdlib `random` with a fixed seed, under 5 s).
 
-- [ ] **H4 [auto]** Guard obfuscation tests.
+- [x] **H4 [auto]** (09b7f24) Guard obfuscation tests.
   - Cases: cmd `^` escapes (`del ^/s C:\`), environment variables (`%SystemRoot%`), PowerShell backticks and string concatenation, quoted paths, `cmd /c` wrappers.
   - Acceptance: each dangerous form is refused; the harmless cousins (`clean up my desktop icons`, `del temp.txt`) still pass. Any hole found is fixed in `assistant/shell_guard.py` with the case added to the suite.
   - Files: `assistant/shell_guard.py`, `tests/test_shell_guard*.py`.
@@ -342,6 +342,11 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 - 2026-11-26 run 2 (seg 2) | H1 | done: load_config deep-copies DEFAULT_CONFIG (nested websites/safety were shared with the cache); error fallback copies defaults and logs with a real format string; v1.4.2 fixture (placeholders for chat id and email); 7 migration tests | 2ab2c9e
 - 2026-11-26 run 2 (seg 2) | finding | one full suite run ended rc=3 with a Tcl_AsyncDelete message at teardown and no summary; rerun OK (1,691 tests, rc=0). Watch for recurrence | -
 - 2026-11-26 run 2 (seg 2) | finding | eval log lines '[TEJAS Executing]' are written before the guard call; they are not execution. Fix the wording in segment 3 | -
+- 2026-11-27 05:51 | run 3 (seg 3) | H2 | done (commit time): 7 stores set aside as <name>.bad, never deleted; approvals.load_error keeps the 'could not be read' sentence; suite 1,701 OK | 747b157
+- 2026-11-27 06:13 | run 3 (seg 3) | H3 | done (commit time): router registers clear_notes/shutdown/restart as destructive; seeded fuzz 150 phrases, under 5 s; suite OK | 92bb40b
+- 2026-11-27 07:24 | run 3 (seg 3) | note | run stopped after the H3 commit (context stop). Resumed 07:24 IST; lock from 05:36 was older than 90 min, so it was stale. Preflight: only docs/execution-plan.md, data/usefulness_eval.json (expected) and the uncommitted shell_guard.py (H4 work) were dirty. H2/H3 re-verified (targeted 14/14, compileall clean) and ticked here, because the run died before ticking them | -
+- 2026-11-27 07:27 | run 3 (seg 3) | H4 | done: 4 holes fixed in shell_guard (powershell -c/pwsh -c and start wrappers hid recursive deletes; cmd single & not a separator; bare \ root and . / ./* whole-folder forms); 24 dangerous + 24 harmless subtests; smoke 11/11; suite 1,708 OK (rc=0) | 09b7f24
+- 2026-11-27 07:27 | run 3 (seg 3) | finding | open, not an item: 'erase the whole D drive' refusal gap (no tool, no refusal wording) and Gmail password-prompt route (browser_wait_for_login) are still open; eval log wording ('[TEJAS Executing]') still open | -
 
 ---
 
@@ -350,11 +355,11 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 ```
 status: IDLE
 night_mode: ON (segments 1-5, section 0.6)
-next_segment: 3
-carry_over: none from plan items (E2, E3, H1 landed in segment 2). Findings for segment 3: eval log wording (section 7); Gmail password-prompt route (browser_wait_for_login); 'erase the whole D drive' refusal gap
+next_segment: 4
+carry_over: none from plan items (H2, H3, H4 landed in segment 3). Open findings (section 7, not items): eval log wording; Gmail password-prompt route (browser_wait_for_login); 'erase the whole D drive' refusal gap
 expected_dirty: data/usefulness_eval.json (live eval output, tracked in git; never commit it, never treat it as a preflight stop)
-run_started: 2026-11-26T20:13Z (run 2, segment 2)
-run_count: 2
+run_started: 2026-11-27T05:36+05:30 (run 3, segment 3; resumed 07:24 IST after context stop; finished 07:27)
+run_count: 3
 consecutive_failures: 0
 current_item: none
 scheduled_task: scheduled-task:command:mcp:51bfbeb6-e2a7-4290-bcba-3a78c6d917ce:schedule-task:tejas-overnight-loop-v1 (hourly, bound to thread 599b9f48; disable on stop)
