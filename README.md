@@ -288,6 +288,43 @@ audio, never calls), and controllable from the phone itself:
 Chat commands for this: `/policy` (show or set), `/quiet` (set quiet hours),
 `/digest` (pull what was held back).
 
+**Everything the chat can do** (Telegram; `/help` lists it live):
+
+- **Reminders:** `/remind in 20 minutes tea`, `/remind at 18:30 call mom every
+  day`, `/remind list`, `/remind cancel <id>`. They persist across restarts
+  and are the only thing that messages you first - because you asked.
+- **Chat memory:** recall questions like `what did I ask earlier` are answered
+  from this chat's own log (never the model); `/forget` clears it. The chat's
+  context rides along to the model without touching the voice session's
+  history.
+- **Files both ways:** `/file <path>` sends a file from your shared folders
+  (50 MB cap); sending a document lands it in `data/inbox/` (25 MB cap,
+  sanitized names).
+- **Remote screen:** `/screen` sends the desktop, `/tap <x> <y>` clicks the
+  point you name in that screenshot (scaled, clamped, audited),
+  `/scroll up|down`, `/readscreen`.
+- **Roles:** the paired chat is `owner` (everything). `/allow <chat_id>
+  family|guest` adds more: `family` may view/fetch (screen, files, reminders),
+  `guest` may only talk. `/whoami`, `/peers`, `/remove <id>`. Unknown chats
+  are not heard at all.
+- **Other channels** (`assistant/channels/`, all opt-in and silent until
+  someone in that chat writes first): WhatsApp Cloud API
+  (`whatsapp_*` settings, webhook `/api/webhooks/whatsapp`), Twilio SMS
+  (`twilio_*`, `/api/webhooks/sms`, signature-checked), and incoming Twilio
+  voice calls (`voice_calls_enabled`, `/api/webhooks/voice`) - TEJAS answers,
+  takes one spoken instruction and speaks the reply; it never dials out.
+  Senders get roles from `channel_peers`; unknown senders are guests.
+- **Web Push to the PWA** (`web_push_enabled`): the phone subscribes only
+  when the server has it on, and pushes obey the same quiet policy as
+  Telegram. Delivery needs `pip install pywebpush py_vapid`.
+
+**Self-testing brain:** `python -m assistant.quality` runs one usefulness
+eval and records it in `data/quality_log.json`, flagging a pass-rate drop
+with `REGRESSION` (exit code 2). It calls a model - run it when you choose.
+
+**One-click demo:** `demo.bat` runs the smoke test, a text command, and
+opens the dashboard.
+
 ```json
 {
   "user_name": "Sohail",
