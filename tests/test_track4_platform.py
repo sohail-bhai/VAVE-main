@@ -141,7 +141,7 @@ class OpenAppAliasesTests(unittest.TestCase):
              mock.patch("assistant.system_tasks.speak"), \
              mock.patch("subprocess.Popen") as mock_popen:
             result = system_tasks.open_app("firefox")
-        mock_popen.assert_called_once_with("firefox", shell=True)
+        mock_popen.assert_called_once_with(["firefox"])
         self.assertIn("Successfully opened", result)
 
 

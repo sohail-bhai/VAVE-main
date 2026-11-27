@@ -6,8 +6,13 @@ from assistant.speech import speak
 from assistant.config import get_setting, update_setting
 
 def _run_shell(command):
+    """Run an argv list (no shell). A string is split safely."""
+    import shlex
+    if isinstance(command, str):
+        command = shlex.split(command, posix=(os.name != "nt"))
     try:
-        result = subprocess.run(command, shell=True, capture_output=True, text=True)
+        result = subprocess.run(command, capture_output=True, text=True,
+                                stdin=subprocess.DEVNULL)
         return result.stdout.strip(), result.stderr.strip(), result.returncode
     except Exception as e:
         return "", str(e), 1
@@ -43,7 +48,7 @@ def git_auto_commit_and_push(push=False):
     # Clean quotes
     commit_msg = commit_msg.replace('"', '').replace('`', '').strip()
     
-    _, err, code = _run_shell(f'git commit -m "{commit_msg}"')
+    _, err, code = _run_shell(["git", "commit", "-m", str(commit_msg)])
     
     if code == 0:
         speak("Changes committed successfully.")
@@ -146,6 +151,11 @@ def deep_test_project(start_command="npm run dev", url="http://localhost:3000"):
         speak(f"Starting server with command: {start_command}")
         
         # 2. Boot server
+        from assistant.shell_guard import check as _check_shell, describe_refusal
+        allowed, reason = _check_shell(start_command)
+        if not allowed:
+            speak(describe_refusal(reason))
+            return describe_refusal(reason)
         process = subprocess.Popen(start_command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         
         time.sleep(8) # Wait for boot

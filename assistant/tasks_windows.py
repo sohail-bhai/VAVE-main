@@ -16,6 +16,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import subprocess
 import time
 import urllib.parse
@@ -501,7 +502,7 @@ def open_app(app_name):
             }
             if query in linux_apps:
                 system_tasks.speak(f"Opening {display_name}")
-                subprocess.Popen(linux_apps[query], shell=True)
+                subprocess.Popen(shlex.split(linux_apps[query]))
                 return f"Successfully opened {display_name}."
 
         # Tier 2: Search installed applications on local machine
@@ -513,7 +514,7 @@ def open_app(app_name):
             elif system == "darwin":
                 subprocess.Popen(["open", app_path])
             else:
-                subprocess.Popen([app_path], shell=True)
+                subprocess.Popen([app_path])
                 
             import time
             active_title = ""
@@ -659,7 +660,7 @@ def close_app(app_name):
                 system_tasks.speak(f"Closed {display_name}.")
                 return f"Closed {display_name} successfully."
         except Exception:
-            pass
+            logger.debug("best-effort step failed (line 662)", exc_info=True)
         if denied:
             system_tasks.speak(f"Cannot close {display_name}: access denied.")
             return (f"Cannot close {display_name}: access denied "
@@ -719,7 +720,7 @@ def type_text(text, window_title=None):
             pyautogui.hotkey("ctrl", "v")
             return f"Typed {len(body)} characters."
         except Exception:
-            pass
+            logger.debug("best-effort step failed (line 722)", exc_info=True)
 
     pyautogui.write(body, interval=0.01)
     return f"Typed {len(body)} characters."
