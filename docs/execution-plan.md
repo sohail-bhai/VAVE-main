@@ -349,6 +349,7 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 - 2026-11-27 07:27 | run 3 (seg 3) | finding | open, not an item: 'erase the whole D drive' refusal gap (no tool, no refusal wording) and Gmail password-prompt route (browser_wait_for_login) are still open; eval log wording ('[TEJAS Executing]') still open | -
 
 ---
+- 2026-11-27 08:01 | manual session | findings | done: 'erase the whole D drive' refusal gap fixed in guard (a81d0fd); Gmail sign-in route fixed: sign-in hint opens the site, waits for browser_wait_for_login, never asks for a password (220cda1); log wording 'Executing' -> 'tool requested' (220cda1). Live eval 40/40 (data/usefulness_eval.json not committed); full suite 1,711 OK | a81d0fd, 220cda1
 
 ## 8. Loop state
 
@@ -356,9 +357,9 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 status: IDLE
 night_mode: ON (segments 1-5, section 0.6)
 next_segment: 4
-carry_over: none from plan items (H2, H3, H4 landed in segment 3). Open findings (section 7, not items): eval log wording; Gmail password-prompt route (browser_wait_for_login); 'erase the whole D drive' refusal gap
+carry_over: none from plan items. Open findings (section 7, not items): local-model context window (num_ctx 8192) - awaiting user direction; 'clean the disk' is refused by the guard (pre-existing, not reviewed)
 expected_dirty: data/usefulness_eval.json (live eval output, tracked in git; never commit it, never treat it as a preflight stop)
-run_started: 2026-11-27T05:36+05:30 (run 3, segment 3; resumed 07:24 IST after context stop; finished 07:27)
+run_started: 2026-11-27T07:43+05:30 (manual session; finished; status IDLE)
 run_count: 3
 consecutive_failures: 0
 current_item: none
