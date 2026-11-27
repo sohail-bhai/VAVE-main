@@ -254,51 +254,52 @@ Status: `[ ]` open, `[x]` done with commit, `[!]` blocked with reason.
   - Acceptance: each dangerous form is refused; the harmless cousins (`clean up my desktop icons`, `del temp.txt`) still pass. Any hole found is fixed in `assistant/shell_guard.py` with the case added to the suite.
   - Files: `assistant/shell_guard.py`, `tests/test_shell_guard*.py`.
 
-- [ ] **H5 [auto]** README-to-command sync.
+- [x] **H5 [auto]** (c166a29) README-to-command sync.
   - Collect every example command in `README.md` and check that each one routes to a handler (no fallback "I do not know"). Fail with the list of unrouted examples.
   - Acceptance: test passes now (fix any README example that is stale and say so in the commit); fails on a deliberate drift.
   - Files: `tests/test_readme_sync.py` (new).
 
-- [ ] **H6 [auto]** API and PWA security review.
+- [x] **H6 [auto]** (38d5e46) API and PWA security review.
   - Read `assistant/api/auth.py` and `assistant/api/app.py` for: expired token rejected, rotated token invalidates the old one, rate-limit state survives restart, token never written to logs or the journal, `?token=` only on SSE routes.
   - Acceptance: a test per property; any gap fixed; a short "Review, 2026-11" section appended to `docs/control-plane.md` with what was checked.
   - Depends on: none.
 
 ### P-R Release engineering
 
-- [ ] **R-a [auto]** Tag-triggered installer build in CI (roadmap R1.5).
+- [x] **R-a [auto]** (2f3829b, YAML/structure only until M7) Tag-triggered installer build in CI (roadmap R1.5).
   - Add a job in `.github/workflows/ci.yml` (or a new `release.yml`) that runs only on `v*` tags: install Inno Setup via Chocolatey, run `build.bat`, run ISCC on the installer script, upload `TEJAS-Setup.exe` as an artifact.
   - Acceptance: YAML parses (`python -c "import yaml..."` if PyYAML is present, otherwise a structural check in a test); the job's steps match the commands in `docs/release.md` exactly. The loop cannot run it; mark the commit body "unverified until M7".
   - Depends on: none. Verification is M7 (user pushes).
 
-- [ ] **R-b [auto]** Release notes generator.
+- [x] **R-b [auto]** (2f3829b) Release notes generator.
   - `scripts/release_notes.py`: prints the commits since the last `v*` tag, grouped by the commit-message prefix (`resilience`, `harness`, `hunt`, ...), with the eval and suite numbers from the last run in `docs/`.
   - Acceptance: runs locally and prints for the range since v1.7.0; a test covers the grouping on fixed input.
   - Depends on: none.
 
-- [ ] **R-c [auto]** Local tag v1.8.0.
+- [!] **R-c [auto]** Local tag v1.8.0.
+  - Blocked (run 4, overnight): doctor not run (`main.py --doctor` is not in the overnight-allowed commands); eval not rerun tonight (last live 40/40, manual session, before the U-commits); no version bump, no tag. Met: P-E, P-H, R-a/R-b, full suite 1,787 OK. Left for the user: run the doctor, decide the installer name (see section 7 findings), bump `crash_report.app_version`, tag locally.
   - Only when P-E, P-H and R-a/R-b are all `[x]`, the full suite is green, the eval is at or above 80%, and the doctor is clean. Bump the version string in the one place it lives (`crash_report.app_version`; check with grep first). Tag locally. Do not push.
   - Depends on: E1, E2, H1-H6, R-a, R-b.
 
 ### P-U Product depth
 
-- [ ] **U1 [auto]** GUI transcript page.
+- [x] **U1 [auto]** (9f2b708) GUI transcript page.
   - Activity page gets a "Conversation" tab: last 50 exchanges from the journal (request, spoken or written reply, tools used, outcome). Read-only. Secrets and file contents are redacted by the journal already; verify, and add a test that a planted secret does not appear.
   - Files: `gui/pages/activity_page.py`, `gui/store.py` (read helper only), `tests/test_gui_journal.py`.
   - Acceptance: a test with a fake journal renders rows in order; every new icon-only control goes through `a11y.name_button`; `python -m compileall` clean. Manual look is M-list (the user checks it).
   - Depends on: none.
 
-- [ ] **U2 [auto]** Voice failure explanations match the GUI.
+- [x] **U2 [auto]** (c4d060d) Voice failure explanations match the GUI.
   - First verify whether the voice path already uses `explain.py`. If not, route the spoken failure line through the same explanation text the card uses.
   - Acceptance: one test per failure class asserts the spoken line equals the card line.
   - Depends on: none.
 
-- [ ] **U3 [auto]** Memory forget and list parity in Settings.
+- [x] **U3 [auto]** (2b4612b) Memory forget and list parity in Settings.
   - Verify the voice commands first (`commands.py` and `memory.py` mention forget). Add a Settings list with a Forget button per fact, going through the same memory function the voice path uses, with confirmation (AGENTS.md: destructive actions confirm).
   - Acceptance: forgetting in the GUI removes the fact from `recall_memories`; the confirmation is the shared confirm pattern (A5).
   - Depends on: none.
 
-- [ ] **U4 [auto]** Keyboard shortcut cheat sheet.
+- [x] **U4 [auto]** (67c3215) Keyboard shortcut cheat sheet.
   - Ctrl+/ opens a read-only list of the shortcuts (Ctrl+Alt+Space push-to-talk, interrupt hotkey, Ctrl+/). The list is built from the same constants the hotkey code uses, so it cannot drift.
   - Acceptance: a test that the cheat sheet text includes the live hotkey strings.
   - Depends on: none.
@@ -351,17 +352,31 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 ---
 - 2026-11-27 08:01 | manual session | findings | done: 'erase the whole D drive' refusal gap fixed in guard (a81d0fd); Gmail sign-in route fixed: sign-in hint opens the site, waits for browser_wait_for_login, never asks for a password (220cda1); log wording 'Executing' -> 'tool requested' (220cda1). Live eval 40/40 (data/usefulness_eval.json not committed); full suite 1,711 OK | a81d0fd, 220cda1
 
+- 2026-11-27 21:00 | run 4 (segs 4+5, one session) | H5 | ticked; README examples checked against the real parser and router (tests/test_readme_sync.py) | c166a29
+- 2026-11-27 21:00 | run 4 | H6 | ticked; token redaction (RedactTokenFilter), `?token=` only on /api/events/stream, Review 2026-11 in docs/control-plane.md | 38d5e46
+- 2026-11-27 21:00 | run 4 | R-a | release workflow written; verified by YAML/structure only, CI unproven until M7 | 2f3829b
+- 2026-11-27 21:00 | run 4 | R-b | scripts/release_notes.py + tests (grouping on fixed input) | 2f3829b
+- 2026-11-27 21:00 | run 4 | origin fix (not a plan item) | a task runs under the policy of the channel that asked; full suite OK afterwards | d7ddd3b
+- 2026-11-27 21:00 | run 4 | U1 | Conversation tab, last 50 exchanges, redacted, planted-secret test; recent_entries now returns `reply` | 9f2b708
+- 2026-11-27 21:00 | run 4 | U2 | voice failure line and card 'Why:' row share explain.why_text (user-visible wording change) | c4d060d
+- 2026-11-27 21:00 | run 4 | U3 | Forget on a memory fact asks first (askyesno); test that forget removes the fact from recall | 2b4612b
+- 2026-11-27 21:00 | run 4 | U4 | Ctrl+/ read-only shortcut sheet built from assistant/hotkeys.py; test that live hotkey strings appear | 67c3215
+- 2026-11-27 21:00 | run 4 | R-c | BLOCKED (section 5): doctor not run; no tag, no version bump | -
+- 2026-11-27 21:00 | run 4 | MORNING REPORT | suite: Ran 1787 tests OK rc=0 (after U-items; working tree incl. others' uncommitted work). Eval: last live 40/40 (manual session, a81d0fd/220cda1), not rerun tonight. smoke-test 11/11. compileall clean. Landed: H5, H6, R-a, R-b, U1-U4. Blocked: R-c. Round 2 not started (0.6). [user] items untouched | -
+- 2026-11-27 21:00 | run 4 | CARRY-OVER | R-c; user to run `python main.py --doctor`, decide the installer name, bump app_version, tag locally | -
+- 2026-11-27 21:00 | run 4 | FINDINGS (not items) | (1) installer name: build/installer.iss AppName 'VAVE' gives VAVE-Setup.exe; docs/release.md and the plan say TEJAS-Setup.exe; installer not edited. (2) Foreign uncommitted hunks left untouched: gui/app.py (sidebar badge), gui/pages/settings_page.py (_TIERS origins card), assistant/control/executor.py (_origin_of), tests/test_a11y.py; untracked files not reviewed or committed: assistant/data_backup.py, assistant/instance_guard.py, assistant/startup_budget.py, requirements.lock, scripts/coverage_report.py, scripts/lock_requirements.py, tests/test_followups.py. (3) test_approvals teardown PermissionError (locked control.db) seen once, not reproduced. (4) local-model num_ctx 8192 awaiting direction; 'clean the disk' refused by the guard (pre-existing) | -
+
 ## 8. Loop state
 
 ```
-status: IDLE
-night_mode: ON (segments 1-5, section 0.6)
-next_segment: 4
-carry_over: none from plan items. Open findings (section 7, not items): local-model context window (num_ctx 8192) - awaiting user direction; 'clean the disk' is refused by the guard (pre-existing, not reviewed)
+status: DONE
+night_mode: OFF (segment 5 finished; section 0.6 ends)
+next_segment: none
+carry_over: R-c (blocked; see section 5 and the morning report in section 7). Findings in section 7 are not items.
 expected_dirty: data/usefulness_eval.json (live eval output, tracked in git; never commit it, never treat it as a preflight stop)
-run_started: 2026-11-27T07:43+05:30 (manual session; finished; status IDLE)
-run_count: 3
+run_started: 2026-11-27T15:07+05:30 (run 4; finished 21:00)
+run_count: 4
 consecutive_failures: 0
 current_item: none
-scheduled_task: scheduled-task:command:mcp:51bfbeb6-e2a7-4290-bcba-3a78c6d917ce:schedule-task:tejas-overnight-loop-v1 (hourly, bound to thread 599b9f48; disable on stop)
+scheduled_task: scheduled-task:command:mcp:51bfbeb6-e2a7-4290-bcba-3a78c6d917ce:schedule-task:tejas-overnight-loop-v1 (disabled, enabled=false, at the end of run 4)
 ```
