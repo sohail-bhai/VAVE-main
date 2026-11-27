@@ -232,7 +232,8 @@ OPEN_PATHS = ("/", "/health", "/docs", "/redoc", "/openapi.json",
               # with no bearer token; they authenticate themselves below
               # (verify-token handshake / signature check) and can only ever
               # reach the shared chat router.
-              "/api/webhooks/whatsapp", "/api/webhooks/sms")
+              "/api/webhooks/whatsapp", "/api/webhooks/sms",
+              "/api/webhooks/voice", "/api/webhooks/voice/answer")
 
 
 def create_app(control=None, executor=None, security=None, notifier=None):
@@ -455,6 +456,44 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
     # -- channel webhooks (opt-in; assistant/channels/) --------------------
 
+    def _check_twilio_signature(request, form):
+        """Refuse a forged Twilio webhook when an auth token is configured."""
+        auth = get_setting("twilio_auth_token", "")
+        if not auth or str(auth).startswith("secret://"):
+            from assistant.control.secrets import resolve_setting
+            auth = resolve_setting(auth)
+        if not auth or str(auth).startswith("secret://"):
+            return
+        from assistant.channels import sms_twilio
+        signature = request.headers.get("x-twilio-signature", "")
+        if not sms_twilio.validate_signature(auth, str(request.url),
+                                            form, signature):
+            raise HTTPException(status_code=403, detail="Bad signature.")
+
+    @app.post("/api/webhooks/voice", tags=["channels"])
+    async def voice_incoming(request: Request):
+        """An incoming Twilio call: answer with one question and listen."""
+        from assistant.channels import voice_twilio
+        if not voice_twilio.enabled():
+            raise HTTPException(status_code=403, detail="Voice calls are off.")
+        form = dict((await request.form()).items())
+        _check_twilio_signature(request, form)
+        return Response(content=voice_twilio.gather_twiml(),
+                        media_type="application/xml")
+
+    @app.post("/api/webhooks/voice/answer", tags=["channels"])
+    async def voice_answer(request: Request):
+        """The spoken instruction: through the router, spoken back."""
+        from assistant.channels import voice_twilio
+        if not voice_twilio.enabled():
+            raise HTTPException(status_code=403, detail="Voice calls are off.")
+        form = dict((await request.form()).items())
+        _check_twilio_signature(request, form)
+        reply = voice_twilio.handle_speech(form.get("From", ""),
+                                          form.get("SpeechResult", ""))
+        return Response(content=voice_twilio.answer_twiml(reply),
+                        media_type="application/xml")
+
     @app.get("/api/webhooks/whatsapp", tags=["channels"])
     def whatsapp_verify(request: Request):
         """Meta's subscribe handshake: the challenge only comes back on a
@@ -494,15 +533,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         from html import escape
         from assistant.channels import route_text, sms_twilio
         form = dict((await request.form()).items())
-        auth = get_setting("twilio_auth_token", "")
-        if auth and not str(auth).startswith("secret://"):
-            from assistant.control.secrets import resolve_setting
-            auth = resolve_setting(auth)
-        if auth and not str(auth).startswith("secret://"):
-            signature = request.headers.get("x-twilio-signature", "")
-            if not sms_twilio.validate_signature(auth, str(request.url),
-                                                form, signature):
-                raise HTTPException(status_code=403, detail="Bad signature.")
+        _check_twilio_signature(request, form)
         reply = ""
         for sender, text in sms_twilio.parse_inbound(form):
             reply = route_text("sms", sender, text) or reply

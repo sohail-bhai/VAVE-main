@@ -163,6 +163,10 @@ DEFAULT_CONFIG = {
     "twilio_auth_token": "",
     "twilio_from_number": "",
     "channel_peers": [],
+    # Incoming Twilio voice calls (assistant/channels/voice_twilio.py).
+    # TEJAS never dials out: it answers, takes one spoken instruction and
+    # speaks the reply. Uses the twilio_* credentials above.
+    "voice_calls_enabled": False,
 
     # Web work is many small tool calls, so one task step gets a longer loop.
     "agent_max_steps": 15,

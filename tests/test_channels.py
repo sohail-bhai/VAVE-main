@@ -242,5 +242,59 @@ class WebhookEndpointTests(unittest.TestCase):
         self.assertEqual(403, res.status_code)
 
 
+class VoiceCallTests(unittest.TestCase):
+    """TEJAS answers a call, takes one instruction, speaks the reply."""
+
+    def test_the_gather_twi_ml_listens_once(self):
+        from assistant.channels import voice_twilio
+        xml = voice_twilio.gather_twiml()
+        self.assertIn('<Gather input="speech"', xml)
+        self.assertIn("/api/webhooks/voice/answer", xml)
+        self.assertIn("<Say>", xml)
+
+    def test_the_answer_twi_ml_escapes_what_it_speaks(self):
+        from assistant.channels import voice_twilio
+        xml = voice_twilio.answer_twiml("done <really>")
+        self.assertIn("done &lt;really&gt;", xml)
+        self.assertNotIn("<really>", xml)
+
+    def test_speech_goes_through_the_shared_router(self):
+        from assistant.channels import voice_twilio
+        with mock.patch("assistant.channels.base.route_text",
+                        return_value="opened notes") as route:
+            reply = voice_twilio.handle_speech("+200", "open the notes")
+        self.assertEqual("opened notes", reply)
+        route.assert_called_once_with("voice", "+200", "open the notes")
+
+    def test_an_empty_instruction_is_not_routed(self):
+        from assistant.channels import voice_twilio
+        with mock.patch("assistant.channels.base.route_text") as route:
+            reply = voice_twilio.handle_speech("+200", "   ")
+        route.assert_not_called()
+        self.assertIn("did not catch", reply)
+
+    def test_the_webhooks_are_closed_while_disabled(self):
+        from fastapi.testclient import TestClient
+        from assistant.api import create_app
+        from assistant.api.auth import ApiSecurity
+        from assistant.control.executor import TaskExecutor
+        from assistant.control.service import ControlPlane
+        from assistant.control.store import ControlStore
+
+        tempdir = tempfile.mkdtemp(prefix="tejas-voice-test-")
+        self.addCleanup(shutil.rmtree, tempdir, True)
+        store = ControlStore(Path(tempdir) / "control.db")
+        plane = ControlPlane(store=store)
+        executor = TaskExecutor(plane=plane, runner=lambda i, c: "ok")
+        security = ApiSecurity(store, require_auth=False,
+                               rate_limit_per_minute=10000)
+        client = TestClient(create_app(control=plane, executor=executor,
+                                       security=security))
+        with mock.patch("assistant.channels.voice_twilio.enabled",
+                        return_value=False):
+            res = client.post("/api/webhooks/voice", data={"From": "+200"})
+        self.assertEqual(403, res.status_code)
+
+
 if __name__ == "__main__":
     unittest.main()
