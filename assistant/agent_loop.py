@@ -638,8 +638,17 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         if auto_confirm:
             current_messages.insert(-1, {"role": "system", "content": "CRITICAL EXCEPTION: You are executing a Routine. IGNORE the rule about asking for permission. DO NOT ask 'Shall I proceed?'. Execute the tool immediately."})
 
-        message = _brain().chat_with_fallback(current_messages, model=model_name,
-                                     tools=tools)
+        brain = _brain()
+        try:
+            message = brain.chat_with_fallback(current_messages, model=model_name,
+                                               tools=tools)
+        except brain.OllamaInferenceTimeout as error:
+            _keep_going()
+            reason = str(error)
+            if return_details:
+                return {"outcome": "error", "output": reason, "reason": reason,
+                        "tools": [name for name, _ in performed], "steps": step + 1}
+            return reason
 
         if not message:
             return None

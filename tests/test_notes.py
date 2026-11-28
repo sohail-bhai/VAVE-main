@@ -4,6 +4,7 @@ REL-04: no data/ folder must not crash note capture or reading.
 EDGE-03: read_notes opens the file once and survives it vanishing.
 """
 
+import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,6 +15,10 @@ class NotesFileTests(unittest.TestCase):
     def setUp(self):
         import assistant.notes as notes
         self.notes = notes
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop("TEJAS_DATA_DIR", None)
+        self.settings = self.enterContext(mock.patch.object(
+            notes, "get_setting", side_effect=lambda key, default: default))
         self.tmp = TemporaryDirectory(prefix="tejas-notes-test-")
         self.addCleanup(self.tmp.cleanup)
         self.missing_dir = Path(self.tmp.name) / "fresh" / "clone"
@@ -71,6 +76,34 @@ class NotesFileTests(unittest.TestCase):
         self.notes.clear_notes()
         self.assertTrue((self.missing_dir / "notes.txt").exists())
         self.assertIn("All notes cleared.", self.spoken)
+
+    def test_profile_override_applies_to_all_operations_and_wins_over_config(self):
+        default_notes = self.missing_dir / "notes.txt"
+        default_notes.parent.mkdir(parents=True)
+        default_notes.write_text("Existing default note", encoding="utf-8")
+        env_profile = Path(self.tmp.name) / "env-profile"
+        config_profile = Path(self.tmp.name) / "config-profile"
+        self.settings.return_value = str(config_profile)
+        self.settings.side_effect = None
+        with mock.patch.dict(os.environ, {"TEJAS_DATA_DIR": str(env_profile)}):
+            self.notes.add_note("Café Ω-418")
+            self.notes.read_notes()
+            self.assertTrue(any("Café Ω-418" in line for line in self.spoken))
+            self.notes.clear_notes()
+
+        self.assertEqual("", (env_profile / "notes.txt").read_text(encoding="utf-8"))
+        self.assertEqual("Existing default note", default_notes.read_text(encoding="utf-8"))
+        self.assertFalse(config_profile.exists())
+
+    def test_configured_data_folder_is_used_without_the_environment_override(self):
+        profile = Path(self.tmp.name) / "configured-profile"
+        self.settings.return_value = str(profile)
+        self.settings.side_effect = None
+        self.notes.add_note("Keep this note in the configured profile")
+
+        content = (profile / "notes.txt").read_text(encoding="utf-8")
+        self.assertIn("Keep this note in the configured profile", content)
+        self.assertFalse(self.missing_dir.exists())
 
 
 if __name__ == "__main__":

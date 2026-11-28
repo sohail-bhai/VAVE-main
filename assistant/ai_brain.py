@@ -9,6 +9,7 @@ import urllib.parse
 import urllib.request
 import urllib.error
 import traceback
+from contextvars import ContextVar
 from assistant import call_context
 from assistant import guard
 from assistant import audit
@@ -146,11 +147,29 @@ def server_fault_active() -> str:
     return ""
 
 
+# Scoped to a routed local call, so concurrent and standalone queries
+# each get the right budget without changing the model adapter interface.
+_ollama_deadline = ContextVar("_ollama_deadline", default=None)
+
+
+class OllamaInferenceTimeout(TimeoutError):
+    """The local model turn ran out of time."""
+
+
+def _ollama_timeout_seconds():
+    try:
+        return max(0, int(get_setting("llm_timeout_seconds", 300)))
+    except (TypeError, ValueError, OverflowError):
+        return 300
+
+
 def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
     """
     Queries the local Ollama instance using the /api/chat endpoint. A
     `cloud:` model goes to `cloud_brain` first, which is now the
-    only hosted-brain path (Featherless included).
+    only hosted-brain path (Featherless included). Routed local turns report
+    timeouts with OllamaInferenceTimeout. Standalone queries return None on
+    transport failure.
     """
     if cloud_brain.is_cloud_model(model):
         # A hosted call must never take the agent loop down with it: any failure
@@ -210,8 +229,9 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
         raise ValueError(
             f"Ollama URL must use http or https, not '{_scheme or 'empty'}'.")
 
-    import time as _time
-    _started = _time.monotonic()
+    _started = time.monotonic()
+    deadline = _ollama_deadline.get()
+    end = _started + _ollama_timeout_seconds() if deadline is None else deadline
 
     # A connection reset on the way in is often a momentary blip (Ollama
     # swapping a model out, a network hiccup), not a dead endpoint - and
@@ -226,9 +246,15 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
         retries = 1
     last_error = None
     for attempt in range(max(1, retries + 1)):
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            last_error = TimeoutError("Inference deadline passed")
+            break
         try:
-            with urllib.request.urlopen(req, timeout=int(get_setting("llm_timeout_seconds", 300))) as response:
+            with urllib.request.urlopen(req, timeout=remaining) as response:
                 result = json.loads(response.read().decode('utf-8'))
+            if time.monotonic() >= end:
+                raise TimeoutError("Ollama reply arrived after the inference deadline")
             # A real answer proves the engine runs - any earlier fault flag
             # was from before the repair, so routing goes back to normal
             # without a restart.
@@ -236,7 +262,7 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
             # Measured, not estimated: the Settings latency table reads these back.
             try:
                 from assistant import model_stats
-                model_stats.record(model, _time.monotonic() - _started, ok=True)
+                model_stats.record(model, time.monotonic() - _started, ok=True)
             except Exception:
                 pass
             return result.get("message", {})
@@ -244,11 +270,14 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
             last_error = e
             break  # not transient: a 500 that means out-of-memory stays one
         except urllib.error.URLError as e:
+            if isinstance(e.reason, TimeoutError):
+                last_error = e.reason
+                break
             last_error = e
-            if attempt < retries:
+            if attempt < retries and end - time.monotonic() > 2.0:
                 logger.info("[AI Brain] connection blip on %s (attempt %s); "
                             "retrying in 2s", model, attempt + 1)
-                _time.sleep(2.0)
+                time.sleep(2.0)
                 continue
             break
         except Exception as e:
@@ -274,7 +303,7 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
             return None
         try:
             from assistant import model_stats
-            model_stats.record(model, _time.monotonic() - _started, ok=False)
+            model_stats.record(model, time.monotonic() - _started, ok=False)
         except Exception:
             pass
         if _looks_like_a_load_failure(detail):
@@ -283,9 +312,13 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
         return None
     try:
         from assistant import model_stats
-        model_stats.record(model, _time.monotonic() - _started, ok=False)
+        model_stats.record(model, time.monotonic() - _started, ok=False)
     except Exception:
         pass
+    if isinstance(last_error, TimeoutError) and deadline is not None:
+        reason = "Ollama did not respond before the configured inference timeout."
+        logger.info("[AI Brain] %s %s", model, reason)
+        raise OllamaInferenceTimeout(reason) from last_error
     if isinstance(last_error, urllib.error.URLError):
         logger.info(f"[AI Brain Error] Could not connect to local LLM: {last_error}")
         return None
@@ -323,8 +356,8 @@ from assistant.model_selection import (  # noqa: E402,F401
 def chat_with_fallback(messages, model=None, tools=None, instruction=""):
     """Ask `model`, escalating through tiers if a model fails.
 
-    Flow: chosen → if no reply, try next tier → if still nothing, try the
-    tier after that.  A model already known not to load is skipped entirely.
+    Local requests share one inference deadline across retries and tiers.
+    A local timeout ends this turn because those tiers use the same server.
     """
     chosen = model or select_model(instruction)
     fast = str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
@@ -341,8 +374,6 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
             chosen, fast)
         chosen = fast
 
-    import time as _time
-    _started = _time.monotonic()
     fault = server_fault_active()
     if fault:
         # The engine itself cannot start; walking the tier chain just burns a
@@ -351,13 +382,33 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
         logger.info("[TEJAS] skipping brain call, engine reported broken: %s",
                     fault[:140])
         return None
-    reply = query_local_llm_chat(messages, model=chosen, tools=tools)
-    _note_latency(chosen, _time.monotonic() - _started)
+    deadline = None
+    tried = set()
+
+    def ask(candidate):
+        nonlocal deadline
+        tried.add(candidate)
+        if cloud_brain.is_cloud_model(candidate):
+            return query_local_llm_chat(messages, model=candidate, tools=tools)
+        if deadline is None:
+            deadline = time.monotonic() + _ollama_timeout_seconds()
+        token = _ollama_deadline.set(deadline)
+        try:
+            return query_local_llm_chat(messages, model=candidate, tools=tools)
+        finally:
+            _ollama_deadline.reset(token)
+
+    started = time.monotonic()
+    reply = ask(chosen)
+    _note_latency(chosen, time.monotonic() - started)
     if reply:
         # Only clear strikes for the model that actually answered —
         # not for fallbacks that succeeded with a different model.
         _unavailable_models.pop(chosen, None)
         return reply
+
+    if server_fault_active():
+        return None
 
     # The chosen model failed — record a strike even if a fallback succeeds,
     # so a persistently broken model gets skipped sooner.
@@ -367,17 +418,19 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
     # --- Escalation chain: fast → smart → deep ---
     for next_model in [fast, smart, deep]:
         if (next_model
-                and next_model != chosen
+                and next_model not in tried
                 and not _is_unserviceable(next_model)
                 and _is_installed(next_model)
                 and get_setting("model_escalation_enabled", True)):
             logger.info(f"[TEJAS] {chosen} produced no reply; trying {next_model}...")
-            fallback_reply = query_local_llm_chat(messages, model=next_model, tools=tools)
+            fallback_reply = ask(next_model)
             if fallback_reply:
                 return fallback_reply
+            if server_fault_active():
+                return None
 
-    # All tiers failed — return whatever the fast model says as last resort
-    return query_local_llm_chat(messages, model=fast, tools=tools)
+    # The fast model is still the last resort when it was not tried above.
+    return ask(fast) if fast not in tried else None
 
 # The task-execution loop tells the model it is working a single control plane
 # step, so it finishes the step instead of chatting about it.

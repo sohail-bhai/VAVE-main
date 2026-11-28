@@ -86,7 +86,7 @@ def browser_fill_form(fields):
         parsed = _as_dict(fields)
         if not parsed:
             return ("Send the fields as an object, like "
-                    '{"Email": "me@example.com", "Password": "secret://my_password"}.')
+                    '{"Ticket": "QA-42", "Subject": "Release check"}.')
         filled = _session().fill_form(parsed)
         return f"Filled: {', '.join(filled)}.\n\n{_page_summary()}"
     return _guarded(run)

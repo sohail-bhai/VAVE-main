@@ -8,6 +8,7 @@ from assistant.config import get_setting
 
 MIC_CALIBRATED = False
 _whisper_model = None
+_whisper_device = "cuda"
 _whisper_lock = threading.Lock()
 _google_notice_shown = False
 _speech_enabled = True
@@ -314,21 +315,30 @@ def active_engine():
     return "google" if engine == "auto" else "unavailable"
 
 
-def _load_whisper():
-    global _whisper_model
+def _load_whisper(*, force_cpu=False):
+    global _whisper_model, _whisper_device
     with _whisper_lock:
+        if force_cpu and _whisper_device != "cpu":
+            _whisper_device = "cpu"
+            _whisper_model = None
+
         if _whisper_model is None:
             from faster_whisper import WhisperModel
             name = str(get_setting("whisper_model", "base.en") or "base.en")
-            # int8 on the CPU keeps a laptop responsive; a CUDA build is left
-            # to faster-whisper's own auto-detection when it is installed.
-            try:
-                _whisper_model = WhisperModel(name, device="cuda",
-                                              compute_type="float16")
-            except Exception:
-                _whisper_model = WhisperModel(name, device="cpu",
-                                              compute_type="int8")
-    return _whisper_model
+            if _whisper_device == "cuda":
+                try:
+                    _whisper_model = WhisperModel(name, device="cuda",
+                                                  compute_type="float16")
+                except Exception:
+                    _whisper_device = "cpu"
+            if _whisper_model is None:
+                _whisper_model = WhisperModel(name, device="cpu", compute_type="int8")
+        return _whisper_model, _whisper_device
+
+
+def _whisper_text(model, wav_data):
+    segments, _info = model.transcribe(io.BytesIO(wav_data), language="en", vad_filter=True)
+    return " ".join(str(segment.text or "").strip() for segment in segments).strip()
 
 
 def transcribe_local(audio) -> str:
@@ -336,11 +346,17 @@ def transcribe_local(audio) -> str:
     if not _local_stt_available():
         return ""
     try:
-        model = _load_whisper()
-        wav = io.BytesIO(audio.get_wav_data())
-        segments, _info = model.transcribe(wav, language="en", vad_filter=True)
-        return " ".join(str(segment.text or "").strip()
-                        for segment in segments).strip()
+        wav_data = audio.get_wav_data()
+        model, device = _load_whisper()
+        try:
+            return _whisper_text(model, wav_data)
+        except (RuntimeError, OSError) as error:
+            if device != "cuda":
+                raise
+            # CUDA dependencies can fail when the segment iterator runs.
+            logger.info("[TEJAS] CUDA transcription failed, retrying on CPU: %s", error)
+            model, _ = _load_whisper(force_cpu=True)
+            return _whisper_text(model, wav_data)
     except Exception as error:
         logger.info("[TEJAS] Local speech recognition unavailable: %s", error)
         return ""
