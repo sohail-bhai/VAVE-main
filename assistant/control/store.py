@@ -277,7 +277,8 @@ MIGRATIONS = [
     ]),
 ]
 
-DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "control.db"
+from assistant import paths as _paths
+DEFAULT_DB_PATH = _paths.data_root() / "control.db"
 
 
 def get_default_db_path() -> Path:

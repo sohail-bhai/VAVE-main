@@ -130,6 +130,10 @@ class WritableStateTests(unittest.TestCase):
         with mock.patch.dict(os.environ):
             os.environ.pop("TEJAS_DATA_DIR", None)
             self.assertTrue(str(memory.get_data_dir()).startswith(self.tmp))
+            import assistant.approvals as approvals
+            import assistant.file_handoff as file_handoff
+            self.assertTrue(str(approvals._path()).startswith(self.tmp))
+            self.assertTrue(str(file_handoff._data_dir()).startswith(self.tmp))
         self.assertTrue(str(site_memory.NOTES_PATH).startswith(self.tmp))
         self.assertTrue(str(system_tasks.SCREENSHOT_FOLDER).startswith(self.tmp))
 

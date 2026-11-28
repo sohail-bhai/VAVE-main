@@ -34,7 +34,11 @@ _lock = threading.Lock()
 
 def _state_path() -> Path:
     override = os.environ.get("TEJAS_DATA_DIR")
-    base = Path(override) if override else Path(__file__).resolve().parent.parent / "data"
+    if override:
+        base = Path(override)
+    else:
+        from assistant import paths
+        base = paths.data_root()
     return base / "routine_state.json"
 
 

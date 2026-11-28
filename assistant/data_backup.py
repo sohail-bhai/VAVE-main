@@ -50,7 +50,8 @@ def data_dir() -> Path:
         override = str(get_setting("tejas_data_dir", "") or "")
     if override:
         return Path(override)
-    return Path(__file__).resolve().parent.parent / "data"
+    from assistant import paths
+    return paths.data_root()
 
 
 def _is_skippable(path: Path, root: Path) -> bool:

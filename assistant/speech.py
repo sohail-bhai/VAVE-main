@@ -129,7 +129,8 @@ def _get_piper_voice():
             from piper.voice import PiperVoice
             from pathlib import Path
             
-            voice_model_path = Path(__file__).resolve().parent.parent / "data" / "voices" / "en_US-ryan-medium.onnx"
+            from assistant import paths as _paths
+            voice_model_path = _paths.data_root() / "voices" / "en_US-ryan-medium.onnx"
             if voice_model_path.exists():
                 logger.info("[TEJAS] Loading Offline Piper TTS Voice Model...")
                 _piper_voice = PiperVoice.load(str(voice_model_path))

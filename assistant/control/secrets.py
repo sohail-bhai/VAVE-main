@@ -27,8 +27,10 @@ logger = logging.getLogger(__name__)
 # How an agent refers to a secret it must never see.
 REFERENCE = re.compile(r"secret://([A-Za-z0-9_.-]+)")
 
-# The key is kept beside the database but never inside it.
-DEFAULT_KEY_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "secret.key"
+# The key is kept beside the database but never inside it. Both live under
+# the writable profile on an installed copy (see assistant/paths).
+from assistant import paths as _paths
+DEFAULT_KEY_PATH = _paths.data_root() / "secret.key"
 
 # Environment wins, so a deployment can hand the key in without a file.
 KEY_ENVIRONMENT_VARIABLE = "TEJAS_SECRET_KEY"

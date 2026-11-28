@@ -59,7 +59,8 @@ def resolve_data_dir(data_dir=None):
     override = data_dir or os.environ.get("TEJAS_DATA_DIR")
     if override:
         return Path(override)
-    return Path(__file__).resolve().parent.parent / "data"
+    from assistant import paths
+    return paths.data_root()
 
 
 def export_bundle(out_path, passphrase, data_dir=None):

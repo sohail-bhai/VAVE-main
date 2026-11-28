@@ -171,7 +171,11 @@ def _results_path() -> Path:
         from assistant.config import get_setting
         data_dir = (os.environ.get("TEJAS_DATA_DIR")
                     or get_setting("tejas_data_dir", ""))
-        base = Path(data_dir) if data_dir else Path(__file__).resolve().parent.parent / "data"
+        if data_dir:
+            base = Path(data_dir)
+        else:
+            from assistant import paths
+            base = paths.data_root()
         base.mkdir(parents=True, exist_ok=True)
         RESULTS_PATH = base / "usefulness_eval.json"
     return Path(RESULTS_PATH)

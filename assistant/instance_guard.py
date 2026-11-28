@@ -41,7 +41,8 @@ def data_dir() -> Path:
     override = os.environ.get("TEJAS_DATA_DIR")
     if override:
         return Path(override)
-    return Path(__file__).resolve().parent.parent / "data"
+    from assistant import paths
+    return paths.data_root()
 
 
 def _lock_path(name: str) -> Path:
