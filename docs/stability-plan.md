@@ -126,18 +126,36 @@ noted).
   and logs resolve through `assistant/paths.py` - the install folder
   while it is writable, otherwise `%LOCALAPPDATA%\TEJAS`, which survives
   upgrade and uninstall. Pinned by `tests/test_profile_paths.py`.
-- The installer was rebuilt on 2026-11-28 after the owner approved it,
-  from commit `162e971`: `build.bat --installer` (PyInstaller 6.22.2,
-  version gate first) then Inno Setup 6.7.3 on `build\installer.iss`.
-  Artifact: `build\output\VAVE-Setup.exe`, 201.0 MB, ProductVersion
-  1.8.0, SHA-256
-  `412447004526433d04074dfcac7338cf0f1d1f321fb7cfed2684fcdc1abeff0a`.
-  The PWA (`mobile\pwa`) ships in the bundle; the build output stays
-  untracked.
-- Not done here (needs a clean VM): the release runbook pass -
-  install/launch/upgrade/uninstall with a synthetic profile, packaged
-  doctor, and the installed cold-start measurement. The phone pairing
-  and soak items in section 4 also need the VM and a phone.
+- The installer was rebuilt from `b0027fb` and the release runbook was
+  run against it on this machine (2026-11-28, MSI AMD64):
+  `build\output\VAVE-Setup.exe`, 201.0 MB, ProductVersion 1.8.0,
+  SHA-256
+  `4eebf6b09eb0020182029c8a6e4164ce305f1970fbf44abf167639816c573e65`.
+  - Install (silent, exit 0), launch (the dashboard window appears;
+    closing the window hides to tray, so an unattended stop needs the
+    tray exit or a kill), upgrade twice over the install (files
+    replaced; a marker note and a modified config survived both),
+    uninstall (install folder and Start Menu gone; config, notes and
+    telemetry intact in the profile). Upgrade and uninstall preserve
+    user state: acceptance met.
+  - Packaged doctor on a synthetic profile: **31 OK / 2 WARN / 0 FAIL**,
+    "TEJAS version 1.8.0", with config, data folder and control
+    database all resolving under `%LOCALAPPDATA%\TEJAS`. The two warns
+    are a fresh credential key and Chromium not found under the
+    synthetic LOCALAPPDATA redirect (playwright finds it in the real
+    profile).
+  - The runbook found, and this branch fixed: the packaged doctor
+    warning about a venv that frozen builds never have, and every
+    `data/` path that still resolved under the install folder -
+    approvals crashed on a read-only install; sixteen modules now follow
+    the writable profile (commits `05a0f3b`, `b0027fb`).
+  - Release-process quirk to watch on the VM: the first setup launch
+    after a fresh compile can exit 2 once (a silent elevation refusal)
+    and succeeds on retry.
+- Still needed for section 3 to be conclusive: the same runbook on a
+  clean VM under a standard (non-admin) user account. This pass ran on
+  a dev machine with synthetic `LOCALAPPDATA`; it proves the paths, not
+  a pristine account.
 
 **Section 4 — everyday use. Partially measured on the dev box.**
 - Routing overhead p95 **6.5 ms** against the 50 ms budget
@@ -149,9 +167,33 @@ noted).
   ("I'm sorry, I couldn't reach my local brain..."), missing speech
   recogniser ("Recognition unavailable (nothing sent)"), and PWA
   requests queue offline and flush when back.
-- Not done here: installed cold start to the dashboard (10 s target),
-  the phone pairing/approval/reconnect pass, and the workday soak - all
-  need the installed build, a phone, and a human workday.
+- Installed cold start (packaged, self-measured in `data/latency.json`):
+  cold **13.2 s**, warm **9.5 s** (window visible 13.8 / 10.4 s). The
+  10-second target is missed cold and barely met warm - the honest gap.
+- Phone surface exercised end-to-end through the real PWA against the
+  API: pairing code to device token, goal to Running to Done live,
+  approvals (pending badge and card, two-tap confirm, Approve to
+  approved, Deny to declined), file handoff (upload, download, expiring
+  token URL), disconnect shows "Reconnecting…" and a task created while
+  offline appears after reconnect (catch-up), token rotation (the old
+  token answers 401; the audit records device, time, reason, IP), and
+  an invalid session falls back to the sign-in screen.
+- Start/stop soak of the API plane over five rapid cycles: flat
+  70.2-70.3 MB RSS, 13 threads, 254 handles, WAL sidecars constant,
+  clean stops - resources release as the acceptance requires. Two of
+  five rapid restarts did not answer inside 20 seconds in this
+  environment (process containment kills detached instances; no
+  application errors were logged) - rerun on the VM.
+- Error UX seen live: "Could not pair: Failed to fetch", "Reconnecting…",
+  "There is no file there." Ollama-unavailable messaging and
+  missing-speech-model fallbacks are covered by the suite.
+- Not covered here: voice listen-to-response p95 (needs a microphone),
+  the tray soak (needs the gui session), Web Push (needs pywebpush and
+  py_vapid).
 
-**Section 5 — Project Manager. Untouched**, by this plan's own
-sequencing ("after v1.8").
+**Section 5 — Project Manager. Blocked outside this repository.** The
+"remote-only work" (its supervisor) is in no branch here;
+`docs/plan.md` and `pptcontext.md` point at OpenClaw as the coding
+assistant, and the doctor already checks for an OpenClaw worker. The
+integration branch starts when that source lands; there is nothing to
+merge before then.
