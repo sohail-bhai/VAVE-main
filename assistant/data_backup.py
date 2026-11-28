@@ -89,7 +89,23 @@ def _publish(partial: Path, target: Path) -> None:
             json.loads(archive.read("backup-manifest.json"))
     except (zipfile.BadZipFile, KeyError, ValueError, OSError) as error:
         raise OSError(f"backup did not verify: {error}") from error
-    os.replace(partial, target)
+    _replace_retry(partial, target)
+
+
+def _replace_retry(partial: Path, target: Path) -> None:
+    """os.replace, retrying the transient denial Windows gives a rename that
+    races another backup publishing to the same name: two backups finishing
+    together would otherwise leave the unlucky one failing after doing all
+    the work, and "the last verified publish wins" would not be true."""
+    last_error = None
+    for attempt in range(6):
+        try:
+            os.replace(partial, target)
+            return
+        except PermissionError as error:
+            last_error = error
+            time.sleep(0.05 * (attempt + 1))
+    raise last_error
 
 
 def create(out=None, root=None, keep=DEFAULT_KEEP) -> Path:

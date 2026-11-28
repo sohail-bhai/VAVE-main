@@ -22,8 +22,10 @@ logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
-# The logged-in profile lives here. Treat it like a password store.
-PROFILE_DIR = PROJECT_ROOT / "data" / "browser_profile"
+# The logged-in profile lives here. Treat it like a password store. It is
+# user state: on an installed copy it resolves under the writable profile.
+from assistant import paths as _paths
+PROFILE_DIR = _paths.data_root() / "browser_profile"
 
 # How long to wait for a page to settle before reading it.
 DEFAULT_TIMEOUT_MS = 20_000
@@ -574,7 +576,7 @@ class BrowserSession:
     @_on_browser_thread
     def screenshot(self, path=None):
         page = self.start()
-        target = Path(path or (PROJECT_ROOT / "data" / "browser_last.png"))
+        target = Path(path or (_paths.data_root() / "browser_last.png"))
         target.parent.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=str(target), full_page=False)
         return str(target)

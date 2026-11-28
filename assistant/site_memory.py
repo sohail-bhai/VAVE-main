@@ -23,7 +23,9 @@ from assistant import store_recovery
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-NOTES_PATH = PROJECT_ROOT / "data" / "site_notes.json"
+# Learned site notes are user state: writable profile on an installed copy.
+from assistant import paths as _paths
+NOTES_PATH = _paths.data_root() / "site_notes.json"
 
 # Enough to be useful on the next visit, few enough to stay in a prompt.
 MAX_NOTES_PER_SITE = 8

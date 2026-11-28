@@ -13,7 +13,12 @@ def get_data_dir() -> Path:
     override = os.environ.get("TEJAS_DATA_DIR")
     if override:
         return Path(override)
-    return PROJECT_ROOT / "data"
+    from assistant.config import get_setting
+    configured = get_setting("tejas_data_dir", "")
+    if configured:
+        return Path(configured)
+    from assistant import paths
+    return paths.data_root()
 
 DATA_DIR = get_data_dir()
 

@@ -26,14 +26,27 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
+_install_writable_cache: bool | None = None
+
+
 def _install_writable() -> bool:
-    """True when a file can really be created in the install folder."""
+    """True when a file can really be created in the install folder.
+
+    Probed once per process: writability of the install folder does not
+    change mid-run, and callers resolve paths often enough that a probe
+    file flashing in the folder on every call would be visible noise.
+    """
+    global _install_writable_cache
+    if _install_writable_cache is not None:
+        return _install_writable_cache
     try:
         probe = PROJECT_ROOT / ".tejas-write-probe"
         probe.touch()
         probe.unlink()
+        _install_writable_cache = True
         return True
     except OSError:
+        _install_writable_cache = False
         return False
 
 

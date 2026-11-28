@@ -63,6 +63,9 @@ def check_python() -> Dict[str, str]:
 
 
 def check_venv() -> Dict[str, str]:
+    if getattr(sys, "frozen", False):
+        # A packaged install bundles its runtime; there is no venv to activate.
+        return _result("Virtual environment", OK, "bundled runtime (packaged app)")
     in_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
     if in_venv:
         return _result("Virtual environment", OK, sys.prefix)
@@ -92,7 +95,11 @@ def check_packages() -> List[Dict[str, str]]:
 
 
 def check_config(path: Path | None = None) -> Dict[str, str]:
-    path = Path(path) if path is not None else PROJECT_ROOT / "config.json"
+    if path is None:
+        from assistant.config import CONFIG_FILE
+        path = CONFIG_FILE
+    else:
+        path = Path(path)
     if not path.exists():
         return _result(
             "config.json", WARN, f"not found at {path}; defaults are used",
@@ -590,7 +597,11 @@ def check_config_drift(path: Path | None = None) -> Dict[str, str]:
     """
     from assistant.config import DEFAULT_CONFIG
 
-    path = Path(path) if path is not None else PROJECT_ROOT / "config.json"
+    if path is None:
+        from assistant.config import CONFIG_FILE
+        path = CONFIG_FILE
+    else:
+        path = Path(path)
     if not path.exists():
         return _result("config drift", OK, "no config.json; defaults are used")
     try:
@@ -734,7 +745,8 @@ def repair() -> List[str]:
         except OSError as error:
             actions.append(f"could not create {data_dir}: {error}")
 
-    config_path = PROJECT_ROOT / "config.json"
+    from assistant.config import CONFIG_FILE
+    config_path = CONFIG_FILE
     if not config_path.exists():
         try:
             from assistant.config import create_default_config
@@ -743,7 +755,8 @@ def repair() -> List[str]:
         except Exception as error:
             actions.append(f"could not write config.json: {error}")
 
-    screenshots = PROJECT_ROOT / "assets" / "screenshots"
+    from assistant import paths as _paths
+    screenshots = _paths.state_root() / "assets" / "screenshots"
     if not screenshots.exists():
         try:
             screenshots.mkdir(parents=True, exist_ok=True)

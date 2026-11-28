@@ -76,9 +76,12 @@ import time
 from pathlib import Path
 
 from assistant.speech import speak
+from assistant import paths as _paths
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-SCREENSHOT_FOLDER = PROJECT_ROOT / "assets" / "screenshots"
+# Captures are user state: on an installed copy this resolves under the
+# writable profile instead of the read-only install folder.
+SCREENSHOT_FOLDER = _paths.state_root() / "assets" / "screenshots"
 
 
 # Ensure calling/importing thread is attached to user desktop & COM

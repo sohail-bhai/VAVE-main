@@ -111,6 +111,46 @@ class WritableStateTests(unittest.TestCase):
                          config.get_setting("voice_rate", "missing"))
         self.assertTrue(config.CONFIG_FILE.exists())
 
+    def test_the_writable_state_family_resolves_under_the_profile(self):
+        """Runbook finding: on a read-only install every writable-state path
+        must follow the profile - memory data, site notes, screenshots - not
+        the read-only install folder."""
+        import assistant.config as config
+        self._reloaded.append(config)
+        importlib.reload(config)
+
+        import assistant.memory as memory
+        import assistant.site_memory as site_memory
+        self._reloaded.append(site_memory)
+        importlib.reload(site_memory)
+        import assistant.system_tasks as system_tasks
+        self._reloaded.append(system_tasks)
+        importlib.reload(system_tasks)
+
+        with mock.patch.dict(os.environ):
+            os.environ.pop("TEJAS_DATA_DIR", None)
+            self.assertTrue(str(memory.get_data_dir()).startswith(self.tmp))
+        self.assertTrue(str(site_memory.NOTES_PATH).startswith(self.tmp))
+        self.assertTrue(str(system_tasks.SCREENSHOT_FOLDER).startswith(self.tmp))
+
+    def test_doctor_reports_the_profile_paths(self):
+        """The packaged doctor must point at the writable profile for config
+        and data, the way it already did for the control database."""
+        import assistant.config as config
+        self._reloaded.append(config)
+        importlib.reload(config)
+        import assistant.doctor as doctor
+
+        with mock.patch.dict(os.environ):
+            os.environ.pop("TEJAS_DATA_DIR", None)
+            result = doctor.check_config()
+            self.assertIn("not found at", result["detail"])
+            self.assertIn(self.tmp, result["detail"])
+
+            data = doctor.check_data_dir()
+        self.assertEqual("ok", data["status"])
+        self.assertIn(self.tmp, data["detail"])
+
     def test_the_control_db_is_created_and_usable_under_the_profile(self):
         from assistant.control import store as store_module
         with mock.patch.dict(os.environ):
