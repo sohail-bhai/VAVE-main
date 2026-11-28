@@ -126,10 +126,18 @@ noted).
   and logs resolve through `assistant/paths.py` - the install folder
   while it is writable, otherwise `%LOCALAPPDATA%\TEJAS`, which survives
   upgrade and uninstall. Pinned by `tests/test_profile_paths.py`.
-- Not done here (needs the installer and a clean VM): the release
-  runbook pass - install/launch/upgrade/uninstall with a synthetic
-  profile, packaged doctor, artifact SHA-256. The installer rebuild is
-  waiting for the owner's approval.
+- The installer was rebuilt on 2026-11-28 after the owner approved it,
+  from commit `162e971`: `build.bat --installer` (PyInstaller 6.22.2,
+  version gate first) then Inno Setup 6.7.3 on `build\installer.iss`.
+  Artifact: `build\output\VAVE-Setup.exe`, 201.0 MB, ProductVersion
+  1.8.0, SHA-256
+  `412447004526433d04074dfcac7338cf0f1d1f321fb7cfed2684fcdc1abeff0a`.
+  The PWA (`mobile\pwa`) ships in the bundle; the build output stays
+  untracked.
+- Not done here (needs a clean VM): the release runbook pass -
+  install/launch/upgrade/uninstall with a synthetic profile, packaged
+  doctor, and the installed cold-start measurement. The phone pairing
+  and soak items in section 4 also need the VM and a phone.
 
 **Section 4 — everyday use. Partially measured on the dev box.**
 - Routing overhead p95 **6.5 ms** against the 50 ms budget
