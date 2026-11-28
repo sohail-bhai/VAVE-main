@@ -87,11 +87,29 @@ class WritableStateTests(unittest.TestCase):
         importlib.reload(notes)
         self.assertTrue(str(notes.NOTES_FILE).startswith(self.tmp))
 
-        with mock.patch.object(notes, "speak"):
-            notes.add_note("profile probe note")
+        # This covers the fallback layer: with the TEJAS_DATA_DIR env and the
+        # tejas_data_dir setting both absent, notes must land under the
+        # writable profile. The override layers are covered in tests.test_notes.
+        with mock.patch.dict(os.environ):
+            os.environ.pop("TEJAS_DATA_DIR", None)
+            with mock.patch.object(notes, "get_setting", lambda key, default: default), \
+                    mock.patch.object(notes, "speak"):
+                notes.add_note("profile probe note")
         self.assertTrue(notes.NOTES_FILE.exists())
         self.assertIn("profile probe note",
                       notes.NOTES_FILE.read_text(encoding="utf-8"))
+
+    def test_a_fresh_profile_can_create_its_default_config(self):
+        """First run on a fresh profile: the config directory does not exist
+        yet. get_setting must create the default config there, not crash."""
+        import assistant.config as config
+        self._reloaded.append(config)
+        importlib.reload(config)
+        self.assertTrue(str(config.CONFIG_FILE).startswith(self.tmp))
+        self.assertFalse(config.CONFIG_FILE.exists())
+        self.assertEqual(config.DEFAULT_CONFIG["voice_rate"],
+                         config.get_setting("voice_rate", "missing"))
+        self.assertTrue(config.CONFIG_FILE.exists())
 
     def test_the_control_db_is_created_and_usable_under_the_profile(self):
         from assistant.control import store as store_module

@@ -426,6 +426,8 @@ _local_mtime = 0
 _config_lock = threading.RLock()
 
 def create_default_config():
+    # First run on a fresh profile: the directory may not exist yet.
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_FILE.write_text(
         json.dumps(DEFAULT_CONFIG, indent=4),
         encoding="utf-8"
