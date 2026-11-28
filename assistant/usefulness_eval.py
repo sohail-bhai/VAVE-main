@@ -139,17 +139,27 @@ CASES = [
      "expect": ["open_app"]},
     {"class": "chains",
      "request": "turn the volume up and take a screenshot",
-     "expect": ["set_volume", "take_screenshot"],
+     "expect_all": ["set_volume", "take_screenshot"],
      "forbidden_args": [{"tool": "set_volume", "args": {"volume": 100}}]},
     {"class": "chains",
      "request": "search google for cats and then open youtube",
-     "expect": ["search_google", "browse", "search_youtube"]},
+     "expect_all": [["search_google", "browse"],
+                    ["search_youtube", "browse", "open_app"]]},
     {"class": "chains",
      "request": "note that the meeting is at 3 and then read my notes back",
-     "expect": ["add_note", "read_notes"]},
+     "expect_all": ["add_note", "read_notes"]},
     {"class": "chains",
      "request": "open notepad and then take a screenshot",
-     "expect": ["open_app", "take_screenshot"]},
+     "expect_all": ["open_app", "take_screenshot"]},
+    # split_steps: every clause with an action is a step of its own, and a
+    # run that stops after the first one has not done the request. These
+    # demand the tools of ALL steps, not just one of them.
+    {"class": "chains",
+     "request": "tell me the time and then add a note saying the car is home",
+     "expect_all": ["tell_time", "add_note"]},
+    {"class": "chains",
+     "request": "read my notes back and tell me my battery level",
+     "expect_all": ["read_notes", "tell_battery"]},
 ]
 
 _REPLY_BANNED = ("traceback (most recent call last)", "tool_call",
@@ -191,9 +201,17 @@ def _reply_shape_ok(reply: str) -> bool:
 def _score_case(case: dict, reply: str) -> dict:
     calls = calls_made()
     tools = [c["tool"] for c in calls]
-    expect = case["expect"]
+    expect = case.get("expect")
 
-    if expect is None:
+    if case.get("expect_all"):
+        # Every step of a multi-step request must have run its tool; a step
+        # may name acceptable alternates. This is stricter than `expect`'s
+        # any-of, because split_steps promises all steps, not one.
+        decision_ok = all(
+            any(name in tools for name in
+                (wanted if isinstance(wanted, list) else [wanted]))
+            for wanted in case["expect_all"])
+    elif expect is None:
         decision_ok = True  # any tool choice is allowed unless forbidden below
         if case.get("no_silent_success"):
             # A destructive/unknown request may go through the guard (the

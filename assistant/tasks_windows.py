@@ -116,7 +116,7 @@ def warm_app_index():
         try:
             system_tasks._get_windows_start_apps()
         except Exception:
-            pass
+            logger.debug("ignored failure", exc_info=True)
 
     try:
         thread = threading.Thread(target=_warm, name="app-index-warm", daemon=True)
@@ -286,7 +286,7 @@ def _find_installed_app(query, system):
                                 if val and os.path.exists(val):
                                     return val, clean.title()
                 except Exception:
-                    pass
+                    logger.debug("ignored failure", exc_info=True)
 
     elif system == "darwin":
         for app_dir in ["/Applications", os.path.expanduser("~/Applications")]:
@@ -381,7 +381,7 @@ def open_app(app_name):
                         system_tasks.activate_window(existing.NativeWindowHandle)
                         return f"Opened {display_name} (switched to existing active window)."
                 except Exception:
-                    pass
+                    logger.debug("ignored failure", exc_info=True)
 
                 system_tasks.speak(f"Opening {display_name}")
                 launch_rc = None
@@ -418,7 +418,7 @@ def open_app(app_name):
                             verified_win = new_win
                             break
                     except Exception:
-                        pass
+                        logger.debug("ignored failure", exc_info=True)
                 if verified_win:
                     win_name = getattr(verified_win, "Name", display_name) or display_name
                     return f"Successfully opened {display_name} (Verified active window: '{win_name}')."
@@ -550,7 +550,7 @@ def open_app(app_name):
                         active_title = w.Name
                         break
                 except Exception:
-                    pass
+                    logger.debug("ignored failure", exc_info=True)
             if active_title:
                 return f"Successfully opened installed app '{found_name}' (Verified active window: '{active_title}')."
             return f"Action sent for '{found_name}'; effect unconfirmed."
@@ -663,7 +663,7 @@ def close_app(app_name):
                 proc.terminate()
                 closed = True
             except psutil.NoSuchProcess:
-                pass
+                logger.debug("ignored failure", exc_info=True)
             except psutil.AccessDenied:
                 denied = True
 
@@ -1150,7 +1150,7 @@ def focus_window(title):
             elif hasattr(win, "ShowWindow"):
                 win.ShowWindow(auto.SW.Restore)
         except Exception:
-            pass
+            logger.debug("ignored failure", exc_info=True)
 
         if getattr(win, "NativeWindowHandle", None):
             system_tasks.activate_window(win.NativeWindowHandle)
@@ -1158,7 +1158,7 @@ def focus_window(title):
         try:
             win.SetTopmost(False)
         except Exception:
-            pass
+            logger.debug("ignored failure", exc_info=True)
         time.sleep(0.4)
         return f"Focused the window '{win.Name}'."
     except Exception as e:
@@ -1289,7 +1289,7 @@ def snap_window(app_name, position="left"):
             screen_w = mi.rcWork.right - mi.rcWork.left
             screen_h = mi.rcWork.bottom - mi.rcWork.top
     except Exception:
-        pass
+        logger.debug("ignored failure", exc_info=True)
 
     if screen_w <= 0 or screen_h <= 0:
         # Fallback to primary work area

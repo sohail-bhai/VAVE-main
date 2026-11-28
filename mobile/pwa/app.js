@@ -206,12 +206,13 @@ async function boot() {
   showLogin();
 }
 
-/* Web Push is optional: when the server has it enabled, subscribe quietly
-   and never block boot on it. Server-side the same quiet policy decides
-   what may buzz the phone. */
-async function initPush() {
+/* Web Push is optional: subscribe quietly and never block boot on it.
+   Server-side the same quiet policy decides what may buzz the phone. */
+async function subscribePush() {
   try {
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    if (!("Notification" in window) ||
+        Notification.permission !== "granted") return;
     const keyInfo = await api("/api/push/vapid-public-key");
     if (!keyInfo.publicKey) return;
     const reg = await navigator.serviceWorker.ready;
@@ -232,6 +233,13 @@ async function initPush() {
   } catch (e) {
     /* Push is a convenience, not a dependency. */
   }
+}
+
+async function initPush() {
+  /* Boot only subscribes when the answer is already yes. A permission prompt
+     belongs to a tap the user made (see the Approvals tab), not to a page
+     load they never connected to notifications. */
+  await subscribePush();
 }
 
 /* ---------------- tasks ---------------- */
@@ -557,10 +565,16 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".tabs .tab").forEach((t) =>
     t.addEventListener("click", () => {
       // Asking here means the browser prompt follows a real tap on Approvals,
-      // not a page load the user never connected to notifications.
+      // not a page load the user never connected to notifications. Subscribe
+      // only after they have answered - waiting for the answer is the point.
       if (t.dataset.tab === "approvals" && "Notification" in window &&
           Notification.permission === "default") {
-        Notification.requestPermission().catch(() => {});
+        Notification.requestPermission()
+          .then((answer) => { if (answer === "granted") subscribePush(); })
+          .catch(() => {});
+      } else if (t.dataset.tab === "approvals" && "Notification" in window &&
+                 Notification.permission === "granted") {
+        subscribePush();
       }
       switchTab(t.dataset.tab);
     }));

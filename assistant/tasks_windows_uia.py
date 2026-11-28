@@ -138,7 +138,7 @@ def read_screen(line_number=None, **kwargs):
             else:
                 return f"The document has {len(lines)} lines. Cannot read line {idx}."
         except (ValueError, TypeError):
-            pass
+            logger.debug("ignored failure", exc_info=True)
             
     return f"Visible text on screen:\n{text}"
 
@@ -223,7 +223,7 @@ def write_to_screen_line(line_number: int, text: str):
                 target_doc_ctrl.Click(simulateMove=False)
                 time.sleep(0.1)
             except Exception:
-                pass
+                logger.debug("ignored failure", exc_info=True)
 
             pyautogui = system_tasks._get_pyautogui()
             pyautogui.hotkey('ctrl', 'home')
@@ -360,7 +360,7 @@ def get_clickable_elements(window_title=None):
                                 name = child.Name
                                 break
                     except Exception:
-                        pass
+                        logger.debug("ignored failure", exc_info=True)
                 if not name:
                     name = control.AutomationId or getattr(control, "HelpText", "") or getattr(control, "ItemStatus", "")
                 # Chromium scans hide page controls behind toolbar noise: the
@@ -380,7 +380,7 @@ def get_clickable_elements(window_title=None):
                         if control.IsOffscreen:
                             continue
                     except Exception:
-                        pass
+                        logger.debug("ignored failure", exc_info=True)
                     # Calculate center point for clicking
                     center_x = rect.left + (rect.width() // 2)
                     center_y = rect.top + (rect.height() // 2)
@@ -532,7 +532,7 @@ def click_element(name, window_title=None):
                             label = child.Name
                             break
                 except Exception:
-                    pass
+                    logger.debug("ignored failure", exc_info=True)
             if not label:
                 label = control.AutomationId or getattr(control, "HelpText", "") or getattr(control, "ItemStatus", "")
             if not label:
@@ -544,7 +544,7 @@ def click_element(name, window_title=None):
                 if control.IsOffscreen:
                     continue
             except Exception:
-                pass
+                logger.debug("ignored failure", exc_info=True)
             found = label.lower()
             if found == lowered or (alt_lowered and found == alt_lowered):
                 exact.append(control)
@@ -605,7 +605,7 @@ def click_element(name, window_title=None):
                 return (f"'{target.Name or wanted}' is greyed out and cannot be clicked "
                         f"right now.")
         except Exception:
-            pass
+            logger.debug("ignored failure", exc_info=True)
 
         rect = target.BoundingRectangle
         if rect.left < -1000 or rect.top < -1000:
@@ -618,7 +618,7 @@ def click_element(name, window_title=None):
         try:
             orig_fg = auto.GetForegroundControl()
         except Exception:
-            pass
+            logger.debug("ignored failure", exc_info=True)
 
         x = rect.left + (rect.width() // 2)
         y = rect.top + (rect.height() // 2)
@@ -762,7 +762,7 @@ def choose_from_list(name, window_title=None):
                             label = child.Name
                             break
                 except Exception:
-                    pass
+                    logger.debug("ignored failure", exc_info=True)
             if not label:
                 label = getattr(control, "AutomationId", "") or ""
             if not label:
@@ -774,7 +774,7 @@ def choose_from_list(name, window_title=None):
                 if control.IsOffscreen:
                     continue
             except Exception:
-                pass
+                logger.debug("ignored failure", exc_info=True)
             # The same browser-chrome caveat get_clickable_elements applies:
             # in a Chromium window the page is usually invisible to UI
             # Automation, so a toolbar "avatar" must not beat the page row.
@@ -909,7 +909,7 @@ def _nudge_accessibility(window):
                         if "chrome" in (buf.value or "").lower():
                             targets.append(h)
                 except Exception:
-                    pass
+                    logger.debug("ignored failure", exc_info=True)
                 return True
 
             def _collect_child(h, _lp):
@@ -923,7 +923,7 @@ def _nudge_accessibility(window):
                     if "chrome" in cls and "widget" in cls:
                         targets.append(h)
                 except Exception:
-                    pass
+                    logger.debug("ignored failure", exc_info=True)
                 return True
 
             top_cb = ENUMPROC(_collect_top)
@@ -932,7 +932,7 @@ def _nudge_accessibility(window):
             try:
                 user32.EnumChildWindows(ctypes.c_void_p(hwnd), child_cb, 0)
             except Exception:
-                pass
+                logger.debug("ignored failure", exc_info=True)
         except Exception as e:
             logger.debug(f"[Vision] Accessibility enum note: {e}")
 
