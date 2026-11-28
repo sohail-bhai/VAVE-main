@@ -262,6 +262,19 @@ class VersionAndPackagingTests(unittest.TestCase):
         build = (ROOT / "build.bat").read_text(encoding="utf-8")
         self.assertIn("mobile\\pwa", build)
 
+    def test_build_checks_the_version_before_building(self):
+        build = (ROOT / "build.bat").read_text(encoding="utf-8")
+        self.assertIn("check_version.py", build)
+
+    def test_the_version_check_passes_on_this_tree(self):
+        import subprocess
+        import sys
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "check_version.py")],
+            capture_output=True, text=True)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("matches", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

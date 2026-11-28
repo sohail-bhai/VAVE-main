@@ -7,6 +7,10 @@ if not "%~1"=="" if /i not "%~1"=="--installer" (
   echo Usage: build.bat [--installer]
   exit /b 2
 )
+REM One version everywhere (stability plan section 3): fail early on drift.
+.\venv\Scripts\python.exe scripts\check_version.py
+if errorlevel 1 exit /b %errorlevel%
+
 REM Note: use `python -m PyInstaller`, not the pyinstaller.exe shim - the shim
 REM can exit 1 silently on some installs.
 .\venv\Scripts\python.exe -m PyInstaller ^
