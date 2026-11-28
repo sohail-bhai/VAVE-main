@@ -88,3 +88,62 @@ Bring the remote-only work onto a separate integration branch after v1.8.
 Reconcile its supervisor and doctor with the release implementation. Prove
 one small coding workflow in a disposable repository, including cancellation,
 failed checks, and a blocked approval, before connecting mobile controls.
+
+---
+
+## Status 2026-11-28 (this branch)
+
+Recorded per the instruction above: measurements ran on the working tree
+this section describes (the `fix(paths)` and `feat(release)` commits of
+2026-11-28 on `stabilization`); record the exact candidate sha in the
+release checklist when the installer pass runs. Suite run twice on the
+candidate: **1,467 tests green, twice** (`python scripts/run_tests.py
+--fast`), smoke 11/11. Machine: MSI AMD64, Python 3.13.7, model
+qwen2.5:3b, STT faster-whisper.
+
+**Section 1 — one owner per task. Done.** `tests/test_task_claims.py`
+(atomic claims, dead-owner takeover, live owner keeps its lease,
+concurrent submits run once, two-process resume runs each step once,
+cross-process stop), `tests/test_instance_lock.py` (OS-held launcher
+locks: simultaneous starts, normal exit, forced kill),
+`tests/test_recovery.py` (crash before a tool call; an ambiguous replay
+is never run and is reported as uncertain instead of guessed at).
+
+**Section 2 — approvals and backup recovery. Done.**
+`tests/test_approval_one_use.py` (a one-use grant spends once across six
+processes and across headless/dashboard consumers),
+`tests/test_backup_publish.py` (13 tests: verify-then-publish, last good
+archive preserved, failing store named, truncated archive, unwritable
+destination, live SQLite writer not captured, restore into a new profile
+with integrity check and path-escape refusal, secret.key sensitivity
+noted).
+
+**Section 3 — Windows release.** Code done; the VM pass is not.
+- Versions reconciled to 1.8.0 and enforced at build time:
+  `scripts/check_version.py` runs first in `build.bat`, and the suite
+  pins pyproject.toml == installer.iss.
+- Standard-user writability fixed: settings, notes, the control database
+  and logs resolve through `assistant/paths.py` - the install folder
+  while it is writable, otherwise `%LOCALAPPDATA%\TEJAS`, which survives
+  upgrade and uninstall. Pinned by `tests/test_profile_paths.py`.
+- Not done here (needs the installer and a clean VM): the release
+  runbook pass - install/launch/upgrade/uninstall with a synthetic
+  profile, packaged doctor, artifact SHA-256. The installer rebuild is
+  waiting for the owner's approval.
+
+**Section 4 — everyday use. Partially measured on the dev box.**
+- Routing overhead p95 **6.5 ms** against the 50 ms budget
+  (`scripts/latency_bench.py`).
+- Model roundtrip for a short reply: cold **5.27 s**, warm median
+  **3.11 s**, warm p95 **3.37 s**. The 8 s listen-to-response target
+  also includes STT and speech; only router + model were measured here.
+- Clear user-visible failures verified to exist: Ollama unreachable
+  ("I'm sorry, I couldn't reach my local brain..."), missing speech
+  recogniser ("Recognition unavailable (nothing sent)"), and PWA
+  requests queue offline and flush when back.
+- Not done here: installed cold start to the dashboard (10 s target),
+  the phone pairing/approval/reconnect pass, and the workday soak - all
+  need the installed build, a phone, and a human workday.
+
+**Section 5 — Project Manager. Untouched**, by this plan's own
+sequencing ("after v1.8").
