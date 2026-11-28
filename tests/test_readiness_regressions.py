@@ -276,5 +276,26 @@ class VersionAndPackagingTests(unittest.TestCase):
         self.assertIn("matches", result.stdout)
 
 
+class PackagedDoctorTests(unittest.TestCase):
+    """The packaged doctor must not warn about a venv it will never have."""
+
+    def test_a_frozen_app_reports_its_bundled_runtime(self):
+        import sys
+        from assistant import doctor
+        with mock.patch.object(sys, "frozen", True, create=True):
+            result = doctor.check_venv()
+        self.assertEqual("ok", result["status"])
+        self.assertIn("bundled", result["detail"])
+
+    def test_a_checkout_still_warns_outside_its_venv(self):
+        import sys
+        from assistant import doctor
+        with mock.patch.object(sys, "frozen", False, create=True), \
+                mock.patch.object(sys, "prefix", "C:\\Python313"), \
+                mock.patch.object(sys, "base_prefix", "C:\\Python313"):
+            result = doctor.check_venv()
+        self.assertEqual("warn", result["status"])
+
+
 if __name__ == "__main__":
     unittest.main()
