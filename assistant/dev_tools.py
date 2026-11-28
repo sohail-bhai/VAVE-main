@@ -17,50 +17,76 @@ def _run_shell(command):
     except Exception as e:
         return "", str(e), 1
 
-def git_auto_commit_and_push(push=False):
+def git_auto_commit_and_push(push=False, paths=None):
+    """Commit the named paths with an AI-generated message; push on request.
+
+    Hardened per the code review. There is no blanket `git add .` any more:
+    the caller names the paths (the project's git rule is explicit paths
+    only) or nothing is committed and the pending changes are listed so
+    the user can name them. One voice command must never sweep the whole
+    tree - another session's work included - into a commit. Pushing is
+    the one step that leaves this machine, so it always asks first, and a
+    missing or denied answer means no push.
     """
-    Automates git add, commit, and push with an AI-generated commit message.
-    """
+    import shlex
+    from assistant import call_context, confirm
     from assistant.ai_brain import query_local_llm_chat
-    
+
+    if isinstance(paths, str):
+        paths = shlex.split(paths, posix=(os.name != "nt"))
+    paths = [str(p) for p in (paths or []) if str(p).strip()]
+    if not paths:
+        pending, _, _ = _run_shell(["git", "status", "--short"])
+        if not pending.strip():
+            return "No changes to commit."
+        return ("Which paths should I commit? Nothing was staged. "
+                "Pending changes:\n" + pending)
+
+    # Stage exactly the named paths: untracked ones included, nothing else.
+    _, add_err, add_code = _run_shell(["git", "add", "--"] + paths)
+    if add_code != 0:
+        return f"Could not stage those paths: {add_err}"
+
     speak("Analyzing your code changes.")
-    
-    # 1. Add all changes first so we can diff cached properly
-    _run_shell("git add .")
-    
-    # Get diff
-    diff_cached, _, _ = _run_shell("git diff --cached")
-    
-    total_diff = diff_cached
+
+    total_diff, _, _ = _run_shell(["git", "diff", "--cached", "--"] + paths)
     if not total_diff.strip():
         speak("No changes found to commit.")
         return "No changes to commit."
-        
+
     # Generate commit message
     prompt = f"Write a very concise, professional Git commit message for the following diff. Only output the commit message string, nothing else.\n\n{total_diff[:3000]}"
-    
+
     response = query_local_llm_chat([{"role": "user", "content": prompt}], model=get_setting("llm_model", "qwen2.5:3b"))
     commit_msg = response.get("content", "") if isinstance(response, dict) else str(response)
-    
+
     if not commit_msg:
         commit_msg = "Update project files"
-        
+
     # Clean quotes
     commit_msg = commit_msg.replace('"', '').replace('`', '').strip()
-    
-    _, err, code = _run_shell(["git", "commit", "-m", str(commit_msg)])
-    
-    if code == 0:
-        speak("Changes committed successfully.")
-        res_str = f"Committed: {commit_msg}"
-        if push:
-            speak("Pushing to remote.")
-            _run_shell("git push")
-            res_str += " and pushed."
-        return res_str
-    else:
+
+    # The `--` keeps the commit to the named paths whatever else the index
+    # holds (explicit paths only).
+    _, err, code = _run_shell(["git", "commit", "-m", str(commit_msg), "--"] + paths)
+
+    if code != 0:
         speak("Failed to commit changes.")
         return f"Commit failed: {err}"
+
+    speak("Changes committed successfully.")
+    res_str = f"Committed {', '.join(paths)}: {commit_msg}"
+    if push:
+        origin = call_context.get_origin() or "desktop"
+        if confirm.ask("Push this commit to the remote repository?",
+                       origin, tool="git_auto_commit_and_push"):
+            speak("Pushing to remote.")
+            _, push_err, push_code = _run_shell(["git", "push"])
+            res_str += (" and pushed." if push_code == 0
+                        else f" but the push failed: {push_err}")
+        else:
+            res_str += ". Not pushed (no confirmation)."
+    return res_str
 
 def scaffold_code(prompt, filename):
     """

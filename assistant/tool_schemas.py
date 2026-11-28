@@ -1250,7 +1250,7 @@ LLM_TOOLS = WEB_TOOLS + [
         "type": "function",
         "function": {
             "name": "propose_new_feature",
-            "description": "Adds a missing feature or tool to the project's developer roadmap (plan.md). Call this when the user asks you to do something you cannot currently do.",
+            "description": "Adds a missing feature or tool to the project's developer roadmap (docs/plan.md). Call this when the user asks you to do something you cannot currently do.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1334,12 +1334,14 @@ LLM_TOOLS = WEB_TOOLS + [
         "type": "function",
         "function": {
             "name": "git_auto_commit_and_push",
-            "description": "Analyzes git diff, generates a clean commit message, commits changes, and optionally pushes to remote.",
+            "description": "Commits the named paths with an AI-generated commit message. Only the paths you name are committed - if the user did not say which files, ask them instead of guessing. A push always asks the user first.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "push": {"type": "boolean", "description": "Whether to run git push after committing (default False)"}
-                }
+                    "paths": {"type": "array", "items": {"type": "string"}, "description": "The changed files or directories to commit, by path."},
+                    "push": {"type": "boolean", "description": "Whether to offer git push after committing (the user is always asked first; default False)"}
+                },
+                "required": ["paths"]
             }
         }
     },
