@@ -166,7 +166,7 @@ The user states high-level goals in natural language (via voice, desktop GUI, Te
 
 ### Stages 12-14: Upgrade Plan Execution (Phases 0-5 Complete)
 
-Driven by `plan.md`. Completed:
+Driven by `docs/plan.md`. Completed:
 
 - [x] **Phase 0 — Quick Fixes, Docs Drift, CI**:
   - `disk_warning_gb` setting (default 15 GB) replaces the hardcoded 7 GB GUI threshold.

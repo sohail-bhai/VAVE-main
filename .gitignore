@@ -64,6 +64,8 @@ config.local.json
 
 # Packaging artifacts
 vave.egg-info/
+# Generated PyInstaller specs (VAVE.spec, TEJAS.spec).
+*.spec
 
 # Phone/chat runtime state
 data/chat_memory.json

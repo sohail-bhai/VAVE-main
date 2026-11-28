@@ -1,9 +1,9 @@
 """Generic click tester: native apps first, then brainstorm.
 
 Usage:
-  list:   venv\\Scripts\\python.exe probe_click.py Calculator
-  click:  venv\\Scripts\\python.exe probe_click.py Calculator "One"
-  raw:    venv\\Scripts\\python.exe probe_click.py Calculator @500,400
+  list:   venv\\Scripts\\python.exe scripts\\probe_click.py Calculator
+  click:  venv\\Scripts\\python.exe scripts\\probe_click.py Calculator "One"
+  raw:    venv\\Scripts\\python.exe scripts\\probe_click.py Calculator @500,400
 
 Compares foreground window + visible text + element list before/after,
 so a click that "succeeds" but changes nothing is caught red-handed.

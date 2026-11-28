@@ -1,6 +1,12 @@
 # TEJAS Desktop Assistant & Control Plane: Error & Audit Report
 
-**Audit Status**: VERIFIED & RESOLVED  
+> **Historical snapshot.** The numbers below describe the round this
+> report covers (917 tests) and are not current status. Later work grew
+> the suite substantially, and a readiness audit found further issues,
+> all since fixed. For live numbers run
+> `python scripts/run_tests.py --fast` (1,453 tests green at 2026-11-28).
+
+**Audit Status**: VERIFIED & RESOLVED (as of this round)  
 **Active Open Defects**: 0  
 **Resolved In Audit**: 16 (4 Security, 4 Reliability, 3 Performance, 2 Architecture, 3 Edge-Case)  
 **Total Cumulative Resolved**: 35 (Round 1: 19, Round 2: 16)  
@@ -51,4 +57,4 @@ All fixes are pinned by permanent regression tests:
 - `tests/test_report_architecture.py` (8 tests)
 - `tests/test_report_edgecases.py` (11 tests)
 
-Total suite: **917 tests passing**, 0 errors, 0 failures.
+Total suite at this audit: **917 tests passing**, 0 errors, 0 failures.

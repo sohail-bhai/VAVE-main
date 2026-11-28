@@ -457,14 +457,14 @@ def analyze_screen(prompt, image_path=None):
 
 def propose_new_feature(feature_name, description):
     """
-    Appends a requested feature to the project plan.md file.
+    Appends a requested feature to the project plan (docs/plan.md).
     """
     try:
         from pathlib import Path
-        plan_path = Path(__file__).resolve().parent.parent / "plan.md"
+        plan_path = Path(__file__).resolve().parent.parent / "docs" / "plan.md"
         
         if not plan_path.exists():
-            return "Could not find plan.md"
+            return "Could not find docs/plan.md"
             
         with open(plan_path, "a", encoding="utf-8") as f:
             f.write(f"\n### Auto-Requested: {feature_name}\n")

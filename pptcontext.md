@@ -48,8 +48,8 @@ Naming is not fully consistent:
 | Default and inspected runtime assistant name | `Tejas` |
 | Expo app name / scheme / Android package | `TEJAS` / `tejas` / `com.tejas.app` |
 | Expo app version | `1.0.0` |
-| Installer source | `build/installer.iss` still says VAVE, version `1.4` |
-| PyInstaller spec | `VAVE.spec` still targets `vave_gui.py`, which is absent in this checkout |
+| Installer source | `build/installer.iss` still uses the VAVE bundle name (the installed layout it expects), version `1.8.0` |
+| PyInstaller spec | `VAVE.spec` targeted the absent `vave_gui.py`; removed 2026-11-28 |
 | Historical context / directory names | TEJAS Desktop Assistant Version 1.2; JarvisAssistant_V1_2_Config; JARVIS references |
 | Recorded release tags / history | Later 1.4–1.7 development is described in session notes; metadata has not caught up |
 
@@ -670,7 +670,7 @@ This illustrates schema, not permission to rewrite user settings. New user-tunab
 | `requirements.txt` / `pyproject.toml` | Canonical dev dependencies / packaging metadata |
 | `build.bat` / `build/installer.iss` | PyInstaller build / Inno Setup installer |
 | `build_release.py` | Older source ZIP builder with generated starter BAT |
-| `VAVE.spec` | Legacy generated spec with stale launcher reference |
+| `VAVE.spec` | Removed 2026-11-28 (legacy generated spec with stale launcher reference) |
 | `run-server.sh` | Convenience shell server startup |
 | `TEJAS Presentation.html` | Existing presentation artifact |
 | `AGENTS.md` / `CLAUDE.md` | Agent guidance / product mission and architectural direction |

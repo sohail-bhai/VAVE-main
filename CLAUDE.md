@@ -38,7 +38,7 @@ config.json
 context.md
 tejas_gui.py
 main.py
-plan.md
+docs/plan.md
 requirements.txt
 test_scaffold.py
 ```
@@ -49,7 +49,7 @@ apps and websites, Google/YouTube search, time/date/battery,
 screenshots, Windows volume control, notes, shutdown/restart
 confirmation, and config-driven personalization.
 
-The existing `AGENTS.md`, `context.md`, and `plan.md` describe
+The existing `AGENTS.md`, `context.md`, and `docs/plan.md` describe
 additional work already present in the repository, including Ollama
 local LLM integration, tool calling, short-term conversation memory,
 OCR/screen awareness, PyAutoGUI actions, a multi-step agent loop,
@@ -1211,7 +1211,7 @@ At the beginning of a major task, read:
 AGENTS.md
 README.md
 context.md
-plan.md
+docs/plan.md
 ```
 
 Then inspect the actual source files relevant to the task.
@@ -1276,7 +1276,7 @@ When information conflicts, use:
 3.  Tests
 4.  `README.md`
 5.  `context.md`
-6.  `plan.md`
+6.  `docs/plan.md`
 7.  This document's target architecture
 
 This document describes the desired product direction. It does not

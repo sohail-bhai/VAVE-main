@@ -4,7 +4,9 @@ Written 2026-11-24 after a full audit and a working session that shipped the
 first installer, crash reports, diagnostics export, the setup wizard, the
 usefulness eval and the model-selection split. This plan is evidence-based:
 every item below was either observed running the product or found by the
-audit. Suite at this writing: **1,489 tests green**; tags `v1.3.0`, `v1.4.0`.
+audit. Suite at this writing: **1,489 tests green**; tags at this
+writing: `v1.3.0`, `v1.4.0` (the repo has since passed `v1.7.0`; this
+plan is kept as written).
 
 ---
 
@@ -140,3 +142,8 @@ v2.0.0  R5                       (depth sprint, per-job targets)      ~2 weeks
 
 Commit after every green-suite change. Tag every release. The uncommitted
 two-month gap that started this audit must never happen again.
+
+Status 2026-11-28: the sequence below has drifted - v1.8.0 shipped the
+readiness-audit fixes, and the R4.4 split work continued
+(`tasks_windows_uia`, `tool_schemas`). Kept as written; re-sequence at
+the next planning pass.
