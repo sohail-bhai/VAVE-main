@@ -137,6 +137,10 @@ class TejasDashboardApp(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
         # 6. Event Bus Polling
+        # The sidebar approval count is refreshed every 30th poll (about
+        # every three seconds); a badge is not worth reading the approval
+        # file ten times a second.
+        self._badge_ticks = 0
         self.after(100, self._poll_events)
 
         # 7. Show the finished window, never a half-built one.
@@ -689,10 +693,8 @@ class TejasDashboardApp(ctk.CTk):
         # they queue callbacks rather than touching widgets themselves.
         ui_queue.drain()
 
-        # Every three seconds, not every poll: a badge is not worth reading
-        # the approval file ten times a second.
-        self._badge_tick = getattr(self, "_badge_tick", 0) + 1
-        if self._badge_tick % 30 == 0:
+        self._badge_ticks += 1
+        if self._badge_ticks % 30 == 0:
             self._refresh_waiting_badge()
 
         try:
@@ -760,18 +762,13 @@ class TejasDashboardApp(ctk.CTk):
             self.after(100, self._poll_events)
 
     def _refresh_waiting_badge(self):
-        """Keep the sidebar count in step with both approval queues."""
+        """Keep the sidebar count in step with the Settings card's count."""
         try:
-            from gui.pages.settings_page import headless_waiting
-            count = len(headless_waiting())
+            from gui.pages.settings_page import actions_waiting
+            count = actions_waiting(1 if store.pending_approval else 0)
         except Exception:
             count = 0
-        if store.pending_approval:
-            count += 1
-        try:
-            self.sidebar.update_waiting_badge(count)
-        except Exception:
-            pass
+        self.sidebar.update_waiting_badge(count)
 
     def _open_crash_dialog(self, report_text: str):
         """Calm, copyable crash dialog. Must never itself raise."""

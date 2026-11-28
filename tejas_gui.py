@@ -22,32 +22,32 @@ def main(cli=False):
     # for every other mode, but a bare `tejas_gui` import reaches neither.
     from assistant.crash_report import install as install_crash_hooks
     install_crash_hooks()
+    from assistant import instance_guard
 
-    try:
-        from gui.app import TejasDashboardApp
-    except ModuleNotFoundError as error:
-        if error.name == "customtkinter":
-            print("CustomTkinter is not installed.")
-            print("Install dependencies with: pip install -r requirements.txt")
+    with instance_guard.startup_lease("gui") as lease:
+        if not lease.acquired:
+            print(f"TEJAS is already running its dashboard ({lease.holder}).")
             return 1
-        raise
+        try:
+            from gui.app import TejasDashboardApp
+        except ModuleNotFoundError as error:
+            if error.name == "customtkinter":
+                print("CustomTkinter is not installed.")
+                print("Install dependencies with: pip install -r requirements.txt")
+                return 1
+            raise
 
-    # Warm the Start-menu index in the background. Done here rather than in the
-    # window constructor, which tests also build.
-    try:
+        # Warm the Start-menu index in the background for real launches only.
         from assistant.bootstrap import warm_start
         warm_start()
-    except Exception:
-        pass
 
-    app = TejasDashboardApp()
-    # One cold-start sample per launch (before mainloop blocks).
-    try:
-        from assistant import latency
-        latency.record_cold_start(_time.time() - _PROCESS_STARTED)
-    except Exception:
-        pass
-    app.mainloop()
+        app = TejasDashboardApp()
+        try:
+            from assistant import latency
+            latency.record_cold_start(_time.time() - _PROCESS_STARTED)
+        except Exception:
+            pass
+        app.mainloop()
     return 0
 
 

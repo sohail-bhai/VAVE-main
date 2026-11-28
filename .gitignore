@@ -42,6 +42,9 @@ data/routine_state.json.lock
 data/palette_recents.json
 data/eval_ab.json
 data/eval_ab_log.txt
+data/coverage.json
+data/startup.json
+data/backups/
 
 # Google OAuth client secret from the Cloud Console, and the tokens it earns.
 # These identify you to Google. Keep them on the machine that uses them.
@@ -61,3 +64,11 @@ config.local.json
 
 # Packaging artifacts
 vave.egg-info/
+
+# Phone/chat runtime state
+data/chat_memory.json
+data/notify_digest.json
+data/reminders.json
+data/quality_log.json
+data/push_subscriptions.json
+data/inbox/

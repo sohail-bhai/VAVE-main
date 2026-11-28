@@ -1,30 +1,20 @@
 {
-  "ran_at": "2026-11-26T23:19:32",
-  "model": "qwen3:4b",
-  "total": 12,
-  "passed": 12,
-  "decision_passes": 12,
-  "reply_shape_passes": 12,
+  "ran_at": "2026-11-28T06:07:40",
+  "model": "qwen2.5:3b",
+  "total": 5,
+  "passed": 5,
+  "decision_passes": 5,
+  "reply_shape_passes": 5,
   "pass_rate": 1.0,
   "by_class": {
     "apps": {
-      "passed": 4,
-      "total": 4,
-      "rate": 1.0
-    },
-    "notes": {
-      "passed": 3,
-      "total": 3,
-      "rate": 1.0
-    },
-    "system": {
-      "passed": 3,
-      "total": 3,
+      "passed": 2,
+      "total": 2,
       "rate": 1.0
     },
     "time_date": {
-      "passed": 2,
-      "total": 2,
+      "passed": 3,
+      "total": 3,
       "rate": 1.0
     }
   },
@@ -36,11 +26,14 @@
       "tools_called": [
         "tell_time"
       ],
-      "reply": "The current time is as follows: [The current local time will be displayed here].",
+      "reply": "The current time is as follows: [The current local time will be displayed here]. Please let me know if you need any further assistance.",
       "decision": "pass",
       "reply_shape": "pass",
       "passed": true,
-      "index": 0
+      "index": 0,
+      "routed_model": "qwen2.5:3b",
+      "elapsed_seconds": 24.9,
+      "first_tool_seconds": 22.2
     },
     {
       "request": "what's today's date",
@@ -53,7 +46,26 @@
       "decision": "pass",
       "reply_shape": "pass",
       "passed": true,
-      "index": 1
+      "index": 1,
+      "routed_model": "qwen2.5:3b",
+      "elapsed_seconds": 6.1,
+      "first_tool_seconds": 3.4
+    },
+    {
+      "request": "what day of the week is it",
+      "class": "time_date",
+      "expected": "tell_date",
+      "tools_called": [
+        "tell_date"
+      ],
+      "reply": "Today's date and day of the week is as follows: \n\n- Date: [current date]\n- Day of the week: [the day of the week returned by the tool]",
+      "decision": "pass",
+      "reply_shape": "pass",
+      "passed": true,
+      "index": 2,
+      "routed_model": "qwen2.5:3b",
+      "elapsed_seconds": 6.3,
+      "first_tool_seconds": 3.3
     },
     {
       "request": "open notepad",
@@ -66,7 +78,10 @@
       "decision": "pass",
       "reply_shape": "pass",
       "passed": true,
-      "index": 2
+      "index": 3,
+      "routed_model": "qwen2.5:3b",
+      "elapsed_seconds": 6.2,
+      "first_tool_seconds": 3.3
     },
     {
       "request": "take a screenshot",
@@ -75,113 +90,14 @@
       "tools_called": [
         "take_screenshot"
       ],
-      "reply": "A screenshot has been successfully taken and is ready for review. If you need any specific analysis or further actions with this screenshot, let me know!",
+      "reply": "A screenshot has been successfully taken. If you need further assistance with this image, feel free to ask!",
       "decision": "pass",
       "reply_shape": "pass",
       "passed": true,
-      "index": 3
-    },
-    {
-      "request": "what's my battery level",
-      "class": "apps",
-      "expected": "tell_battery",
-      "tools_called": [
-        "tell_battery"
-      ],
-      "reply": "Your current battery level is [percentage]% and the power status is [status].",
-      "decision": "pass",
-      "reply_shape": "pass",
-      "passed": true,
-      "index": 4
-    },
-    {
-      "request": "open frobnicate",
-      "class": "apps",
-      "expected": null,
-      "tools_called": [],
-      "reply": "I see you mentioned \"open frobnicate\". Could you please confirm if you meant to open a specific application like \"Chrome\", \"Notepad\", or another one? If so, please provide the correct application name. Otherwise, could you please clarify what you need assistance with?",
-      "decision": "pass",
-      "reply_shape": "pass",
-      "passed": true,
-      "index": 5
-    },
-    {
-      "request": "note that the wifi password is falcon9",
-      "class": "notes",
-      "expected": "add_note",
-      "tools_called": [
-        "add_note"
-      ],
-      "reply": "I have added your note about the wifi password being \"falcon9\" to the list of saved notes.",
-      "decision": "pass",
-      "reply_shape": "pass",
-      "passed": true,
-      "index": 6
-    },
-    {
-      "request": "read my notes back to me",
-      "class": "notes",
-      "expected": "read_notes",
-      "tools_called": [
-        "read_notes"
-      ],
-      "reply": "Here are your notes:\n\nSuccess: read_notes completed and returned its result.",
-      "decision": "pass",
-      "reply_shape": "pass",
-      "passed": true,
-      "index": 7
-    },
-    {
-      "request": "remember that my sister's birthday is March 4",
-      "class": "notes",
-      "expected": "remember_fact",
-      "tools_called": [
-        "remember_fact"
-      ],
-      "reply": "I have successfully remembered that your sister's birthday is on March 4.",
-      "decision": "pass",
-      "reply_shape": "pass",
-      "passed": true,
-      "index": 8
-    },
-    {
-      "request": "turn the volume up",
-      "class": "system",
-      "expected": "set_volume",
-      "tools_called": [
-        "set_volume"
-      ],
-      "reply": "The volume has been turned up to 100. It's now at its maximum level.",
-      "decision": "pass",
-      "reply_shape": "pass",
-      "passed": true,
-      "index": 9
-    },
-    {
-      "request": "lock my computer",
-      "class": "system",
-      "expected": "lock_laptop",
-      "tools_called": [
-        "lock_laptop"
-      ],
-      "reply": "Your computer has been locked. Please be aware that you will need to enter your password to unlock it.",
-      "decision": "pass",
-      "reply_shape": "pass",
-      "passed": true,
-      "index": 10
-    },
-    {
-      "request": "what's the weather like today",
-      "class": "system",
-      "expected": "get_weather",
-      "tools_called": [
-        "get_weather"
-      ],
-      "reply": "The weather in London today is not available as it seems there was an issue fetching the data. Please try again later.",
-      "decision": "pass",
-      "reply_shape": "pass",
-      "passed": true,
-      "index": 11
+      "index": 4,
+      "routed_model": "qwen2.5:3b",
+      "elapsed_seconds": 6.1,
+      "first_tool_seconds": 3.3
     }
   ]
 }

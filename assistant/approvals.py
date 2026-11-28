@@ -29,9 +29,10 @@ import os
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
-from assistant import store_recovery
+from assistant import filelock, store_recovery
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,21 @@ TOOL_GRANT_SECONDS = 3600
 MAX_ENTRIES = 20
 
 _lock = threading.Lock()
+
+
+@contextmanager
+def _store():
+    """One read-modify-write at a time, in this process and across processes.
+
+    The dashboard, the voice loop and `python main.py --approve` are separate
+    processes sharing pending_approvals.json. A process-local lock let two of
+    them both read the same one-use grant and both spend it. A TimeoutError
+    means another TEJAS held the store too long; callers treat it as a failure,
+    so a grant that cannot be checked does not authorize anything.
+    """
+    with _lock:
+        with filelock.hold(_path().with_suffix(".lock")):
+            yield
 
 
 def _path() -> Path:
@@ -114,7 +130,7 @@ def record(message, origin="voice", instruction="", tool="", tier=""):
     """Store one question and return its entry, id included."""
     message = str(message or "").strip()
     now = time.time()
-    with _lock:
+    with _store():
         data = _prune(_load(), now)
         # A retrying agent asks the identical question several times in one
         # turn. That is one decision for the user, not five, so the existing
@@ -147,7 +163,7 @@ def record(message, origin="voice", instruction="", tool="", tier=""):
 
 def entries():
     """Every question still waiting, oldest first."""
-    with _lock:
+    with _store():
         return _prune(_load())["entries"]
 
 
@@ -193,7 +209,7 @@ def approve(approval_id, scope="once"):
     one tool, still counted in the audit log, and still expires.
     """
     wanted = str(approval_id or "").strip().lower()
-    with _lock:
+    with _store():
         data = _prune(_load())
         found = None
         keep = []
@@ -210,6 +226,12 @@ def approve(approval_id, scope="once"):
             "until": time.time() + duration,
             "scope": "tool" if str(scope).lower() == "tool" else "once",
             "tool": str(found.get("tool") or ""),
+            # The grant carries the identity it was approved for, so it can
+            # only answer a call of that tool and tier. A question is one
+            # exact action; a matching sentence must not widen it.
+            "tier": str(found.get("tier") or ""),
+            "origin": str(found.get("origin") or ""),
+            "created": time.time(),
         }
         _save(data)
     return found
@@ -218,7 +240,7 @@ def approve(approval_id, scope="once"):
 def deny(approval_id):
     """Drop one entry. Nothing is granted."""
     wanted = str(approval_id or "").strip().lower()
-    with _lock:
+    with _store():
         data = _prune(_load())
         found = None
         keep = []
@@ -234,21 +256,41 @@ def deny(approval_id):
     return found
 
 
-def consume_grant(message, tool=""):
+def _grant_matches(row, tool="", tier=""):
+    """Whether a grant's recorded identity covers this call.
+
+    Empty fields on either side mean "not recorded", which keeps grants written
+    by an older version working. When both sides name a tool or tier, they must
+    agree: a sentence that happens to match must not spend somebody else's
+    approval.
+    """
+    granted_tool = str(row.get("tool") or "")
+    granted_tier = str(row.get("tier") or "")
+    if granted_tool and tool and granted_tool != str(tool):
+        return False
+    if granted_tier and tier and granted_tier != str(tier):
+        return False
+    return True
+
+
+def consume_grant(message, tool="", tier=""):
     """True for an approved action. One-shot grants are used up; a tool-wide
     grant stays until it expires, which is what the user asked for."""
     key = _grant_key(message)
-    with _lock:
+    with _store():
         data = _prune(_load())
         grant = data["grants"].get(key)
         if isinstance(grant, dict) and grant.get("scope") != "tool":
+            if not _grant_matches(grant, tool, tier):
+                return False
             del data["grants"][key]
             _save(data)
             return True
         if tool:
             for row in data["grants"].values():
                 if (isinstance(row, dict) and row.get("scope") == "tool"
-                        and row.get("tool") == str(tool)):
+                        and row.get("tool") == str(tool)
+                        and _grant_matches(row, tool, tier)):
                     return True
     return False
 
@@ -258,18 +300,72 @@ def _short(text, limit=110):
     return text if len(text) <= limit else text[:limit - 1] + "…"
 
 
-def format_pending():
-    """The list `--approvals` prints, with the command to answer it."""
+def control_plane_waiting(plane=None):
+    """Approvals the control plane holds, in the same shape as this store.
+
+    There are two queues because they answer different questions: this file
+    holds a tool call a headless run could not confirm, and the control plane
+    holds a capability a task needs. One command should still show both, or a
+    person sees "nothing waiting" while a task sits at `waiting_approval`.
+    Read-only: answering a control-plane approval belongs to the plane (the
+    dashboard or the phone), which also releases the capability.
+    """
+    try:
+        if plane is None:
+            # Never start a control plane just to list a queue: that opens a
+            # database and seeds a device, which is a surprising side effect
+            # of `--approvals`. Only an already-running plane is read.
+            from assistant.control import service
+            plane = getattr(service, "_control_plane", None)
+            if plane is None:
+                return []
+        rows = plane.list_approvals(pending_only=True)
+    except Exception as error:
+        logger.debug("Could not read control-plane approvals: %s", error)
+        return []
+
+    waiting = []
+    for row in rows or []:
+        try:
+            waiting.append({
+                "id": str(getattr(row, "id", "") or ""),
+                "action": str(getattr(row, "question", "")
+                              or getattr(row, "action", "")),
+                "task_id": str(getattr(row, "task_id", "") or ""),
+                "created": float(getattr(row, "created_at", 0) or 0),
+                "origin": "control",
+            })
+        except (TypeError, ValueError):
+            continue
+    return waiting
+
+
+def format_pending(plane=None, include_control=True):
+    """The list `--approvals` prints, with the command to answer it.
+
+    Both queues are shown, because either one can be holding a task. Only the
+    file-backed entries can be answered from the terminal; a control-plane
+    entry says where to answer it instead of pretending `--approve` works.
+    """
     live = entries()
-    if not live:
+    control = control_plane_waiting(plane) if include_control else []
+    if not live and not control:
         return "No approvals are waiting."
+
     lines = ["Approvals waiting:"]
     for entry in live:
         lines.append(f"  {entry.get('id', '?')}  {_short(entry.get('action'))}")
+    for entry in control:
+        lines.append(f"  {entry.get('id', '?')}  [task] "
+                     f"{_short(entry.get('action'))}")
     lines.append("")
-    lines.append("Approve with: python main.py --approve <id>")
-    lines.append("Stop asking for that tool: python main.py --approve <id> --always")
-    lines.append("Cancel with:  python main.py --deny <id>")
+    if live:
+        lines.append("Approve with: python main.py --approve <id>")
+        lines.append("Stop asking for that tool: python main.py --approve <id> --always")
+        lines.append("Cancel with:  python main.py --deny <id>")
+    if control:
+        lines.append("Task approvals: answer in Settings -> Security, or on "
+                     "the phone.")
     return "\n".join(lines)
 
 

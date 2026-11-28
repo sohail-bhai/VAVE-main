@@ -7,6 +7,8 @@ Space, and the contrast setting swaps the quiet text tones.
 
 import importlib.util
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from tests.support import TejasTestCase
 
@@ -50,13 +52,23 @@ class ContrastTests(TejasTestCase):
         from assistant import config
         from gui import theme
 
-        config.update_setting("high_contrast", True)
-        theme.apply_contrast()
-        self.assertEqual(theme._CONTRAST_MUTED, theme.TEXT_MUTED)
+        # update_setting writes config.json. Left unpatched this test edited
+        # the developer's real settings and left the tree dirty.
+        settings = Path(self.temp_dir) / "config.json"
+        local = Path(self.temp_dir) / "config.local.json"
+        with mock.patch.object(config, "CONFIG_FILE", settings), \
+                mock.patch.object(config, "LOCAL_CONFIG_FILE", local):
+            config._config_cache = None
+            try:
+                config.update_setting("high_contrast", True)
+                theme.apply_contrast()
+                self.assertEqual(theme._CONTRAST_MUTED, theme.TEXT_MUTED)
 
-        config.update_setting("high_contrast", False)
-        theme.apply_contrast()
-        self.assertEqual(theme._COMFORT_MUTED, theme.TEXT_MUTED)
+                config.update_setting("high_contrast", False)
+                theme.apply_contrast()
+                self.assertEqual(theme._COMFORT_MUTED, theme.TEXT_MUTED)
+            finally:
+                config._config_cache = None
 
     def test_contrast_setting_exists_in_config(self):
         from assistant import config

@@ -554,21 +554,24 @@ def check_journal_health() -> Dict[str, str]:
         return _result("Journal health", OK, "ledger not configured yet")
     path = Path(path)
     if not path.exists():
-        return _result("Journal health", OK, "writable, no entries yet")
+        return _result("Journal health", OK,
+                       f"{path} not created yet (first recorded task makes it)")
     if not os.access(path, os.W_OK):
         return _result("Journal health", FAIL, f"{path} is not writable",
                        "Fix the file's permissions; the journal is the "
                        "safety record.")
 
+    # recent_entries already tolerates a missing or half-written line and
+    # returns [] rather than raising, so an empty answer here is real.
+    newest = task_journal.recent_entries(limit=1)
     try:
-        newest = task_journal.recent_entries(limit=1)
         stamp = float(newest[0].get("ts") or 0) if newest else 0.0
-    except Exception:
+    except (TypeError, ValueError):
         stamp = 0.0
     if not stamp:
-        return _result("Journal health", OK, "writable, no entries yet")
+        return _result("Journal health", OK, "writable, no task recorded yet")
 
-    age_days = max(0.0, (time.time() - stamp) / 86400)
+    age_days = max(0.0, time.time() - stamp) / 86400
     detail = f"writable, newest entry {age_days:.1f} days old"
     if age_days > 30:
         return _result("Journal health", WARN, detail,
@@ -577,10 +580,62 @@ def check_journal_health() -> Dict[str, str]:
     return _result("Journal health", OK, detail)
 
 
+def check_config_drift(path: Path | None = None) -> Dict[str, str]:
+    """Whether config.json has grown keys the code does not know.
+
+    A typo'd setting is accepted, saved, and then simply never read - the
+    feature it was meant to turn on stays off and nothing says why. New
+    defaults also need to reach an existing file, which the merge already
+    does; this only reports the two directions so it is visible.
+    """
+    from assistant.config import DEFAULT_CONFIG
+
+    path = Path(path) if path is not None else PROJECT_ROOT / "config.json"
+    if not path.exists():
+        return _result("config drift", OK, "no config.json; defaults are used")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        # check_config already reports this; do not repeat the same failure.
+        return _result("config drift", OK, "not checked; config.json is unreadable")
+    if not isinstance(data, dict):
+        return _result("config drift", OK, "not checked; config.json is not an object")
+
+    unknown = sorted(set(data) - set(DEFAULT_CONFIG))
+    missing = sorted(set(DEFAULT_CONFIG) - set(data))
+    if unknown:
+        shown = ", ".join(unknown[:5]) + ("…" if len(unknown) > 5 else "")
+        return _result(
+            "config drift", WARN,
+            f"{len(unknown)} setting(s) the code never reads: {shown}",
+            "Check the spelling, or delete the key if it is from an older "
+            "version; defaults are listed in assistant/config.py.")
+    if missing:
+        return _result(
+            "config drift", OK,
+            f"{len(missing)} newer default(s) not in the file; merged at load")
+    return _result("config drift", OK, "matches this version's settings")
+
+
+def check_startup_budget() -> Dict[str, str]:
+    """How long the last startup took, against a fixed budget."""
+    from assistant import startup_budget
+
+    summary = startup_budget.summarize()
+    if summary.get("status") == "unknown":
+        return _result("Startup time", OK, summary.get("detail", "not measured yet"))
+    status = WARN if summary.get("status") == "warn" else OK
+    fix = ("Look for a slow import or a blocking network probe in the "
+           "startup path.") if status == WARN else ""
+    return _result("Startup time", status, summary.get("detail", ""), fix)
+
+
 CHECKS = [
     check_python,
     check_venv,
     check_config,
+    check_config_drift,
+    check_startup_budget,
     check_data_dir,
     check_control_db,
     check_secret_key,

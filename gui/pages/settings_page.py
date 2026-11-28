@@ -908,6 +908,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         ("telegram", "Telegram"),
         ("routine", "Scheduled routines"),
     )
+    _TIERS = ("safe", "sensitive", "destructive")
 
     def _render_origins_card(self):
         """Read-only view of the safety policy per origin.
@@ -940,10 +941,8 @@ class SettingsPage(ctk.CTkScrollableFrame):
             elif str(rule.get("mode", "")).lower() == "deny_all":
                 summary = "everything denied"
             else:
-                allowed = [tier for tier in ("safe", "sensitive", "destructive")
-                           if rule.get(f"allow_{tier}")]
-                asks = [tier for tier in ("safe", "sensitive", "destructive")
-                        if rule.get(f"confirm_{tier}")]
+                allowed = [t for t in self._TIERS if rule.get(f"allow_{t}")]
+                asks = [t for t in self._TIERS if rule.get(f"confirm_{t}")]
                 summary = "allowed: " + (", ".join(allowed) or "nothing")
                 if asks:
                     summary += " \u00b7 asks first: " + ", ".join(asks)

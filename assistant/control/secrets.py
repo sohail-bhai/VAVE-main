@@ -44,6 +44,14 @@ class SecretNotFound(Exception):
     """A reference pointed at a secret that does not exist."""
 
 
+def _default_key_path() -> Path:
+    """Beside the database: the data folder follows TEJAS_DATA_DIR, as control.db does."""
+    override = os.environ.get("TEJAS_DATA_DIR")
+    if override:
+        return Path(override) / "secret.key"
+    return DEFAULT_KEY_PATH
+
+
 def load_key(path=None):
     """Find or create the encryption key.
 
@@ -55,7 +63,7 @@ def load_key(path=None):
     if from_environment:
         return _coerce_key(from_environment)
 
-    key_path = Path(path or DEFAULT_KEY_PATH)
+    key_path = Path(path) if path else _default_key_path()
     if key_path.exists():
         return _coerce_key(key_path.read_text().strip())
 

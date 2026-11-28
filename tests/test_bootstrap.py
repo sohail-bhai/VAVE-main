@@ -57,6 +57,12 @@ class TestBootstrap(TejasTestCase):
                         return_value=fake_executor):
             self.assertEqual(2, resume_interrupted_tasks())
 
+    def test_resume_interrupted_tasks_respects_disabled_auto_resume(self):
+        with (mock.patch("assistant.config.get_setting", return_value=False),
+              mock.patch("assistant.control.executor.get_executor") as executor):
+            self.assertEqual(0, resume_interrupted_tasks())
+            executor.assert_not_called()
+
     def test_resume_interrupted_tasks_empty_when_nothing_pending(self):
         fake_executor = mock.MagicMock()
         fake_executor.resume_interrupted.return_value = []

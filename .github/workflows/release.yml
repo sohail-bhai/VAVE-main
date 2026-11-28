@@ -33,14 +33,14 @@ jobs:
           venv\Scripts\python.exe -m pip install -r requirements.txt pyinstaller
 
       - name: Build the app bundle
-        run: build.bat
+        run: .\build.bat --installer
 
       - name: Compile the installer
-        run: '"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" build\installer.iss'
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" .\build\installer.iss'
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: TEJAS-Setup
-          path: build/output/*-Setup.exe
+          name: VAVE-Setup
+          path: build/output/VAVE-Setup.exe
           if-no-files-found: error

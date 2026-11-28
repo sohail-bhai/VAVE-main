@@ -10,20 +10,18 @@ the installer already touch.
 .\venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -q
 ```
 
-~1,500 tests, about 210 s. Commit any fixes first; never build a red
-tree.
+Record the test count and result for the release candidate.
 
-**Eval gate:** run `python -m assistant.usefulness_eval` and require
-**80% or better** before tagging. The doctor shows the same number -
-`--doctor` must list the usefulness eval as `ok`, not `warn` - so a
-stale or regressed score cannot slip into a release. Below 80%: look at
-the failing cases in `data/usefulness_eval.json`, fix or honestly
-reclassify, and re-run.
+**Eval gate.** Run `python -m assistant.usefulness_eval` on the release
+candidate and record a score of **80% or better** before tagging.
+The source checkout's doctor displays the latest recorded score. Check
+the report timestamp against the candidate run. Review any failing
+cases in `data/usefulness_eval.json` before rerunning.
 
 ## 1. Build the app bundle
 
 ```bat
-build.bat
+build.bat --installer
 ```
 
 Runs `python -m PyInstaller` (never the `pyinstaller.exe` shim — it can
@@ -36,24 +34,26 @@ exit 1 silently on this install) with `--collect-all chromadb
 - `googleapiclient\discovery_cache\documents` except `calendar.v3.json`
   — only calendar v3 is used anywhere.
 
-Expect `dist\TEJAS` around 570 MB. The remaining bulk is serving
+Expect `dist\VAVE` around 570 MB. The installer reads this directory.
+Running `build.bat` without arguments produces the standalone
+`dist\TEJAS` bundle. The remaining bulk is serving
 features (playwright, cv2 for OCR, the chromadb rust binding,
 onnxruntime), not waste — see `docs/roadmap-v2.md` R1.1.
 
 ## 2. Verify the bundle
 
 ```bat
-dist\TEJAS\TEJAS.exe --doctor --json
+dist\VAVE\VAVE.exe --doctor --json
 ```
 
-Exit 0, **25 ok**, and exactly three expected warnings (system-Python
-inside the bundle, credential key not yet created, no offline speech
-recogniser). Anything else is a build regression — fix, don't ship.
+Require exit 0 and zero failed checks. Record and review the warnings
+against the VM setup, such as a credential key that is created on first
+use or optional speech dependencies that are absent.
 
 Then one live command through the bundle, with Ollama running:
 
 ```bat
-dist\TEJAS\TEJAS.exe --text "what time is it" --no-speech
+dist\VAVE\VAVE.exe --text "what time is it" --no-speech
 ```
 
 ## 3. Compile the installer
@@ -63,20 +63,23 @@ dist\TEJAS\TEJAS.exe --text "what time is it" --no-speech
 ```
 
 (Note the non-standard location; not Program Files.) Output:
-`build\output\TEJAS-Setup.exe`, ~170 MB. Bump the version in
-`build\installer.iss` before compiling if this is a tagged release.
+`build\output\VAVE-Setup.exe`, ~170 MB. For a tagged release, match
+the version in `build\installer.iss` and `pyproject.toml` to the tag
+and verify the packaged doctor reports that version.
 
 ## 4. Silent install / uninstall check
 
 Needs a user at the machine (UAC prompt). Run manually:
 
 ```bat
-build\output\TEJAS-Setup.exe /VERYSILENT /NORESTART
+build\output\VAVE-Setup.exe /VERYSILENT /NORESTART
 ```
 
-Confirm the Start-menu shortcut launches the dashboard, then uninstall
-from Apps & Features and confirm `dist` data the user cares about
-(`data\`, notes) is left alone per the installer's design.
+Confirm the Start-menu shortcut launches the dashboard. Use a synthetic
+profile to check upgrade and uninstall preserve settings and notes.
+
+See the [stabilization plan](stability-plan.md) for the crash recovery and
+long-running checks.
 
 ## 5. Tag and record
 

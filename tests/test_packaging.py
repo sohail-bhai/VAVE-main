@@ -1,5 +1,7 @@
 """Unit tests for packaging: the `tejas` subcommand spellings in main.py."""
 
+import os
+import sys
 import unittest
 from unittest import mock
 
@@ -60,6 +62,60 @@ class SubcommandTests(unittest.TestCase):
     def test_console_script_target_is_callable(self):
         from main import main
         self.assertTrue(callable(main))
+
+
+@mock.patch.dict(os.environ, {"TEJAS_ALLOW_MULTI": "0"})
+@mock.patch("assistant.crash_report.install")
+class StartupTests(unittest.TestCase):
+    def test_direct_and_cli_dashboard_launches_share_the_gui_lock(self, _install):
+        import tejas_gui
+        from assistant import instance_guard
+
+        blocked = instance_guard.Lease("gui", acquired=False, holder_pid=42)
+        with (mock.patch.object(sys, "argv", ["tejas_gui.py"]),
+              mock.patch.object(instance_guard, "acquire", return_value=blocked) as acquire,
+              mock.patch("assistant.bootstrap.warm_start") as warm_start):
+            self.assertEqual(1, tejas_gui.main())
+            self.assertEqual(1, tejas_main.main(["--gui"]))
+            self.assertEqual([mock.call("gui"), mock.call("gui")], acquire.call_args_list)
+            warm_start.assert_not_called()
+
+    def test_direct_and_cli_server_launches_share_the_server_lock(self, _install):
+        from assistant import instance_guard
+        from assistant.api import app
+
+        blocked = instance_guard.Lease("server", acquired=False, holder_pid=42)
+        with (mock.patch.object(instance_guard, "acquire", return_value=blocked) as acquire,
+              mock.patch.object(app, "_port_available") as port_available):
+            self.assertEqual(1, app.main([]))
+            self.assertEqual(1, tejas_main.main(["--server"]))
+            self.assertEqual([mock.call("server"), mock.call("server")], acquire.call_args_list)
+            port_available.assert_not_called()
+
+    def test_one_shot_commands_dont_take_the_voice_lock(self, _install):
+        with (mock.patch("assistant.instance_guard.acquire") as acquire,
+              mock.patch("assistant.bootstrap.bootstrap_safety"),
+              mock.patch("assistant.approvals.format_pending", return_value="None waiting"),
+              mock.patch("assistant.approvals.entries", return_value=[]),
+              mock.patch("assistant.confirm.set_interactive"),
+              mock.patch("assistant.confirm.set_instruction"),
+              mock.patch.object(tejas_main, "AssistantController") as controller):
+            self.assertEqual(0, tejas_main.main(["--approvals"]))
+            self.assertEqual(0, tejas_main.main(["--text", "", "--no-speech"]))
+            self.assertEqual(0, tejas_main.main(["--once"]))
+            acquire.assert_not_called()
+            controller.return_value.handle_text_command.assert_called_once_with("")
+            controller.return_value.run_once.assert_called_once_with()
+            controller.return_value.run_forever.assert_not_called()
+
+    def test_zero_signal_probe_is_never_used_on_windows(self, _install):
+        from assistant import instance_guard
+
+        with (mock.patch.dict(sys.modules, {"psutil": None}),
+              mock.patch.object(instance_guard.os, "name", "nt"),
+              mock.patch.object(instance_guard.os, "kill") as kill):
+            self.assertTrue(instance_guard._alive(42))
+            kill.assert_not_called()
 
 
 if __name__ == "__main__":

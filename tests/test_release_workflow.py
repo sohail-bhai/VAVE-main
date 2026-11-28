@@ -12,6 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
 RUNBOOK = ROOT / "docs" / "release.md"
+BUILD_RUN = r".\build.bat --installer"
+INSTALLER_RUN = r'& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" .\build\installer.iss'
 
 
 class ReleaseWorkflowTests(unittest.TestCase):
@@ -25,14 +27,21 @@ class ReleaseWorkflowTests(unittest.TestCase):
 
     def test_build_and_installer_steps_match_the_runbook(self):
         runbook = RUNBOOK.read_text(encoding="utf-8")
-        self.assertIn("build.bat", runbook)
+        self.assertIn("build.bat --installer", runbook)
         self.assertIn(r"build\installer.iss", runbook)
-        self.assertIn("run: build.bat", self.text)
-        self.assertIn(r"ISCC.exe" + '" build\\installer.iss', self.text)
+        self.assertIn(f"run: {BUILD_RUN}", self.text)
+        self.assertIn(f"run: '{INSTALLER_RUN}'", self.text)
 
     def test_installer_is_uploaded(self):
         self.assertIn("actions/upload-artifact@v4", self.text)
-        self.assertIn("build/output/*-Setup.exe", self.text)
+        installer = (ROOT / "build" / "installer.iss").read_text(encoding="utf-8")
+        artifact = re.search(r"(?m)^OutputBaseFilename=(.+)$", installer)
+        self.assertIsNotNone(artifact)
+        self.assertIn(f"build/output/{artifact[1]}.exe", self.text)
+        self.assertIn(r"..\dist\VAVE\*", installer)
+        build_script = (ROOT / "build.bat").read_text(encoding="utf-8")
+        self.assertIn('if /i "%~1"=="--installer" set "BUNDLE_NAME=VAVE"', build_script)
+        self.assertIn('--name "%BUNDLE_NAME%"', build_script)
 
     def test_yaml_parses_when_pyyaml_is_available(self):
         try:
@@ -43,8 +52,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertEqual(["v*"], data[True]["push"]["tags"])
         steps = data["jobs"]["installer"]["steps"]
         runs = [step.get("run", "") for step in steps]
-        self.assertIn("build.bat", runs)
-        self.assertTrue(any("installer.iss" in run for run in runs))
+        self.assertIn(BUILD_RUN, runs)
+        self.assertIn(INSTALLER_RUN, runs)
         self.assertTrue(any(re.search(r"upload-artifact", step.get("uses", ""))
                             for step in steps))
 

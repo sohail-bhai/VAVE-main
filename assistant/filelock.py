@@ -1,0 +1,68 @@
+"""Cross-process file locks, held by the operating system.
+
+A lock here belongs to an open file handle. The OS drops it when the process
+exits or is killed, so a crash never leaves a lock behind to be guessed at.
+Locks are per process: a second handle in the same process conflicts too.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+# Windows locks are byte ranges. The lock sits far past any content so other
+# processes can still read the file while it is held.
+_LOCK_OFFSET = 1 << 20
+
+
+def try_lock(fd: int) -> bool:
+    """Take the exclusive lock on ``fd`` without waiting. True if we got it."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            os.lseek(fd, _LOCK_OFFSET, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+def unlock(fd: int) -> None:
+    try:
+        if os.name == "nt":
+            import msvcrt
+            os.lseek(fd, _LOCK_OFFSET, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+
+
+@contextmanager
+def hold(path, timeout: float = 10.0):
+    """Hold the exclusive lock on ``path`` (created if missing) for the block.
+
+    Raises TimeoutError when another process keeps the lock past ``timeout``.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(path), os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0))
+    try:
+        deadline = time.monotonic() + timeout
+        while not try_lock(fd):
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"{path.name} is held by another TEJAS process")
+            time.sleep(0.02)
+        try:
+            yield
+        finally:
+            unlock(fd)
+    finally:
+        os.close(fd)

@@ -187,14 +187,6 @@ def main(argv=None):
             doctor_args.append("--repair")
         return doctor_main(doctor_args)
 
-    from assistant.bootstrap import bootstrap_safety, warm_start
-    bus = bootstrap_safety()
-    # Long-lived modes only: a one-shot command exits before a warm-up thread
-    # would ever be useful, and it should not pay for one.
-    if not (getattr(args, "text", None) or getattr(args, "once", False)
-            or args.approvals or args.approve or args.deny):
-        warm_start()
-
     if args.gui:
         from tejas_gui import main as gui_main
         return gui_main(cli=True)
@@ -216,6 +208,12 @@ def main(argv=None):
             raise
         return api_main(["--host", args.host, "--port", str(args.port)])
 
+    if not (args.text is not None or args.once or args.approvals
+            or args.approve is not None or args.deny is not None):
+        return _run_voice(speech_enabled=not args.no_speech)
+
+    from assistant.bootstrap import bootstrap_safety
+    bus = bootstrap_safety()
     controller = AssistantController(event_bus=bus, speech_enabled=not args.no_speech)
 
     from assistant import approvals as approval_store
@@ -228,7 +226,7 @@ def main(argv=None):
                   else "Telegram is not configured, or nothing is waiting.")
         return 0
 
-    if args.deny:
+    if args.deny is not None:
         denied = approval_store.deny(args.deny)
         if not denied:
             print(f"No approval is waiting with id {args.deny}.")
@@ -236,7 +234,7 @@ def main(argv=None):
         print(f"Denied {denied['id']}: {denied['action'][:120]}")
         return 0
 
-    if args.approve:
+    if args.approve is not None:
         approved = approval_store.approve(
             args.approve, "tool" if args.always else "once")
         if not approved:
@@ -258,7 +256,7 @@ def main(argv=None):
             print(approval_store.format_pending())
         return 0
 
-    if args.text:
+    if args.text is not None:
         # One-shot text mode has no listener, so a spoken "proceed?" can never
         # be answered. Say that up front instead of looping on the microphone.
         from assistant import confirm
@@ -271,27 +269,31 @@ def main(argv=None):
             print(approval_store.format_pending())
         return 0
 
-    if args.once:
-        print("One-listen mode: listening for one command.")
-        controller.run_once()
-        return 0
-
-    # Long-lived modes pick up where a previous process stopped. One-shots
-    # above return before this on purpose.
-    from assistant.bootstrap import resume_interrupted_tasks
-    resume_interrupted_tasks()
-
-    # Only long-lived modes keep opted-in knowledge folders fresh; this is a
-    # no-op unless knowledge_auto_refresh_minutes and knowledge_folders are set.
-    from assistant import knowledge_refresh
-    knowledge_refresh.start(say=print)
-
-    # Opt-in scheduled routines; empty scheduled_routines means nothing runs.
-    from assistant import routines
-    routines.start(controller.handle_text_command)
-
-    controller.run_forever()
+    print("One-listen mode: listening for one command.")
+    controller.run_once()
     return 0
+
+
+def _run_voice(speech_enabled):
+    from assistant import instance_guard
+
+    with instance_guard.startup_lease("voice") as lease:
+        if not lease.acquired:
+            print(f"TEJAS is already running here ({lease.holder}).")
+            return 1
+
+        from assistant.bootstrap import bootstrap_safety, resume_interrupted_tasks, warm_start
+        from assistant import knowledge_refresh, routines
+
+        bus = bootstrap_safety()
+        warm_start()
+        controller = AssistantController(event_bus=bus, speech_enabled=speech_enabled)
+        resume_interrupted_tasks()
+        knowledge_refresh.start(say=print)
+        routines.start(controller.handle_text_command)
+        controller.run_forever()
+    return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

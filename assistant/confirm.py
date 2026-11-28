@@ -8,6 +8,10 @@ from assistant import speech
 
 logger = logging.getLogger(__name__)
 
+# How long a channel with a bus (phone, dashboard) may wait for an answer
+# before the question is stored for later instead of dropped.
+WAIT_SECONDS = 60
+
 # The one affirmative list for both spoken confirmers (this broker and
 # commands.confirm_action). They used to differ - "confirm" denied at the
 # broker but confirmed at the command router, "proceed" the reverse - and
@@ -44,7 +48,7 @@ class ConfirmationBroker:
             # once; otherwise the question is stored so a person can answer it
             # from a real terminal instead of the action being lost.
             from assistant import approvals
-            if approvals.consume_grant(message, tool):
+            if approvals.consume_grant(message, tool, tier):
                 logger.info("[TEJAS] acting on an approval given in another run")
                 return True
             entry = approvals.record(message, "voice", _instruction,
@@ -55,11 +59,7 @@ class ConfirmationBroker:
             return False
         speech.speak(message)
         response = speech.listen()
-        if not response:
-            return False
-            
-        lower = response.lower()
-        return is_affirmative(lower)
+        return is_affirmative(response) if response else False
         
     def _ask_async_channel(self, message: str, origin: str,
                             tool: str = "", tier: str = "") -> bool:
@@ -72,7 +72,7 @@ class ConfirmationBroker:
         # asking but the phone kept prompting for the same tool. Checked
         # after the bus, so a process with nowhere to ask does not burn it.
         from assistant import approvals
-        if approvals.consume_grant(message, tool):
+        if approvals.consume_grant(message, tool, tier):
             logger.info("[TEJAS] acting on a stored approval (%s)", origin)
             return True
 
@@ -99,8 +99,7 @@ class ConfirmationBroker:
             self._send_to_telegram(message, req_id)
 
         try:
-            result = q.get(timeout=60.0)
-            return result
+            return q.get(timeout=WAIT_SECONDS)
         except queue.Empty:
             logger.warning(f"Confirmation {req_id} timed out.")
             # A question nobody answered in the window is not a no. Keep it
