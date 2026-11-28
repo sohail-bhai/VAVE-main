@@ -18,6 +18,7 @@ import logging
 import os
 import shutil
 import subprocess
+import tempfile
 import threading
 from pathlib import Path
 
@@ -73,6 +74,23 @@ def _no_window():
     return getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+def _kill_tree(pid):
+    """Kill a process and its children; the CLI wrapper is a .cmd.
+
+    Best effort by contract: a kill that fails must never reach the caller,
+    because run_task promises to report, not raise.
+    """
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                           capture_output=True, timeout=15,
+                           creationflags=_no_window())
+        else:
+            os.kill(pid, 9)
+    except Exception:  # noqa: BLE001 - the kill is a courtesy, not the result
+        pass
+
+
 def _env():
     """The environment a delegated run needs.
 
@@ -81,7 +99,8 @@ def _env():
     real credential for that.
     """
     env = dict(os.environ)
-    env.setdefault("OLLAMA_API_KEY", LOCAL_OLLAMA_MARKER)
+    if not env.get("OLLAMA_API_KEY"):
+        env["OLLAMA_API_KEY"] = LOCAL_OLLAMA_MARKER
     env.setdefault("NO_COLOR", "1")
     return env
 
@@ -202,19 +221,38 @@ def run_task(prompt, model=None, timeout=DEFAULT_TIMEOUT):
     if chosen_model:
         command += ["--model", str(chosen_model)]
 
-    try:
-        completed = subprocess.run(
-            command, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=timeout, env=_env(),
-            cwd=str(cli.parent), creationflags=_no_window(),
-        )
-    except subprocess.TimeoutExpired:
-        return {"ok": False,
-                "error": f"OpenClaw did not finish within {int(timeout)}s."}
-    except (OSError, subprocess.SubprocessError) as error:
-        return {"ok": False, "error": f"OpenClaw could not be started: {error}"}
+    # Output goes to files, not pipes. A timeout kills the CLI wrapper, but
+    # its grandchild (node) can outlive the kill and keep the pipe handles,
+    # which makes reading the pipes wait forever - the timeout has to be a
+    # real bound on the conversation's wait.
+    with tempfile.TemporaryDirectory(prefix="tejas-openclaw-",
+                                     ignore_cleanup_errors=True) as scratch:
+        out_path = Path(scratch) / "stdout.txt"
+        err_path = Path(scratch) / "stderr.txt"
+        try:
+            with open(out_path, "w", encoding="utf-8", errors="replace") as out, \
+                    open(err_path, "w", encoding="utf-8",
+                         errors="replace") as err:
+                process = subprocess.Popen(
+                    command, stdout=out, stderr=err, env=_env(),
+                    cwd=str(cli.parent), creationflags=_no_window())
+                try:
+                    process.wait(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    _kill_tree(process.pid)
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    return {"ok": False, "error":
+                            f"OpenClaw did not finish within {int(timeout)}s."}
+        except (OSError, subprocess.SubprocessError) as error:
+            return {"ok": False,
+                    "error": f"OpenClaw could not be started: {error}"}
+        stdout_text = out_path.read_text(encoding="utf-8", errors="replace")
+        stderr_text = err_path.read_text(encoding="utf-8", errors="replace")
 
-    payload = _parse_envelope(completed.stdout or "")
+    payload = _parse_envelope(stdout_text)
     if payload is not None and payload.get("ok") is False:
         error = payload.get("error")
         message = ""
@@ -229,10 +267,10 @@ def run_task(prompt, model=None, timeout=DEFAULT_TIMEOUT):
     if reply:
         return {"ok": True, "output": reply[:MAX_REPLY_CHARS]}
 
-    detail = (completed.stderr or completed.stdout or "").strip().splitlines()
-    tail = " ".join(line.strip() for line in detail[-3:] if line.strip())
+    detail = (stderr_text or stdout_text).strip().splitlines()
+    tail = " ".join(line.strip() for line in detail[-6:] if line.strip())
     return {"ok": False,
-            "error": tail[:400] or "OpenClaw returned no reply."}
+            "error": tail[:800] or "OpenClaw returned no reply."}
 
 
 def start_background(task, model=None, timeout=DEFAULT_TIMEOUT):

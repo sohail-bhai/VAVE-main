@@ -571,12 +571,23 @@ class OpenClawEdgeCaseTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["model"], "ollama/phi3")
 
     def test_no_model_flag_when_no_model_is_configured(self):
+        calls = []
+
+        class FakeProcess:
+            pid = 999999
+            returncode = 0
+
+            def __init__(self, args, **kwargs):
+                calls.append(args)
+
+            def wait(self, timeout=None):
+                return 0
+
         with mock.patch.object(openclaw, "find_cli", return_value=Path("cli")), \
                 mock.patch.object(openclaw, "default_model", return_value=""), \
-                mock.patch("assistant.openclaw.subprocess.run",
-                           return_value=mock.MagicMock(stdout="", stderr="")) as run:
+                mock.patch("assistant.openclaw.subprocess.Popen", FakeProcess):
             openclaw.run_task("say ok")
-        self.assertNotIn("--model", run.call_args[0][0])
+        self.assertNotIn("--model", calls[0])
 
     def test_a_finished_background_job_notifies_the_user(self):
         class Immediate:

@@ -66,44 +66,71 @@ class EnvelopeTests(unittest.TestCase):
         self.assertIsNone(openclaw._parse_envelope("no json here"))
 
 
+def _popen_factory(stdout_text="", stderr_text="", times_out=False):
+    """A fake at the Popen seam (run_task writes CLI output to files).
+
+    Records every call so the tests can inspect command and environment.
+    pid 999999 cannot belong to anyone, so the timeout tree-kill is inert.
+    """
+    calls = []
+
+    class FakeProcess:
+        pid = 999999
+        returncode = 0
+
+        def __init__(self, args, **kwargs):
+            calls.append((args, kwargs))
+            for handle, text in ((kwargs.get("stdout"), stdout_text),
+                                 (kwargs.get("stderr"), stderr_text)):
+                if hasattr(handle, "write"):
+                    handle.write(text)
+
+        def wait(self, timeout=None):
+            if times_out:
+                raise __import__("subprocess").TimeoutExpired("cli", timeout or 1)
+            return self.returncode
+
+    return FakeProcess, calls
+
+
 class RunTaskTests(unittest.TestCase):
     def test_a_successful_run_returns_the_reply(self):
+        process, calls = _popen_factory(stdout_text=json.dumps(ENVELOPE))
         with mock.patch.object(openclaw, "find_cli", return_value=Path("cli")), \
-                mock.patch("assistant.openclaw.subprocess.run",
-                           return_value=_completed(json.dumps(ENVELOPE))) as run:
+                mock.patch("assistant.openclaw.subprocess.Popen", process):
             result = openclaw.run_task("say openclaw ok")
         self.assertTrue(result["ok"])
         self.assertEqual(result["output"], "OPENCLAW_OK")
-        command = run.call_args[0][0]
+        command = calls[0][0]
         self.assertIn("agent", command)
         self.assertIn("--local", command)
         self.assertIn("say openclaw ok", command)
 
     def test_the_configured_local_model_is_used_by_default(self):
+        process, calls = _popen_factory(stdout_text=json.dumps(ENVELOPE))
         with mock.patch.object(openclaw, "find_cli", return_value=Path("cli")), \
                 mock.patch("assistant.config.get_setting",
                            return_value="qwen2.5:3b"), \
-                mock.patch("assistant.openclaw.subprocess.run",
-                           return_value=_completed(json.dumps(ENVELOPE))) as run:
+                mock.patch("assistant.openclaw.subprocess.Popen", process):
             openclaw.run_task("say ok")
-        command = run.call_args[0][0]
+        command = calls[0][0]
         self.assertIn("--model", command)
         self.assertIn("ollama/qwen2.5:3b", command)
 
     def test_the_local_ollama_marker_is_supplied(self):
+        process, calls = _popen_factory(stdout_text=json.dumps(ENVELOPE))
         with mock.patch.object(openclaw, "find_cli", return_value=Path("cli")), \
                 mock.patch.dict("os.environ", {}, clear=True), \
-                mock.patch("assistant.openclaw.subprocess.run",
-                           return_value=_completed(json.dumps(ENVELOPE))) as run:
+                mock.patch("assistant.openclaw.subprocess.Popen", process):
             openclaw.run_task("say ok")
-        self.assertEqual(run.call_args.kwargs["env"]["OLLAMA_API_KEY"],
+        self.assertEqual(calls[0][1]["env"]["OLLAMA_API_KEY"],
                          openclaw.LOCAL_OLLAMA_MARKER)
 
     def test_a_failed_envelope_is_a_failure(self):
         payload = {"ok": False, "error": {"message": "Unknown model: nope"}}
+        process, _calls = _popen_factory(stdout_text=json.dumps(payload))
         with mock.patch.object(openclaw, "find_cli", return_value=Path("cli")), \
-                mock.patch("assistant.openclaw.subprocess.run",
-                           return_value=_completed(json.dumps(payload))):
+                mock.patch("assistant.openclaw.subprocess.Popen", process):
             result = openclaw.run_task("do something")
         self.assertFalse(result["ok"])
         self.assertIn("Unknown model", result["error"])
@@ -115,9 +142,9 @@ class RunTaskTests(unittest.TestCase):
         self.assertIn("npm install", result["error"])
 
     def test_a_timeout_is_reported_not_raised(self):
+        process, _calls = _popen_factory(times_out=True)
         with mock.patch.object(openclaw, "find_cli", return_value=Path("cli")), \
-                mock.patch("assistant.openclaw.subprocess.run",
-                           side_effect=__import__("subprocess").TimeoutExpired("cli", 1)):
+                mock.patch("assistant.openclaw.subprocess.Popen", process):
             result = openclaw.run_task("do something", timeout=1)
         self.assertFalse(result["ok"])
         self.assertIn("did not finish", result["error"])

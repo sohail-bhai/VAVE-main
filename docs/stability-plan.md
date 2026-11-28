@@ -191,9 +191,30 @@ noted).
   the tray soak (needs the gui session), Web Push (needs pywebpush and
   py_vapid).
 
-**Section 5 — Project Manager. Blocked outside this repository.** The
-"remote-only work" (its supervisor) is in no branch here;
-`docs/plan.md` and `pptcontext.md` point at OpenClaw as the coding
-assistant, and the doctor already checks for an OpenClaw worker. The
-integration branch starts when that source lands; there is nothing to
-merge before then.
+**Section 5 — Project Manager. Built in-repo (`assistant/project_manager.py`,
+`feature/project-manager`).** The earlier read assumed an external
+"remote-only work" source; the plan's actual ask is one small coding
+workflow in a disposable repository proving cancellation, failed checks,
+and a blocked approval. The supervisor drives an optional OpenClaw worker
+through exactly that, on the control plane like everything else: the
+consequential step (`repo.apply`, new catalog capability, HIGH →
+approval-held) writes the verified fix and commits it; the fix is first
+proven in a sandbox copy; a proposal naming a path outside the repository
+is refused; cancellation lands at step boundaries and applies nothing.
+`tests/test_project_manager.py` (12 tests) pins all three phenomena plus
+the real policy's blocking default; `python scripts/pm_proof.py` runs the
+proof (scripted worker, deterministic; `--live` for OpenClaw).
+
+OpenClaw findings while wiring the live worker (user environment, not
+this repo): (1) `assistant/openclaw.py run_task` had a real bug - a
+timeout killed the CLI wrapper but its node child kept the pipe handles,
+so the "timeout" never bounded anything; output now goes to files and
+the kill is a tree kill. (2) OpenClaw's own `agents.defaults.model` was
+its dead hosted default, poisoning every sub-call; set to
+`ollama/qwen3.5:9b` along with `decisionModel`/`utilityModel` (change
+back with `openclaw config set`). (3) OpenClaw's memory sync calls OpenAI
+embeddings (`text-embedding-3-small`) with a stale key (401) and fails
+runs at model-dispatch; that credential (or a local embeddings provider
+in OpenClaw) is the remaining prerequisite for `pm_proof --live`. One
+full live worker turn was proven (winner model qwen2.5:3b, correct
+proposal).

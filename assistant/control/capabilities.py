@@ -66,6 +66,7 @@ CATALOG = {
     "gitlab.merge": (RiskLevel.CRITICAL, "Merge changes into your repository"),
     "github.read": (RiskLevel.MEDIUM, "Read your GitHub issues and code"),
     "github.write": (RiskLevel.HIGH, "Push a branch and open a pull request"),
+    "repo.apply": (RiskLevel.HIGH, "Apply a coding change in a repository"),
 
     # -- Smart home -------------------------------------------------------
     # Reading states reveals presence and habits; acting moves the physical world.
