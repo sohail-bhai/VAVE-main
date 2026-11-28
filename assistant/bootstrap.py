@@ -44,10 +44,10 @@ def bootstrap_safety(event_bus: Optional[events.EventBus] = None,
             # Never the caller's working directory: a packaged app can be
             # started from anywhere, and that directory may hold an ordinary
             # file named `logs` (real failure: startup with only an
-            # 'unauthorised' dialog and no other log). Same anchor as the
-            # log directory uses for tejas.log.
-            log_path = (Path(__file__).resolve().parent.parent
-                        / "logs" / "audit.jsonl")
+            # 'unauthorised' dialog and no other log). Resolved through the
+            # writable profile, same as tejas.log (see assistant/paths).
+            from assistant import paths
+            log_path = paths.log_root() / "audit.jsonl"
 
     audit.configure(log_path, max_bytes=max_bytes, backup_count=backup_count)
     guard.configure(event_bus=bus)

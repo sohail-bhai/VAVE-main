@@ -284,7 +284,11 @@ def get_default_db_path() -> Path:
     override = os.environ.get("TEJAS_DATA_DIR")
     if override:
         return Path(override) / "control.db"
-    return DEFAULT_DB_PATH
+    # Resolved per call through the writable profile: an installed copy
+    # under Program Files keeps the database in the per-user folder, so a
+    # standard Windows user can actually write to it (see assistant/paths).
+    from assistant import paths
+    return paths.data_root() / "control.db"
 
 
 class ControlStore:

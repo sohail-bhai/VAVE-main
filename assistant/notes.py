@@ -3,9 +3,11 @@ from datetime import datetime
 
 from assistant.speech import speak, listen
 from assistant.config import get_setting
+from assistant import paths as _paths
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-NOTES_FILE = PROJECT_ROOT / "data" / "notes.txt"
+# Writable by a standard user on an installed copy (see assistant/paths).
+NOTES_FILE = _paths.data_root() / "notes.txt"
 
 def _ensure_notes_file():
     """The data folder may not exist on a fresh clone; notes must not crash."""

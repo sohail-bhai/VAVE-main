@@ -1,0 +1,119 @@
+"""Writable-state resolution: the standard Windows user on a real install.
+
+Stability plan section 3: settings, notes and the control database must
+be writable when the program folder is read-only (Program Files), and
+must survive an upgrade. A dev checkout keeps everything where it has
+always been; only a genuinely read-only install folder moves state to
+the per-user profile.
+"""
+
+import importlib
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+
+class ProfileResolutionTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="tejas-profile-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def test_the_install_folder_is_used_while_it_is_writable(self):
+        from assistant import paths
+        self.assertTrue(paths._install_writable())
+        self.assertEqual(paths.PROJECT_ROOT, paths.state_root())
+        self.assertEqual(paths.PROJECT_ROOT / "data", paths.data_root())
+        self.assertEqual(paths.PROJECT_ROOT / "logs", paths.log_root())
+
+    def test_a_read_only_install_falls_back_to_the_per_user_profile(self):
+        from assistant import paths
+        with mock.patch.object(paths, "_install_writable", return_value=False), \
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": self.tmp}):
+            self.assertEqual(Path(self.tmp) / "TEJAS", paths.state_root())
+            self.assertEqual(Path(self.tmp) / "TEJAS" / "data",
+                             paths.data_root())
+            self.assertEqual(Path(self.tmp) / "TEJAS" / "logs",
+                             paths.log_root())
+
+    def test_without_localappdata_the_profile_is_under_home(self):
+        from assistant import paths
+        with mock.patch.object(paths, "_install_writable", return_value=False), \
+                mock.patch.dict(os.environ):
+            os.environ.pop("LOCALAPPDATA", None)
+            os.environ.pop("XDG_DATA_HOME", None)
+            self.assertEqual(
+                Path.home() / "AppData" / "Local" / "TEJAS",
+                paths.state_root())
+
+
+class WritableStateTests(unittest.TestCase):
+    """The three surfaces the plan names: settings, notes, control db."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="tejas-profile-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self._reloaded = []
+        # Registered first so it runs last: the modules are reloaded only
+        # after the mocks are gone, back under real conditions.
+        self.addCleanup(self._restore_modules)
+        self._readonly = mock.patch(
+            "assistant.paths._install_writable", return_value=False)
+        self._readonly.start()
+        self.addCleanup(self._readonly.stop)
+        self._env = mock.patch.dict(os.environ, {"LOCALAPPDATA": self.tmp})
+        self._env.start()
+        self.addCleanup(self._env.stop)
+
+    def _restore_modules(self):
+        for module in self._reloaded:
+            importlib.reload(module)
+
+    def test_settings_round_trip_through_the_profile_config(self):
+        import assistant.config as config
+        self._reloaded.append(config)
+        importlib.reload(config)
+        self.assertTrue(str(config.CONFIG_FILE).startswith(self.tmp))
+
+        config.update_setting("assistant_name", "Probe")
+        self.assertEqual("Probe", config.get_setting("assistant_name"))
+        self.assertTrue(config.CONFIG_FILE.exists())
+
+    def test_notes_resolve_under_the_profile(self):
+        import assistant.notes as notes
+        self._reloaded.append(notes)
+        importlib.reload(notes)
+        self.assertTrue(str(notes.NOTES_FILE).startswith(self.tmp))
+
+        with mock.patch.object(notes, "speak"):
+            notes.add_note("profile probe note")
+        self.assertTrue(notes.NOTES_FILE.exists())
+        self.assertIn("profile probe note",
+                      notes.NOTES_FILE.read_text(encoding="utf-8"))
+
+    def test_the_control_db_is_created_and_usable_under_the_profile(self):
+        from assistant.control import store as store_module
+        with mock.patch.dict(os.environ):
+            os.environ.pop("TEJAS_DATA_DIR", None)
+            db_path = store_module.get_default_db_path()
+        self.assertTrue(str(db_path).startswith(self.tmp))
+        self.assertEqual("control.db", db_path.name)
+
+        store = store_module.ControlStore(db_path)
+        try:
+            self.assertTrue(db_path.exists())
+            self.assertEqual([], store.list_tasks())
+        finally:
+            store.close()
+
+    def test_the_db_still_follows_the_explicit_override(self):
+        from assistant.control import store as store_module
+        with mock.patch.dict(os.environ, {"TEJAS_DATA_DIR": self.tmp}):
+            self.assertEqual(Path(self.tmp) / "control.db",
+                             store_module.get_default_db_path())
+
+
+if __name__ == "__main__":
+    unittest.main()

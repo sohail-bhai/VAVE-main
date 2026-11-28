@@ -4,9 +4,11 @@ import sys
 import threading
 from pathlib import Path
 from assistant import events
+from assistant import paths as _paths
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-LOG_DIR = PROJECT_ROOT / "logs"
+# Writable by a standard user on an installed copy (see assistant/paths).
+LOG_DIR = _paths.log_root()
 
 class EventBusHandler(logging.Handler):
     def __init__(self, bus):

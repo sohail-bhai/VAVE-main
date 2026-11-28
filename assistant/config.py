@@ -8,8 +8,13 @@ import tempfile
 import threading
 from pathlib import Path
 
+from assistant import paths as _paths
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-CONFIG_FILE = PROJECT_ROOT / "config.json"
+# Settings must be writable by a standard user even when the program is
+# installed under Program Files, so the file resolves through the
+# writable profile (see assistant/paths).
+CONFIG_FILE = _paths.state_root() / "config.json"
 
 DEFAULT_CONFIG = {
     "user_name": "Sohail",
