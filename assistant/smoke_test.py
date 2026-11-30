@@ -27,6 +27,7 @@ def _patched_command_side_effects(log):
         "add_note": commands.add_note,
         "read_notes": commands.read_notes,
         "clear_notes": commands.clear_notes,
+        "run_coding_workflow": commands.run_coding_workflow,
     }
 
     def fake_speak(text):
@@ -81,6 +82,10 @@ def _patched_command_side_effects(log):
     commands.add_note = lambda: log.append(("note", "add")) or logger.info("NOTE: add")
     commands.read_notes = lambda: log.append(("note", "read")) or logger.info("NOTE: read")
     commands.clear_notes = fake_unsafe_action("clear_notes")
+    commands.run_coding_workflow = lambda goal="": (
+        log.append(("coding_workflow", goal))
+        or logger.info(f"CODING_WORKFLOW: {goal}")
+    )
 
     try:
         yield
@@ -100,6 +105,7 @@ def _patched_command_side_effects(log):
         commands.add_note = originals["add_note"]
         commands.read_notes = originals["read_notes"]
         commands.clear_notes = originals["clear_notes"]
+        commands.run_coding_workflow = originals["run_coding_workflow"]
 
 
 def _contains(log, event_type, expected):
@@ -143,6 +149,7 @@ def run_smoke_tests():
                     controller = AssistantController(
                         configure_speech_hooks=False,
                         speech_enabled=False,
+                        start_background_services=False,
                     )
                     controller.handle_text_command(command_text)
 

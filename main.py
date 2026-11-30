@@ -38,7 +38,7 @@ def build_parser():
     mode.add_argument(
         "--doctor",
         action="store_true",
-        help="Check this machine read-only and report what needs fixing."
+        help="Check configuration, AI, audio, storage, browser, and runtime health."
     )
     parser.add_argument(
         "--approvals",
@@ -62,8 +62,11 @@ def build_parser():
     )
     parser.add_argument(
         "--repair",
+        "--repair-safe",
+        dest="repair_safe",
         action="store_true",
-        help="With --doctor: create missing folders and clear expired state.",
+        help="With --doctor: apply safe repairs (create missing folders, "
+             "clear expired state).",
     )
     parser.add_argument(
         "--deny",
@@ -77,6 +80,7 @@ def build_parser():
     )
     parser.add_argument(
         "--json",
+        dest="doctor_json",
         action="store_true",
         help="With --doctor: print the checkup as JSON."
     )
@@ -158,11 +162,19 @@ def main(argv=None):
 
     args = build_parser().parse_args(expanded)
 
-    # `--json` only means something with --doctor. Silently ignoring it would
-    # start the continuous voice loop, which is a surprising thing to do to
-    # someone who asked for machine-readable output.
-    if args.json and not args.doctor:
-        build_parser().error("--json only works with --doctor")
+    # `--json` and `--repair-safe` only mean something with --doctor. Silently
+    # ignoring them would start the continuous voice loop, which is a
+    # surprising thing to do to someone who asked for machine-readable output.
+    if (args.doctor_json or args.repair_safe) and not args.doctor:
+        build_parser().error("--json and --repair-safe require --doctor")
+
+    if args.doctor:
+        from assistant.reliability.diagnostics import doctor_cli
+
+        return doctor_cli(
+            json_output=args.doctor_json,
+            repair_safe=args.repair_safe,
+        )
 
     if args.smoke_test:
         # Configure logging first; the smoke test reports results through logging.
@@ -180,119 +192,139 @@ def main(argv=None):
         from assistant import usefulness_eval
         return usefulness_eval.main()
 
-    if args.doctor:
-        from assistant.doctor import main as doctor_main
-        doctor_args = ["--json"] if args.json else []
-        if args.repair:
-            doctor_args.append("--repair")
-        return doctor_main(doctor_args)
+    long_lived = bool(
+        args.gui or args.server
+        or not (args.text is not None or args.once or args.approvals
+                or args.approve is not None or args.deny is not None)
+    )
+    role = "gui" if args.gui else "server" if args.server else "voice"
+    instance_lock = None
+    if long_lived:
+        from assistant.reliability.instance import InstanceLock
 
-    if args.gui:
-        from vave_gui import main as gui_main
-        return gui_main(cli=True)
-
-    if args.server:
-        try:
-            from assistant.api.app import main as api_main
-        except ModuleNotFoundError as error:
-            if error.name in {"fastapi", "uvicorn", "python_multipart"}:
-                print(
-                    "VAVE API dependencies are missing in this Python environment.\n"
-                    "Use the project venv or install requirements:\n\n"
-                    "    source venv/bin/activate\n"
-                    "    python main.py --server --host 0.0.0.0 --port 8765\n\n"
-                    "or:\n\n"
-                    "    python -m pip install -r requirements.txt"
+        instance_lock = InstanceLock(role)
+        if not instance_lock.acquire():
+            print(
+                f"VAVE {role} is already running"
+                + (
+                    f" under PID {instance_lock.owner_pid}."
+                    if instance_lock.owner_pid
+                    else "."
                 )
-                return 1
-            raise
-        return api_main(["--host", args.host, "--port", str(args.port)])
+            )
+            return 2
 
-    if not (args.text is not None or args.once or args.approvals
-            or args.approve is not None or args.deny is not None):
-        return _run_voice(speech_enabled=not args.no_speech)
+    try:
+        from assistant.bootstrap import bootstrap_safety
+        bus = bootstrap_safety(start_runtime_services=long_lived)
 
-    from assistant.bootstrap import bootstrap_safety
-    bus = bootstrap_safety()
-    controller = AssistantController(event_bus=bus, speech_enabled=not args.no_speech)
+        if args.gui:
+            from vave_gui import main as gui_main
+            return gui_main(acquire_lock=False)
 
-    from assistant import approvals as approval_store
+        if args.server:
+            try:
+                from assistant.api.app import main as api_main
+            except ModuleNotFoundError as error:
+                if error.name in {"fastapi", "uvicorn", "python_multipart"}:
+                    print(
+                        "VAVE API dependencies are missing in this Python environment.\n"
+                        "Use the project venv or install requirements:\n\n"
+                        "    source venv/bin/activate\n"
+                        "    python main.py --server --host 0.0.0.0 --port 8765\n\n"
+                        "or:\n\n"
+                        "    python -m pip install -r requirements.txt"
+                    )
+                    return 1
+                raise
+            return api_main(["--host", args.host, "--port", str(args.port)])
 
-    if args.approvals:
-        print(approval_store.format_pending())
-        if args.notify:
-            sent = approval_store.notify_pending()
-            print("Sent to Telegram." if sent
-                  else "Telegram is not configured, or nothing is waiting.")
-        return 0
+        controller = AssistantController(
+            event_bus=bus,
+            speech_enabled=not args.no_speech,
+            start_background_services=long_lived,
+        )
 
-    if args.deny is not None:
-        denied = approval_store.deny(args.deny)
-        if not denied:
-            print(f"No approval is waiting with id {args.deny}.")
-            return 1
-        print(f"Denied {denied['id']}: {denied['action'][:120]}")
-        return 0
+        from assistant import approvals as approval_store
 
-    if args.approve is not None:
-        approved = approval_store.approve(
-            args.approve, "tool" if args.always else "once")
-        if not approved:
-            print(f"No approval is waiting with id {args.approve}.")
-            return 1
-        print(f"Approved {approved['id']}: {approved['action'][:120]}")
-        stored = approved.get("instruction", "")
-        if not stored:
-            print("That approval has no stored request, so nothing was re-run.")
+        if args.approvals:
+            print(approval_store.format_pending())
+            if args.notify:
+                sent = approval_store.notify_pending()
+                print("Sent to Telegram." if sent
+                      else "Telegram is not configured, or nothing is waiting.")
             return 0
-        # The rerun has no microphone either; the grant is what lets the
-        # same action through, once.
-        from assistant import confirm as confirmation
-        confirmation.set_interactive(False)
-        confirmation.set_instruction(stored)
-        print(f"Re-running: {stored}")
-        controller.handle_text_command(stored)
-        if approval_store.entries():
-            print(approval_store.format_pending())
-        return 0
 
-    if args.text is not None:
-        # One-shot text mode has no listener, so a spoken "proceed?" can never
-        # be answered. Say that up front instead of looping on the microphone.
-        from assistant import confirm
-        confirm.set_interactive(False)
-        confirm.set_instruction(args.text)
-        print(f"Running text command once: {args.text}")
-        controller.handle_text_command(args.text)
-        waiting = approval_store.entries()
-        if waiting:
-            print(approval_store.format_pending())
-        return 0
+        if args.deny is not None:
+            denied = approval_store.deny(args.deny)
+            if not denied:
+                print(f"No approval is waiting with id {args.deny}.")
+                return 1
+            print(f"Denied {denied['id']}: {denied['action'][:120]}")
+            return 0
 
-    print("One-listen mode: listening for one command.")
-    controller.run_once()
-    return 0
+        if args.approve is not None:
+            approved = approval_store.approve(
+                args.approve, "tool" if args.always else "once")
+            if not approved:
+                print(f"No approval is waiting with id {args.approve}.")
+                return 1
+            print(f"Approved {approved['id']}: {approved['action'][:120]}")
+            stored = approved.get("instruction", "")
+            if not stored:
+                print("That approval has no stored request, so nothing was re-run.")
+                return 0
+            # The rerun has no microphone either; the grant is what lets the
+            # same action through, once.
+            from assistant import confirm as confirmation
+            confirmation.set_interactive(False)
+            confirmation.set_instruction(stored)
+            print(f"Re-running: {stored}")
+            controller.handle_text_command(stored)
+            if approval_store.entries():
+                print(approval_store.format_pending())
+            return 0
 
+        if args.text is not None:
+            # One-shot text mode has no listener, so a spoken "proceed?" can never
+            # be answered. Say that up front instead of looping on the microphone.
+            from assistant import confirm
+            confirm.set_interactive(False)
+            confirm.set_instruction(args.text)
+            print(f"Running text command once: {args.text}")
+            controller.handle_text_command(args.text)
+            waiting = approval_store.entries()
+            if waiting:
+                print(approval_store.format_pending())
+            return 0
 
-def _run_voice(speech_enabled):
-    from assistant import instance_guard
+        if args.once:
+            print("One-listen mode: listening for one command.")
+            controller.run_once()
+            return 0
 
-    with instance_guard.startup_lease("voice") as lease:
-        if not lease.acquired:
-            print(f"VAVE is already running here ({lease.holder}).")
-            return 1
-
-        from assistant.bootstrap import bootstrap_safety, resume_interrupted_tasks, warm_start
+        # The continuous voice loop is what a plain `vave` runs. Long-lived
+        # modes pick up where a previous process stopped; one-shots above
+        # return before this on purpose.
+        from assistant.bootstrap import resume_interrupted_tasks, warm_start
         from assistant import knowledge_refresh, routines
 
-        bus = bootstrap_safety()
         warm_start()
-        controller = AssistantController(event_bus=bus, speech_enabled=speech_enabled)
         resume_interrupted_tasks()
         knowledge_refresh.start(say=print)
         routines.start(controller.handle_text_command)
         controller.run_forever()
-    return 0
+        return 0
+    finally:
+        if long_lived:
+            try:
+                from assistant.bootstrap import shutdown_runtime
+
+                shutdown_runtime()
+            except Exception:
+                pass
+        if instance_lock is not None:
+            instance_lock.release()
 
 
 if __name__ == "__main__":

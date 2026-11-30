@@ -3,6 +3,7 @@
     "assistant_name": "Vave",
     "voice_rate": 170,
     "voice_volume": 1.0,
+    "wake_word_enabled": true,
     "llm_model": "qwen2.5:3b",
     "featherless_enabled": false,
     "featherless_model": "meta-llama/Meta-Llama-3.1-8B-Instruct",
@@ -36,7 +37,6 @@
     "ollama_url": "http://localhost:11434",
     "ollama_num_gpu": null,
     "llm_timeout_seconds": 300,
-    "telegram_chat_id": "8751256134",
     "email_address": "shaikaohail2@gmail.com",
     "api_require_auth": true,
     "api_trust_localhost": true,
@@ -65,10 +65,7 @@
     "auto_resume_tasks": true,
     "disk_warning_gb": 15.0,
     "presence_enabled": true,
-    "presence_position": [
-        1568,
-        764
-    ],
+    "presence_position": [],
     "presence_hold_seconds": 8,
     "close_to_tray": true,
     "speech_enabled": false,
@@ -83,26 +80,24 @@
     "knowledge_max_file_bytes": 2097152,
     "knowledge_auto_refresh_minutes": 0,
     "memory_max_facts": 2000,
-    "scheduled_routines": [
-        {
-            "name": "news",
-            "command": "tell the time",
-            "every_minutes": 10.0,
-            "enabled": true
-        },
-        {
-            "name": "morning brief",
-            "command": "read my emails",
-            "every_minutes": 30.0,
-            "enabled": true
-        }
-    ],
+    "scheduled_routines": [],
     "stt_engine": "auto",
     "whisper_model": "base.en",
     "setup_complete": false,
     "vlm_model": "moondream:latest",
     "vlm_timeout_seconds": 120,
+    "antigravity_cli_path": "",
+    "opencode_cli_path": "",
+    "openclaw_cli_path": "",
+    "opencode_only_for_complex": true,
+    "coding_max_parallel_agents": 3,
+    "coding_test_timeout_seconds": 300,
+    "coding_test_command": "",
     "health_sweep_seconds": 60,
+    "reliability_supervisor_interval_seconds": 60,
+    "reliability_failure_threshold": 3,
+    "reliability_recovery_seconds": 300,
+    "doctor_probe_timeout_seconds": 3,
     "home_assistant_url": "",
     "file_shares": [
         "~/Documents",
@@ -221,6 +216,5 @@
             }
         ]
     },
-    "test_key": true,
-    "wake_word_enabled": true
+    "test_key": true
 }

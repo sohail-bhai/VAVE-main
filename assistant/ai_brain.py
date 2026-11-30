@@ -85,6 +85,31 @@ from assistant.tool_registry import (  # noqa: F401
 conversation_history = []
 
 
+def _record_runtime_capability_gap(request, reason, tools_run):
+    """Persist one de-duplicated gap when the agent exhausts its action budget."""
+    try:
+        from assistant.self_evolution import record_capability_gap
+
+        used = [str(name) for name in (tools_run or []) if name]
+        tool_summary = ", ".join(list(dict.fromkeys(used))[-6:]) or "no usable tool"
+        return record_capability_gap(
+            task_description=str(request or "")[:2000],
+            missing_capability="Reliable completion after agent step exhaustion",
+            reason=(
+                f"{str(reason or 'Agent exhausted its step budget.')[:1500]} "
+                f"Tools attempted: {tool_summary}."
+            ),
+            proposed_solution=(
+                "Review the failed tool trace, add or repair the narrowest "
+                "required capability, and add a regression test that proves "
+                "the original request completes within the step budget."
+            ),
+        )
+    except Exception as exc:
+        logger.debug("Could not record runtime capability gap: %s", exc)
+        return None
+
+
 def init_history():
     global conversation_history
     if not conversation_history:
@@ -570,6 +595,9 @@ def ask_ai(command, auto_confirm=False):
         steps = reply.get("steps", 0)
         reason = reply.get("reason", "")
 
+    if outcome == "out_of_steps":
+        _record_runtime_capability_gap(clean_command, reason, tools)
+
     try:
         from assistant import task_journal
         task_journal.record_task_attempt(
@@ -659,6 +687,7 @@ def run_task_step(instruction, context="", auto_confirm=True,
             pass
 
         if outcome == "out_of_steps":
+            _record_runtime_capability_gap(instruction, reason, tools)
             return {
                 "ok": False,
                 "output": output,
@@ -685,6 +714,13 @@ DESTRUCTIVE_TOOLS = [
     "run_terminal_command", "shutdown_laptop", "restart_laptop", "clear_notes",
     "write_file", "disable_voice_input", "disable_speech_output",
     "gitlab_merge", "gitlab_propose_fix", "github_propose_fix",
+    # Coding orchestrators can rewrite many files or delegate to CLIs with
+    # auto-approved filesystem access. Voice/model invocation must confirm.
+    "run_coding_workflow", "manage_coding_project",
+    "approve_and_implement_gap", "run_opencode_task",
+    # Generic OpenClaw subcommands can run remote agents, browser actions, or
+    # messaging workflows. Treat that command bridge like a shell.
+    "run_openclaw_command",
 ]
 
 SENSITIVE_TOOLS = [
@@ -746,6 +782,7 @@ SAFE_TOOLS = [
     "github_read_file",
     "list_home_devices", "get_device_state",
     "notify_user",
+    "list_coding_agents", "coding_workflow_stats", "list_opencode_models", "record_capability_gap", "list_capability_gaps",
 ]
 for t in SAFE_TOOLS:
     guard.register_name("safe", t)

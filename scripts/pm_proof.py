@@ -29,7 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from assistant import project_manager as pm  # noqa: E402
+from assistant import coding_supervisor as pm  # noqa: E402
 from assistant.control.service import ControlPlane  # noqa: E402
 from assistant.control.store import ControlStore  # noqa: E402
 

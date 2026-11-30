@@ -1386,5 +1386,138 @@ LLM_TOOLS = WEB_TOOLS + [
                 }
             }
         }
-    }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_coding_workflow",
+            "description": "Executes a full coding workflow: Planner creates a file-level plan, parallel Coder agents implement tasks in dependency waves, tests run automatically, a Verifier reviews the evidence, and a Fixer iterates until tests pass. Returns a report with every agent's output.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "goal": {"type": "string", "description": "The coding goal (e.g. 'add user authentication to the Flask app', 'refactor the API layer', 'fix failing tests in test_auth.py')."},
+                    "project_path": {"type": "string", "description": "Path to the project root (default: current directory)."},
+                    "max_cycles": {"type": "integer", "description": "Maximum Plan-Code-Test-Fix cycles (default 3)."},
+                    "test_command": {"type": "string", "description": "Optional test command. Auto-detected when omitted."},
+                    "commit": {"type": "boolean", "description": "Commit the changes when the workflow succeeds (default false)."}
+                },
+                "required": ["goal"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "manage_coding_project",
+            "description": "Smart AI Project Manager mode. Takes a project goal, synthesizes a Vision Specification with strict acceptance criteria and automated test commands, divides work across OpenCode CLI, VAVE Swarm, and OpenClaw, evaluates outputs, and loops critique remarks back until approved.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "goal": {"type": "string", "description": "The high-level project goal or feature specification."},
+                    "project_path": {"type": "string", "description": "Path to the project root directory (default: current directory)."},
+                    "max_loops": {"type": "integer", "description": "Maximum Manager critique and loopback cycles (default 3)."}
+                },
+                "required": ["goal"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_coding_agents",
+            "description": "Lists every registered coding agent role and coding app the workflow can distribute work to.",
+            "parameters": {"type": "object", "properties": {}}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "coding_workflow_stats",
+            "description": "Shows coding workflow history: runs, successes, and the most common recorded failure reasons.",
+            "parameters": {"type": "object", "properties": {}}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_opencode_task",
+            "description": "Delegates a full software development, refactoring, or scaffolding task to the local OpenCode desktop CLI.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string", "description": "The coding task instruction."},
+                    "directory": {"type": "string", "description": "Working directory (default: current directory)."},
+                    "model": {"type": "string", "description": "Optional model override."}
+                },
+                "required": ["prompt"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_opencode_models",
+            "description": "Lists all AI models available to the local OpenCode engine.",
+            "parameters": {"type": "object", "properties": {}}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_openclaw_command",
+            "description": "Runs a command on the local OpenClaw / MoltbotDen agent gateway.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "subcommand": {"type": "string", "description": "Subcommand to run (e.g. 'status', 'ping', 'agents')."},
+                    "args": {"type": "string", "description": "Optional command arguments string."}
+                },
+                "required": ["subcommand"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "record_capability_gap",
+            "description": "Logs an unsupported task, missing tool, or failed action as a capability gap for End-of-Day review and autonomous self-evolution.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "task_description": {"type": "string", "description": "The user request or task that could not be completed reliably."},
+                    "missing_capability": {"type": "string", "description": "Concise title of the missing tool or feature (e.g. 'Telegram File Uploader', 'Docker Container Manager')."},
+                    "reason": {"type": "string", "description": "Why current tools failed or were insufficient."},
+                    "proposed_solution": {"type": "string", "description": "Technical design or blueprint for how VAVE should implement this capability."}
+                },
+                "required": ["task_description", "missing_capability", "reason", "proposed_solution"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_capability_gaps",
+            "description": "Lists logged capability gaps pending user approval or review.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "status": {"type": "string", "description": "Filter by status: 'pending', 'approved', 'implemented', 'failed', or 'all' (default: 'pending')."}
+                }
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "approve_and_implement_gap",
+            "description": "Implements and verifies a capability gap that the user already approved in the GUI or Telegram. Never approves a pending gap.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "gap_id": {"type": "string", "description": "The unique ID of the capability gap to implement."}
+                },
+                "required": ["gap_id"]
+            }
+        }
+    },
 ]

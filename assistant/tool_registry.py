@@ -177,6 +177,16 @@ AVAILABLE_FUNCTIONS = {
     "run_actor_critic_research": __import__('assistant.swarm', fromlist=['']).run_actor_critic_research,
     "run_swarm_dag": __import__('assistant.swarm', fromlist=['']).run_swarm_dag,
     "run_actor_critic": __import__('assistant.swarm', fromlist=['']).run_actor_critic,
+    "run_coding_workflow": __import__('assistant.coding_workflow', fromlist=['']).run_coding_workflow,
+    "manage_coding_project": __import__('assistant.project_manager', fromlist=['']).manage_coding_project,
+    "list_coding_agents": __import__('assistant.coding_workflow', fromlist=['']).list_coding_agents,
+    "coding_workflow_stats": __import__('assistant.coding_workflow', fromlist=['']).coding_workflow_stats_text,
+    "run_opencode_task": __import__('assistant.integrations', fromlist=['']).run_opencode_task,
+    "list_opencode_models": __import__('assistant.integrations', fromlist=['']).list_opencode_models_tool,
+    "run_openclaw_command": __import__('assistant.integrations', fromlist=['']).run_openclaw_command,
+    "record_capability_gap": __import__('assistant.self_evolution', fromlist=['']).record_capability_gap_tool,
+    "list_capability_gaps": __import__('assistant.self_evolution', fromlist=['']).list_capability_gaps_tool,
+    "approve_and_implement_gap": __import__('assistant.self_evolution', fromlist=['']).approve_and_implement_gap_tool,
     "disable_voice_input": system_tasks.disable_voice_input,
     "enable_voice_input": system_tasks.enable_voice_input,
     "disable_speech_output": system_tasks.disable_speech_output,
@@ -324,6 +334,18 @@ TOOL_GROUPS = {
         ("spawn_parallel_agents", "run_swarm_dag", "run_actor_critic",
          "run_actor_critic_research"),
     ),
+    "coding": (
+        ("code", "implement", "write code", "add feature", "refactor",
+         "fix bug", "fix tests", "write tests", "debug", "coding task",
+         "programming", "develop", "build", "scaffold", "generate code",
+         "code review", "test driven", "tdd", "coding agent", "coding workflow"),
+        ("manage_coding_project", "run_coding_workflow", "list_coding_agents",
+         "coding_workflow_stats", "run_opencode_task", "list_opencode_models",
+         "run_openclaw_command", "record_capability_gap", "list_capability_gaps",
+         "approve_and_implement_gap", "scaffold_code", "write_file", "read_file",
+         "run_terminal_command", "git_auto_commit_and_push",
+         "run_swarm_dag", "run_actor_critic", "deep_test_project"),
+    ),
 }
 
 # Direct semantic tool mappings: query intents mapped straight to exact tools
@@ -353,6 +375,8 @@ _REMEMBER_RE = re.compile(
     r"|\bfor future reference\b|\bi want you to know\b|\binto your memory\b")
 
 SEMANTIC_TOOL_ALIASES = (
+    (re.compile(r"\b(capability gaps?|missing capabilities|self[ -]evolution)\b"),
+     ("list_capability_gaps", "record_capability_gap", "approve_and_implement_gap")),
     # Requests the voice path answers by exact route must reach the same tool
     # through the brain: "remember that ..." is permanent memory, "lock my
     # computer" is lock_laptop, "shut down" is shutdown_laptop, "search

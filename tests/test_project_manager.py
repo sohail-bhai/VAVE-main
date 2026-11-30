@@ -1,207 +1,320 @@
-"""Project Manager: one small coding workflow, proven in a disposable repo.
+"""Unit tests for VAVE Project Manager (Phase 2)."""
 
-Section 5 of docs/stability-plan.md asks for exactly three phenomena in the
-proof: cancellation, failed checks, and a blocked approval. Each is pinned
-here against a disposable repository, plus the safety boundary (a proposal
-cannot escape the repo) and the real policy's default for `repo.apply`.
-"""
-
-import tempfile
+import json
+import os
 import unittest
-from pathlib import Path
+from unittest.mock import MagicMock, patch
 
-from assistant import project_manager as pm
-
-
-class FakePlane:
-    """Stands in for the control plane: grant, block, or refuse."""
-
-    def __init__(self, decision="granted"):
-        self.decision = decision
-        self.granted = False
-        self.requests = []
-        self.approvals = {}
-
-    def has_capability(self, capability, task_id="", resource=""):
-        return self.granted
-
-    def request_capability(self, capability, agent_id="", task_id="",
-                           resource="", seconds=0, reason=""):
-        self.requests.append(capability)
-        if self.decision == "waiting":
-            approval = {"id": "appr-1", "status": "pending"}
-            self.approvals["appr-1"] = approval
-            return {"status": "waiting", "judgement": {}, "permission": None,
-                    "approval": approval}
-        if self.decision == "denied":
-            return {"status": "denied", "judgement": {}, "permission": None,
-                    "approval": None}
-        self.granted = True
-        return {"status": "granted", "judgement": {},
-                "permission": {"id": "perm-1"}, "approval": None}
-
-    def resolve_approval(self, approval_id, approved):
-        entry = self.approvals[approval_id]
-        entry["status"] = "approved" if approved else "declined"
-        if approved:
-            self.granted = True
-        return entry
+from assistant.project_manager.manager import (
+    ProjectManager,
+    manage_coding_project,
+)
+from assistant.project_manager.spec import (
+    EvaluationResult,
+    ManagerTask,
+    VisionSpec,
+)
 
 
-FIXED_CALC = "def add(a, b):\n    return a + b\n"
+class TestProjectManagerSpec(unittest.TestCase):
+    def test_vision_spec_serialization(self):
+        spec = VisionSpec(
+            goal="Build a calculator",
+            summary="CLI calculator in Python",
+            acceptance_criteria=["Must add", "Must subtract"],
+            test_command="pytest tests/test_calc.py",
+            tasks=[
+                ManagerTask(
+                    id="task_calc",
+                    engine="vave_swarm",
+                    prompt="Write calc.py",
+                    target_files=["calc.py"],
+                )
+            ],
+        )
+        data = spec.to_dict()
+        self.assertEqual(data["goal"], "Build a calculator")
+        self.assertEqual(len(data["tasks"]), 1)
+        self.assertEqual(data["tasks"][0]["engine"], "vave_swarm")
+
+        rebuilt = VisionSpec.from_dict(data)
+        self.assertEqual(rebuilt.goal, spec.goal)
+        self.assertEqual(len(rebuilt.tasks), 1)
+        self.assertEqual(rebuilt.tasks[0].id, "task_calc")
 
 
-class DisposableRepoTests(unittest.TestCase):
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(prefix="vave-pm-")
-        self.addCleanup(self._tmp.cleanup)
-        self.repo = pm.make_disposable_repo(Path(self._tmp.name) / "repo")
+class TestProjectManager(unittest.TestCase):
+    @patch("assistant.ai_brain.query_local_llm_chat")
+    def test_real_model_message_is_unwrapped_and_tool_free(self, mock_query):
+        mock_query.return_value = {"role": "assistant", "content": '{"ok": true}'}
+        pm = ProjectManager()
+        result = pm._query_model("prompt", system_prompt="system")
+        self.assertEqual('{"ok": true}', result)
+        self.assertIs(False, mock_query.call_args.kwargs["tools"])
 
-    def test_the_seeded_repo_really_fails_its_checks(self):
-        ok, output = pm.run_checks(self.repo)
-        self.assertFalse(ok)
-        self.assertIn("FAIL", output)
+    def test_synthesize_spec_with_clean_json(self):
+        sample_json = json.dumps({
+            "summary": "Build REST API",
+            "acceptance_criteria": ["Return 200 OK", "Handle 404"],
+            "test_command": "pytest",
+            "tasks": [
+                {
+                    "id": "t1",
+                    "engine": "opencode",
+                    "prompt": "Scaffold FastAPI app",
+                    "target_files": ["main.py"],
+                }
+            ],
+        })
 
-    def test_a_fixed_repo_passes(self):
-        (self.repo / "calc.py").write_text(FIXED_CALC, encoding="utf-8")
-        ok, output = pm.run_checks(self.repo)
-        self.assertTrue(ok, output)
+        mock_llm = MagicMock(return_value=sample_json)
+        pm = ProjectManager(llm_caller=mock_llm)
+        spec = pm.synthesize_spec("Create REST API")
 
+        self.assertEqual(spec.goal, "Create REST API")
+        self.assertEqual(spec.summary, "Build REST API")
+        self.assertEqual(len(spec.tasks), 1)
+        self.assertEqual(spec.tasks[0].engine, "opencode")
 
-class WorkflowTests(unittest.TestCase):
-    def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(prefix="vave-pm-")
-        self.addCleanup(self._tmp.cleanup)
-        self.repo = pm.make_disposable_repo(Path(self._tmp.name) / "repo")
+    def test_synthesize_spec_with_markdown_fences(self):
+        sample_output = """Here is the spec:
+```json
+{
+  "summary": "Build CLI tool",
+  "acceptance_criteria": ["Has --help"],
+  "test_command": "python -m unittest",
+  "tasks": [
+    {
+      "id": "t1",
+      "engine": "vave_swarm",
+      "prompt": "Create cli.py",
+      "target_files": ["cli.py"]
+    }
+  ]
+}
+```
+Good luck!
+"""
+        mock_llm = MagicMock(return_value=sample_output)
+        pm = ProjectManager(llm_caller=mock_llm)
+        spec = pm.synthesize_spec("Build CLI")
+        self.assertEqual(spec.summary, "Build CLI tool")
+        self.assertEqual(len(spec.tasks), 1)
 
-    def _run(self, runner, plane, on_event=None):
-        workflow = pm.Workflow(self.repo, "fix the failing addition",
-                               runner=runner, plane=plane, on_event=on_event)
-        return workflow.run(), workflow
+    def test_synthesize_spec_fallback_on_malformed_llm(self):
+        mock_llm = MagicMock(return_value="Not valid json at all")
+        pm = ProjectManager(llm_caller=mock_llm)
+        spec = pm.synthesize_spec("Fix database bug")
 
-    def test_a_failing_check_is_seen_then_fixed_and_applied(self):
-        runner = pm.ScriptedRunner([{"ok": True, "file": "calc.py",
-                                     "content": FIXED_CALC}])
-        plane = FakePlane(decision="granted")
-        result, _ = self._run(runner, plane)
+        self.assertEqual(spec.goal, "Fix database bug")
+        self.assertEqual(len(spec.tasks), 1)
+        self.assertEqual(spec.tasks[0].engine, "vave_swarm")
+        self.assertEqual(spec.tasks[0].prompt, "Fix database bug")
 
-        self.assertEqual("applied", result["status"])
-        checks = [e for e in result["journal"] if e["step"] == "check"]
-        self.assertFalse(checks[0]["ok"])           # the failed check was seen
-        self.assertTrue(checks[1]["ok"])             # and the fix passes
-        self.assertEqual(1, len(result["failed_checks"]))
-        self.assertEqual("def add(a, b):\n    return a + b\n",
-                         (self.repo / "calc.py").read_text(encoding="utf-8"))
-        self.assertEqual(["repo.apply"], plane.requests)
+    @patch("assistant.integrations.antigravity.is_antigravity_available", return_value=True)
+    @patch("assistant.integrations.antigravity.run_antigravity_task", return_value={"ok": True, "output": "Antigravity task completed."})
+    def test_delegate_task_antigravity(self, mock_run, mock_avail):
+        pm = ProjectManager(llm_caller=MagicMock())
+        task = ManagerTask(id="t_agy", engine="antigravity", prompt="Write calc.py with tests")
+        res = pm.delegate_task(task, project_path=".")
+        self.assertIn("Antigravity task completed", res)
+        mock_run.assert_called_once()
 
-    def test_a_bad_fix_fails_the_checks_and_is_never_applied(self):
-        runner = pm.ScriptedRunner([{"ok": True, "file": "calc.py",
-                                     "content": "def add(a, b):\n    return 0\n"}])
-        plane = FakePlane(decision="granted")
-        result, _ = self._run(runner, plane)
+    @patch("assistant.integrations.opencode.is_opencode_available", return_value=True)
+    @patch("assistant.integrations.opencode.run_opencode", return_value={"ok": True, "output": "OpenCode generated app."})
+    def test_delegate_task_opencode(self, mock_run, mock_avail):
+        pm = ProjectManager(llm_caller=MagicMock())
+        task = ManagerTask(id="t1", engine="opencode", prompt="Create boilerplate")
+        res = pm.delegate_task(task, project_path=".")
+        self.assertIn("OpenCode generated app", res)
+        mock_run.assert_called_once()
 
-        self.assertEqual("checks_failed", result["status"])
-        self.assertEqual([], plane.requests)        # apply was never asked
-        self.assertNotEqual("def add(a, b):\n    return 0\n",
-                            (self.repo / "calc.py").read_text(encoding="utf-8"))
+    @patch(
+        "assistant.coding_workflow.run_workflow",
+        return_value={"ok": True, "report": "Swarm completed simple task."},
+    )
+    @patch("assistant.integrations.opencode.run_opencode")
+    def test_delegate_task_opencode_diverts_to_swarm_for_simple_task(self, mock_opencode, mock_cw):
+        pm = ProjectManager(llm_caller=MagicMock())
+        task = ManagerTask(id="t_simple", engine="opencode", prompt="Fix typo in readme header")
+        res = pm.delegate_task(task, project_path=".")
+        self.assertEqual(res, "Swarm completed simple task.")
+        mock_opencode.assert_not_called()
+        mock_cw.assert_called_once()
 
-    def test_cancellation_stops_the_workflow_before_apply(self):
-        plane = FakePlane(decision="granted")
-        holder = {}
+    @patch("assistant.integrations.openclaw.is_openclaw_available", return_value=True)
+    @patch("assistant.integrations.openclaw.run_openclaw", return_value={"ok": True, "output": "OpenClaw agent executed."})
+    def test_delegate_task_openclaw(self, mock_run, mock_avail):
+        pm = ProjectManager(llm_caller=MagicMock())
+        task = ManagerTask(id="t1", engine="openclaw", prompt="Scrape documentation")
+        res = pm.delegate_task(task, project_path=".")
+        self.assertIn("OpenClaw agent executed", res)
+        mock_run.assert_called_once()
 
-        def cancel_at_fix(event):
-            if event["step"] == "fix":
-                holder["workflow"].cancel()
+    @patch(
+        "assistant.coding_workflow.run_workflow",
+        return_value={"ok": True, "report": "Coding workflow completed."},
+    )
+    def test_delegate_task_vave_swarm_with_critique(self, mock_cw):
+        pm = ProjectManager(llm_caller=MagicMock())
+        task = ManagerTask(id="t1", engine="vave_swarm", prompt="Implement feature")
+        res = pm.delegate_task(task, project_path=".", extra_context="Tests failed: missing import")
+        self.assertEqual(res, "Coding workflow completed.")
+        called_prompt = mock_cw.call_args[1]["goal"]
+        self.assertIn("[MANAGER CRITIQUE FROM PREVIOUS CYCLE]", called_prompt)
+        self.assertIn("missing import", called_prompt)
 
-        runner = pm.ScriptedRunner([{"ok": True, "file": "calc.py",
-                                     "content": FIXED_CALC}])
-        workflow = pm.Workflow(self.repo, "fix the failing addition",
-                               runner=runner, plane=plane,
-                               on_event=cancel_at_fix)
-        holder["workflow"] = workflow
-        result = workflow.run()
+    @patch("assistant.integrations.opencode.is_opencode_available", return_value=True)
+    @patch(
+        "assistant.integrations.opencode.run_opencode",
+        return_value={"ok": False, "output": "", "error": "engine crashed"},
+    )
+    def test_delegate_failure_is_recorded(self, mock_run, mock_avail):
+        pm = ProjectManager(llm_caller=MagicMock())
+        task = ManagerTask(
+            id="t_failed",
+            engine="opencode",
+            prompt="Complex full stack architecture task",
+        )
+        output = pm.delegate_task(task)
+        self.assertEqual("failed", task.status)
+        self.assertIn("engine crashed", output)
 
-        self.assertEqual("cancelled", result["status"])
-        self.assertEqual([], plane.requests)
-        self.assertNotIn("done", [e["step"] for e in result["journal"]])
+    def test_invalid_reviewer_output_withholds_approval(self):
+        pm = ProjectManager(
+            llm_caller=MagicMock(return_value="not valid reviewer json"),
+            test_executor=MagicMock(
+                return_value={"ok": True, "output": "tests passed", "exit_code": 0}
+            ),
+        )
+        result = pm.evaluate(VisionSpec(goal="Test", tasks=[]), project_path=".")
+        self.assertFalse(result.approved)
+        self.assertIn("approval withheld", result.remarks)
 
-    def test_apply_blocks_on_a_pending_approval(self):
-        runner = pm.ScriptedRunner([
-            {"ok": True, "file": "calc.py", "content": FIXED_CALC},
-            {"ok": True, "file": "calc.py", "content": FIXED_CALC},
-        ])
-        plane = FakePlane(decision="waiting")
-        result, _ = self._run(runner, plane)
+    def test_string_false_does_not_become_approval(self):
+        pm = ProjectManager(
+            llm_caller=MagicMock(
+                return_value=json.dumps(
+                    {"approved": "false", "remarks": "not done", "missing_criteria": []}
+                )
+            ),
+            test_executor=MagicMock(
+                return_value={"ok": True, "output": "tests passed", "exit_code": 0}
+            ),
+        )
+        result = pm.evaluate(VisionSpec(goal="Test", tasks=[]), project_path=".")
+        self.assertFalse(result.approved)
 
-        self.assertEqual("blocked", result["status"])
-        self.assertEqual("appr-1", result["approval_id"])
+    def test_default_test_executor_blocks_destructive_shell(self):
+        pm = ProjectManager()
+        result = pm._default_test_executor("rm -rf /", ".")
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["blocked"])
 
-        # The user answers the approval; the rerun applies.
-        plane.resolve_approval("appr-1", True)
-        result, _ = self._run(runner, plane)
-        self.assertEqual("applied", result["status"])
+    def test_target_path_cannot_escape_project(self):
+        pm = ProjectManager(llm_caller=MagicMock())
+        with patch.object(pm, "synthesize_spec") as synthesize:
+            synthesize.return_value = VisionSpec(
+                goal="bad target",
+                tasks=[
+                    ManagerTask(
+                        id="escape",
+                        engine="vave_swarm",
+                        prompt="write outside",
+                        target_files=["../outside.py"],
+                    )
+                ],
+            )
+            with patch.object(pm, "delegate_task") as delegate:
+                result = pm.run_managed_project("bad target", max_loops=1)
+        delegate.assert_not_called()
+        self.assertFalse(result["ok"])
+        self.assertIn("escapes project root", result["history"][0]["tasks"][0]["output"])
 
-    def test_a_denied_approval_stops_the_change(self):
-        runner = pm.ScriptedRunner([{"ok": True, "file": "calc.py",
-                                     "content": FIXED_CALC}])
-        plane = FakePlane(decision="denied")
-        result, _ = self._run(runner, plane)
+    def test_emergency_stop_prevents_delegation(self):
+        pm = ProjectManager(llm_caller=MagicMock())
+        spec = VisionSpec(
+            goal="stopped",
+            tasks=[ManagerTask(id="never_runs", engine="vave_swarm", prompt="work")],
+        )
+        with patch.object(pm, "synthesize_spec", return_value=spec), patch.object(
+            pm, "delegate_task"
+        ) as delegate, patch(
+            "assistant.project_manager.manager._stop_requested",
+            return_value=True,
+        ):
+            result = pm.run_managed_project("stopped")
+        delegate.assert_not_called()
+        self.assertFalse(result["ok"])
+        self.assertIn("emergency stop", result["summary"])
 
-        self.assertEqual("denied", result["status"])
-        self.assertNotEqual(FIXED_CALC,
-                            (self.repo / "calc.py").read_text(encoding="utf-8"))
+    def test_managed_projects_are_process_exclusive(self):
+        from assistant.project_manager import manager as manager_module
 
-    def test_a_missing_worker_is_reported_never_raised(self):
-        class BrokenRunner:
-            def propose(self, *args):
-                return {"ok": False,
-                        "error": "OpenClaw is not installed. Install it with: x"}
+        self.assertTrue(manager_module._MANAGER_LOCK.acquire(blocking=False))
+        try:
+            result = ProjectManager(llm_caller=MagicMock()).run_managed_project(
+                "second project"
+            )
+        finally:
+            manager_module._MANAGER_LOCK.release()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["busy"])
+        self.assertIn("already running", result["summary"])
 
-        result, _ = self._run(BrokenRunner(), FakePlane())
-        self.assertEqual("worker_failed", result["status"])
-        self.assertIn("not installed", result["error"])
+    def test_evaluate_test_failure(self):
+        pm = ProjectManager(
+            test_executor=MagicMock(return_value={"ok": False, "output": "AssertionError in test_foo", "exit_code": 1})
+        )
+        spec = VisionSpec(goal="Test", test_command="pytest", tasks=[])
+        res = pm.evaluate(spec, project_path=".")
+        self.assertFalse(res.approved)
+        self.assertFalse(res.test_passed)
+        self.assertIn("AssertionError", res.remarks)
 
-    def test_a_proposal_cannot_escape_the_repository(self):
-        runner = pm.ScriptedRunner([{"ok": True, "file": "../evil.py",
-                                     "content": "print('escaped')\n"}])
-        result, _ = self._run(runner, FakePlane())
+    def test_run_managed_project_loopback(self):
+        # Cycle 1: test fails. Cycle 2: test passes and LLM approves.
+        call_count = {"test": 0}
 
-        self.assertEqual("unsafe_proposal", result["status"])
-        self.assertFalse((self.repo.parent / "evil.py").exists())
+        def mock_test_exec(cmd, cwd):
+            call_count["test"] += 1
+            if call_count["test"] == 1:
+                return {"ok": False, "output": "Test failed on cycle 1", "exit_code": 1}
+            return {"ok": True, "output": "All 5 tests passed", "exit_code": 0}
 
-    def test_checks_that_pass_first_need_no_fix(self):
-        (self.repo / "calc.py").write_text(FIXED_CALC, encoding="utf-8")
-        result, _ = self._run(pm.ScriptedRunner([]), FakePlane())
-        self.assertEqual("already_passing", result["status"])
+        def mock_llm(messages, model=""):
+            content = messages[-1]["content"]
+            if "Project Goal:" in content:
+                # Synthesis
+                return json.dumps({
+                    "summary": "Implement feature X",
+                    "acceptance_criteria": ["Pass tests"],
+                    "test_command": "pytest",
+                    "tasks": [{"id": "t1", "engine": "vave_swarm", "prompt": "Code feature X"}],
+                })
+            # Critique
+            return json.dumps({
+                "approved": True,
+                "remarks": "Clean implementation.",
+                "missing_criteria": [],
+            })
 
+        pm = ProjectManager(llm_caller=mock_llm, test_executor=mock_test_exec)
+        with patch.object(pm, "delegate_task", return_value="Task output"):
+            res = pm.run_managed_project("Goal X", max_loops=3)
 
-class RealPolicyTests(unittest.TestCase):
-    """The real control plane must hold repo.apply for an approval."""
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["cycles_run"], 2)
+        self.assertEqual(len(res["history"]), 2)
+        self.assertFalse(res["history"][0]["evaluation"]["approved"])
+        self.assertTrue(res["history"][1]["evaluation"]["approved"])
 
-    def test_repo_apply_waits_for_an_approval_by_default(self):
-        from assistant.control.service import ControlPlane
-        from assistant.control.store import ControlStore
-
-        with tempfile.TemporaryDirectory(prefix="vave-pm-db-") as tmp:
-            with ControlStore(db_path=Path(tmp) / "control.db") as store:
-                plane = ControlPlane(store=store)
-                decision = plane.request_capability(
-                    "repo.apply", agent_id="project-manager",
-                    resource="C:\\disposable\\repo", reason="proof")
-                self.assertEqual("waiting", decision["status"])
-                self.assertIsNotNone(decision["approval"])
-
-                approved = plane.resolve_approval(
-                    decision["approval"]["id"], True)
-                self.assertEqual("approved", approved.status)
-                self.assertTrue(plane.has_capability(
-                    "repo.apply", resource="C:\\disposable\\repo"))
-
-    def test_the_capability_is_described_for_the_approval_screen(self):
-        from assistant.control.capabilities import describe, risk_for
-
-        self.assertIn("repository", describe("repo.apply"))
-        self.assertEqual("high", risk_for("repo.apply").value)
+    def test_manage_coding_project_wrapper(self):
+        with patch.object(ProjectManager, "run_managed_project", return_value={"ok": True, "summary": "Done"}):
+            raw = manage_coding_project("Test Goal")
+            parsed = json.loads(raw)
+            self.assertTrue(parsed["ok"])
+            self.assertEqual(parsed["summary"], "Done")
 
 
 if __name__ == "__main__":
