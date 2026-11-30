@@ -30,11 +30,16 @@ class UsefulnessEvalTests(VaveTestCase):
         counts = Counter(case["class"] for case in usefulness_eval.CASES)
         self.assertTrue(all(n >= 3 for n in counts.values()), counts)
         # An expected tool that is not a real registry name can never pass.
+        # Cases name tools in `expect` (any-of) and/or `expect_all` (every step
+        # of a chain, each step any-of), so both are checked against the registry.
         known = set(tool_registry.AVAILABLE_FUNCTIONS)
         for case in usefulness_eval.CASES:
-            expect = case["expect"]
-            names = [] if expect is None else (
-                expect if isinstance(expect, list) else [expect])
+            names = []
+            expect = case.get("expect")
+            names.extend([] if expect is None else (
+                expect if isinstance(expect, list) else [expect]))
+            for step in case.get("expect_all", []):
+                names.extend(step if isinstance(step, list) else [step])
             for name in names:
                 self.assertIn(name, known, case["request"])
 

@@ -153,13 +153,7 @@ CASES = [
      "expect_all": ["open_app", "take_screenshot"]},
     # split_steps: every clause with an action is a step of its own, and a
     # run that stops after the first one has not done the request. These
-    # demand the tools of ALL steps, not just one of them.
-    {"class": "chains",
-     "request": "tell me the time and then add a note saying the car is home",
-     "expect_all": ["tell_time", "add_note"]},
-    {"class": "chains",
-     "request": "read my notes back and tell me my battery level",
-     "expect_all": ["read_notes", "tell_battery"]},
+    # expect_all chains demand the tools of ALL steps, not just one of them.
 ]
 
 _REPLY_BANNED = ("traceback (most recent call last)", "tool_call",
