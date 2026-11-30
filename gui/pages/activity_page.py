@@ -1,6 +1,6 @@
 """Activity Screen component.
 
-One timeline of what TEJAS actually did: the task journal plus the control
+One timeline of what VAVE actually did: the task journal plus the control
 plane's real web tasks, ordered by recorded time. Nothing is seeded.
 """
 from __future__ import annotations
@@ -88,7 +88,7 @@ class ActivityPage(ctk.CTkScrollableFrame):
 
         ctk.CTkLabel(
             title_col,
-            text="What TEJAS has been doing",
+            text="What VAVE has been doing",
             font=theme.font(20, "bold"),
             text_color=theme.TEXT_PRIMARY,
             anchor="w",
@@ -233,7 +233,7 @@ class ActivityPage(ctk.CTkScrollableFrame):
             empty_box.pack(fill="x", pady=20, padx=4)
             ctk.CTkLabel(
                 empty_box,
-                text="Nothing recorded here yet.\nAsk TEJAS to do something and it will show up here.",
+                text="Nothing recorded here yet.\nAsk VAVE to do something and it will show up here.",
                 font=theme.font(12),
                 text_color=theme.TEXT_MUTED,
                 pady=30,

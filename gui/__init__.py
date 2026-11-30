@@ -1,1 +1,1 @@
-"""CustomTkinter dashboard package for TEJAS."""
+"""CustomTkinter dashboard package for VAVE."""

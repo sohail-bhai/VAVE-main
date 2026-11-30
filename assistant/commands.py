@@ -478,7 +478,7 @@ _ATOMIC_PATTERNS = tuple(
 # after the phrasing is stripped; nothing left means the window in focus.
 _CLOSE_PATTERNS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
     # "close" on its own means the window in focus. The other verbs need a name:
-    # bare "exit" and "quit" are how the user shuts TEJAS down, and "shut down"
+    # bare "exit" and "quit" are how the user shuts VAVE down, and "shut down"
     # is about the machine, so none of them may default to a window. "shut" is
     # left out entirely rather than competing with shutdown.
     r"^\s*(?:please\s+)?close\b\s*"
@@ -986,7 +986,7 @@ _LIST_WINDOWS_PATTERN = re.compile(
 
 
 def is_quit_command(command):
-    """True only when the whole utterance asks TEJAS itself to shut down."""
+    """True only when the whole utterance asks VAVE itself to shut down."""
     return bool(_QUIT_PATTERN.match(str(command or "")))
 
 
@@ -1156,7 +1156,7 @@ _EXPLAIN_PATTERNS = (
 
 
 def handle_explain_command(command):
-    """Answer questions about TEJAS's own actions from the audit ledger."""
+    """Answer questions about VAVE's own actions from the audit ledger."""
     text = str(command or "").strip().lower().rstrip("?.!")
     if not any(text.startswith(pattern) for pattern in _EXPLAIN_PATTERNS):
         return False
@@ -1301,7 +1301,7 @@ def handle_stuck_command(command):
 
 def execute_command(command, auto_confirm=False):
     """
-    Main command router for TEJAS Version 1.2.
+    Main command router for VAVE Version 1.2.
     Tries every fast-path handler first. Unknown commands fall through to the AI brain.
     """
     if is_quit_command(command):
@@ -1327,7 +1327,7 @@ def execute_single_command(command, auto_confirm=False):
     if handle_model_switch_command(command):
         return True
 
-    # Questions about TEJAS's own record are answered from the ledger, so they
+    # Questions about VAVE's own record are answered from the ledger, so they
     # must not reach the brain, which would only guess.
     if handle_explain_command(command):
         return True

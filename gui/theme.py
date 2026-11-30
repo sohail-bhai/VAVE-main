@@ -1,5 +1,5 @@
 """
-Theme definitions for the TEJAS Desktop UI.
+Theme definitions for the VAVE Desktop UI.
 
 One neutral grey ground, white cards, a single blue accent, and semantic
 colours used only where they carry meaning. Purple is deliberately absent:

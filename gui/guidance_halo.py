@@ -1,6 +1,6 @@
 """The highlight ring a walkthrough draws around a control.
 
-A walkthrough step can name a button ("Save", "File") and TEJAS finds it with
+A walkthrough step can name a button ("Save", "File") and VAVE finds it with
 the same OCR/UIA search the click tools use, then draws a ring around it. The
 window is a full-screen, top-most Toplevel whose background is a colour key,
 so the ring floats over the desktop and the empty part passes clicks through.

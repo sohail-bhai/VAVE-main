@@ -132,7 +132,7 @@ def _get_piper_voice():
             from assistant import paths as _paths
             voice_model_path = _paths.data_root() / "voices" / "en_US-ryan-medium.onnx"
             if voice_model_path.exists():
-                logger.info("[TEJAS] Loading Offline Piper TTS Voice Model...")
+                logger.info("[VAVE] Loading Offline Piper TTS Voice Model...")
                 _piper_voice = PiperVoice.load(str(voice_model_path))
         except ImportError:
             pass
@@ -187,7 +187,7 @@ def _audio_worker():
             pygame.mixer.quit()
                 
         except Exception as e:
-            logger.info(f"[TEJAS] Cloud voice unreachable ({e}). Falling back to offline voice...")
+            logger.info(f"[VAVE] Cloud voice unreachable ({e}). Falling back to offline voice...")
             try:
                 voice = _get_piper_voice()
                 if voice:
@@ -200,7 +200,7 @@ def _audio_worker():
                 else:
                     # Hard fallback to built-in Windows pyttsx3
                     from assistant.config import get_setting
-                    logger.info("[TEJAS] High-quality offline voice missing. Falling back to pyttsx3...")
+                    logger.info("[VAVE] High-quality offline voice missing. Falling back to pyttsx3...")
                     import pyttsx3
                     engine = pyttsx3.init()
                     engine.setProperty('rate', get_setting("voice_rate", 170))
@@ -240,7 +240,7 @@ def interrupt_speech():
     except Exception:
         pass
     
-    logger.info("\n[TEJAS] Audio Interrupted!\n")
+    logger.info("\n[VAVE] Audio Interrupted!\n")
 
 def _forward_to_telegram(text):
     """Send one reply to the phone. Runs on its own thread (see speak)."""
@@ -256,7 +256,7 @@ def _forward_to_telegram(text):
 
 
 def speak(text):
-    assistant_name = get_setting("assistant_name", "TEJAS")
+    assistant_name = get_setting("assistant_name", "VAVE")
     try:
         logger.info(f"{assistant_name.upper()}: {text}")
     except UnicodeEncodeError:
@@ -355,11 +355,11 @@ def transcribe_local(audio) -> str:
             if device != "cuda":
                 raise
             # CUDA dependencies can fail when the segment iterator runs.
-            logger.info("[TEJAS] CUDA transcription failed, retrying on CPU: %s", error)
+            logger.info("[VAVE] CUDA transcription failed, retrying on CPU: %s", error)
             model, _ = _load_whisper(force_cpu=True)
             return _whisper_text(model, wav_data)
     except Exception as error:
-        logger.info("[TEJAS] Local speech recognition unavailable: %s", error)
+        logger.info("[VAVE] Local speech recognition unavailable: %s", error)
         return ""
 
 
@@ -442,7 +442,7 @@ def listen(
             if _stt_engine() == "auto" and not _google_notice_shown:
                 _google_notice_shown = True
                 logger.warning(
-                    "[TEJAS] speech is going to Google's recogniser because "
+                    "[VAVE] speech is going to Google's recogniser because "
                     "faster-whisper is not installed, so audio leaves this "
                     "machine. `pip install faster-whisper` keeps it local.")
             command = recognizer.recognize_google(audio)

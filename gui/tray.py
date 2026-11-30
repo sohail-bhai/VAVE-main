@@ -1,4 +1,4 @@
-"""The tray icon, so the dashboard can be closed without quitting TEJAS.
+"""The tray icon, so the dashboard can be closed without quitting VAVE.
 
 pystray is optional: when it is not installed, or the platform has no tray,
 `start_tray` returns None and the dashboard keeps its normal close behaviour.
@@ -47,22 +47,22 @@ def _load_image():
 def start_tray(on_show: Callable[[], None],
                on_toggle_presence: Callable[[], None],
                on_quit: Callable[[], None],
-               tooltip: str = "TEJAS — your AI, everywhere") -> Optional[TrayIcon]:
+               tooltip: str = "VAVE — your AI, everywhere") -> Optional[TrayIcon]:
     """Start the tray icon in the background. None when unavailable."""
     try:
         import pystray
     except Exception:
-        logger.info("[TEJAS] pystray is not installed; no tray icon.")
+        logger.info("[VAVE] pystray is not installed; no tray icon.")
         return None
 
     try:
         image = _load_image()
         menu = pystray.Menu(
-            pystray.MenuItem("Open TEJAS", lambda *_: on_show(), default=True),
+            pystray.MenuItem("Open VAVE", lambda *_: on_show(), default=True),
             pystray.MenuItem("Show or hide the pill",
                              lambda *_: on_toggle_presence()),
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Quit TEJAS", lambda *_: on_quit()),
+            pystray.MenuItem("Quit VAVE", lambda *_: on_quit()),
         )
         icon = pystray.Icon("tejas", image, tooltip, menu)
     except Exception:
@@ -71,5 +71,5 @@ def start_tray(on_show: Callable[[], None],
 
     thread = threading.Thread(target=icon.run, daemon=True, name="tejas-tray")
     thread.start()
-    logger.info("[TEJAS] Tray icon started.")
+    logger.info("[VAVE] Tray icon started.")
     return TrayIcon(icon, thread)

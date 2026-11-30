@@ -52,7 +52,7 @@ self.addEventListener("push", (event) => {
   } catch (e) {
     data = { message: event.data ? event.data.text() : "" };
   }
-  event.waitUntil(self.registration.showNotification(data.title || "TEJAS", {
+  event.waitUntil(self.registration.showNotification(data.title || "VAVE", {
     body: data.message || "",
     icon: "icon-192.svg",
     badge: "icon-192.svg"

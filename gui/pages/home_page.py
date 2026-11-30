@@ -519,7 +519,7 @@ class HomePage(ctk.CTkScrollableFrame):
 
         self.task_sub_lbl = ctk.CTkLabel(
             title_col,
-            text=store.current_task.get("subtitle", "TEJAS is researching, organizing files and writing a draft for you."),
+            text=store.current_task.get("subtitle", "VAVE is researching, organizing files and writing a draft for you."),
             font=theme.font(12),
             text_color=theme.TEXT_SECONDARY,
             anchor="w",
@@ -596,7 +596,7 @@ class HomePage(ctk.CTkScrollableFrame):
         items = [
             ("My Files", "Find and access your files from any device", "files", "files"),
             ("Google", "Search your Drive, Gmail, Calendar and more", "google", "google"),
-            ("Web", "Ask TEJAS to search the internet or do online tasks", "globe", "web"),
+            ("Web", "Ask VAVE to search the internet or do online tasks", "globe", "web"),
         ]
 
         for idx, (title, desc, icon_name, route) in enumerate(items):
@@ -709,7 +709,7 @@ class HomePage(ctk.CTkScrollableFrame):
         # Right note
         right_lbl = ctk.CTkLabel(
             inner,
-            text="TEJAS understands. No technical knowledge needed.",
+            text="VAVE understands. No technical knowledge needed.",
             font=theme.font(11),
             text_color=theme.TEXT_MUTED,
         )

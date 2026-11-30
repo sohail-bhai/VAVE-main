@@ -1,7 +1,7 @@
 """
 Settings screen.
 Minimal, non-technical configuration including Security, Emergency Stop,
-What TEJAS Remembers (Memory), and AI Helpers.
+What VAVE Remembers (Memory), and AI Helpers.
 """
 from __future__ import annotations
 
@@ -163,7 +163,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
         ctk.CTkLabel(
             header,
-            text="Customize your TEJAS preferences, connected accounts, and privacy.",
+            text="Customize your VAVE preferences, connected accounts, and privacy.",
             font=theme.font(12),
             text_color=theme.TEXT_SECONDARY,
             anchor="w",
@@ -174,7 +174,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
             from assistant.crash_report import app_version
             ctk.CTkLabel(
                 header,
-                text=f"TEJAS {app_version()}",
+                text=f"VAVE {app_version()}",
                 font=theme.font(10),
                 text_color=theme.TEXT_MUTED,
                 anchor="w",
@@ -297,7 +297,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         c1 = ctk.CTkFrame(row1, fg_color="transparent")
         c1.pack(side="left", fill="both", expand=True)
         ctk.CTkLabel(c1, text="Spoken Voice Responses", font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(c1, text="TEJAS speaks aloud when completing tasks", font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(c1, text="VAVE speaks aloud when completing tasks", font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w").pack(anchor="w")
         switch1 = ctk.CTkSwitch(row1, text="", onvalue=True, offvalue=False)
         switch1.select()
         switch1.pack(side="right")
@@ -778,11 +778,11 @@ class SettingsPage(ctk.CTkScrollableFrame):
         inner = ctk.CTkFrame(overview, fg_color="transparent")
         inner.pack(fill="x", padx=16, pady=14)
 
-        ctk.CTkLabel(inner, text="TEJAS is stopped" if stopped else "You're protected", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(inner, text="VAVE is stopped" if stopped else "You're protected", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
         ctk.CTkLabel(
             inner,
-            text=("● All actions are paused until you resume TEJAS." if stopped
-                  else "● TEJAS is working normally within safe boundaries."),
+            text=("● All actions are paused until you resume VAVE." if stopped
+                  else "● VAVE is working normally within safe boundaries."),
             font=theme.font(11),
             text_color=theme.DANGER if stopped else theme.SUCCESS,
             anchor="w",
@@ -874,7 +874,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
 
         ctk.CTkButton(
             stop_inner,
-            text="Stop TEJAS",
+            text="Stop VAVE",
             font=theme.font(12, "bold"),
             fg_color=theme.DANGER,
             hover_color=theme.DANGER_HOVER,
@@ -887,7 +887,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         if stopped:
             ctk.CTkButton(
                 stop_inner,
-                text="Resume TEJAS",
+                text="Resume VAVE",
                 font=theme.font(11, "bold"),
                 fg_color=theme.MAIN_BG,
                 hover_color=theme.CARD_BORDER,
@@ -1085,9 +1085,9 @@ class SettingsPage(ctk.CTkScrollableFrame):
             from assistant.safety_stop import reset_hard_stop
             reset_hard_stop()
         except Exception as error:
-            store.add_system_log(f"Could not resume TEJAS: {error}", "waiting")
+            store.add_system_log(f"Could not resume VAVE: {error}", "waiting")
             return
-        store.add_system_log("TEJAS resumed: actions are allowed again.", "completed")
+        store.add_system_log("VAVE resumed: actions are allowed again.", "completed")
         self._render_content()
 
     def _revoke_grant(self, permission_id: str):
@@ -1141,7 +1141,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         path = filedialog.asksaveasfilename(
             title="Save credential backup",
             defaultextension=".vault",
-            filetypes=[("TEJAS vault", "*.vault"), ("All files", "*")],
+            filetypes=[("VAVE vault", "*.vault"), ("All files", "*")],
             parent=self.winfo_toplevel(),
         )
         if not path:
@@ -1178,7 +1178,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         # A CTkToplevel paints its default light surface before the dark theme
         # reaches it. Build hidden, place it, then reveal it in one step.
         modal.withdraw()
-        modal.title("Stop TEJAS?")
+        modal.title("Stop VAVE?")
         modal.resizable(False, False)
         modal.configure(fg_color=theme.CARD_BG)
         modal.transient(self)
@@ -1186,7 +1186,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         inner = ctk.CTkFrame(modal, fg_color=theme.CARD_BG)
         inner.pack(fill="both", expand=True, padx=20, pady=20)
 
-        ctk.CTkLabel(inner, text="Stop TEJAS?", font=theme.font(16, "bold"), text_color=theme.DANGER).pack(anchor="w")
+        ctk.CTkLabel(inner, text="Stop VAVE?", font=theme.font(16, "bold"), text_color=theme.DANGER).pack(anchor="w")
         
         info = (
             "This will:\n\n"
@@ -1278,16 +1278,16 @@ class SettingsPage(ctk.CTkScrollableFrame):
         card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG, corner_radius=theme.RADIUS, border_width=1, border_color=theme.CARD_BORDER)
         card.pack(fill="x", pady=4)
 
-        ctk.CTkLabel(card, text="What TEJAS Remembers", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
-        ctk.CTkLabel(card, text="TEJAS learns your preferences so you don't have to repeat yourself.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
+        ctk.CTkLabel(card, text="What VAVE Remembers", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
+        ctk.CTkLabel(card, text="VAVE learns your preferences so you don't have to repeat yourself.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
 
         # A memory the user types here goes through the same vector store as
-        # one TEJAS saves by voice.
+        # one VAVE saves by voice.
         entry_row = ctk.CTkFrame(card, fg_color="transparent")
         entry_row.pack(fill="x", padx=16, pady=(0, 12))
         self.memory_entry = ctk.CTkEntry(
             entry_row,
-            placeholder_text="Something TEJAS should remember...",
+            placeholder_text="Something VAVE should remember...",
             placeholder_text_color=theme.TEXT_MUTED,
             font=theme.font(11),
             fg_color=theme.MAIN_BG,
@@ -1322,7 +1322,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
                 card,
                 text=("Loading memories..."
                       if self._memory_state == "loading" else
-                      "Nothing remembered yet. Ask TEJAS to remember something "
+                      "Nothing remembered yet. Ask VAVE to remember something "
                       "and it will appear here."),
                 font=theme.font(11),
                 text_color=theme.TEXT_MUTED,
@@ -1366,7 +1366,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         import tkinter.messagebox as messagebox
         if not messagebox.askyesno(
                 "Forget this",
-                f"TEJAS will stop remembering this fact:\n\n{fact}\n\nForget it?",
+                f"VAVE will stop remembering this fact:\n\n{fact}\n\nForget it?",
                 parent=self.winfo_toplevel()):
             return
         store.forget_memory(memory_id)
@@ -1377,7 +1377,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         card.pack(fill="x", pady=4)
 
         ctk.CTkLabel(card, text="Connected Services", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
-        ctk.CTkLabel(card, text="Third-party platforms and integrations connected to TEJAS.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
+        ctk.CTkLabel(card, text="Third-party platforms and integrations connected to VAVE.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
 
         # Every line is checked rather than assumed, so this page can be
         # trusted to say when something is not actually connected.
@@ -1429,13 +1429,13 @@ class SettingsPage(ctk.CTkScrollableFrame):
         card.pack(fill="x", pady=4)
 
         ctk.CTkLabel(card, text="Your AI Helpers", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
-        ctk.CTkLabel(card, text="TEJAS coordinates specialized internal helpers for you behind the scenes.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
+        ctk.CTkLabel(card, text="VAVE coordinates specialized internal helpers for you behind the scenes.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
 
         store.refresh_helpers()
         if not store.ai_helpers:
             ctk.CTkLabel(
                 card,
-                text="No helpers registered yet. TEJAS registers one when a helper starts.",
+                text="No helpers registered yet. VAVE registers one when a helper starts.",
                 font=theme.font(11),
                 text_color=theme.TEXT_MUTED,
                 anchor="w",
@@ -1636,7 +1636,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         if not rows:
             ctk.CTkLabel(
                 card,
-                text="No model calls measured yet. The table fills as TEJAS thinks.",
+                text="No model calls measured yet. The table fills as VAVE thinks.",
                 font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w",
                 justify="left", wraplength=480,
             ).pack(fill="x", padx=16, pady=(0, 14))

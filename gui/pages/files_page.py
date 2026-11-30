@@ -2,7 +2,7 @@
 My Files screen.
 
 Search covers the folders the user opted into (``file_shares`` and
-``knowledge_folders``), in a worker thread, and nothing else. Sources TEJAS
+``knowledge_folders``), in a worker thread, and nothing else. Sources VAVE
 cannot actually read are not offered as filters.
 """
 from __future__ import annotations

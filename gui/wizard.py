@@ -1,6 +1,6 @@
 """First-run setup wizard.
 
-One screen-flow on a fresh install that gets the user to a working TEJAS:
+One screen-flow on a fresh install that gets the user to a working VAVE:
 find Ollama and its model, choose local vs online speech (with a real
 option to install faster-whisper here), then a live "say this" test with a
 green tick. Runs once; `setup_complete` in config.json marks it done, and
@@ -52,7 +52,7 @@ def delete_model(model: str) -> bool:
     """Delete a pulled model from Ollama's store, honestly.
 
     One DELETE to /api/delete. A refused or failed delete is reported as
-    one, never as silent success - the user just told TEJAS to free disk
+    one, never as silent success - the user just told VAVE to free disk
     space and a lie here hides gigabytes.
     """
     base = str(get_setting("ollama_url", "http://localhost:11434")).rstrip("/")
@@ -150,7 +150,7 @@ def save_cloud_key(provider: str, key: str) -> tuple:
                        "One key, one provider.")
     if not cloud_brain.set_key(name, value):
         return False, "That provider could not be saved."
-    return True, (f"Saved the {entry['label']} key. TEJAS uses it only when "
+    return True, (f"Saved the {entry['label']} key. VAVE uses it only when "
                   "the online brain is switched on in Settings.")
 
 
@@ -252,7 +252,7 @@ class SetupWizard(ctk.CTkToplevel):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.title("Welcome to TEJAS")
+        self.title("Welcome to VAVE")
         self.geometry("560x460")
         self.resizable(False, False)
         self.configure(fg_color=theme.CARD_BG)
@@ -319,7 +319,7 @@ class SetupWizard(ctk.CTkToplevel):
         frame = ctk.CTkFrame(self._body, fg_color="transparent")
         ctk.CTkLabel(
             frame,
-            text=("TEJAS is your local-first AI assistant. Three things make it\n"
+            text=("VAVE is your local-first AI assistant. Three things make it\n"
                   "work: a model on this computer, a microphone, and a moment\n"
                   "to test them. This takes about two minutes."),
             font=theme.font(12), justify="left", wraplength=480,
@@ -340,7 +340,7 @@ class SetupWizard(ctk.CTkToplevel):
             font=theme.font(11), text_color=theme.TEXT_MUTED,
             justify="left",
         ).pack(anchor="w", pady=(12, 0))
-        return "Welcome to TEJAS", frame
+        return "Welcome to VAVE", frame
 
     def _step_brain(self):
         frame = ctk.CTkFrame(self._body, fg_color="transparent")
@@ -510,7 +510,7 @@ class SetupWizard(ctk.CTkToplevel):
                          "machine.")
             else:
                 self._speech_status.configure(
-                    text="Installed, but not detected yet - restart TEJAS to "
+                    text="Installed, but not detected yet - restart VAVE to "
                          "use it.")
         else:
             self._speech_status.configure(
@@ -532,7 +532,7 @@ class SetupWizard(ctk.CTkToplevel):
         frame = ctk.CTkFrame(self._body, fg_color="transparent")
         ctk.CTkLabel(
             frame,
-            text=("TEJAS works fully offline. A free hosted provider is a "
+            text=("VAVE works fully offline. A free hosted provider is a "
                   "backup for hard questions and for a small local model. "
                   "Skip this and nothing changes."),
             font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w",

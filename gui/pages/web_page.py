@@ -42,7 +42,7 @@ class WebPage(ctk.CTkScrollableFrame):
 
         ctk.CTkLabel(
             header,
-            text="Ask TEJAS to find answers, research topics, or perform web actions for you.",
+            text="Ask VAVE to find answers, research topics, or perform web actions for you.",
             font=theme.font(12),
             text_color=theme.TEXT_SECONDARY,
             anchor="w",
@@ -241,7 +241,7 @@ class WebPage(ctk.CTkScrollableFrame):
             self._build_browser_progress_refresh()
             return
         if task is None:
-            store.add_system_log("TEJAS is stopped, so that task did not start.",
+            store.add_system_log("VAVE is stopped, so that task did not start.",
                                  "waiting")
             store.browser_progress["state"] = "idle"
             self._build_browser_progress_refresh()

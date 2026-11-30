@@ -1,4 +1,4 @@
-# ⚡ TEJAS: The Personal AI Control Plane
+# ⚡ VAVE: The Personal AI Control Plane
 
 <div align="center">
 
@@ -12,13 +12,13 @@
   <b>The Unified Operating Layer for AI Helpers, Multi-Device Execution, Google Workspace, and Autonomous Web Workflows.</b>
 </p>
 
-> *"The user thinks in goals. TEJAS handles agents, devices, tools, permissions, services, and execution."*
+> *"The user thinks in goals. VAVE handles agents, devices, tools, permissions, services, and execution."*
 
 [Official Docs](docs/PROJECT_SUMMARY.md) • [Explore Architecture](#-system-architecture) • [Key Capabilities](#-core-capabilities) • [Live Demo Workflow](#-the-3-minute-demo-workflow) • [Zero-Trust Security](#-zero-trust-safety--human-in-the-loop) • [Quickstart](#-quickstart-guide)
 
 ---
 
-![TEJAS AI Control Plane Dashboard](assets/tejas_dashboard_mockup.jpg)    
+![VAVE AI Control Plane Dashboard](assets/tejas_dashboard_mockup.jpg)    
 
 </div>
 
@@ -28,9 +28,9 @@
 
 Most existing AI tools force users to act as **infrastructure managers**: switching between isolated chat windows, pasting API keys, managing Python environments, running separate agent frameworks, and manually synchronizing files across computers, phones, and Google Drive.
 
-**TEJAS fundamentally flips this paradigm.** 
+**VAVE fundamentally flips this paradigm.** 
 
-TEJAS is not merely a voice chatbot, a script runner, or an OpenClaw frontend. It is a **Personal AI Control Plane**—a single, elegant, and secure command interface that translates high-level human intent into coordinated, multi-agent execution across every machine, service, and data source you own.
+VAVE is not merely a voice chatbot, a script runner, or an OpenClaw frontend. It is a **Personal AI Control Plane**—a single, elegant, and secure command interface that translates high-level human intent into coordinated, multi-agent execution across every machine, service, and data source you own.
 
 ```
                   ┌─────────────────────────────────────────────────┐
@@ -40,7 +40,7 @@ TEJAS is not merely a voice chatbot, a script runner, or an OpenClaw frontend. I
                                            │
                                            ▼
                   ┌─────────────────────────────────────────────────┐
-                  │           ⚡ TEJAS AI CONTROL CORE             │
+                  │           ⚡ VAVE AI CONTROL CORE             │
                   │   • Intent Resolution  • Task Decomposition    │
                   │   • Shared Semantic RAG • Zero-Trust Gate       │
                   └──────┬─────────────────┬─────────────────┬──────┘
@@ -58,11 +58,11 @@ TEJAS is not merely a voice chatbot, a script runner, or an OpenClaw frontend. I
 
 ## 🏛️ System Architecture
 
-TEJAS is architected as a modular, resilient, and framework-agnostic control fabric:
+VAVE is architected as a modular, resilient, and framework-agnostic control fabric:
 
 <div align="center">
 
-![TEJAS Technical Architecture Diagram](assets/tejas_architecture_diagram.jpg)
+![VAVE Technical Architecture Diagram](assets/tejas_architecture_diagram.jpg)
 
 </div>
 
@@ -83,8 +83,8 @@ TEJAS is architected as a modular, resilient, and framework-agnostic control fab
 ## 🚀 Core Capabilities
 
 ### 1. 🤖 Framework-Agnostic AI Helper Mesh
-Never be locked into a single AI agent ecosystem. TEJAS abstracts agent frameworks into a unified **AI Helper Registry**:
-- **Capability-Based Discovery**: Don't pick servers or protocols—tell TEJAS *"Train this model"*, and it automatically discovers and assigns the ML Helper.
+Never be locked into a single AI agent ecosystem. VAVE abstracts agent frameworks into a unified **AI Helper Registry**:
+- **Capability-Based Discovery**: Don't pick servers or protocols—tell VAVE *"Train this model"*, and it automatically discovers and assigns the ML Helper.
 - **Inter-Helper Handoff**: A coding helper needing a GPU passes context to an ML Helper on a remote machine, collects the output, and continues its task.
 - **Actor-Critic Research Swarms**: Spawns concurrent research, review, and verification sub-agents that autonomously critique and refine deliverables.
 
@@ -120,14 +120,14 @@ Say goodbye to cryptic terminal outputs and dangerous hallucinated hidden reason
   [12:34:03] [INFO]   Found 3 matching project documents.
   [12:34:04] [INFO]   Searching connected Google Drive for supplementary slides...
   [12:34:06] [TOOL]   Activating Web Research Helper for latest market data...
-  [12:34:10] [WARN]   TEJAS needs your approval: Ready to commit 14 modified files.
+  [12:34:10] [WARN]   VAVE needs your approval: Ready to commit 14 modified files.
   ```
 
 ### 6. 🎨 Minimalist Control Dashboard
 A completely redesigned, true dark-mode CustomTkinter interface inspired by premium tools like ChatGPT and Linear.
 - **Dynamic Conversational UI**: Starts as an ultra-minimal void. Upon interaction, morphs into an auto-scrolling chat window with clean right/left aligned message bubbles.
 - **Native In-App Overlays**: Popups like Notifications, Command Palettes, and Approval Modals render natively as floating frames inside the app, avoiding cluttered OS windows.
-- **Live System Log Dual-View**: Your natural conversation stays centered in the chat view, while TEJAS's internal background thoughts and actions stream independently into the right-hand System Log.
+- **Live System Log Dual-View**: Your natural conversation stays centered in the chat view, while VAVE's internal background thoughts and actions stream independently into the right-hand System Log.
 - **Devices Management**: Inspect paired device health, view token expiry status, and rotate credentials on the fly.
 
 ### 7. 🔐 Capability-Scoped Secrets & Token Lifecycle
@@ -146,13 +146,13 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - **Verified Communication Guard**: RFC email syntax validation, safe drafting (`draft_gmail_message`), zero-trust send approvals, and capability-scoped credential protection (`google.gmail.*`).
 
 ### 10. 🔥 Desktop Presence
-- **Always-on-top pill**: a small always-on-top window (`gui/overlay.py`) shows what TEJAS is doing - standing by, listening, thinking, speaking, or needing attention - while the dashboard is behind other windows.
+- **Always-on-top pill**: a small always-on-top window (`gui/overlay.py`) shows what VAVE is doing - standing by, listening, thinking, speaking, or needing attention - while the dashboard is behind other windows.
 - **Tray residency**: the window's X hides the dashboard to the system tray (`gui/tray.py`) instead of ending the session; the tray menu brings it back, toggles the pill, or quits.
 - **Shortcuts**: `Ctrl+Shift+H` shows or hides the pill; the pill itself is draggable (its position is remembered) with a right-click menu for open, hide and quit.
 - **Settings**: `presence_enabled`, `presence_position`, `presence_hold_seconds`, `close_to_tray` in `config.json`. Set `presence_enabled` to `false` for the old close-and-exit behaviour.
 
 ### 11. 🎯 Point and Ask
-- **Drag, don't describe**: press `Ctrl+Shift+T`, drag a box around anything on screen (an error, a form, a chart, a paragraph) and TEJAS answers about that box only.
+- **Drag, don't describe**: press `Ctrl+Shift+T`, drag a box around anything on screen (an error, a form, a chart, a paragraph) and VAVE answers about that box only.
 - **Reads, never acts**: the region's text goes through RapidOCR (Tesseract fallback) and the local brain (`assistant/point_at.py`); a region with no text goes to the local vision model (`moondream`). There is no click or type path in this feature at all.
 - **Answer lands in the pill**: spoken, written to the system log, and shown on the presence pill.
 - **Settings**: `point_at_enabled`, `point_at_question` in `config.json`.
@@ -179,7 +179,7 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - **Why**: most setup problems are one missing piece. A checkup that names the missing piece beats a failed run that only says something went wrong.
 
 ### 16. 🧰 Maintenance & Recovery
-- **One instance per launcher.** The dashboard, standalone API server, and continuous voice loop each take a lock in `data/.tejas-<name>.lock`. The lock covers both the direct and CLI launch paths. One-shot commands and pairing can run while the assistant is open. Stale locks are taken over at startup, and `TEJAS_ALLOW_MULTI=1` allows a deliberate second copy.
+- **One instance per launcher.** The dashboard, standalone API server, and continuous voice loop each take a lock in `data/.tejas-<name>.lock`. The lock covers both the direct and CLI launch paths. One-shot commands and pairing can run while the assistant is open. Stale locks are taken over at startup, and `VAVE_ALLOW_MULTI=1` allows a deliberate second copy.
 - **Whole-data backup.** `python -m assistant.data_backup` zips everything under `data/` (journal, tasks, approvals, memory, notes) into `data/backups/data-<stamp>.zip`, keeping the newest five. Every SQLite store is copied through SQLite's own backup API, so a write in progress cannot produce a torn copy; a store that cannot be snapshotted fails the whole backup and names the store. It includes the encrypted vault and `secret.key`: treat the archive like this machine. `--out`, `--keep` and `--list` are available. `--restore ARCHIVE --into NEWFOLDER` unpacks an archive into a folder that does not exist yet, after checking the zip, the manifest, paths, and each database's integrity.
 - **Exact dependency versions.** `requirements.lock` pins what this machine actually ran, generated by `python scripts/lock_requirements.py`; `--check` fails once the lock no longer matches `requirements.txt`.
 - **Coverage baseline.** `python scripts/coverage_report.py --fast` runs the quick suite under the standard-library `trace` module and writes per-module line coverage to `data/coverage.json`, printing the ten files with the most unrun lines.
@@ -192,13 +192,13 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 
 ## ⏱️ The 3-Minute Demo Workflow
 
-Experience how TEJAS turns a high-level goal into reality:
+Experience how VAVE turns a high-level goal into reality:
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor User as 👤 User
-    participant J as ⚡ TEJAS Control Core
+    participant J as ⚡ VAVE Control Core
     participant W as 🤖 AI Helpers (Coder/Researcher)
     participant D as 💻 Device & Google Workspace
     participant S as 🛡️ Zero-Trust Gate
@@ -219,9 +219,9 @@ sequenceDiagram
 
 ---
 
-## 🕹️ Comparison: Why TEJAS Wins
+## 🕹️ Comparison: Why VAVE Wins
 
-| Capability | Traditional Chatbots | Single-Agent Tools | OpenClaw Alone | ⚡ TEJAS Control Plane |
+| Capability | Traditional Chatbots | Single-Agent Tools | OpenClaw Alone | ⚡ VAVE Control Plane |
 | :--- | :---: | :---: | :---: | :---: |
 | **Paradigm** | Question / Answer | Single Task Execution | Gateway / Node Transport | **Goal-Oriented Control Plane** |
 | **Framework Independence** | ❌ None | ❌ Framework Locked | ❌ Custom Protocol | **✅ Agnostic (OpenClaw/CrewAI/MCP)** |
@@ -244,8 +244,8 @@ sequenceDiagram
 
 ```bash
 # Clone the repository
-git clone https://github.com/sohail-bhai/TEJAS-main.git
-cd TEJAS-main
+git clone https://github.com/sohail-bhai/VAVE-main.git
+cd VAVE-main
 
 # Create and activate a clean virtual environment
 python -m venv venv
@@ -256,7 +256,7 @@ venv\Scripts\activate      # On Windows
 pip install -r requirements.txt
 ```
 
-Or install TEJAS itself as a package (same dependencies, plus the `tejas`
+Or install VAVE itself as a package (same dependencies, plus the `tejas`
 command). Development still happens from the repo; the install is for
 running:
 ```bash
@@ -312,7 +312,7 @@ Chat commands for this: `/policy` (show or set), `/quiet` (set quiet hours),
   someone in that chat writes first): WhatsApp Cloud API
   (`whatsapp_*` settings, webhook `/api/webhooks/whatsapp`), Twilio SMS
   (`twilio_*`, `/api/webhooks/sms`, signature-checked), and incoming Twilio
-  voice calls (`voice_calls_enabled`, `/api/webhooks/voice`) - TEJAS answers,
+  voice calls (`voice_calls_enabled`, `/api/webhooks/voice`) - VAVE answers,
   takes one spoken instruction and speaks the reply; it never dials out.
   Senders get roles from `channel_peers`; unknown senders are guests.
 - **Web Push to the PWA** (`web_push_enabled`): the phone subscribes only
@@ -347,7 +347,7 @@ opens the dashboard.
 }
 ```
 
-### 3. Launching TEJAS
+### 3. Launching VAVE
 
 #### 🖥️ Launch the Modern Desktop Control Dashboard
 ```bash
@@ -380,7 +380,7 @@ installed. Calling `python -m assistant.api` from a shell that has not run
        -H 'Content-Type: application/json' \
        -d '{"goal": "Summarize my notes and check battery", "autoplan": true, "run": true}'
   ```
-  `autoplan` lets TEJAS break the goal into steps; independent steps run at
+  `autoplan` lets VAVE break the goal into steps; independent steps run at
   the same time, and a running step can be stopped mid-flight.
 - Full API data model and endpoint reference: [`docs/control-plane.md`](docs/control-plane.md).
 
@@ -397,7 +397,7 @@ Only the SHA-256 hash of a token is stored, and `DELETE /api/devices/{id}/token`
 revokes one device without disturbing the others.
 
 #### 📱 Phone to Desktop Agent Work
-Run TEJAS on the desktop or server that owns the model, browser, files and OS tools:
+Run VAVE on the desktop or server that owns the model, browser, files and OS tools:
 ```bash
 python main.py --server --host 0.0.0.0 --port 8765
 ```
@@ -435,7 +435,7 @@ checked, and each transfer is written to the timeline with the device that
 asked. See [`docs/remote-files.md`](docs/remote-files.md).
 
 #### 🗣️ Personal Voice Shortcuts
-Teach TEJAS your own shorthand once, and it survives restarts:
+Teach VAVE your own shorthand once, and it survives restarts:
 ```
 "When I say coffee mode, do open youtube."
 "Delete shortcut coffee mode."
@@ -447,7 +447,7 @@ Shortcuts and the most-used command patterns are also reachable over REST:
 `GET /api/commands/frequent`, `GET|POST|DELETE /api/commands/shortcuts`.
 
 #### 🏠 Smart Home (Home Assistant)
-Point TEJAS at Home Assistant and speak plainly — "turn off the bedroom
+Point VAVE at Home Assistant and speak plainly — "turn off the bedroom
 light", "dim the kitchen to 40", "set the living room to 24 degrees":
 ```json
 "home_assistant_url": "http://homeassistant.local:8123"
@@ -466,7 +466,7 @@ moment a tool runs:
 curl -X POST localhost:8765/api/secrets/import-config   # move existing ones
 ```
 The encryption key lives outside the database (`data/secret.key`, or
-`TEJAS_SECRET_KEY`), so a copied `control.db` is not a copied set of
+`VAVE_SECRET_KEY`), so a copied `control.db` is not a copied set of
 credentials. Back it up separately.
 
 
@@ -485,8 +485,8 @@ python main.py --text "what time is it" --no-speech
 
 | Shortcut | Action | Scope |
 | :--- | :--- | :--- |
-| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> | **Push-to-Talk** | From any app: press, say one command, TEJAS answers. Set `push_to_talk_hotkey` to `""` in config.json to disable. |
-| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> | **Interrupt Speech** | Instantly silences TEJAS TTS speech output. |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> | **Push-to-Talk** | From any app: press, say one command, VAVE answers. Set `push_to_talk_hotkey` to `""` in config.json to disable. |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> | **Interrupt Speech** | Instantly silences VAVE TTS speech output. |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> | **GLOBAL KILL-SWITCH** | Freezes all active tasks, revokes temporary tokens, and blocks all tool calls. |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd> | **Next Walkthrough Step** | Advances the running guided walkthrough, if one is active. |
 
@@ -605,7 +605,7 @@ python main.py --text "what time is it" --no-speech
   - Installed-app detection is exact. It used to substring-match any word, so "play lofi hip hop" counted as a desktop app request ("hop" lived inside an unrelated shortcut name) and took the browser away from a web task.
   - When no app is installed the same request keeps its browser route, so "desktop app only" never leaves a service with nowhere to go.
   - `choose_from_list` clicks the closest row on a chooser screen (a profile, a menu), and every click now reports whether the focused window changed, so a dead click reads as dead instead of as progress.
-  - OpenClaw is installed at `E:\programs\openclaw` and reachable as `ask_openclaw`: it runs one embedded agent turn (local Ollama, no API key) and hands the reply back. Guarded as `agent.delegate` (sensitive), with a doctor line. TEJAS still works with OpenClaw absent, as CLAUDE.md requires. A long job can run with `background=true`: the turn returns at once and the outcome is written to the task journal.
+  - OpenClaw is installed at `E:\programs\openclaw` and reachable as `ask_openclaw`: it runs one embedded agent turn (local Ollama, no API key) and hands the reply back. Guarded as `agent.delegate` (sensitive), with a doctor line. VAVE still works with OpenClaw absent, as CLAUDE.md requires. A long job can run with `background=true`: the turn returns at once and the outcome is written to the task journal.
   - `create_spreadsheet` writes a real `.xlsx` workbook when openpyxl is installed (now in `requirements.txt`), and still falls back to CSV without it.
   - A multi-word service name counts as one app ("prime video" used to be checked word by word and could never be detected as installed).
   - `find_and_click_text` looks twice in a Store app that was just focused, so a first-frame screenshot no longer reads as "text not found".

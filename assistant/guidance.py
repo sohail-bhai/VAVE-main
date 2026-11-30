@@ -1,6 +1,6 @@
 """Guided walkthroughs: step-by-step help that does not need a model.
 
-The user asks "walk me through saving a file", and TEJAS reads a curated
+The user asks "walk me through saving a file", and VAVE reads a curated
 walkthrough from ``data/walkthroughs.json`` one step at a time. Each step is
 spoken and written to the system log, and a step that names a control can also
 highlight it on screen.

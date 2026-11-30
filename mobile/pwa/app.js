@@ -388,7 +388,7 @@ async function refreshApprovalsQuiet() {
   try {
     const count = (await loadApprovals()).length;
     if (count > lastApprovalCount && document.hidden && canNotify()) {
-      new Notification("TEJAS needs you", {
+      new Notification("VAVE needs you", {
         body: count === 1 ? "One approval is waiting" : `${count} approvals are waiting`,
         tag: "tejas-approvals",
       });

@@ -1,5 +1,5 @@
 """
-TopBar component for the TEJAS desktop interface.
+TopBar component for the VAVE desktop interface.
 Contains global search trigger (Ctrl+K), notification bell, and user avatar.
 """
 from __future__ import annotations
@@ -80,7 +80,7 @@ class TopBar(ctk.CTkFrame):
         self.search_btn = ctk.CTkButton(
             center_frame,
             image=self.search_image,
-            text="   Ask TEJAS anything\u2026",
+            text="   Ask VAVE anything\u2026",
             font=theme.font(12),
             fg_color=theme.CARD_BG,
             hover_color=theme.CARD_HOVER,

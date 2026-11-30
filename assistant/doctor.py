@@ -516,7 +516,7 @@ def check_phone_port(host: str = "127.0.0.1", port: int = 8765) -> Dict[str, str
         sock.close()
     if free:
         return _result("Phone port", OK, f"{host}:{port} is free")
-    return _result("Phone port", OK, f"{host}:{port} is in use (TEJAS server may be running)")
+    return _result("Phone port", OK, f"{host}:{port} is in use (VAVE server may be running)")
 
 
 def check_knowledge_folders() -> Dict[str, str]:
@@ -536,7 +536,7 @@ def check_knowledge_folders() -> Dict[str, str]:
 def check_update() -> Dict[str, str]:
     """Read-only update check against the configured feed, if any.
 
-    Unconfigured is fine and stated plainly: TEJAS never calls home
+    Unconfigured is fine and stated plainly: VAVE never calls home
     unprompted, so this check only fetches when the user set a URL.
     """
     from assistant.update_check import check_for_update
@@ -696,9 +696,9 @@ def run_checks(include_packages: bool = True,
     # keep holding.
     try:
         from assistant.crash_report import app_version
-        results.append(_result("TEJAS version", OK, app_version()))
+        results.append(_result("VAVE version", OK, app_version()))
     except Exception as error:
-        results.append(_result("TEJAS version", OK, f"unknown ({error})"))
+        results.append(_result("VAVE version", OK, f"unknown ({error})"))
     return results
 
 

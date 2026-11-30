@@ -11,7 +11,7 @@ def main(cli=False):
 
     `cli=True` is passed by main.py's `--gui` branch: the arguments were
     already parsed there, so go straight to the window. Without it, an
-    installed copy that is given any flag (e.g. `TEJAS.exe --doctor`) hands
+    installed copy that is given any flag (e.g. `VAVE.exe --doctor`) hands
     the arguments to main.py's parser instead of silently opening the GUI.
     """
     if not cli and sys.argv[1:]:
@@ -26,7 +26,7 @@ def main(cli=False):
 
     with instance_guard.startup_lease("gui") as lease:
         if not lease.acquired:
-            print(f"TEJAS is already running its dashboard ({lease.holder}).")
+            print(f"VAVE is already running its dashboard ({lease.holder}).")
             return 1
         try:
             from gui.app import TejasDashboardApp

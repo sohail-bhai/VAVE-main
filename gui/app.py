@@ -1,5 +1,5 @@
 """
-TEJAS Desktop Assistant Frontend Application.
+VAVE Desktop Assistant Frontend Application.
 Production-quality CustomTkinter desktop interface designed for normal, non-technical users.
 """
 from __future__ import annotations
@@ -71,7 +71,7 @@ class TejasDashboardApp(ctk.CTk):
         # Build hidden and reveal after the first real paint.
         self.withdraw()
 
-        self.title("TEJAS — Your AI, Everywhere")
+        self.title("VAVE — Your AI, Everywhere")
         # The old default window left four environment cards sharing about
         # 600px, which clipped their labels and made the whole page read as
         # zoomed out. A wider default gives every column its natural width.
@@ -146,7 +146,7 @@ class TejasDashboardApp(ctk.CTk):
         # 7. Show the finished window, never a half-built one.
         if self._reveal_on_start:
             self.after(120, self._reveal)
-        # 8. First-run setup: one flow that ends with a working TEJAS. Runs
+        # 8. First-run setup: one flow that ends with a working VAVE. Runs
         # once; dismissing it marks setup complete so it never nags.
         try:
             from gui.wizard import needs_setup, SetupWizard
@@ -288,7 +288,7 @@ class TejasDashboardApp(ctk.CTk):
 
     def _answer_pointed_region(self, bbox):
         # The selector sheet needs a frame to leave the screen, or the dimmed
-        # overlay is part of the picture TEJAS reads.
+        # overlay is part of the picture VAVE reads.
         time.sleep(0.18)
         try:
             from assistant.point_at import answer_region
@@ -562,7 +562,7 @@ class TejasDashboardApp(ctk.CTk):
             "activity": "Activity History",
             "settings": "Settings",
         }
-        self.topbar.set_title(title_map.get(page_id, "TEJAS"))
+        self.topbar.set_title(title_map.get(page_id, "VAVE"))
         # Navigation also happens from cards and the command palette, so the
         # sidebar has to follow the app rather than only lead it.
         self.sidebar.highlight(page_id)
@@ -783,7 +783,7 @@ class TejasDashboardApp(ctk.CTk):
 
             header = ctk.CTkFrame(dialog, fg_color="transparent")
             header.pack(fill="x", padx=20, pady=(16, 4))
-            ctk.CTkLabel(header, text="TEJAS hit an unexpected error",
+            ctk.CTkLabel(header, text="VAVE hit an unexpected error",
                          font=ctk.CTkFont(size=16, weight="bold")).pack()
             ctk.CTkLabel(
                 header,
@@ -823,7 +823,7 @@ class TejasDashboardApp(ctk.CTk):
         if self.tray and get_setting("close_to_tray", True):
             self.withdraw()
             store.add_system_log(
-                "TEJAS is still running. Use the tray icon to bring it back.",
+                "VAVE is still running. Use the tray icon to bring it back.",
                 "info")
             return
         self._quit()

@@ -3,7 +3,7 @@
 The tool list is built from `assistant.ai_brain.LLM_TOOLS` - the exact
 schema the model is offered - and the phrase examples from
 `assistant.commands`. Registries cannot drift from the model, so this help
-cannot drift from what TEJAS can actually do. Everything is searchable.
+cannot drift from what VAVE can actually do. Everything is searchable.
 """
 from __future__ import annotations
 
@@ -48,11 +48,11 @@ def filter_tools(catalogue: list, query: str) -> list:
 
 
 class HelpSheet(ctk.CTkToplevel):
-    """Modal cheatsheet: every tool TEJAS can call, searchable."""
+    """Modal cheatsheet: every tool VAVE can call, searchable."""
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.title("What TEJAS can do")
+        self.title("What VAVE can do")
         self.geometry("640x520")
         self.configure(fg_color=theme.CARD_BG)
         self.transient(parent)
@@ -62,7 +62,7 @@ class HelpSheet(ctk.CTkToplevel):
 
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", padx=20, pady=(16, 8))
-        ctk.CTkLabel(header, text="What TEJAS can do",
+        ctk.CTkLabel(header, text="What VAVE can do",
                      font=theme.font(16, "bold"),
                      text_color=theme.TEXT_PRIMARY).pack(side="left")
         ctk.CTkLabel(header, text="ESC to close",

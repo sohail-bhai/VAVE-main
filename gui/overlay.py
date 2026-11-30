@@ -1,4 +1,4 @@
-"""The TEJAS desktop presence orb (Nūs Desktop inspired).
+"""The VAVE desktop presence orb (Nūs Desktop inspired).
 
 A compact, borderless floating 3D talisman that stays visible when the dashboard
 is hidden behind other windows or minimised to the tray. Unlike static cards,
@@ -62,14 +62,14 @@ MUTED_RING = "#8A6A49"
 TICK_MS = 35  # ~28-30 FPS for fluid 3D kinetic motion
 
 _STATE_LOOK = {
-    "idle": ("TEJAS", "Standing by", MUTED_RING, 1.0),
-    "calibrating": ("TEJAS", "Calibrating", "#FFD4A1", 1.5),
+    "idle": ("VAVE", "Standing by", MUTED_RING, 1.0),
+    "calibrating": ("VAVE", "Calibrating", "#FFD4A1", 1.5),
     "listening": ("Listening", "Go ahead", "#FFB454", 1.8),
     "recognizing": ("Listening", "Got it", "#FFB454", 2.0),
     "processing": ("Thinking", "Working on it", "#8CC8FF", 2.5),
     "speaking": ("Speaking", "", "#7BD9AE", 2.0),
     "error": ("Attention", "", "#E2705F", 2.0),
-    "stopped": ("TEJAS", "Stopped", MUTED_RING, 0.5),
+    "stopped": ("VAVE", "Stopped", MUTED_RING, 0.5),
 }
 
 
@@ -135,7 +135,7 @@ class PresenceOverlay:
 
     def start(self) -> bool:
         if not get_setting("presence_enabled", True):
-            logger.info("[TEJAS] Presence orb disabled in config.")
+            logger.info("[VAVE] Presence orb disabled in config.")
             return False
         try:
             self._load_frames()
@@ -265,7 +265,7 @@ class PresenceOverlay:
             canvas, TEXT_X - 6, 8, EXPANDED_WIDTH - 6, HEIGHT - 8, 16,
             fill=BUBBLE_BG, outline=CARD_OUTER, width=1, state="hidden")
         self._title_id = canvas.create_text(
-            TEXT_X + 6, 25, anchor="w", text="TEJAS", fill=TITLE_COLOUR,
+            TEXT_X + 6, 25, anchor="w", text="VAVE", fill=TITLE_COLOUR,
             font=TITLE_FONT, state="hidden")
         self._subtitle_id = canvas.create_text(
             TEXT_X + 6, 44, anchor="w", text="", fill=SUBTITLE_COLOUR,
@@ -299,10 +299,10 @@ class PresenceOverlay:
         canvas.bind("<Button-3>", self._popup_menu)
 
         self._menu = tk.Menu(window, tearoff=0)
-        self._menu.add_command(label="Open TEJAS", command=self._open)
+        self._menu.add_command(label="Open VAVE", command=self._open)
         self._menu.add_command(label="Hide Orb", command=self.hide)
         self._menu.add_separator()
-        self._menu.add_command(label="Quit TEJAS", command=self._quit_from_menu)
+        self._menu.add_command(label="Quit VAVE", command=self._quit_from_menu)
 
         self._paint_static()
         self.show()
@@ -490,4 +490,4 @@ class PresenceOverlay:
             try:
                 self.on_quit()
             except Exception:
-                logger.debug("Presence orb could not quit TEJAS", exc_info=True)
+                logger.debug("Presence orb could not quit VAVE", exc_info=True)

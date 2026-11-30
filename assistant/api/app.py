@@ -1,6 +1,6 @@
-"""HTTP and WebSocket boundary for the TEJAS control plane.
+"""HTTP and WebSocket boundary for the VAVE control plane.
 
-This is the seam between the TEJAS core and any client: the desktop app on
+This is the seam between the VAVE core and any client: the desktop app on
 Windows, macOS or Linux, and the mobile interface. Clients hold no logic of
 their own - they read state here and post user decisions back, so every client
 sees the same tasks, approvals and activity.
@@ -66,7 +66,7 @@ API_VERSION = "1"
 # -- request bodies ---------------------------------------------------------
 
 class PlannedStep(BaseModel):
-    label: str = Field(..., min_length=1, description="What TEJAS will do.")
+    label: str = Field(..., min_length=1, description="What VAVE will do.")
     depends_on: list[int] = Field(default_factory=list,
                                   description="Positions that must finish first.")
     agent_id: str = Field("", description="Which agent should do it.")
@@ -84,7 +84,7 @@ class CreateTaskRequest(BaseModel):
     run: bool = Field(False,
                       description="Start working the steps immediately.")
     autoplan: bool = Field(False,
-                           description="Let TEJAS break the goal into steps.")
+                           description="Let VAVE break the goal into steps.")
 
 
 class ResolveApprovalRequest(BaseModel):
@@ -271,7 +271,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         yield
 
     app = FastAPI(
-        title="TEJAS Control Plane",
+        title="VAVE Control Plane",
         version=API_VERSION,
         description="Goals, helpers, devices, permissions and activity.",
         lifespan=lifespan,
@@ -360,7 +360,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     def root():
         """Point a browser at something useful instead of a bare 404."""
         return {
-            "name": "TEJAS Control Plane",
+            "name": "VAVE Control Plane",
             "version": API_VERSION,
             "documentation": "/docs",
             "endpoints": {
@@ -622,7 +622,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         """
         if plane.is_stopped:
             raise HTTPException(status_code=409,
-                                detail="TEJAS is stopped. Resume before starting work.")
+                                detail="VAVE is stopped. Resume before starting work.")
 
         task = plane.get_task(task_id)
         if task is None:
@@ -679,7 +679,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
     @app.post("/api/tasks/resume", tags=["tasks"])
     def resume_interrupted():
-        """Pick up tasks that were running when TEJAS last stopped."""
+        """Pick up tasks that were running when VAVE last stopped."""
         return [task.to_dict() for task in runner.resume_interrupted()]
 
     @app.post("/api/tasks/plan", tags=["tasks"])
@@ -1115,7 +1115,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
     @app.get("/api/secrets", tags=["security"])
     def list_secrets():
-        """What TEJAS holds, by name. Never the values."""
+        """What VAVE holds, by name. Never the values."""
         return plane.secrets.list()
 
     @app.put("/api/secrets/{name}", status_code=201, tags=["security"])
@@ -1303,7 +1303,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
     @app.get("/api/notifications", tags=["activity"])
     def list_notifications(limit: int = 20, unread_only: bool = False):
-        """What TEJAS would have sent to your phone, newest first."""
+        """What VAVE would have sent to your phone, newest first."""
         return alerts.recent(limit=limit, unread_only=unread_only)
 
     @app.post("/api/notifications/{notification_id}/read", tags=["activity"])
@@ -1701,12 +1701,12 @@ def request_pairing_code(port):
         if status == 404:
             print(
                 f"Something is listening on port {port}, but it is not the current "
-                "TEJAS pairing API.\n"
+                "VAVE pairing API.\n"
                 "Stop that process, then start this server again:\n\n"
                 f"    python main.py --server --host 0.0.0.0 --port {port}"
             )
             return 1
-        print(f"Could not reach TEJAS on port {port}. Is it running?  ({error})")
+        print(f"Could not reach VAVE on port {port}. Is it running?  ({error})")
         return 1
 
     body = response.json()
@@ -1722,7 +1722,7 @@ def request_pairing_code(port):
 def _print_welcome(host, port):
     """Tell the user what to type on the phone, since only they can see this."""
     print()
-    print("  TEJAS is listening.")
+    print("  VAVE is listening.")
     print()
     if host in ("127.0.0.1", "localhost"):
         print(f"  This computer only:      http://127.0.0.1:{port}")
@@ -1780,13 +1780,13 @@ def access_log_config():
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Run the TEJAS control plane API.")
+    parser = argparse.ArgumentParser(description="Run the VAVE control plane API.")
     parser.add_argument("--host", default="127.0.0.1",
                         help="Bind address. Use 0.0.0.0 to allow phone access.")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--pair", action="store_true",
                         help="Show a code for a new phone, then exit. "
-                             "TEJAS must already be running.")
+                             "VAVE must already be running.")
     args = parser.parse_args(argv)
 
     if args.pair:
