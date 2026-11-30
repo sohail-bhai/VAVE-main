@@ -10,6 +10,7 @@ the per-user profile.
 import importlib
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -175,6 +176,39 @@ class WritableStateTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"TEJAS_DATA_DIR": self.tmp}):
             self.assertEqual(Path(self.tmp) / "control.db",
                              store_module.get_default_db_path())
+
+
+class InstalledCopyTests(unittest.TestCase):
+    """An installed copy must never keep state in the uninstaller's folder."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="tejas-installed-")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.root = Path(self.tmp) / "program"
+        self.root.mkdir()
+
+    def _resolve(self):
+        from assistant import paths
+        with mock.patch.object(paths, "PROJECT_ROOT", self.root), \
+                mock.patch.object(sys, "frozen", True, create=True), \
+                mock.patch.object(paths, "_install_writable",
+                                  return_value=True), \
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": self.tmp}):
+            return paths.state_root()
+
+    def test_a_packaged_copy_with_an_uninstaller_lives_in_the_profile(self):
+        (self.root / "unins000.exe").write_bytes(b"stub")
+        self.assertEqual(Path(self.tmp) / "TEJAS", self._resolve())
+
+    def test_a_portable_copy_keeps_state_beside_the_exe(self):
+        self.assertEqual(self.root, self._resolve())
+
+    def test_a_source_checkout_is_never_an_installed_copy(self):
+        from assistant import paths
+        (self.root / "unins000.exe").write_bytes(b"stub")
+        with mock.patch.object(paths, "PROJECT_ROOT", self.root), \
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": self.tmp}):
+            self.assertFalse(paths._installed_copy())
 
 
 if __name__ == "__main__":

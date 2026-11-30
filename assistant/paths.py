@@ -1,14 +1,18 @@
 """Where TEJAS keeps the state that must stay writable.
 
-An installed copy lives under Program Files, which a standard Windows
-user cannot write to - yet settings, notes, the control database and
-logs must survive ordinary use, upgrades and uninstalls. Resolution:
+An installed copy lives in a folder the installer owns, and settings,
+notes, the control database and logs must survive ordinary use, upgrades
+and uninstalls. Resolution:
 
-1. The install folder, while it is writable (a dev checkout or a
-   portable install). Everything stays where it always has.
-2. Otherwise the per-user profile: ``%LOCALAPPDATA%\\TEJAS`` on Windows,
-   ``~/.local/share/TEJAS`` elsewhere. No installer touches it, so user
-   state survives an upgrade or an uninstall of the program folder.
+1. A dev checkout or a portable copy (nothing that will be uninstalled):
+   the install folder, while it is writable. Everything stays where it
+   always has.
+2. An installed copy (a packaged app with the installer's ``unins*.exe``
+   beside it) or a read-only folder: the per-user profile,
+   ``%LOCALAPPDATA%\\TEJAS`` on Windows, ``~/.local/share/TEJAS``
+   elsewhere. No installer touches it, so user state survives an upgrade
+   or an uninstall of the program folder. A portable copy that wants its
+   state beside the exe anyway sets ``TEJAS_DATA_DIR``.
 
 ``TEJAS_DATA_DIR`` stays the top override in the modules that already
 honour it (tests rely on that); this module is what the *defaults*
@@ -21,12 +25,27 @@ says "yes" for Program Files even when a standard user cannot write.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 _install_writable_cache: bool | None = None
+
+
+def _installed_copy() -> bool:
+    """True for a copy the installer owns, which the uninstaller will clear.
+
+    The installer leaves ``unins*.exe`` in the program folder. State must
+    never live there: the runbook caught an uninstall orphaning config,
+    the control database and logs inside the program folder, and a
+    standard per-user install is writable, so the probe alone cannot
+    tell a dev checkout from an installed copy.
+    """
+    if not getattr(sys, "frozen", False):
+        return False
+    return any(PROJECT_ROOT.glob("unins*.exe"))
 
 
 def _install_writable() -> bool:
@@ -63,6 +82,8 @@ def user_profile_dir() -> Path:
 
 def state_root() -> Path:
     """The writable root for settings and state (see the module docstring)."""
+    if _installed_copy():
+        return user_profile_dir()
     return PROJECT_ROOT if _install_writable() else user_profile_dir()
 
 
