@@ -99,8 +99,15 @@ def make_disposable_repo(root, broken=True):
 
 
 def run_checks(repo, command=None):
-    """Run the repository's checks. Returns (ok, output_tail)."""
+    """Run the repository's checks. Returns (ok, output_tail).
+
+    Stale bytecode is dropped first: a copied ``__pycache__`` can make a
+    fixed file run the old code when the rewrite lands in the same
+    second and keeps the same size (a one-character fix), which would
+    make the checks lie about the fix.
+    """
     repo = Path(repo)
+    shutil.rmtree(repo / "__pycache__", ignore_errors=True)
     command = list(command) if command else [sys.executable, "test_calc.py"]
     try:
         completed = subprocess.run(
@@ -242,7 +249,8 @@ class Workflow:
         """Apply the proposal in a throwaway copy and run the checks there."""
         sandbox = Path(tempfile.mkdtemp(prefix="tejas-pm-sandbox-"))
         try:
-            shutil.copytree(self.repo, sandbox, dirs_exist_ok=True)
+            shutil.copytree(self.repo, sandbox, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("__pycache__"))
             (sandbox / name).write_text(content, encoding="utf-8")
             return run_checks(sandbox, self.check_command)
         finally:
