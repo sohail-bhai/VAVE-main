@@ -14,6 +14,9 @@
 #define AppExe "VAVE.exe"
 
 [Setup]
+; Per-user install (owner-approved): no UAC prompt, and a standard user
+; can install. {autopf} then resolves to %LOCALAPPDATA%\Programs.
+PrivilegesRequired=lowest
 AppId={{6B0F3C2A-6B4E-4B7C-9A2E-2F0E6C6D9B21}
 AppName={#AppName}
 AppVersion={#AppVersion}
