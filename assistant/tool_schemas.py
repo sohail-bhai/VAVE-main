@@ -1,4 +1,4 @@
-"""The JSON schemas TEJAS offers the model - data, not logic.
+"""The JSON schemas VAVE offers the model - data, not logic.
 
 Split out of tool_registry (roadmap R4.4): the registry keeps tool
 selection and the function table; the schema the model is given lives
@@ -456,35 +456,35 @@ LLM_TOOLS = WEB_TOOLS + [
         "type": "function",
         "function": {
             "name": "stop_overwatch",
-            "description": "Deactivates Overwatch Mode. TEJAS will stop constantly scanning the screen in the background."
+            "description": "Deactivates Overwatch Mode. VAVE will stop constantly scanning the screen in the background."
         }
     },
     {
         "type": "function",
         "function": {
             "name": "disable_speech_output",
-            "description": "Mutes TEJAS's Text-to-Speech voice so he stops speaking out loud. He will only reply via text. Use this if the user wants quiet time."
+            "description": "Mutes VAVE's Text-to-Speech voice so he stops speaking out loud. He will only reply via text. Use this if the user wants quiet time."
         }
     },
     {
         "type": "function",
         "function": {
             "name": "enable_speech_output",
-            "description": "Unmutes TEJAS's Text-to-Speech voice so he can speak out loud again."
+            "description": "Unmutes VAVE's Text-to-Speech voice so he can speak out loud again."
         }
     },
     {
         "type": "function",
         "function": {
             "name": "disable_voice_input",
-            "description": "Temporarily turns off TEJAS's microphone, stopping him from listening to the user's voice or wake words. Useful if the user wants quiet time or wants to type instead."
+            "description": "Temporarily turns off VAVE's microphone, stopping him from listening to the user's voice or wake words. Useful if the user wants quiet time or wants to type instead."
         }
     },
     {
         "type": "function",
         "function": {
             "name": "enable_voice_input",
-            "description": "Turns the microphone and wake word detection back on so TEJAS can hear the user again."
+            "description": "Turns the microphone and wake word detection back on so VAVE can hear the user again."
         }
     },
     {
@@ -977,7 +977,7 @@ LLM_TOOLS = WEB_TOOLS + [
         "type": "function",
         "function": {
             "name": "click_element",
-            "description": "Clicks a button, menu item, link, tab or checkbox by its visible label. PREFER THIS over click_at: you name the button and TEJAS finds it, so there are no coordinates to get wrong. Use the label exactly as get_clickable_elements printed it.",
+            "description": "Clicks a button, menu item, link, tab or checkbox by its visible label. PREFER THIS over click_at: you name the button and VAVE finds it, so there are no coordinates to get wrong. Use the label exactly as get_clickable_elements printed it.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1184,7 +1184,7 @@ LLM_TOOLS = WEB_TOOLS + [
         "type": "function",
         "function": {
             "name": "update_setting",
-            "description": "Dynamically change TEJAS settings (like voice speed/volume).",
+            "description": "Dynamically change VAVE settings (like voice speed/volume).",
             "parameters": {
                 "type": "object",
                 "properties": {

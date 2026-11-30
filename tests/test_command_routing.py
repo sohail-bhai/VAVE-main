@@ -52,7 +52,7 @@ class QuitRoutingTests(unittest.TestCase):
             "quit",
             "stop",
             "shut down",
-            "quit tejas",
+            "quit vave",
             "stop yourself",
             "please exit",
             "goodbye.",
@@ -643,7 +643,7 @@ class StoppedShortTests(unittest.TestCase):
 
     def test_a_question_is_never_pushed(self):
         # The user asked for words, so words are the right answer and calling no
-        # tool is correct. Pushing here would make TEJAS argue with itself.
+        # tool is correct. Pushing here would make VAVE argue with itself.
         for request in ("what time is it", "who wrote dune",
                         "how do I undo a git commit", "is it raining?",
                         "explain what a control plane is",

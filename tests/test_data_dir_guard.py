@@ -6,14 +6,14 @@ from pathlib import Path
 from assistant import memory
 from assistant.control.store import get_default_db_path, DEFAULT_DB_PATH
 from assistant.workspace.drive_indexer import DriveSemanticIndexer, _get_drive_collection
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 
 
-class DataDirGuardTests(TejasTestCase):
+class DataDirGuardTests(VaveTestCase):
     """Guard tests verifying the test isolation boundary."""
 
-    def test_tejas_data_dir_redirects_memory_and_chroma(self):
-        self.assertTrue(os.environ.get("TEJAS_DATA_DIR"))
+    def test_vave_data_dir_redirects_memory_and_chroma(self):
+        self.assertTrue(os.environ.get("VAVE_DATA_DIR"))
         self.assertEqual(str(memory.DATA_DIR), self.temp_dir)
 
         # Vector memory add writes to temp directory

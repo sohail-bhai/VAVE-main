@@ -1,82 +1,82 @@
-"""Unit tests for packaging: the `tejas` subcommand spellings in main.py."""
+"""Unit tests for packaging: the `vave` subcommand spellings in main.py."""
 
 import os
 import sys
 import unittest
 from unittest import mock
 
-import main as tejas_main
+import main as vave_main
 
 
 class SubcommandTests(unittest.TestCase):
     def test_expand_subcommand(self):
-        self.assertEqual(["--gui"], tejas_main._expand_subcommand(["gui"]))
-        self.assertEqual(["--server"], tejas_main._expand_subcommand(["serve"]))
-        self.assertEqual(["--once"], tejas_main._expand_subcommand(["once"]))
-        self.assertEqual(["--smoke-test"], tejas_main._expand_subcommand(["smoke"]))
+        self.assertEqual(["--gui"], vave_main._expand_subcommand(["gui"]))
+        self.assertEqual(["--server"], vave_main._expand_subcommand(["serve"]))
+        self.assertEqual(["--once"], vave_main._expand_subcommand(["once"]))
+        self.assertEqual(["--smoke-test"], vave_main._expand_subcommand(["smoke"]))
 
     def test_expand_keeps_trailing_options(self):
         self.assertEqual(["--server", "--port", "9000"],
-                         tejas_main._expand_subcommand(["serve", "--port", "9000"]))
+                         vave_main._expand_subcommand(["serve", "--port", "9000"]))
         self.assertEqual(["--gui", "--no-speech"],
-                         tejas_main._expand_subcommand(["gui", "--no-speech"]))
+                         vave_main._expand_subcommand(["gui", "--no-speech"]))
 
     def test_flags_and_unknown_words_pass_through(self):
-        self.assertEqual(["--gui"], tejas_main._expand_subcommand(["--gui"]))
-        self.assertEqual([], tejas_main._expand_subcommand([]))
-        self.assertEqual(["frobnicate"], tejas_main._expand_subcommand(["frobnicate"]))
-        self.assertEqual(["pair"], tejas_main._expand_subcommand(["pair"]))
+        self.assertEqual(["--gui"], vave_main._expand_subcommand(["--gui"]))
+        self.assertEqual([], vave_main._expand_subcommand([]))
+        self.assertEqual(["frobnicate"], vave_main._expand_subcommand(["frobnicate"]))
+        self.assertEqual(["pair"], vave_main._expand_subcommand(["pair"]))
 
     def test_pair_args_keeps_only_port(self):
         self.assertEqual(["--port", "9000"],
-                         tejas_main._pair_args(["--port", "9000"]))
-        self.assertEqual([], tejas_main._pair_args(["--host", "0.0.0.0"]))
+                         vave_main._pair_args(["--port", "9000"]))
+        self.assertEqual([], vave_main._pair_args(["--host", "0.0.0.0"]))
         self.assertEqual(["--port", "9000"],
-                         tejas_main._pair_args(["--port", "9000", "--verbose"]))
-        self.assertEqual([], tejas_main._pair_args(["--port"]))
+                         vave_main._pair_args(["--port", "9000", "--verbose"]))
+        self.assertEqual([], vave_main._pair_args(["--port"]))
 
     def test_expanded_forms_parse(self):
-        args = tejas_main.build_parser().parse_args(
-            tejas_main._expand_subcommand(["serve", "--port", "9000"]))
+        args = vave_main.build_parser().parse_args(
+            vave_main._expand_subcommand(["serve", "--port", "9000"]))
         self.assertTrue(args.server)
         self.assertEqual(9000, args.port)
 
-        args = tejas_main.build_parser().parse_args(
-            tejas_main._expand_subcommand(["smoke"]))
+        args = vave_main.build_parser().parse_args(
+            vave_main._expand_subcommand(["smoke"]))
         self.assertTrue(args.smoke_test)
 
     def test_pair_routes_to_api_entry_point(self):
         with mock.patch("assistant.api.app.main", return_value=7) as api_main:
-            self.assertEqual(7, tejas_main.main(["pair"]))
+            self.assertEqual(7, vave_main.main(["pair"]))
             api_main.assert_called_once_with(["--pair"])
 
     def test_pair_forwards_port(self):
         with mock.patch("assistant.api.app.main", return_value=0) as api_main:
-            tejas_main.main(["pair", "--port", "9000"])
+            vave_main.main(["pair", "--port", "9000"])
             api_main.assert_called_once_with(["--pair", "--port", "9000"])
 
     def test_smoke_subcommand_runs_smoke_suite(self):
         with mock.patch("main.run_smoke_tests", return_value=True):
-            self.assertEqual(0, tejas_main.main(["smoke"]))
+            self.assertEqual(0, vave_main.main(["smoke"]))
 
     def test_console_script_target_is_callable(self):
         from main import main
         self.assertTrue(callable(main))
 
 
-@mock.patch.dict(os.environ, {"TEJAS_ALLOW_MULTI": "0"})
+@mock.patch.dict(os.environ, {"VAVE_ALLOW_MULTI": "0"})
 @mock.patch("assistant.crash_report.install")
 class StartupTests(unittest.TestCase):
     def test_direct_and_cli_dashboard_launches_share_the_gui_lock(self, _install):
-        import tejas_gui
+        import vave_gui
         from assistant import instance_guard
 
         blocked = instance_guard.Lease("gui", acquired=False, holder_pid=42)
-        with (mock.patch.object(sys, "argv", ["tejas_gui.py"]),
+        with (mock.patch.object(sys, "argv", ["vave_gui.py"]),
               mock.patch.object(instance_guard, "acquire", return_value=blocked) as acquire,
               mock.patch("assistant.bootstrap.warm_start") as warm_start):
-            self.assertEqual(1, tejas_gui.main())
-            self.assertEqual(1, tejas_main.main(["--gui"]))
+            self.assertEqual(1, vave_gui.main())
+            self.assertEqual(1, vave_main.main(["--gui"]))
             self.assertEqual([mock.call("gui"), mock.call("gui")], acquire.call_args_list)
             warm_start.assert_not_called()
 
@@ -88,7 +88,7 @@ class StartupTests(unittest.TestCase):
         with (mock.patch.object(instance_guard, "acquire", return_value=blocked) as acquire,
               mock.patch.object(app, "_port_available") as port_available):
             self.assertEqual(1, app.main([]))
-            self.assertEqual(1, tejas_main.main(["--server"]))
+            self.assertEqual(1, vave_main.main(["--server"]))
             self.assertEqual([mock.call("server"), mock.call("server")], acquire.call_args_list)
             port_available.assert_not_called()
 
@@ -99,10 +99,10 @@ class StartupTests(unittest.TestCase):
               mock.patch("assistant.approvals.entries", return_value=[]),
               mock.patch("assistant.confirm.set_interactive"),
               mock.patch("assistant.confirm.set_instruction"),
-              mock.patch.object(tejas_main, "AssistantController") as controller):
-            self.assertEqual(0, tejas_main.main(["--approvals"]))
-            self.assertEqual(0, tejas_main.main(["--text", "", "--no-speech"]))
-            self.assertEqual(0, tejas_main.main(["--once"]))
+              mock.patch.object(vave_main, "AssistantController") as controller):
+            self.assertEqual(0, vave_main.main(["--approvals"]))
+            self.assertEqual(0, vave_main.main(["--text", "", "--no-speech"]))
+            self.assertEqual(0, vave_main.main(["--once"]))
             acquire.assert_not_called()
             controller.return_value.handle_text_command.assert_called_once_with("")
             controller.return_value.run_once.assert_called_once_with()

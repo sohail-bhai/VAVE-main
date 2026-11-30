@@ -1,8 +1,8 @@
-"""B4: the journal records what TEJAS said, not only what it ran."""
+"""B4: the journal records what VAVE said, not only what it ran."""
 import unittest
 from unittest import mock
 
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 
 
 class ReplyRecordingTests(unittest.TestCase):
@@ -57,7 +57,7 @@ class TranscriptSurfaceTests(unittest.TestCase):
         self.assertNotIn("Replied:", item["detail"])
 
 
-class ConversationTabTests(TejasTestCase):
+class ConversationTabTests(VaveTestCase):
     """U1: the Activity Conversation tab reads the real ledger."""
 
     def setUp(self):
@@ -84,7 +84,7 @@ class ConversationTabTests(TejasTestCase):
         rows = activity.conversation_items(10)
         self.assertEqual(1, len(rows))
         self.assertNotIn("PLANTEDSECRET", repr(rows))
-        self.assertIn("TEJAS:", rows[0]["detail"])
+        self.assertIn("VAVE:", rows[0]["detail"])
 
     def test_row_names_tools_and_outcome_when_no_reply_was_kept(self):
         from assistant import activity, task_journal

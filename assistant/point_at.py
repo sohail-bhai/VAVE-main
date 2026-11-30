@@ -7,7 +7,7 @@ with no readable text - a photo, a chart, a dialog - goes to the local vision
 model instead.
 
 This module only ever reads. It has no click, type or key path at all, so
-pointing TEJAS at a password box describes it and never fills it.
+pointing VAVE at a password box describes it and never fills it.
 """
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ def _ask_about_text(text: str, question: str) -> str:
 
         messages = [
             {"role": "system",
-             "content": ("You are TEJAS, a desktop assistant. The user pointed "
+             "content": ("You are VAVE, a desktop assistant. The user pointed "
                          "at part of their screen. Answer from that text "
                          "only, briefly and concretely. You can read but you "
                          "cannot act, so never claim to have changed "
@@ -132,7 +132,7 @@ def _describe_image(image, question: str) -> str:
     try:
         from assistant.vision import analyze_screen
 
-        handle, path = tempfile.mkstemp(prefix="tejas_point_", suffix=".png")
+        handle, path = tempfile.mkstemp(prefix="vave_point_", suffix=".png")
         os.close(handle)
         image.convert("RGB").save(path, format="PNG")
         # Small local vision models answer a short describing prompt far more
@@ -195,7 +195,7 @@ def answer_region(bbox, question=None) -> dict:
     answer = _describe_image(image, question)
     if answer:
         # The small local vision model is rough on UI crops. Naming the source
-        # keeps a wrong guess from reading as something TEJAS saw plainly.
+        # keeps a wrong guess from reading as something VAVE saw plainly.
         answer = f"Local vision model: {answer}"
     else:
         answer = ("No readable text in that area. Point at text for a real "

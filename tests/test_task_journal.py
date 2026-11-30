@@ -6,10 +6,10 @@ from pathlib import Path
 
 from assistant import task_journal, audit
 from assistant.control.models import StepResult
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 
 
-class TaskJournalTests(TejasTestCase):
+class TaskJournalTests(VaveTestCase):
     """Tests for assistant.task_journal."""
 
     def setUp(self):

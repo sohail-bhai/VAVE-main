@@ -18,7 +18,7 @@ every provider key while the backup claimed to be complete.
 `restore` refuses to run without `--yes`, and refuses to replace an existing
 key without `--force`. See docs/secrets-backup.md for the runbook.
 
-In tests, pass data_dir (or set TEJAS_DATA_DIR) to keep the real data
+In tests, pass data_dir (or set VAVE_DATA_DIR) to keep the real data
 directory untouched.
 """
 
@@ -56,7 +56,7 @@ def _cloud_keys():
 
 def resolve_data_dir(data_dir=None):
     """The data directory this backup reads from or writes to."""
-    override = data_dir or os.environ.get("TEJAS_DATA_DIR")
+    override = data_dir or os.environ.get("VAVE_DATA_DIR")
     if override:
         return Path(override)
     from assistant import paths
@@ -195,7 +195,7 @@ def restore_bundle(bundle_path, passphrase, data_dir=None, yes=False, force=Fals
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Back up or restore the TEJAS credential vault.")
+    parser = argparse.ArgumentParser(description="Back up or restore the VAVE credential vault.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     exp = sub.add_parser("export", help="Write an encrypted bundle of the key and vault.")

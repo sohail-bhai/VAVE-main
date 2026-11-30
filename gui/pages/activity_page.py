@@ -207,7 +207,7 @@ class ActivityPage(ctk.CTkScrollableFrame):
             # old button state while the work is still running.
             ui_queue.post_to(self, self._after_undo)
 
-        threading.Thread(target=work, daemon=True, name="tejas-undo").start()
+        threading.Thread(target=work, daemon=True, name="vave-undo").start()
 
     def _after_undo(self):
         self._shown = PAGE_SIZE

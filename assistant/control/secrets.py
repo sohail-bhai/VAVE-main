@@ -33,7 +33,7 @@ from assistant import paths as _paths
 DEFAULT_KEY_PATH = _paths.data_root() / "secret.key"
 
 # Environment wins, so a deployment can hand the key in without a file.
-KEY_ENVIRONMENT_VARIABLE = "TEJAS_SECRET_KEY"
+KEY_ENVIRONMENT_VARIABLE = "VAVE_SECRET_KEY"
 
 # Credentials that currently sit in config.json, and the names & scopes they take here.
 CONFIG_SECRETS = {
@@ -47,8 +47,8 @@ class SecretNotFound(Exception):
 
 
 def _default_key_path() -> Path:
-    """Beside the database: the data folder follows TEJAS_DATA_DIR, as control.db does."""
-    override = os.environ.get("TEJAS_DATA_DIR")
+    """Beside the database: the data folder follows VAVE_DATA_DIR, as control.db does."""
+    override = os.environ.get("VAVE_DATA_DIR")
     if override:
         return Path(override) / "secret.key"
     return DEFAULT_KEY_PATH

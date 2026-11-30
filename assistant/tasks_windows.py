@@ -1188,7 +1188,7 @@ def close_window(title=None):
             win = auto.GetForegroundControl()
             # Never let a "close the window" instruction close the assistant.
             if not win or win.ProcessId == current_pid:
-                return "The window in focus belongs to TEJAS, so it was left alone. Name the window to close instead."
+                return "The window in focus belongs to VAVE, so it was left alone. Name the window to close instead."
 
         name = win.Name
         try:

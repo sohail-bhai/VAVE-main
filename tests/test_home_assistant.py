@@ -124,7 +124,7 @@ class HomeClientTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
 
-        tempdir = tempfile.mkdtemp(prefix="tejas-home-scope-test-")
+        tempdir = tempfile.mkdtemp(prefix="vave-home-scope-test-")
         store = ControlStore(Path(tempdir) / "control.db")
         plane = ControlPlane(store=store)
         try:

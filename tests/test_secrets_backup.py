@@ -13,8 +13,8 @@ class SecretsBackupTests(unittest.TestCase):
     def setUp(self):
         from cryptography.fernet import Fernet
 
-        self.dir1 = Path(tempfile.mkdtemp(prefix="tejas-backup-src-"))
-        self.dir2 = Path(tempfile.mkdtemp(prefix="tejas-backup-dst-"))
+        self.dir1 = Path(tempfile.mkdtemp(prefix="vave-backup-src-"))
+        self.dir2 = Path(tempfile.mkdtemp(prefix="vave-backup-dst-"))
         self.bundle = self.dir1 / "backup.vault"
 
         # A self-contained vault: key file beside the database, like production.

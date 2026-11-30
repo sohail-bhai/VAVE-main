@@ -55,7 +55,7 @@ def _store():
     The dashboard, the voice loop and `python main.py --approve` are separate
     processes sharing pending_approvals.json. A process-local lock let two of
     them both read the same one-use grant and both spend it. A TimeoutError
-    means another TEJAS held the store too long; callers treat it as a failure,
+    means another VAVE held the store too long; callers treat it as a failure,
     so a grant that cannot be checked does not authorize anything.
     """
     with _lock:
@@ -64,7 +64,7 @@ def _store():
 
 
 def _path() -> Path:
-    override = os.environ.get("TEJAS_DATA_DIR")
+    override = os.environ.get("VAVE_DATA_DIR")
     if override:
         base = Path(override)
     else:
@@ -93,7 +93,7 @@ def _save(data):
         os.replace(tmp, path)
     except OSError as error:
         # Losing a pending approval is a log line, never a crash in the guard.
-        logger.info("[TEJAS] could not save pending approvals: %s", error)
+        logger.info("[VAVE] could not save pending approvals: %s", error)
 
 
 def _prune(data, now=None):
@@ -382,6 +382,6 @@ def notify_pending():
         from assistant.system_tasks import send_telegram_update
         sent = send_telegram_update(format_pending())
     except Exception as error:
-        logger.info("[TEJAS] could not send approvals to Telegram: %s", error)
+        logger.info("[VAVE] could not send approvals to Telegram: %s", error)
         return False
     return str(sent).startswith("Message sent")

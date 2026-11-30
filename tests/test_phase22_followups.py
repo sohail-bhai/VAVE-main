@@ -21,14 +21,14 @@ from assistant import memory, shell_guard, telemetry
 class TempData(unittest.TestCase):
     def setUp(self):
         self._dir = tempfile.TemporaryDirectory()
-        self._old = os.environ.get("TEJAS_DATA_DIR")
-        os.environ["TEJAS_DATA_DIR"] = self._dir.name
+        self._old = os.environ.get("VAVE_DATA_DIR")
+        os.environ["VAVE_DATA_DIR"] = self._dir.name
 
     def tearDown(self):
         if self._old is None:
-            os.environ.pop("TEJAS_DATA_DIR", None)
+            os.environ.pop("VAVE_DATA_DIR", None)
         else:
-            os.environ["TEJAS_DATA_DIR"] = self._old
+            os.environ["VAVE_DATA_DIR"] = self._old
         self._dir.cleanup()
 
 

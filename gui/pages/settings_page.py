@@ -375,7 +375,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         ptt = str(get_setting("push_to_talk_hotkey", "ctrl+alt+space") or "ctrl+alt+space").strip().title()
         ctk.CTkLabel(c6, text=(f"Push-to-talk from any app: {ptt}.  "
                                "Stop the speaking instantly: Ctrl+Shift+Space.  "
-                               "Full list: tejas doctor or the README."),
+                               "Full list: vave doctor or the README."),
                      font=theme.font(11), text_color=theme.TEXT_MUTED,
                      anchor="w", wraplength=380, justify="left").pack(anchor="w")
 
@@ -443,7 +443,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
             store.add_system_log(message, "waiting" if failed else "completed")
             ui_queue.post_to(self, self._render_content)
 
-        threading.Thread(target=work, daemon=True, name="tejas-knowledge-now").start()
+        threading.Thread(target=work, daemon=True, name="vave-knowledge-now").start()
 
     def _render_scheduled_card(self):
         """Scheduled routines: read back, add, disable, delete - no JSON."""
@@ -724,7 +724,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
             ui_queue.post_to(self, lambda: self._show_pull_note(message, ok))
 
         threading.Thread(target=work, daemon=True,
-                         name="tejas-model-delete").start()
+                         name="vave-model-delete").start()
 
     def _pull_model_async(self):
         name = str(self._pull_name.get() or "").strip()
@@ -742,7 +742,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
                 if ok else f"Pull of {name} failed - see the last line above.", ok)
 
         threading.Thread(target=work, daemon=True,
-                         name="tejas-model-pull").start()
+                         name="vave-model-pull").start()
 
     def _show_pull_note(self, message, ok=None):
         colour = theme.TEXT_MUTED if ok is None else (
@@ -896,7 +896,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
                 border_color=theme.SUCCESS_BORDER,
                 corner_radius=8,
                 height=32,
-                command=self._resume_tejas,
+                command=self._resume_vave,
             ).pack(anchor="w", pady=(10, 0))
 
         self._render_backup_card()
@@ -1080,7 +1080,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         store.add_system_log(message, "completed" if ok else "waiting")
         self._render_content()
 
-    def _resume_tejas(self):
+    def _resume_vave(self):
         try:
             from assistant.safety_stop import reset_hard_stop
             reset_hard_stop()
@@ -1171,7 +1171,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
             ui_queue.post_to(self, lambda: show(
                 "Credential backup", message, parent=self.winfo_toplevel()))
 
-        threading.Thread(target=work, daemon=True, name="tejas-vault-backup").start()
+        threading.Thread(target=work, daemon=True, name="vave-vault-backup").start()
 
     def _confirm_emergency_stop(self):
         modal = ctk.CTkToplevel(self)
@@ -1315,7 +1315,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         if getattr(self, "_memory_state", "idle") == "idle":
             self._memory_state = "loading"
             threading.Thread(target=self._load_memories, daemon=True,
-                             name="tejas-memory-load").start()
+                             name="vave-memory-load").start()
 
         if not store.memories:
             ctk.CTkLabel(
@@ -1467,7 +1467,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         ctk.CTkFrame(card, height=10, fg_color="transparent").pack()
 
     def _render_doctor(self):
-        """Run the same read-only checks as `tejas doctor`, in the dashboard."""
+        """Run the same read-only checks as `vave doctor`, in the dashboard."""
         card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG,
                             corner_radius=theme.RADIUS, border_width=1,
                             border_color=theme.CARD_BORDER)
@@ -1548,7 +1548,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
                 results = run_checks(include_inference=True)
             except Exception as error:  # keep the button usable
                 results = [{"name": "Checkup", "status": "fail",
-                            "detail": str(error), "fix": "Run tejas doctor in a terminal."}]
+                            "detail": str(error), "fix": "Run vave doctor in a terminal."}]
             # Reading a week of ledger lines can take a moment on a big audit
             # file; it belongs in this worker, not on the UI thread.
             try:
@@ -1558,7 +1558,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
                 weekly = {}
             ui_queue.post_to(self, lambda: self._show_doctor(results, weekly))
 
-        threading.Thread(target=work, daemon=True, name="tejas-doctor").start()
+        threading.Thread(target=work, daemon=True, name="vave-doctor").start()
 
     def _show_doctor(self, results, weekly=None):
         # Switching section while the checkup runs destroys these widgets;
@@ -2108,7 +2108,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
             ui_queue.post_to(self, self._cloud_test_finished)
 
         threading.Thread(target=work, daemon=True,
-                         name=f"tejas-cloud-test-{provider}").start()
+                         name=f"vave-cloud-test-{provider}").start()
 
     def _test_cloud_vision(self, provider):
         self._test_cloud_key(provider, vision=True)
@@ -2150,7 +2150,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
                              lambda: self._cloud_tests_done(len(names), passed))
 
         threading.Thread(target=work, daemon=True,
-                         name="tejas-cloud-test-all").start()
+                         name="vave-cloud-test-all").start()
 
     def _cloud_tests_done(self, total, passed):
         self._cloud_busy = False

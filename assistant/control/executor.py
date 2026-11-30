@@ -1,7 +1,7 @@
 """Executes control plane tasks by running their steps through the AI brain.
 
 The control plane records what should happen; this is the piece that makes it
-happen. It walks a task's steps in order, hands each one to the TEJAS agent
+happen. It walks a task's steps in order, hands each one to the VAVE agent
 loop, and writes the outcome back so every client - desktop, mobile or the
 activity stream - sees real progress rather than a plan nobody is working on.
 
@@ -222,7 +222,7 @@ class TaskExecutor:
                     detail="Stopped while it was running, so it was not run again.")
                 self.plane.fail_task(
                     task.id,
-                    f"'{unsafe.label}' was running when TEJAS stopped. It may "
+                    f"'{unsafe.label}' was running when VAVE stopped. It may "
                     "already have changed something, so it was not run again. "
                     "Check what it did, then ask again if you still want it.")
                 continue
@@ -316,7 +316,7 @@ class TaskExecutor:
             return task
 
         if self.plane.is_stopped:
-            return self.plane.cancel_task(task_id, "TEJAS is stopped.")
+            return self.plane.cancel_task(task_id, "VAVE is stopped.")
 
         token = CancelToken()
         with self._lock:
@@ -658,7 +658,7 @@ class TaskExecutor:
     def _halt_reason(self, task_id):
         """Why this task should stop now, or an empty string to keep going."""
         if self.plane.is_stopped:
-            return "TEJAS is stopped."
+            return "VAVE is stopped."
 
         task = self.plane.get_task(task_id)
         if task is None:
@@ -684,7 +684,7 @@ class TaskExecutor:
             if task is None or task.status.is_terminal:
                 return False
             if self.plane.is_stopped:
-                self.plane.cancel_task(task_id, "TEJAS is stopped.")
+                self.plane.cancel_task(task_id, "VAVE is stopped.")
                 return False
             if task.status != TaskStatus.WAITING_APPROVAL:
                 return True

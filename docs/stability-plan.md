@@ -1,4 +1,4 @@
-# TEJAS stabilization plan
+# VAVE stabilization plan
 
 Use the local `sohail` line for v1.8. Review pending changes with their owners
 and record the exact candidate commit before measuring it. Evaluate the
@@ -124,7 +124,7 @@ noted).
   pins pyproject.toml == installer.iss.
 - Standard-user writability fixed: settings, notes, the control database
   and logs resolve through `assistant/paths.py` - the install folder
-  while it is writable, otherwise `%LOCALAPPDATA%\TEJAS`, which survives
+  while it is writable, otherwise `%LOCALAPPDATA%\VAVE`, which survives
   upgrade and uninstall. Pinned by `tests/test_profile_paths.py`.
 - The installer was rebuilt from `b0027fb` and the release runbook was
   run against it on this machine (2026-11-28, MSI AMD64):
@@ -139,8 +139,8 @@ noted).
     telemetry intact in the profile). Upgrade and uninstall preserve
     user state: acceptance met.
   - Packaged doctor on a synthetic profile: **31 OK / 2 WARN / 0 FAIL**,
-    "TEJAS version 1.8.0", with config, data folder and control
-    database all resolving under `%LOCALAPPDATA%\TEJAS`. The two warns
+    "VAVE version 1.8.0", with config, data folder and control
+    database all resolving under `%LOCALAPPDATA%\VAVE`. The two warns
     are a fresh credential key and Chromium not found under the
     synthetic LOCALAPPDATA redirect (playwright finds it in the real
     profile).
@@ -236,5 +236,5 @@ side in the per-user location.
 
 **Name: VAVE.** The product name is VAVE on every surface a user sees
 (GUI, tray, phone, doctor output, spoken text, README); internal
-codenames and identifiers (TEJAS_DATA_DIR, the state folder, module
+codenames and identifiers (VAVE_DATA_DIR, the state folder, module
 names) are unchanged so state and settings keep working.

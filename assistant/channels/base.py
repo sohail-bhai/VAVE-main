@@ -148,7 +148,7 @@ def route_text(channel_name, sender, text):
     elif action != "question" and action != "command":
         # The richer verbs (screen taps, approvals, policies) live in the
         # Telegram bridge; say so instead of feeding them to the AI.
-        reply = "That one needs the TEJAS Telegram bridge for now."
+        reply = "That one needs the VAVE Telegram bridge for now."
     else:
         queued = telegram_sync._enqueue_command(text, chat_id)
         reply = ("On it." if queued is not None else

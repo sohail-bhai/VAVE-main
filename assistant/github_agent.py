@@ -64,7 +64,7 @@ def _request(method, path, payload=None, params=None, transport=None):
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Authorization", f"Bearer {token}")
     req.add_header("Accept", "application/vnd.github.v3+json")
-    req.add_header("User-Agent", "TEJAS-Desktop-Assistant")
+    req.add_header("User-Agent", "VAVE-Desktop-Assistant")
     if payload is not None:
         req.add_header("Content-Type", "application/json")
 
@@ -228,7 +228,7 @@ def github_read_file(repo, path, ref="", _client_override=None):
 def github_propose_fix(repo, issue_number, path, new_content, summary="", _client_override=None):
     """Commit a proposed fix to its own branch and open a Pull Request with a diff preview."""
     client = _client_override or _client()
-    branch = f"tejas/issue-{issue_number}"
+    branch = f"vave/issue-{issue_number}"
 
     try:
         target = client.default_branch(repo)
@@ -260,7 +260,7 @@ def github_propose_fix(repo, issue_number, path, new_content, summary="", _clien
             repo, branch, target,
             title=f"Fix #{issue_number}: {summary or 'address the reported issue'}",
             body=(f"Closes #{issue_number}\n\n{summary}{diff_text}\n\n"
-                  "Prepared by TEJAS. Please review before merging.")
+                  "Prepared by VAVE. Please review before merging.")
         )
     except GitHubError as error:
         return str(error)

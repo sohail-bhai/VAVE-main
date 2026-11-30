@@ -743,7 +743,7 @@ class SetupWizard(ctk.CTkToplevel):
         else:
             self._test_status.configure(
                 text=f"✖  {result['detail']}  You can finish anyway and fix "
-                     "it later with tejas doctor.",
+                     "it later with vave doctor.",
                 text_color="#d29922")
 
     # ---- navigation ------------------------------------------------------

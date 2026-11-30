@@ -153,7 +153,7 @@ class _FakeMemoryCollection:
 
 
 class ForgetTests(unittest.TestCase):
-    """U3: a forgotten fact is gone from what TEJAS recalls."""
+    """U3: a forgotten fact is gone from what VAVE recalls."""
 
     def setUp(self):
         from assistant import memory

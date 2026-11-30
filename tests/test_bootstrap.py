@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from unittest import mock
 
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 from assistant import events
 from assistant import audit
 from assistant import guard
@@ -14,7 +14,7 @@ from assistant.bootstrap import (bootstrap_safety, is_bootstrapped,
                                  reset_bootstrap, resume_interrupted_tasks)
 
 
-class TestBootstrap(TejasTestCase):
+class TestBootstrap(VaveTestCase):
 
     def setUp(self):
         super().setUp()
@@ -35,7 +35,7 @@ class TestBootstrap(TejasTestCase):
         self.assertIs(guard._bus, bus)
         self.assertIs(confirm._broker._bus, bus)
 
-        # Audit path should be isolated to temp_dir (from TejasTestCase TEJAS_DATA_DIR)
+        # Audit path should be isolated to temp_dir (from VaveTestCase VAVE_DATA_DIR)
         self.assertIsNotNone(audit._audit_path)
         self.assertTrue(str(audit._audit_path).startswith(self.temp_dir))
 

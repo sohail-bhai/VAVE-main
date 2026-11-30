@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 
 
 class ActivityTests(unittest.TestCase):
@@ -51,7 +51,7 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual(len(activity.visible(items, 500)), 90)
 
 
-class StoreWebTaskTests(TejasTestCase):
+class StoreWebTaskTests(VaveTestCase):
     def test_web_tasks_are_read_back_from_the_plane(self):
         from assistant.control.service import get_control_plane
         from gui.store import store
@@ -85,7 +85,7 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(state["label"], "Offline")
 
 
-class ModelStatsTests(TejasTestCase):
+class ModelStatsTests(VaveTestCase):
     def test_latency_is_measured_and_sorted(self):
         from assistant import model_stats
         model_stats.reset()
@@ -151,7 +151,7 @@ class DailyBriefTests(unittest.TestCase):
         self.assertIn("Nothing is recorded for today", text)
 
 
-class RoutineTests(TejasTestCase):
+class RoutineTests(VaveTestCase):
     def _patch_config(self, routines):
         return mock.patch(
             "assistant.config.get_setting",
@@ -229,7 +229,7 @@ class UndoTests(unittest.TestCase):
         self.assertIn("could not undo", undo.undo_last())
 
 
-class HandoffTests(TejasTestCase):
+class HandoffTests(VaveTestCase):
     def test_create_and_resolve_a_link(self):
         from assistant import file_handoff
 
@@ -315,7 +315,7 @@ class HandoffTests(TejasTestCase):
             file_handoff.create(Path(self.temp_dir) / "absent.txt", "http://x")
 
 
-class FileSearchTests(TejasTestCase):
+class FileSearchTests(VaveTestCase):
     def _patch_roots(self, folders):
         return mock.patch(
             "assistant.file_search.get_setting",
@@ -367,7 +367,7 @@ class FileSearchTests(TejasTestCase):
         walk.assert_not_called()
 
 
-class RoutineSchedulerTests(TejasTestCase):
+class RoutineSchedulerTests(VaveTestCase):
     def test_scheduler_starts_without_configured_routines(self):
         from assistant import routines
 
@@ -376,7 +376,7 @@ class RoutineSchedulerTests(TejasTestCase):
             self.assertTrue(routines.start(lambda command: None))
 
 
-class ApprovalHistoryTests(TejasTestCase):
+class ApprovalHistoryTests(VaveTestCase):
     def test_refresh_merges_persisted_approvals(self):
         from gui.store import AppStore
         from assistant.control.models import Approval
@@ -399,7 +399,7 @@ class ApprovalHistoryTests(TejasTestCase):
         self.assertEqual("Waiting", view.approval_history[-1]["status"])
 
 
-class BackupSideEffectTests(TejasTestCase):
+class BackupSideEffectTests(VaveTestCase):
     def test_backup_does_not_create_a_database(self):
         from assistant import secrets_backup
 
@@ -457,7 +457,7 @@ class ExplainFailureTests(unittest.TestCase):
         self.assertIn("Nothing in the recent record failed", text)
 
 
-class ModelStatsCorruptionTests(TejasTestCase):
+class ModelStatsCorruptionTests(VaveTestCase):
     def test_malformed_stats_do_not_break_the_table(self):
         from assistant import model_stats
 
@@ -475,7 +475,7 @@ class ModelStatsCorruptionTests(TejasTestCase):
         self.assertEqual(model_stats.table()[0]["calls"], 3)
 
 
-class KnowledgeRefreshStateTests(TejasTestCase):
+class KnowledgeRefreshStateTests(VaveTestCase):
     def test_busy_refresh_says_it_is_already_running(self):
         from assistant import knowledge_refresh
 
@@ -500,7 +500,7 @@ class KnowledgeRefreshStateTests(TejasTestCase):
         self.assertIn("at", knowledge_refresh.last_run())
 
 
-class DevicesCheckTests(TejasTestCase):
+class DevicesCheckTests(VaveTestCase):
     def test_check_reports_a_missing_pairing(self):
         from gui.store import store
 

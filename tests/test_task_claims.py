@@ -19,7 +19,7 @@ from assistant.control.store import ControlStore
 
 class TaskClaimTests(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.mkdtemp(prefix="tejas-claims-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="vave-claims-test-")
         self.path = Path(self.tempdir) / "control.db"
         self.stores = []
         self.plane_a = self.open_plane()

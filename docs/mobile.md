@@ -1,12 +1,12 @@
-# TEJAS Mobile Clients
+# VAVE Mobile Clients
 
-There are two ways to drive TEJAS from a phone. Pick whichever fits:
+There are two ways to drive VAVE from a phone. Pick whichever fits:
 
 1. **The PWA (this document)** — a lightweight web app served by the API
    server itself at `/m`. No install toolchain, no build step, works in any
    modern phone browser, installable to the home screen.
 2. **The native app** — a separately built Expo/React Native client living in
-   `mobile/` (`com.tejas.app`, see `mobile/package.json`). Built and released
+   `mobile/` (`com.vave.app`, see `mobile/package.json`). Built and released
    by the mobile developer with `build-apk.*`; it talks to the same `/api/*`
    endpoints and holds no coordination logic of its own.
 
@@ -63,7 +63,7 @@ be wrong and a leak.
 ## Offline queue
 
 A goal typed with no signal is kept on the phone instead of being lost. It is
-stored in `localStorage` under `tejas_queue` (goal text and a timestamp only -
+stored in `localStorage` under `vave_queue` (goal text and a timestamp only -
 no token, no API data), shown as **Queued** above the task list, and sent in
 order on the next `online` event, when the app is opened, or after a successful
 reconnect. One failed send stops the flush, so nothing jumps the queue. The

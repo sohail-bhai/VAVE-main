@@ -113,14 +113,14 @@ def subscriptions_count():
     return len(_read())
 
 
-def notify(text, title="TEJAS"):
+def notify(text, title="VAVE"):
     """Push one line to every stored subscription. Returns how many went out."""
     if not enabled() or not text:
         return 0
     public, private = ensure_vapid_keys() or (None, None)
     if not private:
         return 0
-    subject = _setting("web_push_vapid_subject", "mailto:tejas@localhost")
+    subject = _setting("web_push_vapid_subject", "mailto:vave@localhost")
     sent = 0
     for entry in list(_read()):
         result = _push_one(entry, {"title": title, "message": str(text)[:1200]},

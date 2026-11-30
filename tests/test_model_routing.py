@@ -363,7 +363,7 @@ class LatencyStatsTests(unittest.TestCase):
         import tempfile
         from assistant import model_stats
         with tempfile.TemporaryDirectory() as folder, \
-                mock.patch.dict(os.environ, {"TEJAS_DATA_DIR": folder}):
+                mock.patch.dict(os.environ, {"VAVE_DATA_DIR": folder}):
             for seconds in (96.5, 302.0, 0.0, 0.0, 0.0, 0.0):
                 model_stats.record("slow:4b", seconds)
             self.assertGreater(model_stats.recent_average("slow:4b"), 60)
@@ -376,7 +376,7 @@ class LatencyStatsTests(unittest.TestCase):
         import tempfile
         from assistant import model_stats
         with tempfile.TemporaryDirectory() as folder, \
-                mock.patch.dict(os.environ, {"TEJAS_DATA_DIR": folder}):
+                mock.patch.dict(os.environ, {"VAVE_DATA_DIR": folder}):
             self.assertIsNone(model_stats.probe_score("m:1b"))
             model_stats.record_probe("m:1b", 3, 6)
             self.assertAlmostEqual(model_stats.probe_score("m:1b"), 0.5)
@@ -386,7 +386,7 @@ class LatencyStatsTests(unittest.TestCase):
         import tempfile
         from assistant import model_stats
         with tempfile.TemporaryDirectory() as folder, \
-                mock.patch.dict(os.environ, {"TEJAS_DATA_DIR": folder}):
+                mock.patch.dict(os.environ, {"VAVE_DATA_DIR": folder}):
             model_stats.record("m:1b", 90.0)
             for _ in range(5):
                 model_stats.record("m:1b", 0.0, ok=False)

@@ -1,7 +1,7 @@
 @echo off
 setlocal
 REM Run from the project root. The existing installer expects dist\VAVE\.
-set "BUNDLE_NAME=TEJAS"
+set "BUNDLE_NAME=VAVE"
 if /i "%~1"=="--installer" set "BUNDLE_NAME=VAVE"
 if not "%~1"=="" if /i not "%~1"=="--installer" (
   echo Usage: build.bat [--installer]
@@ -27,7 +27,7 @@ REM can exit 1 silently on some installs.
   --hidden-import pystray._win32 ^
   --icon "assets\icon.ico" ^
   --noconfirm ^
-  tejas_gui.py
+  vave_gui.py
 if errorlevel 1 exit /b %errorlevel%
 
 REM Diet: prune data the product never reads.

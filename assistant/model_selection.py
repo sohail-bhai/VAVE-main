@@ -39,7 +39,7 @@ def _write_off_model(model, reason):
     if not model or _is_unserviceable(model):
         return
     _unavailable_models[model] = _DISABLE_AFTER_MISSES
-    logger.info("[TEJAS] %s. Continuing on the smaller model.", reason)
+    logger.info("[VAVE] %s. Continuing on the smaller model.", reason)
 
 # Models that answered with nothing this session, usually because they could
 # not be loaded into memory. A model is only given up on after several misses
@@ -222,7 +222,7 @@ def _too_slow(model):
             from assistant import model_stats
             average = model_stats.recent_average(name, 10)
         except Exception as error:  # statistics must never break routing
-            logger.debug("[TEJAS] latency lookup failed for %s: %s", name, error)
+            logger.debug("[VAVE] latency lookup failed for %s: %s", name, error)
             average = None
     return average is not None and average > threshold
 
@@ -247,7 +247,7 @@ def _quality_too_low(model):
         from assistant import model_stats
         score = model_stats.probe_score(name)
     except Exception as error:  # statistics must never break routing
-        logger.debug("[TEJAS] probe lookup failed for %s: %s", name, error)
+        logger.debug("[VAVE] probe lookup failed for %s: %s", name, error)
         return False
     return score is not None and score < floor
 
@@ -331,7 +331,7 @@ def select_model(instruction=""):
         # the small model starts dropping the later actions.
         decision = classify_request(instruction)
     except Exception as error:  # routing must never break a request
-        logger.debug("[TEJAS] complexity classification failed: %s", error)
+        logger.debug("[VAVE] complexity classification failed: %s", error)
         return simple
 
     level = decision["level"]
@@ -349,7 +349,7 @@ def select_model(instruction=""):
             if (_LAST_ROUTE_LOG["key"] != key
                     or now - _LAST_ROUTE_LOG["ts"] > 2.0):
                 logger.info(
-                    "[TEJAS] routing '%s' as %s (%s) -> %s",
+                    "[VAVE] routing '%s' as %s (%s) -> %s",
                     str(instruction)[:60], level,
                     ", ".join(decision["reasons"]) or "no strong signal",
                     candidate)

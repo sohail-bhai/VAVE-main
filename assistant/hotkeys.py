@@ -28,8 +28,8 @@ def shortcut_rows() -> list:
         (POINT_AT, "Point at part of the screen and ask about it"),
         (PRESENCE, "Show or hide the desktop presence pill"),
         (GUIDANCE, "Next step of a running walkthrough"),
-        (INTERRUPT, "Stop TEJAS speaking"),
-        (KILL_SWITCH, "Hard stop: halt everything TEJAS is doing"),
+        (INTERRUPT, "Stop VAVE speaking"),
+        (KILL_SWITCH, "Hard stop: halt everything VAVE is doing"),
     ]
     if push:
         rows.insert(0, (push, "Push to talk: say one command from any app"))

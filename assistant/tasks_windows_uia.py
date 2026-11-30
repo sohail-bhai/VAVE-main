@@ -66,7 +66,7 @@ def find_and_click_text(target_text, window_title=None):
         if within is not None:
             scope = "the window in focus"
 
-    logger.info(f"[TEJAS Vision] Searching {scope} for '{target_text}'...")
+    logger.info(f"[VAVE Vision] Searching {scope} for '{target_text}'...")
 
     try:
         # Search the entire desktop tree up to depth 7 for the exact name
@@ -80,7 +80,7 @@ def find_and_click_text(target_text, window_title=None):
                 except Exception:
                     cx = cy = None
                 if cx is None or not (within[0] <= cx <= within[2] and within[1] <= cy <= within[3]):
-                    logger.info(f"[TEJAS Vision] UIA match for '{target_text}' is outside '{window_title}'; trying OCR inside it.")
+                    logger.info(f"[VAVE Vision] UIA match for '{target_text}' is outside '{window_title}'; trying OCR inside it.")
                 else:
                     btn.Click(simulateMove=False)
                     time.sleep(1)
@@ -90,7 +90,7 @@ def find_and_click_text(target_text, window_title=None):
                 time.sleep(1)
                 return True
     except Exception as e:
-        logger.info(f"[TEJAS Vision Error] {e}")
+        logger.info(f"[VAVE Vision Error] {e}")
 
     # OCR route: see the screen like a person does.
     try:
@@ -103,7 +103,7 @@ def find_and_click_text(target_text, window_title=None):
             time.sleep(0.8)
             coords = find_text_on_screen(target_text, within=within)
     except Exception as e:
-        logger.info(f"[TEJAS Vision Error] OCR search failed: {e}")
+        logger.info(f"[VAVE Vision Error] OCR search failed: {e}")
         coords = None
     if coords:
         cx, cy = coords
@@ -154,7 +154,7 @@ def write_to_screen_line(line_number: int, text: str):
     idx = int(line_number)
     current_pid = os.getpid()
     
-    # 1. Search candidate windows specifically for document/editor controls (EXCLUDING TEJAS GUI)
+    # 1. Search candidate windows specifically for document/editor controls (EXCLUDING VAVE GUI)
     candidates = []
 
     # Priority 1: Check known document/editor windows directly (Notepad, etc.)
@@ -163,16 +163,16 @@ def write_to_screen_line(line_number: int, text: str):
         if np.Exists(0.2) and np.ProcessId != current_pid and np not in candidates:
             candidates.append(np)
 
-    # Priority 2: Check current foreground window if not TEJAS
+    # Priority 2: Check current foreground window if not VAVE
     fg = auto.GetForegroundControl()
     if fg and fg.ControlType == auto.ControlType.WindowControl:
-        if fg.ProcessId != current_pid and "tejas" not in fg.Name.lower() and fg not in candidates:
+        if fg.ProcessId != current_pid and "vave" not in fg.Name.lower() and fg not in candidates:
             candidates.append(fg)
 
-    # Priority 3: Desktop windows excluding TEJAS
+    # Priority 3: Desktop windows excluding VAVE
     for w in auto.GetRootControl().GetChildren():
         if w.ControlType == auto.ControlType.WindowControl:
-            if w.ProcessId != current_pid and "tejas" not in w.Name.lower() and w not in candidates:
+            if w.ProcessId != current_pid and "vave" not in w.Name.lower() and w not in candidates:
                 candidates.append(w)
 
     target_win = None
@@ -324,11 +324,11 @@ def get_clickable_elements(window_title=None):
                         f"Use list_windows to see what is available.")
         else:
             active_window = auto.GetForegroundControl()
-            if not active_window or active_window.ProcessId == current_pid or "tejas" in (active_window.Name or "").lower():
+            if not active_window or active_window.ProcessId == current_pid or "vave" in (active_window.Name or "").lower():
                 active_window = None
                 for w in auto.GetRootControl().GetChildren():
                     if w.ControlType == auto.ControlType.WindowControl and w.BoundingRectangle.width() > 100:
-                        if w.ProcessId != current_pid and "tejas" not in (w.Name or "").lower():
+                        if w.ProcessId != current_pid and "vave" not in (w.Name or "").lower():
                             active_window = w
                             break
             if not active_window:

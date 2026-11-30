@@ -44,15 +44,15 @@ class BenchmarkRunTests(unittest.TestCase):
         import tempfile
 
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data_dir:
-            previous = os.environ.get("TEJAS_DATA_DIR")
-            os.environ["TEJAS_DATA_DIR"] = data_dir
+            previous = os.environ.get("VAVE_DATA_DIR")
+            os.environ["VAVE_DATA_DIR"] = data_dir
             try:
                 samples = bench.run_bench(reps=2)
             finally:
                 if previous is None:
-                    os.environ.pop("TEJAS_DATA_DIR", None)
+                    os.environ.pop("VAVE_DATA_DIR", None)
                 else:
-                    os.environ["TEJAS_DATA_DIR"] = previous
+                    os.environ["VAVE_DATA_DIR"] = previous
         self.assertEqual(len(bench.BENCH_COMMANDS), 20)
         self.assertEqual(set(samples), set(bench.BENCH_COMMANDS))
         for command, values in samples.items():

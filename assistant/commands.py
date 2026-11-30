@@ -141,7 +141,7 @@ def handle_settings_command(command):
         return True
 
     if "what is your name" in command:
-        speak(f"My name is {get_setting('assistant_name', 'Tejas')}.")
+        speak(f"My name is {get_setting('assistant_name', 'Vave')}.")
         return True
 
     if "pair telegram" in command or "connect telegram" in command or "telegram pairing code" in command or "telegram pair code" in command:
@@ -844,7 +844,7 @@ _QUIT_PATTERN = re.compile(
     r"(?:power|turn)\s+(?:off|down))"
     # Only an addressee that unambiguously means the assistant itself. "the app"
     # and "the window" are deliberately absent: those mean the foreground app.
-    r"(?:\s+(?:yourself|jarvis|tejas|the\s+assistant))?"
+    r"(?:\s+(?:yourself|jarvis|vave|the\s+assistant))?"
     r"\s*[.!]?\s*$",
     re.IGNORECASE,
 )

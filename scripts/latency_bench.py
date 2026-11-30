@@ -137,13 +137,13 @@ def main(argv=None):
         parser.error("--reps must be at least 1")
 
     # Keep benchmark writes (audit, journal, latency samples) out of the real
-    # data/ folder. TEJAS_DATA_DIR is read by every runtime store.
+    # data/ folder. VAVE_DATA_DIR is read by every runtime store.
     sys.path.insert(0, ROOT)
     # ignore_cleanup_errors: a command that touches the control plane keeps
     # control.db open, and Windows will not delete an open file. The result
     # must still print; a leftover temp folder is harmless.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data_dir:
-        os.environ["TEJAS_DATA_DIR"] = data_dir
+        os.environ["VAVE_DATA_DIR"] = data_dir
         samples = run_bench(args.reps)
 
     table, overall_p95 = format_table(samples)

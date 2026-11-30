@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 
 BENCH_PATH = Path(__file__).resolve().parents[1] / "scripts" / "latency_bench.py"
 
@@ -62,7 +62,7 @@ def _random_phrase(rng):
     return separator.join(tokens)
 
 
-class RouterFuzzTests(TejasTestCase):
+class RouterFuzzTests(VaveTestCase):
     def setUp(self):
         super().setUp()
         self.reached = []
@@ -131,7 +131,7 @@ class RouterFuzzTests(TejasTestCase):
         self.assertEqual([], self.reached)
 
 
-class DestructiveTierTests(TejasTestCase):
+class DestructiveTierTests(VaveTestCase):
     def test_routed_destructive_tools_are_classed_without_ai_brain(self):
         # The router imports ai_brain lazily, so a fresh voice start must
         # classify these routes destructive by itself, not sensitive.
@@ -141,7 +141,7 @@ class DestructiveTierTests(TejasTestCase):
             "assert 'assistant.ai_brain' not in sys.modules\n"
             "print(','.join(guard._tier_for_call(n, {}) for n in sys.argv[1:]))\n"
         )
-        env = dict(os.environ, TEJAS_DATA_DIR=self.temp_dir)
+        env = dict(os.environ, VAVE_DATA_DIR=self.temp_dir)
         names = ["clear_notes", "shutdown_laptop", "restart_laptop"]
         result = subprocess.run(
             [sys.executable, "-c", code, *names],

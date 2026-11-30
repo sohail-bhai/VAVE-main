@@ -1,4 +1,4 @@
-"""What the phone chat and TEJAS said to each other, kept per chat.
+"""What the phone chat and VAVE said to each other, kept per chat.
 
 The model's own short-term history is shared with the voice loop, so the
 phone's context is not the voice context. This is the chat's own memory:

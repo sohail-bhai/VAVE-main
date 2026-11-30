@@ -3,10 +3,10 @@
 <div align="center">
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![Control Plane](https://img.shields.io/badge/Architecture-Control%20Plane-indigo.svg?style=for-the-badge)](https://github.com/sohail-bhai/tejas)
-[![Zero-Trust](https://img.shields.io/badge/Security-Zero--Trust%20Gate-emerald.svg?style=for-the-badge)](https://github.com/sohail-bhai/tejas)
+[![Control Plane](https://img.shields.io/badge/Architecture-Control%20Plane-indigo.svg?style=for-the-badge)](https://github.com/sohail-bhai/vave)
+[![Zero-Trust](https://img.shields.io/badge/Security-Zero--Trust%20Gate-emerald.svg?style=for-the-badge)](https://github.com/sohail-bhai/vave)
 [![Local LLM](https://img.shields.io/badge/AI-Ollama%20%7C%20Local%20First-orange.svg?style=for-the-badge&logo=ollama&logoColor=white)](https://ollama.ai)
-[![Framework Agnostic](https://img.shields.io/badge/Ecosystem-Framework%20Agnostic-cyan.svg?style=for-the-badge)](https://github.com/sohail-bhai/tejas)
+[![Framework Agnostic](https://img.shields.io/badge/Ecosystem-Framework%20Agnostic-cyan.svg?style=for-the-badge)](https://github.com/sohail-bhai/vave)
 
 <p align="center">
   <b>The Unified Operating Layer for AI Helpers, Multi-Device Execution, Google Workspace, and Autonomous Web Workflows.</b>
@@ -18,7 +18,7 @@
 
 ---
 
-![VAVE AI Control Plane Dashboard](assets/tejas_dashboard_mockup.jpg)    
+![VAVE AI Control Plane Dashboard](assets/vave_dashboard_mockup.jpg)    
 
 </div>
 
@@ -62,7 +62,7 @@ VAVE is architected as a modular, resilient, and framework-agnostic control fabr
 
 <div align="center">
 
-![VAVE Technical Architecture Diagram](assets/tejas_architecture_diagram.jpg)
+![VAVE Technical Architecture Diagram](assets/vave_architecture_diagram.jpg)
 
 </div>
 
@@ -97,7 +97,7 @@ Autonomous agents should never have blanket access to your life or filesystem.
 
 <div align="center">
 
-![Zero-Trust Human Approval Modal](assets/tejas_approval_flow.jpg)
+![Zero-Trust Human Approval Modal](assets/vave_approval_flow.jpg)
 
 </div>
 
@@ -174,12 +174,12 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - **Why**: a canned success looks exactly like a real one. Nothing claims work that did not happen unless you explicitly turn the demo on.
 
 ### 15. 🩺 Checkup & Plan Preview
-- **`tejas doctor`** (or `python main.py --doctor`, or Settings → Doctor) runs read-only checks: Python version, virtualenv, `config.json` validity, the data folder, control-database integrity, the credential key, Ollama plus whether the model named in `config.json` is pulled, the Chromium browser work needs, whether port 8765 is free, and that configured knowledge folders exist. It starts nothing and changes nothing; the only write is a temp probe file that is deleted immediately.
+- **`vave doctor`** (or `python main.py --doctor`, or Settings → Doctor) runs read-only checks: Python version, virtualenv, `config.json` validity, the data folder, control-database integrity, the credential key, Ollama plus whether the model named in `config.json` is pulled, the Chromium browser work needs, whether port 8765 is free, and that configured knowledge folders exist. It starts nothing and changes nothing; the only write is a temp probe file that is deleted immediately.
 - **Preview plan**: the Web page's **Preview plan** button asks the planner what steps a task would take and shows them in the progress card without creating or running anything. The same thing is available as `POST /api/tasks/plan`.
 - **Why**: most setup problems are one missing piece. A checkup that names the missing piece beats a failed run that only says something went wrong.
 
 ### 16. 🧰 Maintenance & Recovery
-- **One instance per launcher.** The dashboard, standalone API server, and continuous voice loop each take a lock in `data/.tejas-<name>.lock`. The lock covers both the direct and CLI launch paths. One-shot commands and pairing can run while the assistant is open. Stale locks are taken over at startup, and `VAVE_ALLOW_MULTI=1` allows a deliberate second copy.
+- **One instance per launcher.** The dashboard, standalone API server, and continuous voice loop each take a lock in `data/.vave-<name>.lock`. The lock covers both the direct and CLI launch paths. One-shot commands and pairing can run while the assistant is open. Stale locks are taken over at startup, and `VAVE_ALLOW_MULTI=1` allows a deliberate second copy.
 - **Whole-data backup.** `python -m assistant.data_backup` zips everything under `data/` (journal, tasks, approvals, memory, notes) into `data/backups/data-<stamp>.zip`, keeping the newest five. Every SQLite store is copied through SQLite's own backup API, so a write in progress cannot produce a torn copy; a store that cannot be snapshotted fails the whole backup and names the store. It includes the encrypted vault and `secret.key`: treat the archive like this machine. `--out`, `--keep` and `--list` are available. `--restore ARCHIVE --into NEWFOLDER` unpacks an archive into a folder that does not exist yet, after checking the zip, the manifest, paths, and each database's integrity.
 - **Exact dependency versions.** `requirements.lock` pins what this machine actually ran, generated by `python scripts/lock_requirements.py`; `--check` fails once the lock no longer matches `requirements.txt`.
 - **Coverage baseline.** `python scripts/coverage_report.py --fast` runs the quick suite under the standard-library `trace` module and writes per-module line coverage to `data/coverage.json`, printing the ten files with the most unrun lines.
@@ -256,19 +256,19 @@ venv\Scripts\activate      # On Windows
 pip install -r requirements.txt
 ```
 
-Or install VAVE itself as a package (same dependencies, plus the `tejas`
+Or install VAVE itself as a package (same dependencies, plus the `vave`
 command). Development still happens from the repo; the install is for
 running:
 ```bash
 pip install .
-tejas smoke                 # 11/11 safe checks, no microphone needed
-tejas gui                   # dashboard
-tejas serve --host 0.0.0.0  # API server for the phone
-tejas once                  # one microphone command
-tejas pair --port 8765      # pairing code from a running server
-tejas doctor                # read-only checkup of this machine
+vave smoke                 # 11/11 safe checks, no microphone needed
+vave gui                   # dashboard
+vave serve --host 0.0.0.0  # API server for the phone
+vave once                  # one microphone command
+vave pair --port 8765      # pairing code from a running server
+vave doctor                # read-only checkup of this machine
 ```
-Every `tejas <word>` above also works as `python main.py --<flag>`. Note:
+Every `vave <word>` above also works as `python main.py --<flag>`. Note:
 an installed copy reads its config next to the installed package, so keep
 day-to-day use in the repo checkout.
 
@@ -329,7 +329,7 @@ opens the dashboard.
 ```json
 {
   "user_name": "Sohail",
-  "assistant_name": "Tejas",
+  "assistant_name": "Vave",
   "llm_model": "qwen2.5:3b",
   "wake_word_enabled": true,
   "safety": {
@@ -351,7 +351,7 @@ opens the dashboard.
 
 #### 🖥️ Launch the Modern Desktop Control Dashboard
 ```bash
-python tejas_gui.py
+python vave_gui.py
 ```
 *Access the ultra-minimalist, dark-mode ChatGPT-style interface with native in-app overlays, a dynamic conversational chat layout, Live System Log, and single-click task approvals.*
 
@@ -555,7 +555,7 @@ python main.py --text "what time is it" --no-speech
 - [x] **Phase 14: Everyday Refinements**:
   - One timeline and one task list: the Web page and Activity page both read the control plane's real tasks, ordered by recorded time, with "Show more" paging and a real Undo for reversible actions.
   - Preview then run: a plan preview has a "Run this plan" button, and the task list no longer drifts from the task that is actually running.
-  - Doctor chip in Settings and `tejas doctor --json` for machine-readable results; a Health score built from check failures and recent task outcomes.
+  - Doctor chip in Settings and `vave doctor --json` for machine-readable results; a Health score built from check failures and recent task outcomes.
   - Settings additions: type a memory directly, refresh knowledge folders on demand with the last-run time, back up the credential vault with a passphrase, and a measured model-speed table.
   - Devices show platform and last-seen time, plus a Check button that verifies the pairing locally (token present and not expired - it is not a network ping).
   - My Files searches real file names in the folders you opted into (`file_shares` and `knowledge_folders`), in a worker thread; it no longer offers Phone/Server sources it cannot read.
@@ -566,7 +566,7 @@ python main.py --text "what time is it" --no-speech
 - [x] **Phase 22: Follow-up Hardening**:
   - **Free cloud brain, spread across providers.** Eleven free OpenAI-compatible tiers ship as presets, each with its own key (`cloud_api_keys`) and its own daily count, and a request that finds a provider spent, paused after a 429 or broken moves to the next. Only a fully spent chain hands the turn back to Ollama. Keys are stored per provider in `config.local.json`; the settings card shows the live failover order, gives every provider its own Save/Test/Get key/Remove row with its last check and today's count, and the same steps exist in a terminal (`--set-key <provider>`, `--test <provider>`, `--set-key <provider> --remove`). One click of **Test all** walks every saved key in order. A key its provider rejects is remembered and skipped until it is replaced, so a rotated key stops costing a failed round trip on every turn. The first-run wizard now offers one optional key on its third step, with the same Test button, so a small local model is not the end of the first ten minutes. Signup steps for every provider are in [docs/cloud-keys.md](docs/cloud-keys.md).
   - **Cloud vision for screen work (experimental).** Gemini, Groq and GitHub Models read a screen crop when one of them is keyed and `cloud_vision_enabled` is on; anything else falls through to the local moondream model. A hosted look costs one request from that provider's budget. It is written and unit-tested but has never been called against a live provider in this build, so the first real look is a test: `python -m assistant.cloud_brain --test-vision` sends a generated picture and prints the answer or the honest failure, `--test-vision <provider>` checks one provider's vision model, and the **Vision** button on a vision-capable row does the same from Settings.
-  - **`tejas doctor --repair`.** Fixes what can be fixed mechanically: creates the data, config and screenshot folders, prunes expired approvals, moves a corrupt `cloud_usage.json` aside and clears stray `.tmp` files. It never edits settings or touches notes, and it prints what it did.
+  - **`vave doctor --repair`.** Fixes what can be fixed mechanically: creates the data, config and screenshot folders, prunes expired approvals, moves a corrupt `cloud_usage.json` aside and clears stray `.tmp` files. It never edits settings or touches notes, and it prints what it did.
   - **Approvals that can be scoped.** `python main.py --approve <id> --always` allows that tool for an hour instead of one exact action (still one tool, still audited, still expiring). `--approvals --notify` sends the waiting list to Telegram, and the phone bridge answers the same queue with `/approvals`, `/approve <id>` (which re-runs the stored request) and `/deny <id>`.
   - **Shell blocklist, anchored.** `run_terminal_command` cuts a command into the segments a shell runs (`&&`, `||`, `;`, newline), strips wrappers such as `sudo` and `cmd /c`, then matches each segment from the start. `ls && rm -rf /` is refused; `echo halt` and `grep "rm -rf /" notes.txt` are not, because a word is not a command. Recursive deletes are judged by their target: root, home, wildcard and absolute drive paths are refused, `rm -rf ./build` is allowed. A guard against accidents, not a sandbox.
   - **Speed without guessing.** `assistant/fast_path.py` answers `open notepad`, a screenshot and the battery without a model call, through the guard like any other call. The app rule is an allowlist: only names the launcher already resolves, plus websites in `websites`, are answered here, so "open my project folder" still goes to the brain rather than becoming `open_app("my project folder")`. `assistant/cloud_plan.py` remains as a manual tool (`python -m assistant.cloud_plan "goal"`); it is deliberately not wired into `ask_ai`, because a second execution path that skips the conversation history, taint clearing and task journal was more complexity than the request it saved.
@@ -578,7 +578,7 @@ python main.py --text "what time is it" --no-speech
   - An approval is one exact action, not a blank cheque: the grant is a hash of the confirmation message (tool, tier and redacted arguments), it is consumed by the first matching call and expires in ten minutes. If the re-run picks different arguments, the grant does not match and a fresh question is recorded. Hard-deny invariants still win over any approval.
   - A retrying agent records one question, not seven: an identical pending action refreshes the existing entry and returns its id. Unanswered questions expire after a day; at most 20 are kept, in `data/pending_approvals.json` (same trust boundary as `config.json`, redacted arguments only).
   - The same queue is in the desktop app now: **Settings → Security → Waiting for your answer** lists every stored question with **Approve & run** (approves once and re-runs the stored request), **Allow 1 hour** (that tool only) and **Deny**, and the **Actions Waiting** count adds the headless queue to the in-session one. A plugin that stalled overnight no longer needs a terminal to unstick. The same card answers a command typed into the dashboard: typed commands run as the `desktop` origin (a `safety.desktop` block in `config.json` mirrors `voice`), so a destructive step asks in the window instead of speaking a question into a microphone nobody is at. A config.json written before this change has no `desktop` block; an origin with no block falls back to the `voice` policy, so it keeps the old safe answer.
-  - `tejas doctor` lists any waiting approvals, so a cron job that stopped for approval does not go unnoticed.
+  - `vave doctor` lists any waiting approvals, so a cron job that stopped for approval does not go unnoticed.
 - [x] **Phase 19: A Free Cloud Brain**:
   - `assistant/cloud_brain.py` puts the free hosted tiers that need no card behind one OpenAI-compatible path: Groq (`gpt-oss-120b`, 1,000 requests/day), Google AI Studio (Gemini Flash), Cerebras, Mistral, OpenRouter's `:free` variants, SambaNova, NVIDIA NIM, GitHub Models, Together's `-Free` models and Hugging Face's router. Featherless became one more provider on that path, so there is one hosted-brain code path and one settings card; an old `featherless_enabled`/`featherless_api_key` config still works until the new switch is used. Off by default; used only when the switch is on and a key is stored, so the local engine stays the default.
   - Every provider keeps its own key (`cloud_api_keys`, in `config.local.json`) and its own daily count, and a request walks a chain: the picked provider first, then every other provider with a key. A provider that is spent, paused after a 429, or simply broken is skipped and the next one answers, so one free tier running dry no longer ends the day. Only when the whole chain is spent does the local model take over.

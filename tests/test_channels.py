@@ -183,7 +183,7 @@ class WebhookEndpointTests(unittest.TestCase):
         from assistant.control.service import ControlPlane
         from assistant.control.store import ControlStore
 
-        self.tempdir = tempfile.mkdtemp(prefix="tejas-channels-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="vave-channels-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)
         self.executor = TaskExecutor(plane=self.plane,
@@ -243,7 +243,7 @@ class WebhookEndpointTests(unittest.TestCase):
 
 
 class VoiceCallTests(unittest.TestCase):
-    """TEJAS answers a call, takes one instruction, speaks the reply."""
+    """VAVE answers a call, takes one instruction, speaks the reply."""
 
     def test_the_gather_twi_ml_listens_once(self):
         from assistant.channels import voice_twilio
@@ -281,7 +281,7 @@ class VoiceCallTests(unittest.TestCase):
         from assistant.control.service import ControlPlane
         from assistant.control.store import ControlStore
 
-        tempdir = tempfile.mkdtemp(prefix="tejas-voice-test-")
+        tempdir = tempfile.mkdtemp(prefix="vave-voice-test-")
         self.addCleanup(shutil.rmtree, tempdir, True)
         store = ControlStore(Path(tempdir) / "control.db")
         plane = ControlPlane(store=store)

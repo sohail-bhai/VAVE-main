@@ -202,7 +202,7 @@ def start(say=None) -> bool:
             return True
         _stop.clear()
         _thread = threading.Thread(target=_loop, args=(say,), daemon=True,
-                                   name="tejas-knowledge-refresh")
+                                   name="vave-knowledge-refresh")
         _thread.start()
     logger.info("[Knowledge] Auto-refresh every %s minutes",
                 get_setting(INTERVAL_SETTING, 0))

@@ -70,7 +70,7 @@ class DeveloperGitTests(unittest.TestCase):
         transport = FakeGitHubTransport(responses={
             "repos/org/app": {"default_branch": "main"},
             "refs/heads/main": {"object": {"sha": "base123"}},
-            "git/refs": {"ref": "refs/heads/tejas/issue-42"},
+            "git/refs": {"ref": "refs/heads/vave/issue-42"},
             "contents/app.py": {"content": "cHJpbnQoJ2hlbGxvJyk="},  # base64 "print('hello')"
             "pulls": {"number": 101, "html_url": "https://github.com/org/app/pull/101"},
         })

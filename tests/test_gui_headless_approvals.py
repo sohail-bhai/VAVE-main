@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 
 HAS_TKINTER = importlib.util.find_spec("tkinter") is not None
 
@@ -20,7 +20,7 @@ if HAS_TKINTER:
     from gui.store import store
 
 
-class HeadlessApprovalTests(TejasTestCase):
+class HeadlessApprovalTests(VaveTestCase):
     def test_waiting_count_covers_both_queues(self):
         from gui.pages import settings_page
         waiting = [{"id": "a147bc"}, {"id": "d4d9f1"}]

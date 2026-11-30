@@ -1,4 +1,4 @@
-"""Where TEJAS keeps the state that must stay writable.
+"""Where VAVE keeps the state that must stay writable.
 
 An installed copy lives in a folder the installer owns, and settings,
 notes, the control database and logs must survive ordinary use, upgrades
@@ -9,12 +9,12 @@ and uninstalls. Resolution:
    always has.
 2. An installed copy (a packaged app with the installer's ``unins*.exe``
    beside it) or a read-only folder: the per-user profile,
-   ``%LOCALAPPDATA%\\TEJAS`` on Windows, ``~/.local/share/TEJAS``
+   ``%LOCALAPPDATA%\\VAVE`` on Windows, ``~/.local/share/VAVE``
    elsewhere. No installer touches it, so user state survives an upgrade
    or an uninstall of the program folder. A portable copy that wants its
-   state beside the exe anyway sets ``TEJAS_DATA_DIR``.
+   state beside the exe anyway sets ``VAVE_DATA_DIR``.
 
-``TEJAS_DATA_DIR`` stays the top override in the modules that already
+``VAVE_DATA_DIR`` stays the top override in the modules that already
 honour it (tests rely on that); this module is what the *defaults*
 resolve through, so the probe below is the only new behaviour.
 
@@ -67,7 +67,7 @@ def _install_writable() -> bool:
     if _install_writable_cache is not None:
         return _install_writable_cache
     try:
-        probe = PROJECT_ROOT / ".tejas-write-probe"
+        probe = PROJECT_ROOT / ".vave-write-probe"
         probe.touch()
         probe.unlink()
         _install_writable_cache = True
@@ -78,14 +78,21 @@ def _install_writable() -> bool:
 
 
 def user_profile_dir() -> Path:
-    """The per-user folder TEJAS falls back to on a read-only install."""
+    """The per-user folder VAVE falls back to on a read-only install."""
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or str(
             Path.home() / "AppData" / "Local")
     else:
         base = os.environ.get("XDG_DATA_HOME") or str(
             Path.home() / ".local" / "share")
-    return Path(base) / "TEJAS"
+    folder = Path(base) / "VAVE"
+    if not folder.exists():
+        # A build from the brief VAVE->TEJAS naming window would have
+        # left state under the old name; keep it reachable.
+        renamed = Path(base) / "TEJAS"
+        if renamed.exists():
+            return renamed
+    return folder
 
 
 def state_root() -> Path:

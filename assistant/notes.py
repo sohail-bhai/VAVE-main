@@ -11,7 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 NOTES_FILE = _paths.data_root() / "notes.txt"
 
 def _notes_path():
-    data_dir = os.environ.get("TEJAS_DATA_DIR") or get_setting("tejas_data_dir", "")
+    data_dir = os.environ.get("VAVE_DATA_DIR") or get_setting("vave_data_dir", "")
     return Path(data_dir) / "notes.txt" if data_dir else NOTES_FILE
 
 

@@ -33,7 +33,7 @@ class Sec01PairingOriginTests(unittest.TestCase):
     """
 
     def setUp(self):
-        self.tempdir = tempfile.mkdtemp(prefix="tejas-sec01-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="vave-sec01-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
 
     def tearDown(self):
@@ -236,7 +236,7 @@ class Sec03HiddenSubfolderTests(unittest.TestCase):
         import tempfile
         import assistant.files as files
         self.files = files
-        self.root = Path(tempfile.mkdtemp(prefix="tejas-sec03-test-")).resolve()
+        self.root = Path(tempfile.mkdtemp(prefix="vave-sec03-test-")).resolve()
         self.shared = self.root / "Documents"
         (self.shared / ".git").mkdir(parents=True)
         (self.shared / ".git" / "config").write_text("secret-stuff")
@@ -334,7 +334,7 @@ class Sec04ProtectedReadTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from assistant import system_tasks
-        with tempfile.TemporaryDirectory(prefix="tejas-sec04-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="vave-sec04-") as tmp:
             secret = Path(tmp) / "secret.key"
             secret.write_text("TOPSECRET", encoding="utf-8")
             result = system_tasks.read_file(str(secret))
@@ -351,7 +351,7 @@ class Sec01bMutationOriginTests(unittest.TestCase):
 
     def setUp(self):
         import tempfile
-        self.tempdir = tempfile.mkdtemp(prefix="tejas-sec01b-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="vave-sec01b-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
 
     def tearDown(self):
@@ -404,7 +404,7 @@ class Sec02bWebSocketOriginTests(unittest.TestCase):
 
     def _guard(self):
         import tempfile
-        tmpdir = tempfile.mkdtemp(prefix="tejas-sec02b-")
+        tmpdir = tempfile.mkdtemp(prefix="vave-sec02b-")
         self.addCleanup(__import__("shutil").rmtree, tmpdir,
                         ignore_errors=True)
         store = ControlStore(Path(tmpdir) / "control.db")
@@ -431,7 +431,7 @@ class Sec02bWebSocketOriginTests(unittest.TestCase):
     def _open(self, **guard_kwargs):
         import shutil
         import tempfile
-        tmpdir = tempfile.mkdtemp(prefix="tejas-sec02b-")
+        tmpdir = tempfile.mkdtemp(prefix="vave-sec02b-")
         self.addCleanup(shutil.rmtree, tmpdir, ignore_errors=True)
         store = ControlStore(Path(tmpdir) / "control.db")
         self.addCleanup(store.close)
@@ -470,7 +470,7 @@ class Sec03bCapabilityCoverageTests(unittest.TestCase):
 
     def setUp(self):
         import tempfile
-        self.tempdir = tempfile.mkdtemp(prefix="tejas-sec03b-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="vave-sec03b-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
 
     def tearDown(self):
@@ -548,7 +548,7 @@ class Sec04bProtectedStoreTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from assistant import system_tasks
-        with tempfile.TemporaryDirectory(prefix="tejas-sec04b-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="vave-sec04b-") as tmp:
             env = Path(tmp) / ".env"
             env.write_text("TOKEN=abc", encoding="utf-8")
             result = system_tasks.read_file(str(env))

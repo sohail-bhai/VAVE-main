@@ -140,7 +140,7 @@ class BrowserTestCase(unittest.TestCase):
         self.session = FakeSession(self.pages, "https://example.com")
         set_session(self.session)
 
-        self.notes_dir = tempfile.mkdtemp(prefix="tejas-browser-notes-")
+        self.notes_dir = tempfile.mkdtemp(prefix="vave-browser-notes-")
         self.notes = SiteMemory(Path(self.notes_dir) / "site_notes.json")
         set_site_memory(self.notes)
 
@@ -334,7 +334,7 @@ class ChromiumFormTests(unittest.TestCase):
     """Check the production form tools against real, local DOM controls."""
 
     def setUp(self):
-        profile = self.enterContext(tempfile.TemporaryDirectory(prefix="tejas-form-"))
+        profile = self.enterContext(tempfile.TemporaryDirectory(prefix="vave-form-"))
         self.session = BrowserSession(headless=True, profile_dir=profile, timeout_ms=3000)
         set_session(self.session)
         self.addCleanup(reset_session)

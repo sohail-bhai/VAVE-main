@@ -363,7 +363,7 @@ class DetailDrawer(ctk.CTkFrame):
             ui_queue.post_to(self, lambda: self._show_diag_note(message))
 
         threading.Thread(target=work, daemon=True,
-                         name="tejas-drawer-diagnostics").start()
+                         name="vave-drawer-diagnostics").start()
 
     def _show_diag_note(self, message):
         note = getattr(self, "_diag_note", None)

@@ -19,7 +19,7 @@ def main(cli=False):
         return cli_main()
 
     # The GUI path installs crash logging itself; main.py's parser does it
-    # for every other mode, but a bare `tejas_gui` import reaches neither.
+    # for every other mode, but a bare `vave_gui` import reaches neither.
     from assistant.crash_report import install as install_crash_hooks
     install_crash_hooks()
     from assistant import instance_guard
@@ -29,7 +29,7 @@ def main(cli=False):
             print(f"VAVE is already running its dashboard ({lease.holder}).")
             return 1
         try:
-            from gui.app import TejasDashboardApp
+            from gui.app import VaveDashboardApp
         except ModuleNotFoundError as error:
             if error.name == "customtkinter":
                 print("CustomTkinter is not installed.")
@@ -41,7 +41,7 @@ def main(cli=False):
         from assistant.bootstrap import warm_start
         warm_start()
 
-        app = TejasDashboardApp()
+        app = VaveDashboardApp()
         try:
             from assistant import latency
             latency.record_cold_start(_time.time() - _PROCESS_STARTED)

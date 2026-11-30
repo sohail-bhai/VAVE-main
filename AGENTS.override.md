@@ -1,12 +1,12 @@
-# TEJAS: DeepAI agent rules
+# VAVE: DeepAI agent rules
 
 Loaded by DeepAI Code (pi) in this repo instead of AGENTS.md. Other apps keep using AGENTS.md. Read docs/ and README.md for detail; open only what the task needs.
 
 ## Project
-TEJAS Desktop Assistant, Version 1.2, Python. Voice loop, CustomTkinter dashboard, and the control plane (`assistant/control/`, `assistant/api/`). The mobile client in `mobile/` is a separate tree; don't restructure it.
+VAVE Desktop Assistant, Version 1.2, Python. Voice loop, CustomTkinter dashboard, and the control plane (`assistant/control/`, `assistant/api/`). The mobile client in `mobile/` is a separate tree; don't restructure it.
 
 ## Map
-- `main.py`: entry point. `tejas_gui.py` and `gui/`: dashboard.
+- `main.py`: entry point. `vave_gui.py` and `gui/`: dashboard.
 - `assistant/commands.py`: voice command routing. Add new voice commands here.
 - `assistant/system_tasks.py`: OS side effects, with `tasks_common.py` and `tasks_windows.py` behind it.
 - `assistant/ai_brain.py`, `agent_loop.py`, `tool_registry.py`: model calls and tools.
@@ -32,7 +32,7 @@ TEJAS Desktop Assistant, Version 1.2, Python. Voice loop, CustomTkinter dashboar
 - Git: no push, `reset --hard`, or stash. Commit with explicit paths only. Don't commit or revert changes you didn't make; other agents may be working in this repo.
 
 ## Verify
-- `python -m compileall -q main.py assistant gui tejas_gui.py`
+- `python -m compileall -q main.py assistant gui vave_gui.py`
 - `python main.py --smoke-test`
 - Targeted tests while working. `python scripts/run_tests.py --fast` (about 1 min) or the full run (about 6 min) before any `assistant/` commit.
 - Live eval (`python -m assistant.usefulness_eval`) calls a model. Run it only when asked.

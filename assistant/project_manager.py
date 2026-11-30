@@ -90,8 +90,8 @@ def make_disposable_repo(root, broken=True):
         subprocess.run(["git", "add", "."], cwd=str(root),
                        capture_output=True, timeout=30)
         subprocess.run(
-            ["git", "-c", "user.email=tejas@localhost",
-             "-c", "user.name=TEJAS", "commit", "-qm", "seed"],
+            ["git", "-c", "user.email=vave@localhost",
+             "-c", "user.name=VAVE", "commit", "-qm", "seed"],
             cwd=str(root), capture_output=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         pass  # git is nice-to-have here; the checks do not need it
@@ -138,10 +138,10 @@ class OpenClawRunner:
     """The optional OpenClaw worker, as complete-file proposals.
 
     `model` is the worker model (for example "ollama/qwen3.5:9b"); None uses
-    TEJAS's configured local model. A coding worker wants a capable model:
+    VAVE's configured local model. A coding worker wants a capable model:
     OpenClaw's embedded agent carries a long system prompt that a 3B model
     handles unreliably. Missing, broken or slow OpenClaw answers
-    {"ok": False, ...}; nothing raises, because TEJAS must stay useful
+    {"ok": False, ...}; nothing raises, because VAVE must stay useful
     without it.
     """
 
@@ -247,7 +247,7 @@ class Workflow:
 
     def _verify_in_sandbox(self, name, content):
         """Apply the proposal in a throwaway copy and run the checks there."""
-        sandbox = Path(tempfile.mkdtemp(prefix="tejas-pm-sandbox-"))
+        sandbox = Path(tempfile.mkdtemp(prefix="vave-pm-sandbox-"))
         try:
             shutil.copytree(self.repo, sandbox, dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns("__pycache__"))
@@ -351,8 +351,8 @@ class Workflow:
             subprocess.run(["git", "add", "."], cwd=str(self.repo),
                            capture_output=True, timeout=30)
             subprocess.run(
-                ["git", "-c", "user.email=tejas@localhost",
-                 "-c", "user.name=TEJAS", "commit", "-qm", self.goal[:72]],
+                ["git", "-c", "user.email=vave@localhost",
+                 "-c", "user.name=VAVE", "commit", "-qm", self.goal[:72]],
                 cwd=str(self.repo), capture_output=True, timeout=30)
         except (OSError, subprocess.SubprocessError):
             pass  # the change is applied even when git is unavailable

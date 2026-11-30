@@ -368,7 +368,7 @@ class HomePage(ctk.CTkScrollableFrame):
 
             import threading
             threading.Thread(target=work, daemon=True,
-                             name="tejas-health").start()
+                             name="vave-health").start()
 
     def _build_environment_cards(self):
         self.env_grid = ctk.CTkFrame(self, fg_color="transparent")

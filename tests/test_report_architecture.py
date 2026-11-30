@@ -71,7 +71,7 @@ class Arch02TaintIsolationTests(unittest.TestCase):
         from pathlib import Path
         from assistant.control.service import ControlPlane
         from assistant.control.store import ControlStore
-        self.tempdir = tempfile.mkdtemp(prefix="tejas-arch02-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="vave-arch02-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)
 
@@ -142,7 +142,7 @@ class Arch03ConfigSafetyTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from assistant import config
-        with tempfile.TemporaryDirectory(prefix="tejas-arch03-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="vave-arch03-") as tmp:
             target = Path(tmp) / "config.json"
             with mock.patch.object(config, "CONFIG_FILE", target):
                 config.save_config({"a": 1})
@@ -154,7 +154,7 @@ class Arch03ConfigSafetyTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from assistant import config
-        with tempfile.TemporaryDirectory(prefix="tejas-arch03-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="vave-arch03-") as tmp:
             target = Path(tmp) / "config.json"
             with mock.patch.object(config, "CONFIG_FILE", target), \
                  mock.patch("os.replace",
@@ -177,7 +177,7 @@ class Arch01TaskAttributionTests(unittest.TestCase):
         from assistant.api.auth import ApiSecurity
         from assistant.control.service import ControlPlane
         from assistant.control.store import ControlStore
-        self.tempdir = tempfile.mkdtemp(prefix="tejas-arch01-")
+        self.tempdir = tempfile.mkdtemp(prefix="vave-arch01-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)
         self.guard = ApiSecurity(self.store, require_auth=True,

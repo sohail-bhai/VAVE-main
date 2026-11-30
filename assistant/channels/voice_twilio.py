@@ -1,4 +1,4 @@
-"""Twilio voice calls: talk to TEJAS by phone. Opt-in and call-first.
+"""Twilio voice calls: talk to VAVE by phone. Opt-in and call-first.
 
 Nothing here ever dials out. When `voice_calls_enabled` is on and Twilio is
 configured, an incoming call is answered with one question ("What should I
@@ -19,7 +19,7 @@ def enabled():
     return bool(get_setting("voice_calls_enabled", False))
 
 
-def gather_twiml(prompt="TEJAS here. What should I do?"):
+def gather_twiml(prompt="VAVE here. What should I do?"):
     """The TwiML that answers a call and listens for one instruction."""
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'

@@ -282,7 +282,7 @@ DEFAULT_DB_PATH = _paths.data_root() / "control.db"
 
 
 def get_default_db_path() -> Path:
-    override = os.environ.get("TEJAS_DATA_DIR")
+    override = os.environ.get("VAVE_DATA_DIR")
     if override:
         return Path(override) / "control.db"
     # Resolved per call through the writable profile: an installed copy
@@ -1056,7 +1056,7 @@ def _to_event(row):
 
     return ActivityEvent(id=row["id"], task_id=row["task_id"] or "",
                          type=EventType(row["type"]), message=row["message"],
-                         actor=row["actor"] or "TEJAS",
+                         actor=row["actor"] or "VAVE",
                          device_id=row["device_id"] or "",
                          timestamp=row["timestamp"],
                          metadata=loads(row["metadata"], {}),

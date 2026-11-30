@@ -36,7 +36,7 @@ exit 1 silently on this install) with `--collect-all chromadb
 
 Expect `dist\VAVE` around 570 MB. The installer reads this directory.
 Running `build.bat` without arguments produces the standalone
-`dist\TEJAS` bundle. The remaining bulk is serving
+`dist\VAVE` bundle. The remaining bulk is serving
 features (playwright, cv2 for OCR, the chromadb rust binding,
 onnxruntime), not waste — see `docs/roadmap-v2.md` R1.1.
 

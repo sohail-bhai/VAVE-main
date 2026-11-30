@@ -181,7 +181,7 @@ class WebPage(ctk.CTkScrollableFrame):
             steps = preview_plan(text)
             ui_queue.post_to(self, lambda: self._show_preview(steps))
 
-        threading.Thread(target=work, daemon=True, name="tejas-plan-preview").start()
+        threading.Thread(target=work, daemon=True, name="vave-plan-preview").start()
 
     def _show_preview(self, steps):
         self.preview_btn.configure(state="normal", text="Preview plan")

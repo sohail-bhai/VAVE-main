@@ -65,10 +65,10 @@ config.local.json
 
 # Packaging artifacts
 vave.egg-info/
-# Generated PyInstaller specs (VAVE.spec, TEJAS.spec).
+# Generated PyInstaller specs (VAVE.spec, VAVE.spec).
 *.spec
 # Crash residue from the writability probe in assistant/paths.py.
-.tejas-write-probe
+.vave-write-probe
 
 # Phone/chat runtime state
 data/chat_memory.json

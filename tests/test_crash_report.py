@@ -4,10 +4,10 @@ import threading
 import unittest
 from unittest import mock
 
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 
 
-class CrashReportTests(TejasTestCase):
+class CrashReportTests(VaveTestCase):
     def test_install_sets_both_hooks(self):
         from assistant import crash_report
         original_sys = sys.excepthook
@@ -51,7 +51,7 @@ class CrashReportTests(TejasTestCase):
         except KeyError:
             report = crash_report.format_report(*sys.exc_info())
         self.assertIn("KeyError", report)
-        self.assertIn("TEJAS", report)
+        self.assertIn("VAVE", report)
         self.assertIn("Python", report)
 
     def test_callback_exception_logs_and_opens_dialog_safely(self):

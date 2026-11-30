@@ -179,8 +179,8 @@ def _results_path() -> Path:
     if RESULTS_PATH is None:
         import os
         from assistant.config import get_setting
-        data_dir = (os.environ.get("TEJAS_DATA_DIR")
-                    or get_setting("tejas_data_dir", ""))
+        data_dir = (os.environ.get("VAVE_DATA_DIR")
+                    or get_setting("vave_data_dir", ""))
         if data_dir:
             base = Path(data_dir)
         else:

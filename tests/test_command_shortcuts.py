@@ -16,7 +16,7 @@ from assistant.control.store import ControlStore
 
 class ShortcutStoreTests(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.mkdtemp(prefix="tejas-shortcut-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="vave-shortcut-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
 
     def tearDown(self):
@@ -52,7 +52,7 @@ class ShortcutStoreTests(unittest.TestCase):
 
 class ShortcutCommandTests(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.mkdtemp(prefix="tejas-shortcut-cmd-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="vave-shortcut-cmd-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)
 
@@ -113,7 +113,7 @@ class ShortcutCommandTests(unittest.TestCase):
 
 class ShortcutApiTests(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.mkdtemp(prefix="tejas-shortcut-api-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="vave-shortcut-api-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)
         self.guard = ApiSecurity(self.store, require_auth=True, trust_local=False)

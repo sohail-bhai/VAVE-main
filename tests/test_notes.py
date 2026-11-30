@@ -16,10 +16,10 @@ class NotesFileTests(unittest.TestCase):
         import assistant.notes as notes
         self.notes = notes
         self.enterContext(mock.patch.dict(os.environ))
-        os.environ.pop("TEJAS_DATA_DIR", None)
+        os.environ.pop("VAVE_DATA_DIR", None)
         self.settings = self.enterContext(mock.patch.object(
             notes, "get_setting", side_effect=lambda key, default: default))
-        self.tmp = TemporaryDirectory(prefix="tejas-notes-test-")
+        self.tmp = TemporaryDirectory(prefix="vave-notes-test-")
         self.addCleanup(self.tmp.cleanup)
         self.missing_dir = Path(self.tmp.name) / "fresh" / "clone"
         self.patch_file = mock.patch.object(
@@ -85,7 +85,7 @@ class NotesFileTests(unittest.TestCase):
         config_profile = Path(self.tmp.name) / "config-profile"
         self.settings.return_value = str(config_profile)
         self.settings.side_effect = None
-        with mock.patch.dict(os.environ, {"TEJAS_DATA_DIR": str(env_profile)}):
+        with mock.patch.dict(os.environ, {"VAVE_DATA_DIR": str(env_profile)}):
             self.notes.add_note("Café Ω-418")
             self.notes.read_notes()
             self.assertTrue(any("Café Ω-418" in line for line in self.spoken))

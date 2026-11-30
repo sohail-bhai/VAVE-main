@@ -121,7 +121,7 @@ class BackupPublishTests(unittest.TestCase):
 
     def _add_control_state(self):
         """Synthetic tasks, a permission, a vault entry and an approval in self.root."""
-        with mock.patch.dict(os.environ, {"TEJAS_DATA_DIR": str(self.root)}):
+        with mock.patch.dict(os.environ, {"VAVE_DATA_DIR": str(self.root)}):
             plane = ControlPlane(store=ControlStore(self.root / "control.db"))
             try:
                 task = plane.create_task("file the quarterly report")
@@ -142,7 +142,7 @@ class BackupPublishTests(unittest.TestCase):
         self.assertLessEqual({"notes.txt", "journal.db", "control.db", "secret.key",
                               "pending_approvals.json"}, set(files))
         self.assertEqual("keep me", (new_profile / "notes.txt").read_text(encoding="utf-8"))
-        with mock.patch.dict(os.environ, {"TEJAS_DATA_DIR": str(new_profile)}):
+        with mock.patch.dict(os.environ, {"VAVE_DATA_DIR": str(new_profile)}):
             plane = ControlPlane(store=ControlStore(new_profile / "control.db"))
             try:
                 self.assertIn("file the quarterly report",

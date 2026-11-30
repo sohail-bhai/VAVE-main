@@ -13,7 +13,7 @@ machine" and "I broke a JSON file" are recoverable.
 The archive holds whatever is in the folder, including the encrypted vault and
 ``secret.key``. That is the point - it is a backup of this machine - but treat
 the file like the machine: anyone with it has the credentials. The control
-database is copied through SQLite's own backup API while TEJAS is running, so a
+database is copied through SQLite's own backup API while VAVE is running, so a
 write in progress cannot leave a half-copied ``control.db`` in the archive.
 """
 
@@ -36,18 +36,18 @@ DEFAULT_KEEP = 5
 
 # Rebuilt on next use; never worth archiving.
 _SKIP_SUFFIXES = (".tmp", ".wal", ".shm", ".partial")
-_SKIP_NAMES = {"startup.json", ".tejas-voice.lock", ".tejas-gui.lock",
-               ".tejas-server.lock"}
+_SKIP_NAMES = {"startup.json", ".vave-voice.lock", ".vave-gui.lock",
+               ".vave-server.lock"}
 
 
 def data_dir() -> Path:
-    """The profile TEJAS keeps its state in - the same resolution the notes
-    and eval paths use. It used to ignore the `tejas_data_dir` setting, so a
+    """The profile VAVE keeps its state in - the same resolution the notes
+    and eval paths use. It used to ignore the `vave_data_dir` setting, so a
     configured profile was backed up under the wrong root."""
-    override = os.environ.get("TEJAS_DATA_DIR")
+    override = os.environ.get("VAVE_DATA_DIR")
     if not override:
         from assistant.config import get_setting
-        override = str(get_setting("tejas_data_dir", "") or "")
+        override = str(get_setting("vave_data_dir", "") or "")
     if override:
         return Path(override)
     from assistant import paths
@@ -147,7 +147,7 @@ def create(out=None, root=None, keep=DEFAULT_KEEP) -> Path:
 
 
 def _write_archive(partial: Path, root: Path) -> None:
-    with tempfile.TemporaryDirectory(prefix="tejas-backup-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="vave-backup-") as scratch:
         scratch = Path(scratch)
         with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
             manifest = {"created": time.time(), "root": str(root), "files": []}

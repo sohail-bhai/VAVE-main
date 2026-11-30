@@ -1,6 +1,6 @@
 """Calling any service that has an API, without writing a module for each one.
 
-The browser is how TEJAS uses a site a person would click through. This is
+The browser is how VAVE uses a site a person would click through. This is
 the other half: most services worth automating - GitHub, Jira, Linear, Notion,
 Slack, a home server, your own backend - have a REST API, and an API call
 either worked or it did not, which a click never quite tells you.
@@ -41,7 +41,7 @@ class WebApiError(Exception):
 
 
 # The model chooses these addresses, and a web page it just read can suggest
-# one. Without this, "call this API" reaches TEJAS's own server on localhost,
+# one. Without this, "call this API" reaches VAVE's own server on localhost,
 # the router, a NAS on the LAN, or a cloud metadata endpoint - none of which
 # the user meant by "an API on the internet". Names are resolved first, because
 # a hostname can point anywhere.
@@ -109,7 +109,7 @@ def check_address(url, resolver=None):
     if host in BLOCKED_HOSTS or host.endswith(".local") or host == "localhost":
         raise BlockedAddress(
             f"{host} is on this machine or this network, not the internet. "
-            "TEJAS will not call it from a tool.")
+            "VAVE will not call it from a tool.")
 
     if _is_private(host):
         raise BlockedAddress(
@@ -128,7 +128,7 @@ def check_address(url, resolver=None):
         if _is_private(address):
             raise BlockedAddress(
                 f"{host} resolves to {address}, which is on this machine or "
-                "this network. TEJAS will not call it from a tool.")
+                "this network. VAVE will not call it from a tool.")
 
 
 def _resolve_secret(name):
@@ -148,7 +148,7 @@ def _resolve_secret(name):
 
 
 def _headers(auth_secret, auth_style, extra):
-    headers = {"Accept": "application/json", "User-Agent": "TEJAS"}
+    headers = {"Accept": "application/json", "User-Agent": "VAVE"}
     headers.update(extra or {})
 
     if auth_secret:

@@ -19,7 +19,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -30,7 +30,7 @@ class GoalAndPlanValidationTests(unittest.TestCase):
     def setUp(self):
         from assistant.control.service import ControlPlane
         from assistant.control.store import ControlStore
-        self.tempdir = tempfile.mkdtemp(prefix="tejas-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="vave-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)
 
@@ -80,7 +80,7 @@ class GoalAndPlanValidationTests(unittest.TestCase):
         self.assertEqual(2, len(self.store.list_steps(task.id)))
 
 
-class AuditLedgerAnchorTests(TejasTestCase):
+class AuditLedgerAnchorTests(VaveTestCase):
     """The audit ledger never follows the caller's working directory."""
 
     def test_default_path_is_anchored_to_the_install(self):
@@ -88,10 +88,10 @@ class AuditLedgerAnchorTests(TejasTestCase):
         from assistant.bootstrap import bootstrap_safety, reset_bootstrap
         reset_bootstrap()
         self.addCleanup(reset_bootstrap)
-        os.environ.pop("TEJAS_DATA_DIR", None)
+        os.environ.pop("VAVE_DATA_DIR", None)
         # A working directory with an ordinary file named `logs`: the real
         # packaged-startup failure.
-        scratch = tempfile.mkdtemp(prefix="tejas-cwd-")
+        scratch = tempfile.mkdtemp(prefix="vave-cwd-")
         self.addCleanup(shutil.rmtree, scratch, ignore_errors=True)
         Path(scratch, "logs").write_text("not a directory", encoding="utf-8")
         old_cwd = os.getcwd()
@@ -104,7 +104,7 @@ class AuditLedgerAnchorTests(TejasTestCase):
         self.assertNotIn(scratch, str(audit._audit_path))
 
 
-class BackupTests(TejasTestCase):
+class BackupTests(VaveTestCase):
     """Backups follow the configured profile and never share staging."""
 
     def _root_with_file(self):
@@ -115,11 +115,11 @@ class BackupTests(TejasTestCase):
 
     def test_data_dir_follows_the_configured_profile(self):
         import assistant.data_backup as data_backup
-        os.environ.pop("TEJAS_DATA_DIR", None)
+        os.environ.pop("VAVE_DATA_DIR", None)
         profile = Path(self.temp_dir) / "chosen"
         with mock.patch("assistant.config.get_setting",
                         lambda key, default="": profile
-                        if key == "tejas_data_dir" else default):
+                        if key == "vave_data_dir" else default):
             self.assertEqual(profile, data_backup.data_dir())
 
     def test_concurrent_backups_stage_apart_and_both_publish(self):
@@ -181,7 +181,7 @@ class SpeechStatusLabelTests(unittest.TestCase):
         self.assertIn("unavailable", unavailable.lower())
 
 
-class LauncherLockCleanupTests(TejasTestCase):
+class LauncherLockCleanupTests(VaveTestCase):
     """Resetting the guard releases handles, so cleanup can delete files."""
 
     def test_reset_for_tests_closes_the_handle(self):
@@ -191,7 +191,7 @@ class LauncherLockCleanupTests(TejasTestCase):
         self.assertTrue(lease.acquired)
         instance_guard.reset_for_tests()
         # On Windows this raises WinError 32 while any handle stays open.
-        lock = Path(instance_guard.data_dir()) / ".tejas-gui.lock"
+        lock = Path(instance_guard.data_dir()) / ".vave-gui.lock"
         lock.unlink()
         self.assertFalse(lock.exists())
 
@@ -201,7 +201,7 @@ class LauncherLockCleanupTests(TejasTestCase):
         instance_guard.acquire("gui")
         instance_guard.acquire("voice")
         instance_guard.release_all()
-        for name in (".tejas-gui.lock", ".tejas-voice.lock"):
+        for name in (".vave-gui.lock", ".vave-voice.lock"):
             (Path(instance_guard.data_dir()) / name).unlink()
 
 

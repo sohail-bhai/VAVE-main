@@ -53,7 +53,7 @@ FIXED_CALC = "def add(a, b):\n    return a + b\n"
 
 class DisposableRepoTests(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(prefix="tejas-pm-")
+        self._tmp = tempfile.TemporaryDirectory(prefix="vave-pm-")
         self.addCleanup(self._tmp.cleanup)
         self.repo = pm.make_disposable_repo(Path(self._tmp.name) / "repo")
 
@@ -70,7 +70,7 @@ class DisposableRepoTests(unittest.TestCase):
 
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory(prefix="tejas-pm-")
+        self._tmp = tempfile.TemporaryDirectory(prefix="vave-pm-")
         self.addCleanup(self._tmp.cleanup)
         self.repo = pm.make_disposable_repo(Path(self._tmp.name) / "repo")
 
@@ -182,7 +182,7 @@ class RealPolicyTests(unittest.TestCase):
         from assistant.control.service import ControlPlane
         from assistant.control.store import ControlStore
 
-        with tempfile.TemporaryDirectory(prefix="tejas-pm-db-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="vave-pm-db-") as tmp:
             with ControlStore(db_path=Path(tmp) / "control.db") as store:
                 plane = ControlPlane(store=store)
                 decision = plane.request_capability(

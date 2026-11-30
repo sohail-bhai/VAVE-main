@@ -1,4 +1,4 @@
-# TEJAS Upgrade Plan — Agent Handoff Edition
+# VAVE Upgrade Plan — Agent Handoff Edition
 
 This file is the single source of truth for the upgrade work. An agent who has
 never seen the conversation that produced it must be able to pick it up and
@@ -8,7 +8,7 @@ execute a phase alone. Read sections 1-3 fully before touching code.
 
 ## 1. Current State
 
-- Branch `sohail`, remote `https://github.com/sohail-bhai/TEJAS-main.git`.
+- Branch `sohail`, remote `https://github.com/sohail-bhai/VAVE-main.git`.
   Latest: docs rollup (see Progress Log). Last code change: `990d71c`.
 - Plan Phases 0-5 are COMPLETE and verified (artifacts + tests + wiring, one
   by one). Their detail sections were removed from this file; summaries live
@@ -34,15 +34,15 @@ execute a phase alone. Read sections 1-3 fully before touching code.
 4. **Never** run `python main.py` bare — it starts the voice loop and blocks.
    Safe commands: `--smoke-test`, `--text "..." --no-speech`, `-m compileall`.
 5. `data/notes.txt`, `data/control.db`, `data/secret.key`, `config.json` are
-   USER STATE. Tests must use `TEJAS_DATA_DIR` (see `tests/support.py`,
-   `TejasTestCase`). Never overwrite them in real runs.
+   USER STATE. Tests must use `VAVE_DATA_DIR` (see `tests/support.py`,
+   `VaveTestCase`). Never overwrite them in real runs.
 6. Emoji/mojibake in README headings is pre-existing GitHub-badges content;
    don't "fix" it as part of unrelated phases.
 7. Mock-target lesson (cost an hour once): patch where a name is USED, not
    where it is defined. `commands.py` does `from assistant.system_tasks import
    tell_time`, so tests patch `assistant.commands.tell_time`.
 8. Icon cache lesson: `gui/icons.py` caches CTkImages process-wide; Tk deletes
-   the bitmaps when the root dies. `TejasDashboardApp.destroy()` calls
+   the bitmaps when the root dies. `VaveDashboardApp.destroy()` calls
    `icons.reset_cache()` — any new window/test flow that destroys a root must
    keep that behavior.
 9. Dependencies: pins must have wheels for Python 3.13 on Windows. Before
@@ -54,12 +54,12 @@ execute a phase alone. Read sections 1-3 fully before touching code.
 2. **Implement** the tasks in order; keep changes small and consistent with
    the plain-Python module style of the repo.
 3. **Write the automated tests** listed in the phase. New test files go in
-   `tests/` and follow existing patterns (`TejasTestCase` when touching user
+   `tests/` and follow existing patterns (`VaveTestCase` when touching user
    data; fake transports like `FakeGitHubTransport` in `tests/test_developer_git.py`
    for external services).
 4. **Verify locally**:
    ```powershell
-   venv\Scripts\python.exe -m compileall -q main.py assistant gui tejas_gui.py
+   venv\Scripts\python.exe -m compileall -q main.py assistant gui vave_gui.py
    venv\Scripts\python.exe -m unittest tests.test_<new_module> -v      # fast, targeted
    venv\Scripts\python.exe -m unittest discover -s tests               # full, ~2-4 min
    ```
@@ -81,7 +81,7 @@ execute a phase alone. Read sections 1-3 fully before touching code.
    Never commit secrets, `venv/`, `data/`, or `logs/`.
 7. **Check CI** (no gh CLI — use the REST API):
    ```powershell
-   (Invoke-RestMethod "https://api.github.com/repos/sohail-bhai/TEJAS-main/actions/runs?per_page=1").workflow_runs[0] | Select-Object status, conclusion, display_title
+   (Invoke-RestMethod "https://api.github.com/repos/sohail-bhai/VAVE-main/actions/runs?per_page=1").workflow_runs[0] | Select-Object status, conclusion, display_title
    ```
    Wait for `completed` + `success`. If it fails, download the log from the
    Actions tab in the browser (API log download needs admin rights).
@@ -92,11 +92,11 @@ execute a phase alone. Read sections 1-3 fully before touching code.
 ### 3.5 Clean-install CI dry run
 
 ```powershell
-$ci = "$env:TEMP\tejas_ci_dry"; if (Test-Path $ci) { Remove-Item -Recurse -Force $ci }
+$ci = "$env:TEMP\vave_ci_dry"; if (Test-Path $ci) { Remove-Item -Recurse -Force $ci }
 python -m venv $ci
 & "$ci\Scripts\python.exe" -m pip install --upgrade pip -q
 & "$ci\Scripts\python.exe" -m pip install -r requirements.txt
-& "$ci\Scripts\python.exe" -m compileall -q main.py assistant gui tejas_gui.py
+& "$ci\Scripts\python.exe" -m compileall -q main.py assistant gui vave_gui.py
 & "$ci\Scripts\python.exe" -m unittest discover -s tests
 ```
 This is exactly what CI does. It caught two real bugs already (greenlet pin,
@@ -129,8 +129,8 @@ approval-held `POST /api/home/control`, 14 tests). Details in `context.md`
 
 ## 7. Phase 5 — Packaging & Distribution: DONE ✅
 
-Verified 2026-09-17 (`pyproject.toml`, `tejas` subcommands, 11 unit tests,
-`tejas smoke` 11/11). Details in `context.md` §3, compact record in §12.
+Verified 2026-09-17 (`pyproject.toml`, `vave` subcommands, 11 unit tests,
+`vave smoke` 11/11). Details in `context.md` §3, compact record in §12.
 
 ---
 
@@ -149,7 +149,7 @@ in. Details in `context.md` §3.
 ## 9. Phase 7 — Service Integrations
 
 **Goal**: Google Calendar, email, and Telegram — the three services you
-actually use daily — work end-to-end through TEJAS without touching the GUI.
+actually use daily — work end-to-end through VAVE without touching the GUI.
 
 ### Read first
 - `assistant/calendar_sync.py` — `get_calendar_service` (OAuth flow),
@@ -265,7 +265,7 @@ Suite green, CI green. Voice commands "what's my schedule", "read my emails",
 2. Say "schedule a meeting tomorrow at 3pm with Alex" — should create the
    event and confirm.
 3. Say "read my emails" — should list unread emails.
-4. Say "send a telegram to myself saying test from TEJAS" — should deliver
+4. Say "send a telegram to myself saying test from VAVE" — should deliver
    via the Telegram bot.
 5. Store email credentials in the secret store, verify the `secret://`
    path works.
@@ -274,7 +274,7 @@ Suite green, CI green. Voice commands "what's my schedule", "read my emails",
 
 ## 10. Phase 8 — Control Plane Enhancements
 
-**Goal**: TEJAS becomes proactive rather than purely reactive — it discovers
+**Goal**: VAVE becomes proactive rather than purely reactive — it discovers
 devices on the network, suggests actions based on context, and uses the
 wake word engine as a first-class input path.
 
@@ -300,7 +300,7 @@ wake word engine as a first-class input path.
 ### Tasks
 
 #### 8.1 Network device discovery
-TEJAS should detect devices on the local network so phone pairing is
+VAVE should detect devices on the local network so phone pairing is
 easier and the "what's connected to my home" question has a local answer
 independent of Home Assistant.
 
@@ -324,7 +324,7 @@ independent of Home Assistant.
   cached result.
 
 #### 8.2 Proactive suggestions engine
-TEJAS should suggest actions based on time, calendar, and context — not
+VAVE should suggest actions based on time, calendar, and context — not
 wait to be asked.
 
 - New module `assistant/proactive.py`:
@@ -441,9 +441,9 @@ appear in the GUI status bar and on the phone via SSE.
   (states, verified control), `home.read`/`home.control` capabilities,
   brain + guard registration, `GET /api/home/devices` + approval-held
   `POST /api/home/control`. 14 new tests.
-- **Plan Phase 5** (`8a28828`): `pyproject.toml` (v1.3.0, `tejas` console
+- **Plan Phase 5** (`8a28828`): `pyproject.toml` (v1.3.0, `vave` console
   script), subcommands `gui/serve/once/smoke/pair`, clean-room
-  `pip install .` + `tejas smoke` 11/11 verified, README pip flow. 9 new
+  `pip install .` + `vave smoke` 11/11 verified, README pip flow. 9 new
   tests. 756 green.
 - **Reliability sprint (2026-09-16 → 17, `9d8ee72` → `22fa84d`)**: routing
   fast-paths, 3-tier model routing, destructive-NL guard, VLM screenshot
@@ -466,7 +466,7 @@ appear in the GUI status bar and on the phone via SSE.
 | 2026-09-15 | Phase 2 complete: PWA in `mobile/pwa/` served at `/m` (login/pair, tasks+SSE, approvals with double-tap, notifications, installable shell, `docs/mobile.md`). Coexists with the sibling Expo app — `/m` serves only `pwa/`. |
 | 2026-09-15 | Phase 3 complete: background health sweep (`assistant/health_sweep.py`, wired in `bootstrap_safety()`), secrets backup tool + runbook (`docs/secrets-backup.md`), GUI Journal filter on the Activity page. 733 green (719 baseline + 14 new). |
 | 2026-09-15 | Phase 4 complete: `assistant/home.py` over the HA REST API (states, verified control), `home.read`/`home.control` capabilities, brain + guard registration, `GET /api/home/devices` + approval-held `POST /api/home/control`. 14 new tests. |
-| 2026-09-15 | Phase 5 complete: `pyproject.toml` (v1.3.0, `tejas` console script), subcommands `gui/serve/once/smoke/pair`, clean-room `pip install .` + `tejas smoke` 11/11 verified, README pip flow. 9 new tests. Temp venvs removed (C: critically low at ~5 GB free — user cleanup needed). |
+| 2026-09-15 | Phase 5 complete: `pyproject.toml` (v1.3.0, `vave` console script), subcommands `gui/serve/once/smoke/pair`, clean-room `pip install .` + `vave smoke` 11/11 verified, README pip flow. 9 new tests. Temp venvs removed (C: critically low at ~5 GB free — user cleanup needed). |
 | 2026-09-15 | ALL PHASES 2-5 DONE. 756 tests green locally and on GitHub CI (`success` on `8a28828`). Commits: `92fe7fd` (PWA), `a3042aa` (sweep/backup/journal), `3c6deb1` (Home Assistant), `8a28828` (packaging). |
 | 2026-09-16/17 | Reliability sprint + defect register (§15): all D1–D9 resolved, regression files in suite (796 green). Commits `9d8ee72` → `22fa84d`. |
 | 2026-09-17 | Plan cleanup: Phases 2–5 detail sections removed (verified one by one; record lives in `context.md` §3 + §12). Phase 6 rewritten to remainders (6.1, 6.3 bare-time, 6.4). §15 condensed to map + open items (O1 phi4 RAM, O3 voice). |
@@ -475,12 +475,12 @@ appear in the GUI status bar and on the phone via SSE.
 | 2026-09-17 | Second audit round (16 findings, IDs recycled) resolved one by one the same way. Notable: CSRF origin on mutations, WS origin, full capability coverage + deny-unknown, approval-resume gate, async notifier + `flush()`, browser worker timeout, device attribution, volume/name anchoring. Suite **917 green**, smoke 11/11. |
 | 2026-09-17 | HGE §16 tracks 1–4 DONE one by one with per-track verification: auto-resume on startup (waiting-approval detection, checkpoint restore, voice+GUI hooks), Google OAuth vault + offline/consent + calendar unification, swarm DAG/roles/actor-critic + registration, Linux/macOS window bridges + notify tool. Suite **965 green**, smoke 11/11. |
 | 2026-09-16 | Reliability sprint after live-testing: 3-tier model routing, safety guard (direct + hypothetical destructive requests), vision auto-analyze, deterministic step tracking, Store/UWP launcher, Chromium accessibility nudge, console-safe window matching, physical clicks for web surfaces, screenshot-OCR click route (RapidOCR). 768 green. |
-| 2026-09-16 | Section 14 added: DeepSeek suggestions for leveling TEJAS into a true system (brainstorm only, no code). |
+| 2026-09-16 | Section 14 added: DeepSeek suggestions for leveling VAVE into a true system (brainstorm only, no code). |
 | 2026-09-16 | Section 15 added: live-test defect register with root causes, fixes, commits, and verification steps for the next agent. |
 
 ---
 
-## 14. DeepSeek Suggestions — Leveling TEJAS Into a True System
+## 14. DeepSeek Suggestions — Leveling VAVE Into a True System
 
 > Brainstorm only. No code is written from this section until the user picks an
 > item. It exists so the next agent can propose and scope work without
@@ -506,7 +506,7 @@ appear in the GUI status bar and on the phone via SSE.
 
 #### S1. One grounded World Model: `perceive()` instead of tool roulette
 **What.** A new `assistant/grounding.py` exposing `perceive(window=None) ->
-Scene` and `act(element_id, action)`. `Scene` merges the three senses TEJAS
+Scene` and `act(element_id, action)`. `Scene` merges the three senses VAVE
 already has but never combines: the UIAutomation tree, screenshot OCR lines
 (`vision.ocr_screen`), and an optional VLM caption (`vision.analyze_screen`).
 It returns one ranked list of interactive elements, each with a **stable id**
@@ -569,7 +569,7 @@ top-k traces and inject them as few-shot exemplars / a suggested plan.
 
 **Why it stands out.** `memory.py` today stores *facts*. A 3B model with a
 concrete successful exemplar behaves far better than a 4B model starting cold
-— and it is the cheapest quality win available on 4GB VRAM. It also makes TEJAS
+— and it is the cheapest quality win available on 4GB VRAM. It also makes VAVE
 measurably improve with use, which is what "true system" means.
 
 **Lands in.** `assistant/memory.py` (new collection `task_traces`),
@@ -579,7 +579,7 @@ successful traces).
 **Effort/risk.** Medium. Risk: storing traces must reuse `audit.redact` so no
 secret or argument leaks into the vector store.
 
-#### S5. `tejas doctor`
+#### S5. `vave doctor`
 **What.** One command that checks every subsystem and prints a pass/fail
 report with a fix hint per failure: Ollama reachable + which models present,
 fast/smart/deep tier readiness, mic + TTS availability, PyAudio, Playwright +
@@ -590,17 +590,17 @@ present, disk free, API port free, config schema version.
 project from a product. Today every failure mode ("Ollama is not running",
 "model not installed") is discovered mid-task by the user.
 
-**Lands in.** New `assistant/doctor.py`, `main.py` subcommand `tejas doctor`.
+**Lands in.** New `assistant/doctor.py`, `main.py` subcommand `vave doctor`.
 
 **Effort/risk.** Small. Pure reads; no side effects.
 
 #### S6. Tamper-evident audit ledger (hash chain)
 **What.** Each entry in `logs/audit.jsonl` stores `prev_hash` and
-`entry_hash = H(prev_hash || canonical(entry))`. Add `tejas audit verify` (or
+`entry_hash = H(prev_hash || canonical(entry))`. Add `vave audit verify` (or
 `python -m assistant.audit verify`) that walks the chain and reports the first
 broken link.
 
-**Why it stands out.** TEJAS already markets itself as a zero-trust control
+**Why it stands out.** VAVE already markets itself as a zero-trust control
 plane whose ledger is its memory of what it did. A ledger that cannot prove it
 was not edited is the missing half of that claim. Cheap to add, hard to fake.
 
@@ -634,9 +634,9 @@ the heavy GUI. Type or paste a goal; watch steps inline. This is the fastest
 human input channel and the one power users actually adopt. Keep it plain
 CustomTkinter per the repo rules — **no** web/Electron.
 
-#### A4. `tejas trace` + task replay
+#### A4. `vave trace` + task replay
 A human-readable timeline per task: step, tool, redacted args, duration,
-outcome, and the Scene-diff verdict from S2. Then `tejas replay <task_id>` to
+outcome, and the Scene-diff verdict from S2. Then `vave replay <task_id>` to
 re-run it in dry-run mode. Turns the audit ledger from a compliance artifact
 into a debugging tool.
 
@@ -644,7 +644,7 @@ into a debugging tool.
 At startup and on demand, detect which senses/brains are missing and *say so*:
 "No local brain — running the fixed command router only." "OCR unavailable —
 browsers may be read-only." Never let the user discover a missing subsystem by
-watching a task fail three steps in. Pairs with `tejas doctor`.
+watching a task fail three steps in. Pairs with `vave doctor`.
 
 #### A6. Notification actions everywhere (not just approvals)
 The phone PWA can already approve/deny. Extend actionable notifications:
@@ -695,7 +695,7 @@ scariest failure mode.
   images, canvas).
 - **C3. Durable swarm workers.** `swarm.py` sub-agents are in-process; persist
   long-running helpers as control-plane agents that survive restarts.
-- **C4. Signed releases + `tejas update --check`.** Release signing and an
+- **C4. Signed releases + `vave update --check`.** Release signing and an
   in-app update check; PyInstaller remains explicitly out of scope.
 - **C5. Prompt-injection hardening at the planner.** Today taint is handled at
   the guard. Also mark untrusted content at the planner so a plan is never
@@ -706,7 +706,7 @@ scariest failure mode.
 ### Recommended sequence for the next session
 
 1. **S3 dry-run** — smallest change, directly unblocks safe live testing.
-2. **S5 `tejas doctor`** — smallest change, biggest first-run/quality-of-life
+2. **S5 `vave doctor`** — smallest change, biggest first-run/quality-of-life
    win; also tells us the machine's real capability envelope.
 3. **S1 `perceive()` + S2 scene-diff** — the foundational grounding work; do it
    as one phase with S1's tests.
@@ -774,7 +774,7 @@ section keeps only the map and the still-open environment items:
 
 Items 1, 2 and 4 finished 2026-09-17 (D8/O2 verified, both regression files
 in the suite at 796 green, O4 implemented). Item 3 stands: build **S3 dry-run**
-then **S5 `tejas doctor`** from section 14. O1 is ON HOLD, not active work.
+then **S5 `vave doctor`** from section 14. O1 is ON HOLD, not active work.
 
 ---
 

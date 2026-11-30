@@ -1,4 +1,4 @@
-"""Unified Emergency Stop & Kill Switch for TEJAS.
+"""Unified Emergency Stop & Kill Switch for VAVE.
 
 Trips the kill switch, stops overwatch, halts speech, and calls
 control plane emergency stop across all triggers:

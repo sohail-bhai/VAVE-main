@@ -1,4 +1,4 @@
-# TEJAS Desktop Assistant & Control Plane: Error & Audit Report
+# VAVE Desktop Assistant & Control Plane: Error & Audit Report
 
 > **Historical snapshot.** The numbers below describe the round this
 > report covers (917 tests) and are not current status. Later work grew

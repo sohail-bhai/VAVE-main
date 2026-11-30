@@ -4,10 +4,10 @@ Guidance for future agents working in this repository.
 
 ## Project Scope
 
-This is `TEJAS Desktop Assistant - Version 1.2`, a Python desktop assistant. It listens through the microphone, routes recognized voice commands, speaks responses with text-to-speech, and performs local desktop actions such as opening apps/websites, changing volume, taking screenshots, reading battery state, and managing notes.
+This is `VAVE Desktop Assistant - Version 1.2`, a Python desktop assistant. It listens through the microphone, routes recognized voice commands, speaks responses with text-to-speech, and performs local desktop actions such as opening apps/websites, changing volume, taking screenshots, reading battery state, and managing notes.
 
-TEJAS is evolving into a personal AI control plane: the user states a goal in
-plain language, and TEJAS coordinates AI helpers, devices, Google Workspace,
+VAVE is evolving into a personal AI control plane: the user states a goal in
+plain language, and VAVE coordinates AI helpers, devices, Google Workspace,
 files and the web behind the scenes.
 
 The local AI brain is implemented, not a placeholder. `assistant/ai_brain.py`
@@ -22,7 +22,7 @@ share one source of truth. Do not put coordination logic in the UI.
 Primary user-facing capabilities:
 
 - Voice input and spoken output.
-- CustomTkinter dashboard launched with `python tejas_gui.py` or `python main.py --gui`.
+- CustomTkinter dashboard launched with `python vave_gui.py` or `python main.py --gui`.
 - Config-based personalization through `config.json`.
 - App launching for common local apps.
 - Website opening and Google/YouTube search.
@@ -33,7 +33,7 @@ Primary user-facing capabilities:
 ## Repository Map
 
 - `main.py`: application entry point. Creates `AssistantController` and starts it.
-- `tejas_gui.py`: CustomTkinter dashboard launcher. Shows a clear install message if `customtkinter` is missing.
+- `vave_gui.py`: CustomTkinter dashboard launcher. Shows a clear install message if `customtkinter` is missing.
 - `gui/`: first desktop dashboard package. GUI widgets poll `EventBus` on the main thread and must not call CustomTkinter from worker threads.
 - `gui/app.py`: dashboard window, worker-thread orchestration, event polling, text command handling, smoke-test button, and voice start/stop controls.
 - `gui/theme.py`: shared dashboard colors and fonts.
@@ -49,7 +49,7 @@ Primary user-facing capabilities:
 - `assistant/system_tasks.py`: OS and hardware actions (time/date/battery, screenshot, volume, lock, shutdown, restart, files, clipboard, terminal, notifications) and the compat façade for the task modules: it re-exports everything from `tasks_common`/`tasks_windows`, and all patches on `assistant.system_tasks.*` still work because cross-module calls resolve through this namespace.
 - `assistant/tasks_common.py`: shared OS primitives - lazy GUI imports, `get_os`, `_have_tool`, `_run_capture`, `_osascript`, `_ensure_com`.
 - `assistant/tasks_windows.py`: desktop window and input automation - app launching, window find/focus, clickable-element scans, clicks, typing, snapping.
-- `assistant/instance_guard.py`: one long-lived TEJAS per entry point per data folder. `acquire("gui"|"server"|"voice")` reports a live other PID, takes over a stale lock, and `TEJAS_ALLOW_MULTI=1` allows a deliberate second copy. Never make it a hard dependency of a short-lived mode.
+- `assistant/instance_guard.py`: one long-lived VAVE per entry point per data folder. `acquire("gui"|"server"|"voice")` reports a live other PID, takes over a stale lock, and `VAVE_ALLOW_MULTI=1` allows a deliberate second copy. Never make it a hard dependency of a short-lived mode.
 - `assistant/startup_budget.py`: records the safety bootstrap's duration to `data/startup.json`; the doctor compares it with a 3-second budget.
 - `assistant/data_backup.py`: zips the whole data folder (`python -m assistant.data_backup`), snapshotting live SQLite through the backup API and keeping the newest five archives.
 - `scripts/lock_requirements.py`: writes/checks `requirements.lock` from the installed environment.
@@ -57,7 +57,7 @@ Primary user-facing capabilities:
 - `assistant/config.py`: config defaults, JSON loading/merging, and setting updates.
 - `assistant/notes.py`: note capture, readback, and clearing.
 - `assistant/model_probe.py`: seven unambiguous tool-choice cases per installed model; stores the pass rate (`model_min_quality`), which routing and the doctor read.
-- `assistant/update_check.py`: read-only update check against a configured `latest.json` feed; off ("unconfigured") unless `update_check_url` is set. The doctor surfaces it; TEJAS never self-installs.
+- `assistant/update_check.py`: read-only update check against a configured `latest.json` feed; off ("unconfigured") unless `update_check_url` is set. The doctor surfaces it; VAVE never self-installs.
 - `assistant/usefulness_eval.py`: 33 production-faithful cases with per-class scoring; tools offered through `select_tools` and the destructive guard run first. `--compare` runs the A/B (roadmap R3.5). The doctor gates releases at 80%.
 - `assistant/cloud_brain.py`: the one hosted brain behind one OpenAI-compatible call, across every free tier that has a key. `--test` and `--test-vision` are the only live checks; vision is experimental and has not been called against a real provider in this build (Groq, Google AI Studio, Cerebras, Mistral, OpenRouter `:free`, SambaNova, NVIDIA NIM, GitHub Models, Together `-Free`, Hugging Face, Featherless for existing keys, custom endpoint). `chain()` decides the order - picked provider first, then each other keyed provider; per-provider budget and 429 pause live in `data/cloud_usage.json`, so a spent or paused provider is skipped instead of ending the day, and `cloud:<model>` is a route target. Off unless keyed and switched on; always falls back to Ollama. Keys are per provider in `cloud_api_keys` (`set_key`/`stored_keys`); legacy `featherless_*` settings are read only while `cloud_brain_enabled` is off. `test_provider(name)`/`--test <provider>` send one real request to that one provider, ignoring the switch and the local budget, so a key can be checked before it is used; `test_vision(name)`/`--test-vision <provider>` do the same with a generated picture for the vision model, and the Settings row has both buttons plus Test all (sequential, one check in flight). A check has a 15s timeout and its result is stored (`last_check`, in `data/cloud_usage.json`, survives restarts); a 401/403 on a real call marks the key rejected (`rejection`), so `_ready` skips that provider until `set_key` replaces it. `--set-key <provider> [key] [--verify] [--remove]` stores or clears one key, and refuses a key already saved for another provider (`duplicate_of`). Cloud keys travel inside `assistant/secrets_backup.py` bundles. Signup steps per provider: `docs/cloud-keys.md`.
 - `assistant/approvals.py`: headless approval broker. A confirmation no person can answer is stored in `data/pending_approvals.json` instead of lost; `--approvals`, `--approve <id>` (re-runs the stored request), `--approve <id> --always` (that tool for an hour) and `--deny <id>` answer it; `--approvals --notify` sends the list to Telegram. Grant = hash of the tool/tier/redacted-args message, one use 10 minutes, or one tool for an hour. Settings → Security shows the same queue ("Waiting for your answer") with Approve & run / Allow 1 hour / Deny, and the Actions Waiting count includes it. `load_error()` separates "nothing waiting" from "the file could not be read"; the doctor and the card both report the latter.
@@ -141,7 +141,7 @@ Important settings:
 - `normal_max_phrase_time`, `notes_max_phrase_time`
 - `websites`
 - `safety.<origin>`: one policy block per origin - `voice`, `desktop` (a command typed into the dashboard), `mobile` (work ordered through the API or the phone; steps run with this origin so a remote client never inherits voice's `allow_sensitive`), `telegram`, `routine`. Settings -> Security shows each origin's tier read-only (`_render_origins_card`). An origin with no block of its own falls back to the `voice` policy, so an older `config.json` keeps the safe answer instead of denying everything.
-- `TEJAS_DATA_DIR` (environment) wins over the optional `tejas_data_dir` setting for every runtime store. The test suite relies on it; modules that write under `data/` must read it first.
+- `VAVE_DATA_DIR` (environment) wins over the optional `vave_data_dir` setting for every runtime store. The test suite relies on it; modules that write under `data/` must read it first.
 
 The `websites` object supports config-driven additions. To add another site command without code changes, add an entry such as:
 
@@ -226,7 +226,7 @@ There are small standard-library tests under `tests/`, plus a safe smoke-test CL
 Low-risk syntax check:
 
 ```bash
-python -m compileall -q main.py assistant gui tejas_gui.py
+python -m compileall -q main.py assistant gui vave_gui.py
 ```
 
 Safe command-router smoke check:
@@ -238,7 +238,7 @@ python main.py --smoke-test
 GUI launch for manual testing only:
 
 ```bash
-python tejas_gui.py
+python vave_gui.py
 ```
 
 Do not run `python main.py` automatically during agent verification. It starts the continuous voice listening loop and can keep running or wait on microphone/TTS resources. For automated testing, use `compileall`, `--smoke-test`, or one-shot `--text "..." --no-speech` commands unless the user explicitly asks for a different runtime check.
@@ -283,7 +283,7 @@ Known limits in Version 1.2:
 - Adding a service usually needs no code: store a credential and use
   `web_api_get`/`web_api_call`. Write a module only when the flow needs exact
   operations, as the GitLab fix flow does.
-- TEJAS never types a password. A login wall is handed to the user through
+- VAVE never types a password. A login wall is handed to the user through
   `browser_wait_for_login`.
 - File access is opt-in per folder and resolved-then-checked. Never add a path
   that skips `files.resolve()`; that function is the boundary.
@@ -311,7 +311,7 @@ Likely future work:
 
 ## GUI Development Rules
 
-- Use `python tejas_gui.py` for manual GUI work.
+- Use `python vave_gui.py` for manual GUI work.
 - Do not start microphone listening automatically from the GUI; the user must click Start Listening.
 - GUI updates must happen on the CustomTkinter main thread. Worker threads should emit events through `EventBus`, then the app should poll with `after()`.
 - Prevent duplicate listener threads. Start should be disabled while voice listening is active.
@@ -329,9 +329,9 @@ Likely future work:
 - Do not clear `data/notes.txt` or rewrite `config.json` unless the task requires it.
 - Preserve confirmation prompts for destructive or disruptive actions.
 - Do not run `python main.py` automatically; provide manual runtime instructions instead.
-- Use `python -m compileall -q main.py assistant gui tejas_gui.py` and `python main.py --smoke-test` for safe automated checks.
+- Use `python -m compileall -q main.py assistant gui vave_gui.py` and `python main.py --smoke-test` for safe automated checks.
 - Use `python main.py --text "time" --no-speech` for one-shot command checks.
-- For GUI work, use `python tejas_gui.py` manually and keep all widget updates on the main thread through EventBus polling.
+- For GUI work, use `python vave_gui.py` manually and keep all widget updates on the main thread through EventBus polling.
 - Use available Codex planning, implementation, review, and critique features when they help quality without expanding scope.
 - Use `assistant.controller.AssistantController` as the integration point for assistant loops.
 - Use `assistant.commands.execute_command()` as the main integration point for new voice command behavior.

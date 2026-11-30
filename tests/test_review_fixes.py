@@ -9,12 +9,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 
 
-class DataDirPrecedenceTests(TejasTestCase):
+class DataDirPrecedenceTests(VaveTestCase):
     def test_telemetry_writers_follow_the_redirect(self):
-        # These three used to read a `tejas_data_dir` setting that does not
+        # These three used to read a `vave_data_dir` setting that does not
         # exist, so a test run rewrote the user's real telemetry files.
         from assistant import latency, usefulness_eval
         from gui import palette_memory
@@ -35,7 +35,7 @@ class DataDirPrecedenceTests(TejasTestCase):
             palette_memory._path_override = saved_override
 
 
-class AuditFailureTests(TejasTestCase):
+class AuditFailureTests(VaveTestCase):
     def test_a_failed_ledger_write_is_logged_not_swallowed(self):
         from assistant import audit
 
@@ -181,7 +181,7 @@ class MobileOriginTests(unittest.TestCase):
             call_context.reset_origin(pending)
 
 
-class JournalHealthTests(TejasTestCase):
+class JournalHealthTests(VaveTestCase):
     def test_a_fresh_ledger_is_ok_and_the_check_is_registered(self):
         from pathlib import Path
 
@@ -216,9 +216,9 @@ class EndpointSchemeTests(unittest.TestCase):
                     [{"role": "user", "content": "hi"}])
 
 
-class ApprovalStoreErrorTests(TejasTestCase):
+class ApprovalStoreErrorTests(VaveTestCase):
     def _store(self):
-        return Path(os.environ["TEJAS_DATA_DIR"]) / "pending_approvals.json"
+        return Path(os.environ["VAVE_DATA_DIR"]) / "pending_approvals.json"
 
     def test_a_corrupt_store_is_reported(self):
         from assistant import approvals

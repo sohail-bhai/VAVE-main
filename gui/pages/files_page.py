@@ -197,7 +197,7 @@ class FilesPage(ctk.CTkScrollableFrame):
                 "(link stops working in 24 hours)", "completed")
 
         threading.Thread(target=work, daemon=True,
-                         name="tejas-handoff").start()
+                         name="vave-handoff").start()
 
     def _queue_search(self):
         """Search once the typing pauses, not on every key."""
@@ -230,7 +230,7 @@ class FilesPage(ctk.CTkScrollableFrame):
                 self, lambda: self._finish_search(generation, files, error))
 
         threading.Thread(target=work, daemon=True,
-                         name="tejas-file-search").start()
+                         name="vave-file-search").start()
 
     def _finish_search(self, generation, files, error=""):
         if generation != self._search_generation:

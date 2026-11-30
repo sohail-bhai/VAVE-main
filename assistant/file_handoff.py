@@ -25,7 +25,7 @@ MAX_BYTES = 512 * 1024 * 1024
 
 
 def _data_dir() -> Path:
-    override = os.environ.get("TEJAS_DATA_DIR")
+    override = os.environ.get("VAVE_DATA_DIR")
     if override:
         base = Path(override)
     else:

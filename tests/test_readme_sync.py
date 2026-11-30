@@ -1,7 +1,7 @@
 """README-to-command sync (H5).
 
 Every example in a fenced code block of README.md that starts with
-`python main.py` or `tejas` must parse with the real CLI parser, and every
+`python main.py` or `vave` must parse with the real CLI parser, and every
 quoted voice phrase on a line that says "say" or "ask" must route to a handler
 instead of falling through to the model ("I do not know" path).
 
@@ -47,14 +47,14 @@ def fenced_lines(text):
 
 
 def cli_examples(text):
-    """Argument lists for every `python main.py ...` and `tejas ...` example."""
+    """Argument lists for every `python main.py ...` and `vave ...` example."""
     found = []
     for line in fenced_lines(text):
         line = re.split(r"\s+#", line, maxsplit=1)[0].strip()
         if line.startswith("python main.py"):
             found.append(("python", shlex.split(line[len("python main.py"):])))
-        elif line.startswith("tejas "):
-            found.append(("tejas", shlex.split(line[len("tejas "):])))
+        elif line.startswith("vave "):
+            found.append(("vave", shlex.split(line[len("vave "):])))
     return found
 
 
@@ -68,7 +68,7 @@ def unparsed_cli_examples(text):
             else:
                 word, rest = (args[0] if args else ""), args[1:]
                 if word == "pair":
-                    # `tejas pair` takes at most an optional --port
+                    # `vave pair` takes at most an optional --port
                     if not (rest == [] or (len(rest) == 2 and rest[0] == "--port")):
                         raise SystemExit(2)
                 elif word in _SUBCOMMANDS:
@@ -76,7 +76,7 @@ def unparsed_cli_examples(text):
                 else:
                     raise SystemExit(2)
         except SystemExit:
-            bad.append(("tejas " if kind == "tejas" else "python main.py ") + " ".join(args))
+            bad.append(("vave " if kind == "vave" else "python main.py ") + " ".join(args))
     return bad
 
 
@@ -104,7 +104,7 @@ def routes_to_handler(phrase):
     """True when execute_command answers without the model fallback."""
     fell_back = []
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, \
-            mock.patch.dict(os.environ, {"TEJAS_DATA_DIR": tmp}), \
+            mock.patch.dict(os.environ, {"VAVE_DATA_DIR": tmp}), \
             _patched_command_side_effects([]), \
             mock.patch.object(commands, "ask_ai", lambda *a, **k: fell_back.append(a)):
         commands.execute_command(phrase.lower())

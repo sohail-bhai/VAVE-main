@@ -96,15 +96,15 @@ class AssistantController:
                 executor = get_executor(plane=plane)
                 resumed = executor.resume_interrupted()
                 if resumed:
-                    logger.info(f"[TEJAS] Automatically resumed {len(resumed)} interrupted task(s).")
+                    logger.info(f"[VAVE] Automatically resumed {len(resumed)} interrupted task(s).")
             except Exception as e:
-                logger.debug(f"[TEJAS] Task auto-resume skipped: {e}")
+                logger.debug(f"[VAVE] Task auto-resume skipped: {e}")
 
         import threading
         threading.Thread(target=_runner, daemon=True, name="task-auto-resume").start()
 
     def _on_wakeword_detected(self):
-        """Called by the background thread when 'Hey Tejas' is heard."""
+        """Called by the background thread when 'Hey Vave' is heard."""
         from assistant.speech import interrupt_speech
         from assistant.wakeword import pause_wakeword
         
@@ -166,7 +166,7 @@ class AssistantController:
 
     def greet(self):
         user_name = get_setting("user_name", "Sir")
-        assistant_name = get_setting("assistant_name", "Tejas")
+        assistant_name = get_setting("assistant_name", "Vave")
 
         speak(f"Hello {user_name}, I am {assistant_name}. Version 1.2 is ready.")
         speak("How can I help you?")

@@ -72,7 +72,7 @@ class Notification:
     def as_text(self):
         """One line for a channel that can only carry words."""
         prefix = {"action": "Needs you", "problem": "Problem",
-                  "security": "Security", "done": "Done"}.get(self.urgency, "TEJAS")
+                  "security": "Security", "done": "Done"}.get(self.urgency, "VAVE")
         return f"{prefix}: {self.event.message}"
 
 
@@ -125,7 +125,7 @@ class Notifier:
         self._lock = threading.RLock()
         self._queue = queue.Queue()
         self._worker = threading.Thread(target=self._deliver_loop,
-                                        daemon=True, name="tejas-notifier")
+                                        daemon=True, name="vave-notifier")
         self._worker.start()
         self._unsubscribe = plane.subscribe(self._on_event)
 

@@ -12,10 +12,10 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 
 
-class TaskOriginTests(TejasTestCase):
+class TaskOriginTests(VaveTestCase):
     """A goal typed into the dashboard is desktop work, not phone work."""
 
     def setUp(self):
@@ -70,7 +70,7 @@ class TaskOriginTests(TejasTestCase):
         self.assertEqual(["mobile"], seen)
 
 
-class PromptInjectionTests(TejasTestCase):
+class PromptInjectionTests(VaveTestCase):
     """Content from a page is data. Once read, acting on it needs a yes."""
 
     def setUp(self):
@@ -140,7 +140,7 @@ class PromptInjectionTests(TejasTestCase):
         self.assertFalse(call_context.is_tainted())
 
 
-class RedactionTests(TejasTestCase):
+class RedactionTests(VaveTestCase):
     """The ledger must not become a credential store."""
 
     def test_keys_that_mean_secret_are_masked(self):
@@ -177,7 +177,7 @@ class RedactionTests(TejasTestCase):
         self.assertLessEqual(len(text), 43)
 
 
-class ApprovalQueueTests(TejasTestCase):
+class ApprovalQueueTests(VaveTestCase):
     """One command shows both queues; grants keep the identity they were made for."""
 
     def test_a_control_plane_entry_appears_in_the_same_list(self):
@@ -239,7 +239,7 @@ class ApprovalQueueTests(TejasTestCase):
                                                 tier="destructive"))
 
 
-class ResumeIdempotencyTests(TejasTestCase):
+class ResumeIdempotencyTests(VaveTestCase):
     """A task that kills the process each time is not retried forever."""
 
     def _executor(self, plane):
@@ -330,7 +330,7 @@ class ResumeIdempotencyTests(TejasTestCase):
         self.assertEqual([plane.task.id], submitted)
 
 
-class InstanceGuardTests(TejasTestCase):
+class InstanceGuardTests(VaveTestCase):
     def tearDown(self):
         from assistant import instance_guard
 
@@ -348,11 +348,11 @@ class InstanceGuardTests(TejasTestCase):
     def test_a_live_other_process_holds_the_lock(self):
         from assistant import filelock, instance_guard
 
-        path = instance_guard.data_dir() / ".tejas-gui.lock"
+        path = instance_guard.data_dir() / ".vave-gui.lock"
         path.parent.mkdir(parents=True, exist_ok=True)
         holder = os.open(str(path), os.O_CREAT | os.O_RDWR)
         self.addCleanup(os.close, holder)
-        # The OS lock, taken the way another running TEJAS would hold it.
+        # The OS lock, taken the way another running VAVE would hold it.
         self.assertTrue(filelock.try_lock(holder))
         path.write_text(str(os.getpid() + 1), encoding="utf-8")
 
@@ -363,7 +363,7 @@ class InstanceGuardTests(TejasTestCase):
     def test_a_stale_lock_is_taken_over(self):
         from assistant import instance_guard
 
-        path = instance_guard.data_dir() / ".tejas-gui.lock"
+        path = instance_guard.data_dir() / ".vave-gui.lock"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("999999", encoding="utf-8")
 
@@ -374,7 +374,7 @@ class InstanceGuardTests(TejasTestCase):
                          path.read_text(encoding="utf-8"))
 
 
-class ConfigDriftTests(TejasTestCase):
+class ConfigDriftTests(VaveTestCase):
     def test_an_unknown_key_is_reported(self):
         import json
 
@@ -397,7 +397,7 @@ class ConfigDriftTests(TejasTestCase):
         self.assertEqual("ok", check_config_drift(path)["status"])
 
 
-class StartupBudgetTests(TejasTestCase):
+class StartupBudgetTests(VaveTestCase):
     def test_a_fast_start_is_within_budget(self):
         from assistant import startup_budget
 
@@ -429,7 +429,7 @@ class StartupBudgetTests(TejasTestCase):
         self.assertIn(result["status"], ("ok", "warn"))
 
 
-class WholeDataBackupTests(TejasTestCase):
+class WholeDataBackupTests(VaveTestCase):
     def test_the_archive_holds_the_data_folder(self):
         from assistant import data_backup
 
@@ -473,11 +473,11 @@ class WholeDataBackupTests(TejasTestCase):
         self.assertEqual([second], kept)
 
 
-class DependencyLockTests(TejasTestCase):
+class DependencyLockTests(VaveTestCase):
     def test_the_requirements_names_parse(self):
         from scripts.lock_requirements import requirement_names
 
-        with tempfile.TemporaryDirectory(prefix="tejas_lock_") as folder:
+        with tempfile.TemporaryDirectory(prefix="vave_lock_") as folder:
             path = Path(folder) / "requirements.txt"
             path.write_text(
                 "# comment\nrequests>=2\nSpeechRecognition>=3.16.1\n"
@@ -503,7 +503,7 @@ class DependencyLockTests(TejasTestCase):
         self.assertEqual(text, LOCK.read_text(encoding="utf-8"))
 
 
-class CoverageReportTests(TejasTestCase):
+class CoverageReportTests(VaveTestCase):
     def test_executable_lines_skip_blanks_and_comments(self):
         import importlib.util
 

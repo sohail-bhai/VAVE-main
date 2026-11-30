@@ -27,7 +27,7 @@ def app_version() -> str:
     """The running version, from the installed metadata or pyproject.toml."""
     try:
         from importlib.metadata import version
-        return version("tejas")
+        return version("vave")
     except Exception:
         pass
     try:
@@ -43,7 +43,7 @@ def app_version() -> str:
 def format_report(exc_type, exc, tb) -> str:
     """Full, copyable crash text: version, platform, and the traceback."""
     return "\n".join([
-        f"TEJAS {app_version()}",
+        f"VAVE {app_version()}",
         f"Python {platform.python_version()} on {platform.system()} "
         f"{platform.release()}",
         "",

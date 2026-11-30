@@ -135,7 +135,7 @@ def _record_server_fault(detail: str) -> None:
     import time as _time
     _server_fault["since"] = _time.monotonic()
     _server_fault["detail"] = detail[:300]
-    logger.warning("[TEJAS] local brain engine is broken: %s", detail[:200])
+    logger.warning("[VAVE] local brain engine is broken: %s", detail[:200])
 
 
 def server_fault_active() -> str:
@@ -177,7 +177,7 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
         try:
             return cloud_brain.complete(messages, tools=tools, model=model)
         except Exception as error:
-            logger.info("[TEJAS] cloud brain failed: %s", error)
+            logger.info("[VAVE] cloud brain failed: %s", error)
             return None
 
     # Fallback to Local Ollama
@@ -370,7 +370,7 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
     # A model the user pinned by name is their call, however slow it measures.
     elif chosen != fast and chosen != _pinned_model() and _unfit(chosen):
         logger.info(
-            "[TEJAS] %s measured unfit (slow or wrong tool choices); using %s",
+            "[VAVE] %s measured unfit (slow or wrong tool choices); using %s",
             chosen, fast)
         chosen = fast
 
@@ -379,7 +379,7 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
         # The engine itself cannot start; walking the tier chain just burns a
         # timeout per model and strikes every model off its list. One clear
         # miss here, and the flag clears itself on the first real answer.
-        logger.info("[TEJAS] skipping brain call, engine reported broken: %s",
+        logger.info("[VAVE] skipping brain call, engine reported broken: %s",
                     fault[:140])
         return None
     deadline = None
@@ -422,7 +422,7 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
                 and not _is_unserviceable(next_model)
                 and _is_installed(next_model)
                 and get_setting("model_escalation_enabled", True)):
-            logger.info(f"[TEJAS] {chosen} produced no reply; trying {next_model}...")
+            logger.info(f"[VAVE] {chosen} produced no reply; trying {next_model}...")
             fallback_reply = ask(next_model)
             if fallback_reply:
                 return fallback_reply
@@ -696,7 +696,7 @@ SENSITIVE_TOOLS = [
     "create_google_calendar_event", "create_google_doc",
     "create_google_slides", "enable_voice_input", "enable_speech_output",
     # Pointing and clicking: a click can submit a form, buy something or
-    # confirm a dialog, and TEJAS cannot know which until it has happened.
+    # confirm a dialog, and VAVE cannot know which until it has happened.
     "click_element", "choose_from_list", "click_at", "double_click_at",
     "right_click_at", "drag_and_drop",
     "find_and_click_text", "create_spreadsheet",

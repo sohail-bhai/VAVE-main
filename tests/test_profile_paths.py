@@ -19,7 +19,7 @@ from unittest import mock
 
 class ProfileResolutionTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="tejas-profile-")
+        self.tmp = tempfile.mkdtemp(prefix="vave-profile-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
 
     def test_the_install_folder_is_used_while_it_is_writable(self):
@@ -33,10 +33,10 @@ class ProfileResolutionTests(unittest.TestCase):
         from assistant import paths
         with mock.patch.object(paths, "_install_writable", return_value=False), \
                 mock.patch.dict(os.environ, {"LOCALAPPDATA": self.tmp}):
-            self.assertEqual(Path(self.tmp) / "TEJAS", paths.state_root())
-            self.assertEqual(Path(self.tmp) / "TEJAS" / "data",
+            self.assertEqual(Path(self.tmp) / "VAVE", paths.state_root())
+            self.assertEqual(Path(self.tmp) / "VAVE" / "data",
                              paths.data_root())
-            self.assertEqual(Path(self.tmp) / "TEJAS" / "logs",
+            self.assertEqual(Path(self.tmp) / "VAVE" / "logs",
                              paths.log_root())
 
     def test_without_localappdata_the_profile_is_under_home(self):
@@ -46,7 +46,7 @@ class ProfileResolutionTests(unittest.TestCase):
             os.environ.pop("LOCALAPPDATA", None)
             os.environ.pop("XDG_DATA_HOME", None)
             self.assertEqual(
-                Path.home() / "AppData" / "Local" / "TEJAS",
+                Path.home() / "AppData" / "Local" / "VAVE",
                 paths.state_root())
 
 
@@ -54,7 +54,7 @@ class WritableStateTests(unittest.TestCase):
     """The three surfaces the plan names: settings, notes, control db."""
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="tejas-profile-")
+        self.tmp = tempfile.mkdtemp(prefix="vave-profile-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self._reloaded = []
         # Registered first so it runs last: the modules are reloaded only
@@ -88,11 +88,11 @@ class WritableStateTests(unittest.TestCase):
         importlib.reload(notes)
         self.assertTrue(str(notes.NOTES_FILE).startswith(self.tmp))
 
-        # This covers the fallback layer: with the TEJAS_DATA_DIR env and the
-        # tejas_data_dir setting both absent, notes must land under the
+        # This covers the fallback layer: with the VAVE_DATA_DIR env and the
+        # vave_data_dir setting both absent, notes must land under the
         # writable profile. The override layers are covered in tests.test_notes.
         with mock.patch.dict(os.environ):
-            os.environ.pop("TEJAS_DATA_DIR", None)
+            os.environ.pop("VAVE_DATA_DIR", None)
             with mock.patch.object(notes, "get_setting", lambda key, default: default), \
                     mock.patch.object(notes, "speak"):
                 notes.add_note("profile probe note")
@@ -129,7 +129,7 @@ class WritableStateTests(unittest.TestCase):
         importlib.reload(system_tasks)
 
         with mock.patch.dict(os.environ):
-            os.environ.pop("TEJAS_DATA_DIR", None)
+            os.environ.pop("VAVE_DATA_DIR", None)
             self.assertTrue(str(memory.get_data_dir()).startswith(self.tmp))
             import assistant.approvals as approvals
             import assistant.file_handoff as file_handoff
@@ -147,7 +147,7 @@ class WritableStateTests(unittest.TestCase):
         import assistant.doctor as doctor
 
         with mock.patch.dict(os.environ):
-            os.environ.pop("TEJAS_DATA_DIR", None)
+            os.environ.pop("VAVE_DATA_DIR", None)
             result = doctor.check_config()
             self.assertIn("not found at", result["detail"])
             self.assertIn(self.tmp, result["detail"])
@@ -159,7 +159,7 @@ class WritableStateTests(unittest.TestCase):
     def test_the_control_db_is_created_and_usable_under_the_profile(self):
         from assistant.control import store as store_module
         with mock.patch.dict(os.environ):
-            os.environ.pop("TEJAS_DATA_DIR", None)
+            os.environ.pop("VAVE_DATA_DIR", None)
             db_path = store_module.get_default_db_path()
         self.assertTrue(str(db_path).startswith(self.tmp))
         self.assertEqual("control.db", db_path.name)
@@ -173,7 +173,7 @@ class WritableStateTests(unittest.TestCase):
 
     def test_the_db_still_follows_the_explicit_override(self):
         from assistant.control import store as store_module
-        with mock.patch.dict(os.environ, {"TEJAS_DATA_DIR": self.tmp}):
+        with mock.patch.dict(os.environ, {"VAVE_DATA_DIR": self.tmp}):
             self.assertEqual(Path(self.tmp) / "control.db",
                              store_module.get_default_db_path())
 
@@ -182,7 +182,7 @@ class InstalledCopyTests(unittest.TestCase):
     """An installed copy must never keep state in the uninstaller's folder."""
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="tejas-installed-")
+        self.tmp = tempfile.mkdtemp(prefix="vave-installed-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.root = Path(self.tmp) / "program"
         self.root.mkdir()
@@ -198,13 +198,13 @@ class InstalledCopyTests(unittest.TestCase):
 
     def test_a_packaged_copy_with_an_uninstaller_lives_in_the_profile(self):
         (self.root / "unins000.exe").write_bytes(b"stub")
-        self.assertEqual(Path(self.tmp) / "TEJAS", self._resolve())
+        self.assertEqual(Path(self.tmp) / "VAVE", self._resolve())
 
     def test_the_uninstaller_beside_the_exe_counts_too(self):
         # In a frozen app PROJECT_ROOT is _internal, one level below the
         # exe the installer leaves unins000.exe beside.
         (self.root.parent / "unins000.exe").write_bytes(b"stub")
-        self.assertEqual(Path(self.tmp) / "TEJAS", self._resolve())
+        self.assertEqual(Path(self.tmp) / "VAVE", self._resolve())
 
     def test_a_portable_copy_keeps_state_beside_the_exe(self):
         self.assertEqual(self.root, self._resolve())

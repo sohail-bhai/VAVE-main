@@ -1,1 +1,1 @@
-# TEJAS Assistant package
+# VAVE Assistant package

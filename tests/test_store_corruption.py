@@ -1,6 +1,6 @@
 """A corrupt JSON store never crashes a load, and is kept, not overwritten.
 
-Each store that TEJAS reads at startup gets one test: write invalid JSON into
+Each store that VAVE reads at startup gets one test: write invalid JSON into
 its file, run the real load path, and check three things. The load returns an
 empty value instead of raising; the bad bytes are kept under ``<name>.bad``;
 and the original path is free for the next save. The journal ledger is line
@@ -12,14 +12,14 @@ import os
 from pathlib import Path
 from unittest import mock
 
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 
 BAD = "{this is not json"
 
 
-class CorruptStoreTests(TejasTestCase):
+class CorruptStoreTests(VaveTestCase):
     def _data(self, name):
-        return Path(os.environ["TEJAS_DATA_DIR"]) / name
+        return Path(os.environ["VAVE_DATA_DIR"]) / name
 
     def _corrupt(self, name):
         path = self._data(name)

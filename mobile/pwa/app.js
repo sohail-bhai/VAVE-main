@@ -390,7 +390,7 @@ async function refreshApprovalsQuiet() {
     if (count > lastApprovalCount && document.hidden && canNotify()) {
       new Notification("VAVE needs you", {
         body: count === 1 ? "One approval is waiting" : `${count} approvals are waiting`,
-        tag: "tejas-approvals",
+        tag: "vave-approvals",
       });
     }
     lastApprovalCount = count;

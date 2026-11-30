@@ -1,6 +1,6 @@
-"""Centralized bootstrap for TEJAS safety, auditing, and event infrastructure.
+"""Centralized bootstrap for VAVE safety, auditing, and event infrastructure.
 
-Ensures that whether TEJAS is launched via CLI, GUI dashboard, or API server,
+Ensures that whether VAVE is launched via CLI, GUI dashboard, or API server,
 the safety boundary (guard, audit, confirm, overwatch) is always initialized.
 """
 
@@ -37,7 +37,7 @@ def bootstrap_safety(event_bus: Optional[events.EventBus] = None,
     if audit_path is not None:
         log_path = Path(audit_path)
     else:
-        data_dir_env = os.environ.get("TEJAS_DATA_DIR")
+        data_dir_env = os.environ.get("VAVE_DATA_DIR")
         if data_dir_env:
             log_path = Path(data_dir_env) / "audit.jsonl"
         else:
@@ -45,7 +45,7 @@ def bootstrap_safety(event_bus: Optional[events.EventBus] = None,
             # started from anywhere, and that directory may hold an ordinary
             # file named `logs` (real failure: startup with only an
             # 'unauthorised' dialog and no other log). Resolved through the
-            # writable profile, same as tejas.log (see assistant/paths).
+            # writable profile, same as vave.log (see assistant/paths).
             from assistant import paths
             log_path = paths.log_root() / "audit.jsonl"
 

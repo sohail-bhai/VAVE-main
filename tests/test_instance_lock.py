@@ -49,7 +49,7 @@ class LauncherLockProcessTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(_cleanup_temp, self._tmp)
-        self.env = dict(os.environ, TEJAS_DATA_DIR=self._tmp.name)
+        self.env = dict(os.environ, VAVE_DATA_DIR=self._tmp.name)
         self.children = []
         self.addCleanup(self._stop_children)
 
@@ -125,7 +125,7 @@ class LauncherLockRaceTests(unittest.TestCase):
         self.guard = instance_guard
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(_cleanup_temp, self._tmp)
-        patch = mock.patch.dict(os.environ, {"TEJAS_DATA_DIR": self._tmp.name})
+        patch = mock.patch.dict(os.environ, {"VAVE_DATA_DIR": self._tmp.name})
         patch.start()
         self.addCleanup(patch.stop)
         self.addCleanup(instance_guard.release_all)
@@ -133,7 +133,7 @@ class LauncherLockRaceTests(unittest.TestCase):
     def test_an_empty_lock_file_held_by_a_starting_launcher_is_not_stolen(self):
         from assistant import filelock
 
-        path = self.guard.data_dir() / ".tejas-gui.lock"
+        path = self.guard.data_dir() / ".vave-gui.lock"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("", encoding="utf-8")
         holder = os.open(str(path), os.O_RDWR)

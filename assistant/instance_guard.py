@@ -1,4 +1,4 @@
-"""One long-lived TEJAS per channel per data folder.
+"""One long-lived VAVE per channel per data folder.
 
 Two dashboards open on the same machine both read and write the same control
 database: whichever one resumes an interrupted task at startup, both of them
@@ -38,7 +38,7 @@ _held = {}
 
 
 def data_dir() -> Path:
-    override = os.environ.get("TEJAS_DATA_DIR")
+    override = os.environ.get("VAVE_DATA_DIR")
     if override:
         return Path(override)
     from assistant import paths
@@ -46,7 +46,7 @@ def data_dir() -> Path:
 
 
 def _lock_path(name: str) -> Path:
-    return data_dir() / f".tejas-{name}.lock"
+    return data_dir() / f".vave-{name}.lock"
 
 
 def _alive(pid: int) -> bool:
@@ -133,7 +133,7 @@ def acquire(name: str = "voice") -> Lease:
         if not filelock.try_lock(fd):
             os.close(fd)
             holder = _read_pid(path)
-            logger.info("Another TEJAS (%s) already holds the %s lock",
+            logger.info("Another VAVE (%s) already holds the %s lock",
                         holder or "unknown", name)
             return Lease(name, path, acquired=False, holder_pid=holder)
 
@@ -154,7 +154,7 @@ def acquire(name: str = "voice") -> Lease:
 @contextmanager
 def startup_lease(name):
     """Hold one long-lived launcher lease until that launcher exits."""
-    opt_out = os.environ.get("TEJAS_ALLOW_MULTI", "").strip().lower()
+    opt_out = os.environ.get("VAVE_ALLOW_MULTI", "").strip().lower()
     lease = Lease(name) if opt_out in ("1", "true", "yes", "on") else acquire(name)
     try:
         yield lease

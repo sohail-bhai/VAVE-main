@@ -15,7 +15,7 @@ from typing import Callable, Optional
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-MARK_PATH = PROJECT_ROOT / "assets" / "branding" / "tejas_mark_64.png"
+MARK_PATH = PROJECT_ROOT / "assets" / "branding" / "vave_mark_64.png"
 
 
 class TrayIcon:
@@ -64,12 +64,12 @@ def start_tray(on_show: Callable[[], None],
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit VAVE", lambda *_: on_quit()),
         )
-        icon = pystray.Icon("tejas", image, tooltip, menu)
+        icon = pystray.Icon("vave", image, tooltip, menu)
     except Exception:
         logger.exception("Tray icon could not be created")
         return None
 
-    thread = threading.Thread(target=icon.run, daemon=True, name="tejas-tray")
+    thread = threading.Thread(target=icon.run, daemon=True, name="vave-tray")
     thread.start()
     logger.info("[VAVE] Tray icon started.")
     return TrayIcon(icon, thread)

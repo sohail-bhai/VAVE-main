@@ -111,7 +111,7 @@ def test_level_2():
     print("Step 2.2: Interacting across both workspaces...")
     system_tasks.focus_window("cmd")
     time.sleep(0.3)
-    system_tasks.type_text("echo TEJAS Level 2 Autonomy Verified\n")
+    system_tasks.type_text("echo VAVE Level 2 Autonomy Verified\n")
     print("   [PASS] Shell command typed in right workspace.")
 
     system_tasks.focus_window("calculator")

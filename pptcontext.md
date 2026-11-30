@@ -1,8 +1,8 @@
-# TEJAS — Complete Project Context
+# VAVE — Complete Project Context
 
 > Single-file project handoff for agents, developers, reviewers, and presentation authors.
 > Snapshot: 2026-11-25. Inspected checkout HEAD: `45a8567`.
-> Current product name: **TEJAS**. Previous brand: **VAVE**. Historical folder/code references also contain **Jarvis/JARVIS**.
+> Current product name: **VAVE**. Previous brand: **VAVE**. Historical folder/code references also contain **Jarvis/JARVIS**.
 > This document explains the existing implementation and its limits. It is not a claim that every integration was exercised live during this documentation task.
 
 ## Contents
@@ -35,25 +35,25 @@
 
 ## 1. Identity, naming, and project location
 
-**TEJAS is the current name, not VAVE.** The latest inspected commit is titled `brand: VAVE is now TEJAS - everywhere`. README, Python package metadata, main CLI, dashboard, runtime assistant name, and Expo app metadata use TEJAS. Do not interpret old VAVE filenames as a separate product.
+**VAVE is the current name, not VAVE.** The latest inspected commit is titled `brand: VAVE is now VAVE - everywhere`. README, Python package metadata, main CLI, dashboard, runtime assistant name, and Expo app metadata use VAVE. Do not interpret old VAVE filenames as a separate product.
 
 Naming is not fully consistent:
 
 | Surface | Inspected identity |
 | --- | --- |
-| README/product positioning | TEJAS: The Personal AI Control Plane |
-| Python distribution / console command | `tejas` |
+| README/product positioning | VAVE: The Personal AI Control Plane |
+| Python distribution / console command | `vave` |
 | Python package version | `1.3.0` in `pyproject.toml` |
-| Desktop class / launcher | `TejasDashboardApp` / `tejas_gui.py` |
-| Default and inspected runtime assistant name | `Tejas` |
-| Expo app name / scheme / Android package | `TEJAS` / `tejas` / `com.tejas.app` |
+| Desktop class / launcher | `VaveDashboardApp` / `vave_gui.py` |
+| Default and inspected runtime assistant name | `Vave` |
+| Expo app name / scheme / Android package | `VAVE` / `vave` / `com.vave.app` |
 | Expo app version | `1.0.0` |
 | Installer source | `build/installer.iss` still uses the VAVE bundle name (the installed layout it expects), version `1.8.0` |
 | PyInstaller spec | `VAVE.spec` targeted the absent `vave_gui.py`; removed 2026-11-28 |
-| Historical context / directory names | TEJAS Desktop Assistant Version 1.2; JarvisAssistant_V1_2_Config; JARVIS references |
+| Historical context / directory names | VAVE Desktop Assistant Version 1.2; JarvisAssistant_V1_2_Config; JARVIS references |
 | Recorded release tags / history | Later 1.4–1.7 development is described in session notes; metadata has not caught up |
 
-**Do not invent one unified release version.** These numbers belong to different surfaces. Runtime version lookup in `assistant/crash_report.py` reads installed `tejas` metadata, then `pyproject.toml`, and can report `unknown` if neither works.
+**Do not invent one unified release version.** These numbers belong to different surfaces. Runtime version lookup in `assistant/crash_report.py` reads installed `vave` metadata, then `pyproject.toml`, and can report `unknown` if neither works.
 
 Actual workspace:
 
@@ -67,17 +67,17 @@ If the user renames the product again, change user-facing naming deliberately wh
 
 ## 2. Product purpose and current scope
 
-TEJAS is a **local-first personal AI control plane** built around a Python desktop assistant. A user gives a goal in ordinary language; TEJAS chooses tools and helpers, executes observable steps, applies permissions and approvals, and reports actual outcomes.
+VAVE is a **local-first personal AI control plane** built around a Python desktop assistant. A user gives a goal in ordinary language; VAVE chooses tools and helpers, executes observable steps, applies permissions and approvals, and reports actual outcomes.
 
 The product began with microphone input, spoken replies, app/website launching, volume control, basic system commands, and notes. It now includes an implemented local AI agent, optional hosted models, browser automation, persistent memory, Google Workspace, phone control, task orchestration, developer tools, screen awareness, and a safety layer.
 
 Core promise:
 
-> The user thinks in goals. TEJAS handles agents, devices, tools, permissions, services, and execution.
+> The user thinks in goals. VAVE handles agents, devices, tools, permissions, services, and execution.
 
 Main users are people who want one interface for work on their own computer and connected services, including personal productivity and developer/hackathon workflows.
 
-The desktop is the primary execution host. Phone clients normally submit tasks and approve actions; they do not replace the backend with a separate coordinator. OpenClaw is optional: TEJAS must remain useful without it.
+The desktop is the primary execution host. Phone clients normally submit tasks and approve actions; they do not replace the backend with a separate coordinator. OpenClaw is optional: VAVE must remain useful without it.
 
 At this snapshot, source contains **124 entries in `AVAILABLE_FUNCTIONS`**, **109 Python files under `assistant/`**, and **101 `test_*.py` files under `tests/`**. Tool count is much larger than the “roughly 57 tools” still quoted in older documentation. Registry size is not the number offered to a model on every turn: tools are selected for each request.
 
@@ -148,7 +148,7 @@ Do not put orchestration into UI widgets. Desktop GUI is native CustomTkinter; t
 | `python main.py --text "time" --no-speech` | One text command without microphone or TTS |
 | `python main.py --once` | One microphone command |
 | `python main.py --gui` | Dashboard |
-| `python tejas_gui.py` | Direct dashboard launcher |
+| `python vave_gui.py` | Direct dashboard launcher |
 | `python main.py --smoke-test` | Safe stubbed command-router checks |
 | `python main.py --server --host 127.0.0.1 --port 8765` | API server |
 | `python -m assistant.api --host 0.0.0.0 --port 8765` | API server reachable on LAN/private network |
@@ -159,9 +159,9 @@ Do not put orchestration into UI widgets. Desktop GUI is native CustomTkinter; t
 | `python main.py --approve <id> [--always]` | Approve and rerun stored request |
 | `python main.py --deny <id>` | Reject stored headless approval |
 
-Installed `tejas` command has short forms: `gui`, `serve`, `once`, `smoke`, `doctor`, `approvals`, `approve`, `deny`, and `pair`. `tejas pair --port 8765` asks an already-running API for a one-time pairing code. `--json` without `--doctor` is rejected to avoid accidentally starting voice mode.
+Installed `vave` command has short forms: `gui`, `serve`, `once`, `smoke`, `doctor`, `approvals`, `approve`, `deny`, and `pair`. `vave pair --port 8765` asks an already-running API for a one-time pairing code. `--json` without `--doctor` is rejected to avoid accidentally starting voice mode.
 
-`tejas_gui.py` handles a missing CustomTkinter installation with an explanatory message. Packaged entry-point flags can hand off to the CLI.
+`vave_gui.py` handles a missing CustomTkinter installation with an explanatory message. Packaged entry-point flags can hand off to the CLI.
 
 ### Startup
 
@@ -387,7 +387,7 @@ Some direct Workspace API mutations use exact-argument fingerprints and consume 
 
 ### Credentials and privacy
 
-`SecretStore` uses **cryptography Fernet**, not the AES-GCM claimed by an older context file. Encrypted rows live in SQLite. Encryption key normally lives in `data/secret.key` outside the database; `TEJAS_SECRET_KEY` can supply it.
+`SecretStore` uses **cryptography Fernet**, not the AES-GCM claimed by an older context file. Encrypted rows live in SQLite. Encryption key normally lives in `data/secret.key` outside the database; `VAVE_SECRET_KEY` can supply it.
 
 Agents/tools refer to `secret://<name>`. The control plane resolves values at execution time with capability-pattern checks. API responses expose metadata/reference, not plaintext. Remote HTTP agents do not receive resolved secrets and have no separate secret-resolution protocol yet.
 
@@ -506,7 +506,7 @@ CLI API binds localhost unless changed. GUI `LocalServer` can bind `0.0.0.0` so 
 
 Telegram bridge has separate bot/chat configuration, six-digit pairing handshake, singleton poller protection, a serial command worker, reply forwarding, voice-message transcription, photo analysis, screenshot sending, and confirmations. Commands include `/help`, `/pair`, `/approvals`, `/approve`, `/deny`, `/yes`, `/no`, and `/kill`.
 
-Remote desktop mode in `assistant/remote.py` points another dashboard at `tejas_server` using `tejas_server_token`. Tasks/approvals/activity remain on execution host. It has WebSocket following and polling fallback. This is a thin client, not an independent synchronized task database.
+Remote desktop mode in `assistant/remote.py` points another dashboard at `vave_server` using `vave_server_token`. Tasks/approvals/activity remain on execution host. It has WebSocket following and polling fallback. This is a thin client, not an independent synchronized task database.
 
 ### Observable events and notifications
 
@@ -522,7 +522,7 @@ Notifications survive restart and support read state, but there is no installed 
 - `github_agent.py` provides issue listing/details, repo file search/read, and one-file fix proposal on its own branch with a pull request. This module now exists despite older docs claiming generic API only.
 - `gitlab_agent.py` provides corresponding reads and one-file fix/MR creation. `gitlab_merge` is separate critical action.
 - Fix proposals take complete new file contents, not diffs. They do not automatically clone a repo and run its tests before opening a proposal. Proposing and merging are separate outcomes.
-- `openclaw.py` discovers an optional installed CLI and delegates one agent turn, normally with local Ollama. Background mode returns early, then journals/notifies outcome. Missing OpenClaw must not break TEJAS.
+- `openclaw.py` discovers an optional installed CLI and delegates one agent turn, normally with local Ollama. Background mode returns early, then journals/notifies outcome. Missing OpenClaw must not break VAVE.
 - `home.py` uses Home Assistant REST API for state listing/read and verified device control. URL is configured; access token is vault secret `homeassistant`.
 - Smart-home read capability is `home.read`; physical control is `home.control`, sensitive/outward-reaching and approval-held through API.
 - Generic REST tools can reach other APIs without adding one module per service.
@@ -610,7 +610,7 @@ These are all top-level default keys, grouped by purpose. Defaults describe sour
 
 | Group | Keys and important defaults |
 | --- | --- |
-| Identity/output | `user_name`, `assistant_name` (Tejas), `voice_rate` (170), `voice_volume` (1.0) |
+| Identity/output | `user_name`, `assistant_name` (Vave), `voice_rate` (170), `voice_volume` (1.0) |
 | Local brain | `llm_model` / `llm_model_fast` (qwen2.5:3b), `llm_model_smart` (qwen3:4b), `llm_model_deep` (blank), `ollama_url`, `llm_timeout_seconds` (300), `llm_transient_retries` (1), `llm_tool_temperature` (0.1), `llm_chat_temperature` (0.7), `ollama_think` (false), `agent_max_steps` (15), `fast_path_enabled` (true) |
 | Model routing | `model_escalation_enabled`, `model_routing_enabled` (true), `model_route_simple`, `model_route_standard`, `model_route_complex` (blank overrides), `model_slow_seconds` (60), `model_min_quality` (0.6) |
 | Hosted brain | `cloud_brain_enabled` (false), `cloud_provider` (groq), `cloud_api_key` (legacy), `cloud_api_keys` (provider map), `cloud_model`, `cloud_base_url`, `cloud_daily_limit` (0 = preset cap; -1 uncapped locally), `cloud_timeout_seconds` (60), `cloud_pause_seconds` (60), `cloud_vision_enabled` (true, experimental and requires usable provider) |
@@ -629,9 +629,9 @@ These are all top-level default keys, grouped by purpose. Defaults describe sour
 | Operations/delegation | `update_check_url` (empty/off), `openclaw_notify_background` (true) |
 | Guard/overwatch | `safety` (origin policies), `overwatch` (rules, scan interval, max Z-order) |
 
-Additional settings consumed by modules may not be in defaults: remote `tejas_server`/`tejas_server_token`, data-path overrides such as `tejas_data_dir`, provider/service URLs, and optional integration settings. Consult owning module before adding or renaming them.
+Additional settings consumed by modules may not be in defaults: remote `vave_server`/`vave_server_token`, data-path overrides such as `vave_data_dir`, provider/service URLs, and optional integration settings. Consult owning module before adding or renaming them.
 
-Environment contracts include `TEJAS_DATA_DIR` (several storage/test paths) and `TEJAS_SECRET_KEY` (vault key). Data-path override coverage is not universal: some modules use project-root paths or settings instead, so tests must redirect their exact owners.
+Environment contracts include `VAVE_DATA_DIR` (several storage/test paths) and `VAVE_SECRET_KEY` (vault key). Data-path override coverage is not universal: some modules use project-root paths or settings instead, so tests must redirect their exact owners.
 
 Example safe config extension:
 
@@ -659,7 +659,7 @@ This illustrates schema, not permission to rewrite user settings. New user-tunab
 
 | Path | Role |
 | --- | --- |
-| `main.py` / `tejas_gui.py` | CLI / native GUI entry points |
+| `main.py` / `vave_gui.py` | CLI / native GUI entry points |
 | `assistant/` | Backend/runtime/service/integrations |
 | `gui/` | CustomTkinter frontend |
 | `mobile/` / `mobile/pwa/` | Expo client / backend-served thin PWA |
@@ -672,7 +672,7 @@ This illustrates schema, not permission to rewrite user settings. New user-tunab
 | `build_release.py` | Older source ZIP builder with generated starter BAT |
 | `VAVE.spec` | Removed 2026-11-28 (legacy generated spec with stale launcher reference) |
 | `run-server.sh` | Convenience shell server startup |
-| `TEJAS Presentation.html` | Existing presentation artifact |
+| `VAVE Presentation.html` | Existing presentation artifact |
 | `AGENTS.md` / `CLAUDE.md` | Agent guidance / product mission and architectural direction |
 | `README.md` / `context.md` / `docs/PROJECT_SUMMARY.md` | Existing overview/context, partly stale |
 | `plan.md` / `deepai plan.md` / `docs/roadmap-v2.md` | Progress history, current-session notes, and roadmap |
@@ -734,7 +734,7 @@ Presence and guidance: `overlay.py`, `tray.py`, `region_select.py`, `guidance_ha
 | `data/voices/` | Local Piper model assets when present |
 | Handoff/routine state files | Expiring copied files and scheduler last-run state; owning modules define paths |
 | `credentials.json`, `token_workspace.json`, `token.json` | OAuth client/token material; ignored/private |
-| `logs/tejas.log`, `logs/audit.jsonl` and rotations | Runtime/crash activity and redacted task/tool audit |
+| `logs/vave.log`, `logs/audit.jsonl` and rotations | Runtime/crash activity and redacted task/tool audit |
 | `assets/screenshots/` | Generated screenshots; potentially private |
 | `build/`, `dist/`, `*.spec` | Generated artifacts plus maintained installer source |
 | `venv/`, `__pycache__/`, `*.pyc` | Dependencies/generated bytecode, not application source |
@@ -752,7 +752,7 @@ python -m venv venv
 .\venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ollama pull qwen2.5:3b
-python tejas_gui.py
+python vave_gui.py
 ~~~
 
 For browser work:
@@ -769,9 +769,9 @@ PyAudio may require PortAudio setup; Windows docs suggest pipwin fallback. Platf
 
 `requirements.txt` is canonical dev dependency source. `pyproject.toml` mirrors only part of the current list: offline STT/av, tray, RapidOCR and XLSX dependencies need parity review before assuming `pip install .` gives identical features.
 
-Distribution exists: setuptools metadata/`tejas` entry point, PyInstaller bundle, Inno Setup installer, and older source ZIP builder. Old AGENTS claim “no package metadata or installer” is stale.
+Distribution exists: setuptools metadata/`vave` entry point, PyInstaller bundle, Inno Setup installer, and older source ZIP builder. Old AGENTS claim “no package metadata or installer” is stale.
 
-**Current release naming defect:** `build.bat` builds `dist/TEJAS/TEJAS.exe` using `tejas_gui.py`. `build/installer.iss` expects `dist/VAVE/VAVE.exe`. `VAVE.spec` expects absent `vave_gui.py`. Existing VAVE binaries are artifacts, not proof these source commands now form a reproducible release. Align branding/build inputs before cutting a fresh installer.
+**Current release naming defect:** `build.bat` builds `dist/VAVE/VAVE.exe` using `vave_gui.py`. `build/installer.iss` expects `dist/VAVE/VAVE.exe`. `VAVE.spec` expects absent `vave_gui.py`. Existing VAVE binaries are artifacts, not proof these source commands now form a reproducible release. Align branding/build inputs before cutting a fresh installer.
 
 Release runbook: green compile/unit/smoke; usefulness at least 80%; build; run packaged doctor and safe live command; compile installer; manual clean-machine install/uninstall; tag/record results. Current CI tests on push/PR, but inspected workflow does not build/upload an installer on tag.
 
@@ -782,7 +782,7 @@ Older runbook bundle sizes and “25 ok / three expected warnings” are histori
 ### Safe routine checks
 
 ~~~powershell
-python -m compileall -q main.py assistant gui tejas_gui.py
+python -m compileall -q main.py assistant gui vave_gui.py
 python main.py --smoke-test
 python main.py --text "time" --no-speech
 .\venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -q
@@ -861,7 +861,7 @@ Later/deferred work includes signing, safe auto-update channel, published releas
 ## 23. Rules for future agents
 
 1. Read active `AGENTS.md` and applicable nested instructions. This file is context, not a replacement for higher-priority instructions or explicit user authorization.
-2. Use current TEJAS identity and exact technical identifiers; check branding/version evidence before rename work.
+2. Use current VAVE identity and exact technical identifiers; check branding/version evidence before rename work.
 3. Work in actual checkout, verify git status, preserve unrelated edits and user data.
 4. Keep plain-Python modules small; extend existing ownership boundaries.
 5. Most new voice shortcuts belong in `commands.py`. Use explicit phrases/parsers rather than broad substrings.
@@ -885,7 +885,7 @@ Repository’s response style preference is terse “caveman” prose while reta
 
 ## 24. Presentation-ready explanation and example workflows
 
-**One-sentence introduction:** TEJAS is a local-first personal AI control plane that turns ordinary-language goals into guarded actions across a desktop, files, browser, Google Workspace, and paired phone.
+**One-sentence introduction:** VAVE is a local-first personal AI control plane that turns ordinary-language goals into guarded actions across a desktop, files, browser, Google Workspace, and paired phone.
 
 **Problem:** Users switch between apps, chat windows, agent frameworks, files, and devices while manually coordinating work and permissions.
 

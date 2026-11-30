@@ -12,7 +12,7 @@ from assistant.control.store import ControlStore
 
 class CommandIntelligenceTests(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.mkdtemp(prefix="tejas-cmd-intel-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="vave-cmd-intel-test-")
         self.db_path = Path(self.tempdir) / "control.db"
         self.store = ControlStore(self.db_path)
         self.plane = ControlPlane(store=self.store)

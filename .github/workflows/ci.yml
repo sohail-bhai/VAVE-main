@@ -27,7 +27,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: Compile check
-        run: python -m compileall -q main.py assistant gui tejas_gui.py
+        run: python -m compileall -q main.py assistant gui vave_gui.py
 
       - name: Unit tests
         run: python -m unittest discover -s tests -v

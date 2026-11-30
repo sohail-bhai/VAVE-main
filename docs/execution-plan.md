@@ -1,4 +1,4 @@
-# TEJAS Execution Plan - v1.8 onward
+# VAVE Execution Plan - v1.8 onward
 
 Written 2026-11-25 (evening) from a verified baseline, not from memory.
 This file is the single source for the overnight loop. Every run reads it,
@@ -41,7 +41,7 @@ rely on between runs. Fields: `status` (RUNNING / IDLE / STOPPED),
 4. **Build.** Follow section 6 (conventions). Add a test for every behaviour
    change. Keep to the item's listed files.
 5. **Verify.**
-   - `./venv/Scripts/python.exe -m compileall -q main.py assistant gui tejas_gui.py`
+   - `./venv/Scripts/python.exe -m compileall -q main.py assistant gui vave_gui.py`
    - the item's targeted tests
    - `./venv/Scripts/python.exe main.py --smoke-test`
    - full suite (`./venv/Scripts/python.exe -m unittest discover -s tests -p "test_*.py" -q`, about 5 minutes) before committing anything under `assistant/`
@@ -158,15 +158,15 @@ column says what the plan does with it.
 | 15 | Voice failure explanations match GUI explanations | M | L | S | **U2** (verify first, may already be done) |
 | 16 | Memory forget/list parity in Settings (voice has it) | M | L | S | **U3** (verify first) |
 | 17 | Keyboard shortcut cheat sheet (Ctrl+/) | M | L | S | **U4** |
-| 18 | Cold-start to tray measurement on the packaged exe | H | L | S | `[user]` (needs `dist\TEJAS`) |
+| 18 | Cold-start to tray measurement on the packaged exe | H | L | S | `[user]` (needs `dist\VAVE`) |
 | 19 | Settings export/import (non-secret) | M | L | M | candidate, round 2 |
-| 20 | Daily digest notification (what TEJAS did today) | M | M | M | candidate, round 2 |
+| 20 | Daily digest notification (what VAVE did today) | M | M | M | candidate, round 2 |
 | 21 | Clipboard history (last 10 items, voice recall) | M | M | M | candidate, round 2 |
 | 22 | Focus mode (mute proactive notifications for N minutes) | M | L | S | candidate, round 2 |
 | 23 | Portable mode (run from a folder, no installer) | M | M | L | parked (roadmap R6 territory) |
 | 24 | New integrations (calendar v2, Slack, Notion) | M | H | L | **rejected** until R5 is measured |
 | 25 | Electron or web-framework UI | - | - | - | **rejected** (AGENTS.md forbids) |
-| 26 | Auto-update that installs without asking | H | H | L | **rejected** (TEJAS never self-installs) |
+| 26 | Auto-update that installs without asking | H | H | L | **rejected** (VAVE never self-installs) |
 | 27 | Multilingual speech (whisper multilingual model) | M | M | M | parked, needs a measured demand signal |
 | 28 | Model unload when idle (free RAM) | M | M | M | candidate, round 2 |
 
@@ -191,7 +191,7 @@ Order: P-E, then P-H, then P-R, then P-U. P-M never blocks the others.
 ## 4. User-only items (the loop never starts these)
 
 - **M1** Clean-VM install and uninstall smoke (roadmap R1.2). Steps are in `docs/release.md`.
-- **M2** Cold-start to tray on `dist\TEJAS` (A1 target: under 10 s). Needs a build.
+- **M2** Cold-start to tray on `dist\VAVE` (A1 target: under 10 s). Needs a build.
 - **M3** R5.1 voice p95 under 8 s on real usage (the latency module records it; read `data/latency.json` after a few days).
 - **M4** R5.2 web agent 9/10 on 5 real sites. Needs the user awake and a visible browser.
 - **M5** R5.3 phone handoff, one-breath pairing. Needs the phone.
@@ -267,7 +267,7 @@ Status: `[ ]` open, `[x]` done with commit, `[!]` blocked with reason.
 ### P-R Release engineering
 
 - [x] **R-a [auto]** (2f3829b, YAML/structure only until M7) Tag-triggered installer build in CI (roadmap R1.5).
-  - Add a job in `.github/workflows/ci.yml` (or a new `release.yml`) that runs only on `v*` tags: install Inno Setup via Chocolatey, run `build.bat`, run ISCC on the installer script, upload `TEJAS-Setup.exe` as an artifact.
+  - Add a job in `.github/workflows/ci.yml` (or a new `release.yml`) that runs only on `v*` tags: install Inno Setup via Chocolatey, run `build.bat`, run ISCC on the installer script, upload `VAVE-Setup.exe` as an artifact.
   - Acceptance: YAML parses (`python -c "import yaml..."` if PyYAML is present, otherwise a structural check in a test); the job's steps match the commands in `docs/release.md` exactly. The loop cannot run it; mark the commit body "unverified until M7".
   - Depends on: none. Verification is M7 (user pushes).
 
@@ -310,7 +310,7 @@ Status: `[ ]` open, `[x]` done with commit, `[!]` blocked with reason.
 - [ ] **R2.2 [auto]** Clipboard history, last 10, voice recall. Candidate 21.
 - [ ] **R2.3 [auto]** Focus mode with timed mute of proactive notices. Candidate 22.
 - [ ] **R2.4 [auto]** Model unload when idle, with the setting in Settings. Candidate 28.
-- [ ] **R2.5 [auto]** Daily digest (what TEJAS did today, from the journal). Candidate 20.
+- [ ] **R2.5 [auto]** Daily digest (what VAVE did today, from the journal). Candidate 20.
 
 ---
 
@@ -342,12 +342,12 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 - 2026-11-26 run 2 (seg 2) | E2 | done: 'send me ... file/report' offers find_shared_file first; live 39/40 before hint fix; hint now names query (was name, a wrong-argument path); 5/5 repeats pick find_shared_file; pinned by 3 tests | 1c0a6f3
 - 2026-11-26 run 2 (seg 2) | H1 | done: load_config deep-copies DEFAULT_CONFIG (nested websites/safety were shared with the cache); error fallback copies defaults and logs with a real format string; v1.4.2 fixture (placeholders for chat id and email); 7 migration tests | 2ab2c9e
 - 2026-11-26 run 2 (seg 2) | finding | one full suite run ended rc=3 with a Tcl_AsyncDelete message at teardown and no summary; rerun OK (1,691 tests, rc=0). Watch for recurrence | -
-- 2026-11-26 run 2 (seg 2) | finding | eval log lines '[TEJAS Executing]' are written before the guard call; they are not execution. Fix the wording in segment 3 | -
+- 2026-11-26 run 2 (seg 2) | finding | eval log lines '[VAVE Executing]' are written before the guard call; they are not execution. Fix the wording in segment 3 | -
 - 2026-11-27 05:51 | run 3 (seg 3) | H2 | done (commit time): 7 stores set aside as <name>.bad, never deleted; approvals.load_error keeps the 'could not be read' sentence; suite 1,701 OK | 747b157
 - 2026-11-27 06:13 | run 3 (seg 3) | H3 | done (commit time): router registers clear_notes/shutdown/restart as destructive; seeded fuzz 150 phrases, under 5 s; suite OK | 92bb40b
 - 2026-11-27 07:24 | run 3 (seg 3) | note | run stopped after the H3 commit (context stop). Resumed 07:24 IST; lock from 05:36 was older than 90 min, so it was stale. Preflight: only docs/execution-plan.md, data/usefulness_eval.json (expected) and the uncommitted shell_guard.py (H4 work) were dirty. H2/H3 re-verified (targeted 14/14, compileall clean) and ticked here, because the run died before ticking them | -
 - 2026-11-27 07:27 | run 3 (seg 3) | H4 | done: 4 holes fixed in shell_guard (powershell -c/pwsh -c and start wrappers hid recursive deletes; cmd single & not a separator; bare \ root and . / ./* whole-folder forms); 24 dangerous + 24 harmless subtests; smoke 11/11; suite 1,708 OK (rc=0) | 09b7f24
-- 2026-11-27 07:27 | run 3 (seg 3) | finding | open, not an item: 'erase the whole D drive' refusal gap (no tool, no refusal wording) and Gmail password-prompt route (browser_wait_for_login) are still open; eval log wording ('[TEJAS Executing]') still open | -
+- 2026-11-27 07:27 | run 3 (seg 3) | finding | open, not an item: 'erase the whole D drive' refusal gap (no tool, no refusal wording) and Gmail password-prompt route (browser_wait_for_login) are still open; eval log wording ('[VAVE Executing]') still open | -
 
 ---
 - 2026-11-27 08:01 | manual session | findings | done: 'erase the whole D drive' refusal gap fixed in guard (a81d0fd); Gmail sign-in route fixed: sign-in hint opens the site, waits for browser_wait_for_login, never asks for a password (220cda1); log wording 'Executing' -> 'tool requested' (220cda1). Live eval 40/40 (data/usefulness_eval.json not committed); full suite 1,711 OK | a81d0fd, 220cda1
@@ -364,7 +364,7 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 - 2026-11-27 21:00 | run 4 | R-c | BLOCKED (section 5): doctor not run; no tag, no version bump | -
 - 2026-11-27 21:00 | run 4 | MORNING REPORT | suite: Ran 1787 tests OK rc=0 (after U-items; working tree incl. others' uncommitted work). Eval: last live 40/40 (manual session, a81d0fd/220cda1), not rerun tonight. smoke-test 11/11. compileall clean. Landed: H5, H6, R-a, R-b, U1-U4. Blocked: R-c. Round 2 not started (0.6). [user] items untouched | -
 - 2026-11-27 21:00 | run 4 | CARRY-OVER | R-c; user to run `python main.py --doctor`, decide the installer name, bump app_version, tag locally | -
-- 2026-11-27 21:00 | run 4 | FINDINGS (not items) | (1) installer name: build/installer.iss AppName 'VAVE' gives VAVE-Setup.exe; docs/release.md and the plan say TEJAS-Setup.exe; installer not edited. (2) Foreign uncommitted hunks left untouched: gui/app.py (sidebar badge), gui/pages/settings_page.py (_TIERS origins card), assistant/control/executor.py (_origin_of), tests/test_a11y.py; untracked files not reviewed or committed: assistant/data_backup.py, assistant/instance_guard.py, assistant/startup_budget.py, requirements.lock, scripts/coverage_report.py, scripts/lock_requirements.py, tests/test_followups.py. (3) test_approvals teardown PermissionError (locked control.db) seen once, not reproduced. (4) local-model num_ctx 8192 awaiting direction; 'clean the disk' refused by the guard (pre-existing) | -
+- 2026-11-27 21:00 | run 4 | FINDINGS (not items) | (1) installer name: build/installer.iss AppName 'VAVE' gives VAVE-Setup.exe; docs/release.md and the plan say VAVE-Setup.exe; installer not edited. (2) Foreign uncommitted hunks left untouched: gui/app.py (sidebar badge), gui/pages/settings_page.py (_TIERS origins card), assistant/control/executor.py (_origin_of), tests/test_a11y.py; untracked files not reviewed or committed: assistant/data_backup.py, assistant/instance_guard.py, assistant/startup_budget.py, requirements.lock, scripts/coverage_report.py, scripts/lock_requirements.py, tests/test_followups.py. (3) test_approvals teardown PermissionError (locked control.db) seen once, not reproduced. (4) local-model num_ctx 8192 awaiting direction; 'clean the disk' refused by the guard (pre-existing) | -
 
 ## 8. Loop state
 
@@ -378,5 +378,5 @@ run_started: 2026-11-27T15:07+05:30 (run 4; finished 21:00)
 run_count: 4
 consecutive_failures: 0
 current_item: none
-scheduled_task: scheduled-task:command:mcp:51bfbeb6-e2a7-4290-bcba-3a78c6d917ce:schedule-task:tejas-overnight-loop-v1 (disabled, enabled=false, at the end of run 4)
+scheduled_task: scheduled-task:command:mcp:51bfbeb6-e2a7-4290-bcba-3a78c6d917ce:schedule-task:vave-overnight-loop-v1 (disabled, enabled=false, at the end of run 4)
 ```

@@ -18,7 +18,7 @@ MOBILE_DIR = Path(__file__).resolve().parent.parent / "mobile" / "pwa"
 
 class MobilePwaTests(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.mkdtemp(prefix="tejas-mobile-test-")
+        self.tempdir = tempfile.mkdtemp(prefix="vave-mobile-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)
         self.guard = ApiSecurity(self.store, require_auth=True, trust_local=False)
@@ -38,7 +38,7 @@ class MobilePwaTests(unittest.TestCase):
     def test_shell_files_served(self):
         index = self.client.get("/m/")
         self.assertEqual(200, index.status_code)
-        self.assertIn("TEJAS Mobile", index.text)
+        self.assertIn("VAVE Mobile", index.text)
 
         for asset in ("styles.css", "app.js", "sw.js",
                       "manifest.webmanifest", "icon-192.svg", "icon-512.svg"):

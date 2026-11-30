@@ -1,4 +1,4 @@
-"""Tests for the read-only `tejas doctor` checks."""
+"""Tests for the read-only `vave doctor` checks."""
 
 import json
 import socket

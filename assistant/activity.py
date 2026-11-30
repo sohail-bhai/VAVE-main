@@ -1,6 +1,6 @@
-"""One timeline for everything TEJAS did, from real records only.
+"""One timeline for everything VAVE did, from real records only.
 
-Two sources feed it: the task journal (what TEJAS was asked to do and how it
+Two sources feed it: the task journal (what VAVE was asked to do and how it
 ended) and the tasks the control plane is actually working on. Both are
 normalised here so the Activity page has a single ordering and a single shape
 instead of each page inventing its own list.
@@ -106,7 +106,7 @@ def conversation_items(limit: int = 50) -> List[Dict[str, Any]]:
     for item in journal_items(limit):
         reply = item.get("reply") or ""
         tools = item.get("tools") or []
-        bits = [f"TEJAS: {reply}" if reply else "No reply recorded"]
+        bits = [f"VAVE: {reply}" if reply else "No reply recorded"]
         if tools:
             extra = f" +{len(tools) - 4} more" if len(tools) > 4 else ""
             bits.append("used " + ", ".join(tools[:4]) + extra)

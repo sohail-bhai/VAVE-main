@@ -514,7 +514,7 @@ def provide_morning_briefing():
     time_str = datetime.datetime.now().strftime("%I:%M %p")
     
     prompt = f"""
-You are TEJAS. It is currently {time_str}.
+You are VAVE. It is currently {time_str}.
 Your personality is a friendly buddy who has {user_name}'s back. You make funny jokes and use casual, conversational language instead of being a robotic servant.
 Provide a concise, conversational morning briefing for {user_name} based on the following raw data.
 Keep it strictly under 4 sentences. Speak naturally, throw in a quick joke, and do not list markdown bullets.
@@ -825,7 +825,7 @@ $text = $template.GetElementsByTagName("text")
 $text.Item(0).AppendChild($template.CreateTextNode($Title)) | Out-Null
 $text.Item(1).AppendChild($template.CreateTextNode($Body)) | Out-Null
 $toast = [Windows.UI.Notifications.ToastNotification]::new($template)
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("TEJAS").Show($toast)
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("VAVE").Show($toast)
 '''
 
 
@@ -834,7 +834,7 @@ def _notify_windows(title, message):
     import os
     import subprocess
     import tempfile
-    fd, path = tempfile.mkstemp(prefix="tejas-toast-", suffix=".ps1")
+    fd, path = tempfile.mkstemp(prefix="vave-toast-", suffix=".ps1")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(_WINDOWS_TOAST_PS1)
@@ -856,7 +856,7 @@ def _notify_windows(title, message):
 
 def notify_user(title, message=""):
     """Shows a desktop notification with a title and message text."""
-    title = str(title or "TEJAS").strip() or "TEJAS"
+    title = str(title or "VAVE").strip() or "VAVE"
     message = str(message or "").strip()
     system = get_os()
     if system == "darwin":
@@ -907,7 +907,7 @@ def enable_voice_input():
 
 
 def disable_speech_output():
-    """Mutes TEJAS so he stops speaking out loud (Text-to-Speech). He will only reply via text."""
+    """Mutes VAVE so he stops speaking out loud (Text-to-Speech). He will only reply via text."""
     from assistant.speech import set_speech_enabled
     from assistant.config import update_setting
     update_setting("speech_enabled", False)
@@ -915,7 +915,7 @@ def disable_speech_output():
     return "My voice output has been disabled. I will only communicate via text."
 
 def enable_speech_output():
-    """Unmutes TEJAS so he speaks out loud again using Text-to-Speech."""
+    """Unmutes VAVE so he speaks out loud again using Text-to-Speech."""
     from assistant.speech import set_speech_enabled
     from assistant.config import update_setting
     update_setting("speech_enabled", True)

@@ -49,13 +49,13 @@ class ConfirmationBroker:
             # from a real terminal instead of the action being lost.
             from assistant import approvals
             if approvals.consume_grant(message, tool, tier):
-                logger.info("[TEJAS] acting on an approval given in another run")
+                logger.info("[VAVE] acting on an approval given in another run")
                 return True
             entry = approvals.record(message, "voice", _instruction,
                                      tool=tool, tier=tier)
-            logger.warning("[TEJAS] approval %s needed: %s", entry["id"],
+            logger.warning("[VAVE] approval %s needed: %s", entry["id"],
                            message[:120])
-            logger.warning("[TEJAS] nothing was run. See: python main.py --approvals")
+            logger.warning("[VAVE] nothing was run. See: python main.py --approvals")
             return False
         speech.speak(message)
         response = speech.listen()
@@ -73,7 +73,7 @@ class ConfirmationBroker:
         # after the bus, so a process with nowhere to ask does not burn it.
         from assistant import approvals
         if approvals.consume_grant(message, tool, tier):
-            logger.info("[TEJAS] acting on a stored approval (%s)", origin)
+            logger.info("[VAVE] acting on a stored approval (%s)", origin)
             return True
 
         # Short enough to type back on a phone. Only one phone command runs at a
@@ -106,7 +106,7 @@ class ConfirmationBroker:
             # where it can still be answered instead of dropping it.
             try:
                 approvals.record(message, origin, "", tool=tool, tier=tier)
-                logger.warning("[TEJAS] nothing was run; the question is in "
+                logger.warning("[VAVE] nothing was run; the question is in "
                                "data/pending_approvals.json")
             except Exception as error:
                 logger.debug("Could not store the timed-out approval: %s", error)
@@ -132,7 +132,7 @@ class ConfirmationBroker:
                     ]
                 }
                 text = (
-                    f"TEJAS needs your approval:\n{message}\n\n"
+                    f"VAVE needs your approval:\n{message}\n\n"
                     f"Tap a button below, or reply  /yes {req_id}  to approve,  /no {req_id}  to cancel."
                 )
                 try:

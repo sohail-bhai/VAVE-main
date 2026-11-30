@@ -1,6 +1,6 @@
 {
     "user_name": "Sohail",
-    "assistant_name": "Tejas",
+    "assistant_name": "Vave",
     "voice_rate": 170,
     "voice_volume": 1.0,
     "llm_model": "qwen2.5:3b",
@@ -58,7 +58,7 @@
     "voice_calls_enabled": false,
     "web_push_enabled": false,
     "web_push_vapid_public": "",
-    "web_push_vapid_subject": "mailto:tejas@localhost",
+    "web_push_vapid_subject": "mailto:vave@localhost",
     "agent_max_steps": 15,
     "browser_headless": false,
     "browser_cdp_url": "http://127.0.0.1:9222",

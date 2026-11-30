@@ -26,8 +26,8 @@ class AppStore:
         self.active_drawer: Optional[Dict[str, Any]] = None  # {"type": "device"|"file"|"task"|"activity"|"approval", "data": ...}
         
         # VAVE Status
-        self.tejas_online = True
-        self.tejas_status_text = "All systems running"
+        self.vave_online = True
+        self.vave_status_text = "All systems running"
         self.voice_listening = False
         
         # System Log Entries

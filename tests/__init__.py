@@ -21,13 +21,13 @@ import time
 
 _RUN_STARTED = time.time()
 
-# Every runtime store honours TEJAS_DATA_DIR. Setting it before any test
+# Every runtime store honours VAVE_DATA_DIR. Setting it before any test
 # module imports its writers means a plain unittest.TestCase that starts a
-# daemon cannot rewrite the user's real data/ folder either. TejasTestCase
+# daemon cannot rewrite the user's real data/ folder either. VaveTestCase
 # still narrows it per test; this is the floor underneath that.
-if not os.environ.get("TEJAS_DATA_DIR"):
-    _RUN_DATA_DIR = tempfile.mkdtemp(prefix="tejas-tests-")
-    os.environ["TEJAS_DATA_DIR"] = _RUN_DATA_DIR
+if not os.environ.get("VAVE_DATA_DIR"):
+    _RUN_DATA_DIR = tempfile.mkdtemp(prefix="vave-tests-")
+    os.environ["VAVE_DATA_DIR"] = _RUN_DATA_DIR
     atexit.register(shutil.rmtree, _RUN_DATA_DIR, True)
 
 # The apps the window-automation tests exercise. Deliberately narrow:

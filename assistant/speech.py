@@ -163,9 +163,9 @@ def _audio_worker():
         # leave temp_speech_*.mp3 files behind, and a relative name landed them
         # in whatever directory the app was started from.
         temp_audio = os.path.join(tempfile.gettempdir(),
-                                  f"tejas_speech_{file_id}.mp3")
+                                  f"vave_speech_{file_id}.mp3")
         temp_wav = os.path.join(tempfile.gettempdir(),
-                                f"tejas_speech_{file_id}.wav")
+                                f"vave_speech_{file_id}.wav")
 
         try:
             import edge_tts
@@ -272,7 +272,7 @@ def speak(text):
         from assistant import call_context
         if call_context.get_origin() == "telegram":
             call_context.spawn_thread(_forward_to_telegram, args=(text,),
-                                      name="tejas-telegram-forward")
+                                      name="vave-telegram-forward")
     except Exception as e:
         logger.debug(f"Telegram speech forward note: {e}")
 

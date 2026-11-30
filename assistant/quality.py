@@ -4,7 +4,7 @@
 production path and appends a line to data/quality_log.json. The point is
 not the score, it is the delta: a pass rate that drops meaningfully from
 the previous run is called out with an honest summary, so a change that
-quietly made TEJAS worse gets noticed instead of averaged away.
+quietly made VAVE worse gets noticed instead of averaged away.
 
 This calls a model (see assistant.usefulness_eval). It is meant for a
 scheduled moment - not inside tests, and not behind anyone's back.

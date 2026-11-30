@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 
 HAS_TKINTER = importlib.util.find_spec("tkinter") is not None
 
@@ -20,7 +20,7 @@ if HAS_TKINTER:
 
 
 @unittest.skipUnless(HAS_TKINTER, "tkinter is not installed on this machine")
-class NameButtonTests(TejasTestCase):
+class NameButtonTests(VaveTestCase):
     def setUp(self):
         super().setUp()
         self.root = ctk.CTk()
@@ -47,7 +47,7 @@ class NameButtonTests(TejasTestCase):
         self.assertTrue(pressed)
 
 
-class ContrastTests(TejasTestCase):
+class ContrastTests(VaveTestCase):
     def test_high_contrast_setting_darkens_the_quiet_tones(self):
         from assistant import config
         from gui import theme

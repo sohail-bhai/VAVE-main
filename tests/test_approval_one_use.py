@@ -44,7 +44,7 @@ class OneUseGrantTests(unittest.TestCase):
     def setUp(self):
         self._dir = tempfile.TemporaryDirectory()
         self.addCleanup(self._dir.cleanup)
-        patch = mock.patch.dict(os.environ, {"TEJAS_DATA_DIR": self._dir.name})
+        patch = mock.patch.dict(os.environ, {"VAVE_DATA_DIR": self._dir.name})
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -97,7 +97,7 @@ class OneUseGrantTests(unittest.TestCase):
         lock_path = approvals._path().with_suffix(".lock")
 
         with real_hold(lock_path):
-            # Another TEJAS is in the middle of a read-modify-write.
+            # Another VAVE is in the middle of a read-modify-write.
             with mock.patch.object(filelock, "hold",
                                    lambda path, timeout=10.0: real_hold(path, 0.3)):
                 with self.assertRaises(TimeoutError):

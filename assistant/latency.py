@@ -1,7 +1,7 @@
 """Per-command latency: how long each stage actually took, per command class.
 
 The dashboard already shows model latency; this measures the whole voice
-round trip so "TEJAS feels slow" becomes a number you can point at:
+round trip so "VAVE feels slow" becomes a number you can point at:
 
 - act: recognized text -> reply ready (the controller's execute path)
 - stt: microphone opened -> text recognized (or gave up), per attempt
@@ -35,7 +35,7 @@ def _store_path() -> Path:
     # The environment variable is what the test suite and a relocated install
     # set; the setting is the older, optional override. Both are honoured, and
     # the env wins so tests never write the user's real telemetry.
-    data_dir = os.environ.get("TEJAS_DATA_DIR") or get_setting("tejas_data_dir", "")
+    data_dir = os.environ.get("VAVE_DATA_DIR") or get_setting("vave_data_dir", "")
     if data_dir:
         base = Path(data_dir)
     else:
@@ -123,7 +123,7 @@ def flagged(budget_seconds: float = 12.0) -> list:
     """Stage keys whose p95 is over budget - the ones users feel.
 
     Per-stage budgets instead of one flat number: a listen that took 9 s
-    often means the user thought for 9 s, not that TEJAS is slow, so the
+    often means the user thought for 9 s, not that VAVE is slow, so the
     stt stages are never flagged. `stt:empty` and `stt:heard` both include
     that wait-for-speech wall time; they inform, they do not judge.
     """

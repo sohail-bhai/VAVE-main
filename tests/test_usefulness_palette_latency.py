@@ -6,10 +6,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.support import TejasTestCase
+from tests.support import VaveTestCase
 
 
-class UsefulnessEvalTests(TejasTestCase):
+class UsefulnessEvalTests(VaveTestCase):
     def test_reply_shape_rejects_junk(self):
         from assistant import usefulness_eval
         self.assertFalse(usefulness_eval._reply_shape_ok(""))
@@ -131,7 +131,7 @@ class UsefulnessEvalTests(TejasTestCase):
                 usefulness_eval.RESULTS_PATH = None
 
 
-class PaletteMemoryTests(TejasTestCase):
+class PaletteMemoryTests(VaveTestCase):
     def setUp(self):
         super().setUp()
         self.tmp = tempfile.TemporaryDirectory()
@@ -175,7 +175,7 @@ class PaletteMemoryTests(TejasTestCase):
         self.assertLessEqual(len(document), 12)
 
 
-class LatencyTests(TejasTestCase):
+class LatencyTests(VaveTestCase):
     def setUp(self):
         super().setUp()
         self._orig_store = None
@@ -217,7 +217,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class LatencyStageTests(TejasTestCase):
+class LatencyStageTests(VaveTestCase):
     """A1: the voice round trip is timed per stage, and the stages that
     include waiting-for-the-user are informed by, not judged by, the
     budget."""
@@ -250,7 +250,7 @@ class LatencyStageTests(TejasTestCase):
         self.assertEqual(1, self.latency.summary()["cold:start"]["count"])
 
     def test_stt_never_flagged_even_when_slow(self):
-        # A 30 s listen is the user thinking, not TEJAS stalling.
+        # A 30 s listen is the user thinking, not VAVE stalling.
         self.latency.record_stt(30.0, got_text=True)
         self.assertEqual([], self.latency.flagged(budget_seconds=12.0))
 

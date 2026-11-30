@@ -51,7 +51,7 @@ from gui.pages.settings_page import SettingsPage
 logger = logging.getLogger(__name__)
 
 
-class TejasDashboardApp(ctk.CTk):
+class VaveDashboardApp(ctk.CTk):
     def __init__(self, reveal: bool = True):
         """``reveal=False`` builds the whole window without showing it.
 
@@ -120,7 +120,7 @@ class TejasDashboardApp(ctk.CTk):
         # freezing window creation while models and planners warm up.
         resume_thread = threading.Thread(
             target=self._resume_interrupted_tasks, daemon=True,
-            name="tejas-resume-tasks")
+            name="vave-resume-tasks")
         resume_thread.start()
 
         # 3. Register Store Subscriptions
@@ -254,7 +254,7 @@ class TejasDashboardApp(ctk.CTk):
                 self._push_to_talk_running = False
 
         threading.Thread(target=work, daemon=True,
-                         name="tejas-push-to-talk").start()
+                         name="vave-push-to-talk").start()
 
     def point_at(self):
         """Ctrl+Shift+T: drag a box over the screen and ask about it."""
@@ -278,7 +278,7 @@ class TejasDashboardApp(ctk.CTk):
             restore()
             threading.Thread(target=self._answer_pointed_region,
                              args=(bbox,), daemon=True,
-                             name="tejas-point-at").start()
+                             name="vave-point-at").start()
 
         def cancel():
             restore()
@@ -311,7 +311,7 @@ class TejasDashboardApp(ctk.CTk):
         try:
             from assistant.speech import speak
             threading.Thread(target=speak, args=(answer,), daemon=True,
-                             name="tejas-point-speak").start()
+                             name="vave-point-speak").start()
         except Exception:
             logger.debug("Point-and-ask answer was not spoken")
 
@@ -357,7 +357,7 @@ class TejasDashboardApp(ctk.CTk):
                 target, point, generation))
 
         threading.Thread(target=locate, daemon=True,
-                         name="tejas-guide-target").start()
+                         name="vave-guide-target").start()
 
     def _note_missing_target(self, target, generation):
         if generation == self._guide_generation:
@@ -788,7 +788,7 @@ class TejasDashboardApp(ctk.CTk):
             ctk.CTkLabel(
                 header,
                 text=("The window stayed open and the assistant is still "
-                      "running. Details were written to logs/tejas.log."),
+                      "running. Details were written to logs/vave.log."),
                 wraplength=500,
                 justify="center",
             ).pack(pady=(4, 0))

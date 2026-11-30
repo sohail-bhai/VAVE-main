@@ -50,7 +50,7 @@ def main(argv=None):
                         help="Worker model, e.g. ollama/qwen3.5:9b.")
     args = parser.parse_args(argv)
 
-    tmp = Path(tempfile.mkdtemp(prefix="tejas-pm-proof-"))
+    tmp = Path(tempfile.mkdtemp(prefix="vave-pm-proof-"))
     seen = {"failed_checks": False, "cancelled": False, "blocked": False}
     try:
         repo = pm.make_disposable_repo(tmp / "repo")

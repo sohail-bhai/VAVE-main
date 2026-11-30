@@ -42,7 +42,7 @@ def _find_frames_dir() -> Path:
     return candidates[0]
 
 FRAMES_DIR = _find_frames_dir()
-MARK_PATH = PROJECT_ROOT / "assets" / "branding" / "tejas_mark.png"
+MARK_PATH = PROJECT_ROOT / "assets" / "branding" / "vave_mark.png"
 
 ORB_SIZE = 68
 EXPANDED_WIDTH = 286

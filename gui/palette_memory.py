@@ -22,7 +22,7 @@ def _store_path() -> Path:
     if _path_override:
         return Path(_path_override)
     from assistant.config import get_setting
-    data_dir = os.environ.get("TEJAS_DATA_DIR") or get_setting("tejas_data_dir", "")
+    data_dir = os.environ.get("VAVE_DATA_DIR") or get_setting("vave_data_dir", "")
     if data_dir:
         base = Path(data_dir)
     else:

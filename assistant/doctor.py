@@ -1,6 +1,6 @@
 """Read-only self-checks: what works on this machine, and how to fix the rest.
 
-`tejas doctor` answers the questions that normally take a support conversation:
+`vave doctor` answers the questions that normally take a support conversation:
 is the microphone stack installed, can Ollama be reached, is the model that
 config.json names actually pulled, is Chromium there for browser work, is the
 phone port free, is the safety data readable.
@@ -27,7 +27,7 @@ FAIL = "fail"
 
 MIN_PYTHON = (3, 10)
 
-# Checks must not depend on the shell's working directory: `tejas doctor` run
+# Checks must not depend on the shell's working directory: `vave doctor` run
 # from anywhere still has to find the project's own files.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -125,12 +125,12 @@ def check_data_dir() -> Dict[str, str]:
     if not data_dir.exists():
         return _result("Data folder", OK,
                        f"{data_dir} not created yet (first run makes it)")
-    probe = data_dir / ".tejas_write_probe"
+    probe = data_dir / ".vave_write_probe"
     try:
         probe.write_text("ok", encoding="utf-8")
     except OSError as error:
         return _result("Data folder", FAIL, f"{data_dir} is not writable: {error}",
-                       "Check folder permissions, or set TEJAS_DATA_DIR elsewhere.")
+                       "Check folder permissions, or set VAVE_DATA_DIR elsewhere.")
     finally:
         try:
             probe.unlink()
@@ -801,12 +801,12 @@ def repair() -> List[str]:
 
 
 def main(argv=None) -> int:
-    """`tejas doctor` output. ``--json`` is the machine-readable form, so a
+    """`vave doctor` output. ``--json`` is the machine-readable form, so a
     script or a support ticket can carry the same results without parsing
     coloured prose. ``--repair`` fixes what can be fixed safely first."""
     import argparse
 
-    parser = argparse.ArgumentParser(prog="tejas doctor",
+    parser = argparse.ArgumentParser(prog="vave doctor",
                                      description="Read-only checkup")
     parser.add_argument("--json", action="store_true",
                         help="Print the same results as JSON.")
