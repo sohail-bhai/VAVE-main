@@ -200,6 +200,12 @@ class InstalledCopyTests(unittest.TestCase):
         (self.root / "unins000.exe").write_bytes(b"stub")
         self.assertEqual(Path(self.tmp) / "TEJAS", self._resolve())
 
+    def test_the_uninstaller_beside_the_exe_counts_too(self):
+        # In a frozen app PROJECT_ROOT is _internal, one level below the
+        # exe the installer leaves unins000.exe beside.
+        (self.root.parent / "unins000.exe").write_bytes(b"stub")
+        self.assertEqual(Path(self.tmp) / "TEJAS", self._resolve())
+
     def test_a_portable_copy_keeps_state_beside_the_exe(self):
         self.assertEqual(self.root, self._resolve())
 

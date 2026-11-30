@@ -37,15 +37,23 @@ _install_writable_cache: bool | None = None
 def _installed_copy() -> bool:
     """True for a copy the installer owns, which the uninstaller will clear.
 
-    The installer leaves ``unins*.exe`` in the program folder. State must
-    never live there: the runbook caught an uninstall orphaning config,
-    the control database and logs inside the program folder, and a
+    The installer leaves ``unins*.exe`` beside the program's exe. State
+    must never live in that tree: the runbook caught an uninstall
+    orphaning config, the control database and logs inside it, and a
     standard per-user install is writable, so the probe alone cannot
-    tell a dev checkout from an installed copy.
+    tell a dev checkout from an installed copy. In a frozen app
+    ``PROJECT_ROOT`` is the ``_internal`` folder one level below the
+    exe, so the marker is searched beside both.
     """
     if not getattr(sys, "frozen", False):
         return False
-    return any(PROJECT_ROOT.glob("unins*.exe"))
+    folders = {PROJECT_ROOT, PROJECT_ROOT.parent}
+    if getattr(sys, "executable", ""):
+        folders.add(Path(sys.executable).resolve().parent)
+    for folder in folders:
+        if any(folder.glob("unins*.exe")):
+            return True
+    return False
 
 
 def _install_writable() -> bool:
