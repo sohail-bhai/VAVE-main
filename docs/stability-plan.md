@@ -218,3 +218,23 @@ runs at model-dispatch; that credential (or a local embeddings provider
 in OpenClaw) is the remaining prerequisite for `pm_proof --live`. One
 full live worker turn was proven (winner model qwen2.5:3b, correct
 proposal).
+
+**v1.8.0 artifact (rebuilt, runbook-passed).** `build/output/VAVE-Setup.exe`,
+ProductVersion 1.8.0, 201.0 MB, SHA-256
+`70d5e45afdf6a8997363c2a574aed921d23dba672c5c94ffbcf9d75174b422aa`,
+built from `13857bc` plus the owner-approved installer change below.
+Local runbook on a synthetic profile, 6/6: silent install 46s,
+packaged doctor OK, packaged smoke 11/11, upgrade 26s, silent
+uninstall clean (no leftovers), user state survives in the profile.
+
+**Installer: per-user, no UAC (owner-approved).**
+`build/installer.iss` gained `PrivilegesRequired=lowest`: installs to
+`%LOCALAPPDATA%\Programs`, never shows a UAC dialog, and a standard
+user can install - which the clean-VM runbook requires. The old admin
+copies keep their own uninstaller; an upgrade of one installs side by
+side in the per-user location.
+
+**Name: VAVE.** The product name is VAVE on every surface a user sees
+(GUI, tray, phone, doctor output, spoken text, README); internal
+codenames and identifiers (TEJAS_DATA_DIR, the state folder, module
+names) are unchanged so state and settings keep working.
