@@ -14,6 +14,7 @@ there is nothing to keep in sync when a test is added.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -52,6 +53,40 @@ SLOW_PREFIXES = (
 CORE_MODULES = ("cryptography", "fastapi", "httpx", "psutil", "PIL")
 
 
+def project_venv_python():
+    """The venv interpreter beside this checkout, or None when there is none."""
+    candidate = ROOT / (
+        "venv/Scripts/python.exe" if os.name == "nt" else "venv/bin/python"
+    )
+    return candidate if candidate.exists() else None
+
+
+def relaunch_in_venv(argv) -> int | None:
+    """Run again under the project venv when this interpreter is not it.
+
+    Returns the child's exit status, or None when this interpreter is already
+    the right one. A global Python without the project's dependencies turns one
+    ordinary import error into hundreds of unrelated ones, so the common
+    mistake is fixed here instead of reported. ``VAVE_TEST_REEXEC`` stops a venv
+    that is itself missing packages from relaunching forever.
+    """
+    if os.environ.get("VAVE_TEST_REEXEC") == "1":
+        return None
+    if sys.prefix != sys.base_prefix:  # already inside a virtualenv
+        return None
+    venv_python = project_venv_python()
+    if venv_python is None:
+        return None
+    print(
+        f"[tests] this interpreter is not the project venv ({sys.executable});",
+        f"running {venv_python} instead",
+        flush=True,
+    )
+    environment = dict(os.environ, VAVE_TEST_REEXEC="1")
+    command = [str(venv_python), str(Path(__file__).resolve()), *argv]
+    return subprocess.call(command, cwd=ROOT, env=environment)
+
+
 def interpreter_warnings() -> list[str]:
     """Sentences to print when this interpreter cannot run the suite.
 
@@ -60,17 +95,14 @@ def interpreter_warnings() -> list[str]:
     front, is the difference between a one-line fix and an afternoon.
     """
     import importlib.util
-    import os
 
     warnings = []
-    venv_python = ROOT / (
-        "venv/Scripts/python.exe" if os.name == "nt" else "venv/bin/python"
-    )
+    venv_python = project_venv_python()
     missing = [
         name for name in CORE_MODULES
         if importlib.util.find_spec(name) is None
     ]
-    if sys.prefix == sys.base_prefix and venv_python.exists():
+    if sys.prefix == sys.base_prefix and venv_python is not None:
         warnings.append(
             f"this interpreter is not the project venv: {sys.executable}"
         )
@@ -95,6 +127,11 @@ def modules(fast: bool) -> list[str]:
 
 
 def main(argv=None) -> int:
+    arguments = sys.argv[1:] if argv is None else list(argv)
+    relaunched = relaunch_in_venv(arguments)
+    if relaunched is not None:
+        return relaunched
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fast", action="store_true",
                         help="skip GUI, API, browser and model modules")

@@ -1,0 +1,105 @@
+"""The suite runner must not let a wrong interpreter look like a broken project.
+
+Running ``scripts/run_tests.py`` with a Python outside the project venv reports
+hundreds of unrelated import errors. These pin the two answers: say what is
+missing, and run again under the venv when there is one.
+"""
+
+import contextlib
+import io
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tests.support import VaveTestCase
+
+
+try:
+    from scripts import run_tests
+except ImportError:  # a checkout without the scripts folder
+    run_tests = None
+
+
+class RunnerPreflightTests(VaveTestCase):
+    def setUp(self):
+        super().setUp()
+        if run_tests is None:
+            self.skipTest("scripts/run_tests.py is not present")
+
+    def _outside_any_venv(self):
+        return mock.patch.object(run_tests.sys, "prefix", "C:/python"),
+        mock.patch.object(run_tests.sys, "base_prefix", "C:/python")
+
+    def test_a_run_inside_a_virtualenv_is_not_relaunched(self):
+        with mock.patch.object(run_tests.sys, "prefix", "C:/venv"), \
+                mock.patch.object(run_tests.sys, "base_prefix", "C:/python"), \
+                mock.patch.object(run_tests, "project_venv_python") as venv:
+            self.assertIsNone(run_tests.relaunch_in_venv(["--fast"]))
+        venv.assert_not_called()
+
+    def test_no_venv_silently_keeps_this_interpreter(self):
+        with mock.patch.object(run_tests.sys, "prefix", "C:/python"), \
+                mock.patch.object(run_tests.sys, "base_prefix", "C:/python"), \
+                mock.patch.object(run_tests, "project_venv_python",
+                                  return_value=None), \
+                mock.patch.object(run_tests.subprocess, "call") as call:
+            self.assertIsNone(run_tests.relaunch_in_venv(["--fast"]))
+        call.assert_not_called()
+
+    def test_the_venv_gets_the_same_arguments_and_the_guard(self):
+        venv_python = Path("C:/project/venv/Scripts/python.exe")
+        with mock.patch.dict(os.environ, {}, clear=False), \
+                mock.patch.object(run_tests.sys, "prefix", "C:/python"), \
+                mock.patch.object(run_tests.sys, "base_prefix", "C:/python"), \
+                mock.patch.object(run_tests, "project_venv_python",
+                                  return_value=venv_python), \
+                mock.patch.object(run_tests.subprocess, "call",
+                                  return_value=7) as call:
+            os.environ.pop("VAVE_TEST_REEXEC", None)
+            with contextlib.redirect_stdout(io.StringIO()):
+                status = run_tests.relaunch_in_venv(
+                    ["--fast", "tests.test_config"])
+
+        self.assertEqual(status, 7)
+        command = call.call_args.args[0]
+        self.assertEqual(command[0], str(venv_python))
+        self.assertEqual(command[2:], ["--fast", "tests.test_config"])
+        self.assertEqual(call.call_args.kwargs["env"]["VAVE_TEST_REEXEC"], "1")
+
+    def test_the_guard_prevents_a_second_hop(self):
+        with mock.patch.dict(os.environ, {"VAVE_TEST_REEXEC": "1"}), \
+                mock.patch.object(run_tests.sys, "prefix", "C:/python"), \
+                mock.patch.object(run_tests.sys, "base_prefix", "C:/python"), \
+                mock.patch.object(run_tests, "project_venv_python",
+                                  return_value=Path("C:/project/venv/python.exe")), \
+                mock.patch.object(run_tests.subprocess, "call") as call:
+            self.assertIsNone(run_tests.relaunch_in_venv(["--fast"]))
+        call.assert_not_called()
+
+    def test_missing_packages_are_named_not_counted(self):
+        with mock.patch.object(run_tests, "project_venv_python",
+                               return_value=None), \
+                mock.patch("importlib.util.find_spec", return_value=None):
+            warnings = "\n".join(run_tests.interpreter_warnings())
+        self.assertIn("cryptography", warnings)
+        self.assertIn("pip install -r requirements.txt", warnings)
+
+    def test_a_healthy_interpreter_produces_no_warning(self):
+        with mock.patch.object(run_tests.sys, "prefix", "C:/venv"), \
+                mock.patch.object(run_tests.sys, "base_prefix", "C:/python"), \
+                mock.patch("importlib.util.find_spec", return_value=object()):
+            self.assertEqual(run_tests.interpreter_warnings(), [])
+
+    def test_the_fast_set_skips_the_heavy_modules_and_keeps_the_rest(self):
+        fast = run_tests.modules(True)
+        full = run_tests.modules(False)
+        self.assertIn("tests.test_config", fast)
+        self.assertNotIn("tests.test_gui", fast)
+        self.assertIn("tests.test_gui", full)
+        self.assertLess(len(fast), len(full))
+
+
+if __name__ == "__main__":
+    unittest.main()
