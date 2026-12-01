@@ -45,6 +45,46 @@ SLOW_PREFIXES = (
 )
 
 
+# A dependency whose absence turns one import error into hundreds of unrelated
+# ones, because most of the suite imports the control plane (cryptography) or the
+# API (fastapi, httpx). Listed by module name, not requirement name: this is an
+# import probe, not a second copy of requirements.txt.
+CORE_MODULES = ("cryptography", "fastapi", "httpx", "psutil", "PIL")
+
+
+def interpreter_warnings() -> list[str]:
+    """Sentences to print when this interpreter cannot run the suite.
+
+    Running the suite with a Python outside the project venv reports ~200
+    import errors that all reduce to "wrong interpreter". Saying so once, up
+    front, is the difference between a one-line fix and an afternoon.
+    """
+    import importlib.util
+    import os
+
+    warnings = []
+    venv_python = ROOT / (
+        "venv/Scripts/python.exe" if os.name == "nt" else "venv/bin/python"
+    )
+    missing = [
+        name for name in CORE_MODULES
+        if importlib.util.find_spec(name) is None
+    ]
+    if sys.prefix == sys.base_prefix and venv_python.exists():
+        warnings.append(
+            f"this interpreter is not the project venv: {sys.executable}"
+        )
+        warnings.append(f"run instead: {venv_python} scripts/run_tests.py")
+    if missing:
+        warnings.append(
+            "missing packages the suite imports: " + ", ".join(missing)
+        )
+        warnings.append(
+            "install them with: python -m pip install -r requirements.txt"
+        )
+    return warnings
+
+
 def modules(fast: bool) -> list[str]:
     chosen = []
     for path in sorted((ROOT / "tests").glob("test_*.py")):
@@ -61,6 +101,9 @@ def main(argv=None) -> int:
     parser.add_argument("extra", nargs="*",
                         help="extra arguments passed to unittest")
     args = parser.parse_args(argv)
+
+    for warning in interpreter_warnings():
+        print(f"[tests] warning: {warning}", flush=True)
 
     chosen = modules(args.fast)
     label = "fast" if args.fast else "full"

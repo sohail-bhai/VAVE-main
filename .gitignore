@@ -37,9 +37,10 @@ data/cloud_usage.json
 # normal session does not leave the tree dirty.
 data/latency.json
 data/model_stats.json
-data/model_stats.json.lock
 data/routine_state.json
-data/routine_state.json.lock
+# Sidecar *.lock files the state writers create beside their JSON. Runtime
+# artifacts, one per store, never source.
+data/*.lock
 data/palette_recents.json
 data/eval_ab.json
 data/eval_ab_log.txt
@@ -64,6 +65,8 @@ data/.vave-*.pid
 # free of tokens; anything here overrides it.
 config.local.json
 config.json.bak
+# Sidecar lock for config.json, created on the first settings write.
+config.json.lock
 
 # Packaging artifacts
 vave.egg-info/

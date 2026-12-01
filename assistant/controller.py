@@ -57,14 +57,19 @@ class AssistantController:
                 pass
 
         # Register Wake-Word Engine. The callback is always remembered, but the
-        # worker only starts when hands-free mode is on: its model load pulls in
-        # scikit-learn (~1.5s of CPU) that a paused engine should never pay for.
+        # worker only starts for a long-lived run with hands-free on: its model
+        # load pulls in scikit-learn (~1.5s of CPU) that a paused engine should
+        # never pay for, and a one-shot process (`--text`, `--approve`, the smoke
+        # test) has no listening loop to hand a detection to while it would take
+        # the microphone away from the instance that owns it.
         try:
             from assistant.wakeword import (
                 ensure_started, pause_wakeword, set_callback,
             )
             set_callback(self._on_wakeword_detected)
-            if get_setting("wake_word_enabled", True):
+            if not self._background_services_started:
+                pass
+            elif get_setting("wake_word_enabled", True):
                 ensure_started()
             else:
                 pause_wakeword()
