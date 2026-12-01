@@ -672,7 +672,7 @@ class SettingsPage(ctk.CTkScrollableFrame):
         routing = {"fast": get_setting("llm_model_fast", "qwen2.5:3b"),
                    "smart": get_setting("llm_model_smart", "") or "-",
                    "deep": get_setting("llm_model_deep", "") or "-"}
-        for row in rows:
+        for row in (rows or []):
             box = ctk.CTkFrame(card, fg_color="transparent")
             box.pack(fill="x", padx=16, pady=3)
             text_col = ctk.CTkFrame(box, fg_color="transparent")
