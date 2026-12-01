@@ -18,8 +18,6 @@ if repo_root not in sys.path:
     sys.path.insert(0, repo_root)
 
 from assistant import system_tasks
-from assistant import commands
-from assistant import ai_brain
 
 def get_work_area():
     user32 = ctypes.windll.user32

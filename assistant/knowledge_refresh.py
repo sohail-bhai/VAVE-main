@@ -136,8 +136,8 @@ def check_once(say=None) -> bool:
         if say is not None:
             try:
                 say(message)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("[Knowledge] say() failed: %s", exc)
     except Exception:
         logger.exception("[Knowledge] Could not report the auto-refresh")
     return True

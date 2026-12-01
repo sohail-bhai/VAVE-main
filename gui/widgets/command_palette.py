@@ -7,7 +7,6 @@ from __future__ import annotations
 import customtkinter as ctk
 from typing import Callable
 from gui import a11y, icons, theme
-from gui.store import store
 
 # Fixed examples, shown when there is no history yet.
 _SUGGESTIONS = [

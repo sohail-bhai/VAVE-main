@@ -10,7 +10,7 @@ import re
 import time
 import uuid
 from email.mime.text import MIMEText
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 
 from assistant.workspace.auth import get_google_service
 

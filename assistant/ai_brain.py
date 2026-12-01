@@ -1,4 +1,5 @@
 import logging
+import threading
 logger = logging.getLogger(__name__)
 
 import json
@@ -14,6 +15,8 @@ from assistant.speech import speak
 from assistant.config import get_setting
 import assistant.browser as browser
 import assistant.cloud_brain as cloud_brain
+
+_history_lock = threading.Lock()
 
 
 from assistant.tool_registry import (  # noqa: F401
@@ -95,8 +98,9 @@ def _record_runtime_capability_gap(request, reason, tools_run):
 
 def init_history():
     global conversation_history
-    if not conversation_history:
-        conversation_history = [{"role": "system", "content": get_system_prompt()}]
+    with _history_lock:
+        if not conversation_history:
+            conversation_history = [{"role": "system", "content": get_system_prompt()}]
 
 
 from assistant.brain_prompts import (  # noqa: E402,F401
@@ -530,10 +534,11 @@ def ask_ai(command, auto_confirm=False):
         return quick
 
     # 1. Append user command to history
-    conversation_history.append({"role": "user", "content": clean_command})
+    with _history_lock:
+        conversation_history.append({"role": "user", "content": clean_command})
 
-    # 2. Keep history from growing indefinitely.
-    conversation_history = trim_history(conversation_history)
+        # 2. Keep history from growing indefinitely.
+        conversation_history = trim_history(conversation_history)
 
     # 3. Retrieve relevant permanent memories based on current query (RAG),
     # and the chat's own "earlier in this chat" block when the request came
@@ -563,7 +568,8 @@ def ask_ai(command, auto_confirm=False):
 
     if reply is None:
         speak("I'm sorry, I couldn't reach my local brain. Please ensure Ollama is running.")
-        conversation_history.pop()  # Remove failed prompt
+        with _history_lock:
+            conversation_history.pop()  # Remove failed prompt
         return None
 
     outcome = "completed"

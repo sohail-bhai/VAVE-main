@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import customtkinter as ctk
 
-from gui.redaction import redact
 from gui import icons, scrolling, theme
 from gui.store import store
 

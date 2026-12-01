@@ -20,7 +20,6 @@ from assistant.control.models import (
     ActivityEvent,
     Approval,
     ApprovalStatus,
-    Decision,
     Device,
     DeviceStatus,
     EventType,

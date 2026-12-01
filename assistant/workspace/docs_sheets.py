@@ -5,7 +5,7 @@ and exporting reports directly to Google Workspace.
 """
 
 import logging
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 
 from assistant.workspace.auth import get_google_service
 

@@ -456,35 +456,40 @@ LLM_TOOLS = WEB_TOOLS + [
         "type": "function",
         "function": {
             "name": "stop_overwatch",
-            "description": "Deactivates Overwatch Mode. VAVE will stop constantly scanning the screen in the background."
+            "description": "Deactivates Overwatch Mode. VAVE will stop constantly scanning the screen in the background.",
+            "parameters": {"type": "object", "properties": {}}
         }
     },
     {
         "type": "function",
         "function": {
             "name": "disable_speech_output",
-            "description": "Mutes VAVE's Text-to-Speech voice so he stops speaking out loud. He will only reply via text. Use this if the user wants quiet time."
+            "description": "Mutes VAVE's Text-to-Speech voice so he stops speaking out loud. He will only reply via text. Use this if the user wants quiet time.",
+            "parameters": {"type": "object", "properties": {}}
         }
     },
     {
         "type": "function",
         "function": {
             "name": "enable_speech_output",
-            "description": "Unmutes VAVE's Text-to-Speech voice so he can speak out loud again."
+            "description": "Unmutes VAVE's Text-to-Speech voice so he can speak out loud again.",
+            "parameters": {"type": "object", "properties": {}}
         }
     },
     {
         "type": "function",
         "function": {
             "name": "disable_voice_input",
-            "description": "Temporarily turns off VAVE's microphone, stopping him from listening to the user's voice or wake words. Useful if the user wants quiet time or wants to type instead."
+            "description": "Temporarily turns off VAVE's microphone, stopping him from listening to the user's voice or wake words. Useful if the user wants quiet time or wants to type instead.",
+            "parameters": {"type": "object", "properties": {}}
         }
     },
     {
         "type": "function",
         "function": {
             "name": "enable_voice_input",
-            "description": "Turns the microphone and wake word detection back on so VAVE can hear the user again."
+            "description": "Turns the microphone and wake word detection back on so VAVE can hear the user again.",
+            "parameters": {"type": "object", "properties": {}}
         }
     },
     {
@@ -584,7 +589,8 @@ LLM_TOOLS = WEB_TOOLS + [
         "type": "function",
         "function": {
             "name": "read_clipboard",
-            "description": "Reads text from the system clipboard."
+            "description": "Reads text from the system clipboard.",
+            "parameters": {"type": "object", "properties": {}}
         }
     },
     {
@@ -785,14 +791,16 @@ LLM_TOOLS = WEB_TOOLS + [
         "type": "function",
         "function": {
             "name": "provide_morning_briefing",
-            "description": "Synthesizes the user's weather, schedule, and unread emails into a concise briefing."
+            "description": "Synthesizes the user's weather, schedule, and unread emails into a concise briefing.",
+            "parameters": {"type": "object", "properties": {}}
         }
     },
     {
         "type": "function",
         "function": {
             "name": "get_schedule",
-            "description": "Retrieves upcoming events from the user's Google Calendar."
+            "description": "Retrieves upcoming events from the user's Google Calendar.",
+            "parameters": {"type": "object", "properties": {}}
         }
     },
     {

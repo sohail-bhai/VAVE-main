@@ -7,8 +7,6 @@ from __future__ import annotations
 import logging
 import threading
 import time
-import traceback
-import sys
 
 import customtkinter as ctk
 
@@ -21,11 +19,7 @@ from assistant.events import (
     EVENT_GUIDANCE_STEP,
     EVENT_RECOGNIZED_TEXT,
     EVENT_STATE_CHANGED,
-    EVENT_STATUS,
-    EventBus,
-    set_global_event_bus,
 )
-from assistant import logging_setup
 from assistant.config import get_setting
 from gui import icons, scrolling, theme, ui_queue
 from gui.overlay import PresenceOverlay

@@ -13,7 +13,7 @@ re-enables a specific "this agent may not".
 import logging
 
 from assistant.control.capabilities import describe, is_known, risk_for
-from assistant.control.models import Decision, EventType, PolicyRule, RiskLevel
+from assistant.control.models import Decision, PolicyRule, RiskLevel
 
 logger = logging.getLogger(__name__)
 

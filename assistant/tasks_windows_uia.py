@@ -18,9 +18,22 @@ import logging
 logger = logging.getLogger(__name__)
 
 import os
-import time
 
-import assistant.system_tasks as system_tasks
+# assistant.system_tasks re-exports from this module's sibling, so the
+# import must be lazy (deferred to first attribute access) to avoid a
+# circular dependency at module load time.
+class _LazyModule:
+    def __init__(self, module_name):
+        self._module_name = module_name
+        self._mod = None
+    def __getattr__(self, name):
+        if self._mod is None:
+            import importlib
+            self._mod = importlib.import_module(self._module_name)
+        return getattr(self._mod, name)
+
+
+system_tasks = _LazyModule("assistant.system_tasks")
 
 def find_and_click_text(target_text, window_title=None):
     """

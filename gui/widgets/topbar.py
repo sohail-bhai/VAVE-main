@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import customtkinter as ctk
 from gui import icons, theme
-from gui.store import store
 
 
 class TopBar(ctk.CTkFrame):

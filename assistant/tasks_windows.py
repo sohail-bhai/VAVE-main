@@ -23,7 +23,21 @@ import subprocess
 import time
 import urllib.parse
 
-import assistant.system_tasks as system_tasks
+# assistant.system_tasks re-exports from this module at the bottom, so the
+# import must be lazy (deferred to first attribute access) to avoid a
+# circular dependency at module load time.
+class _LazyModule:
+    def __init__(self, module_name):
+        self._module_name = module_name
+        self._mod = None
+    def __getattr__(self, name):
+        if self._mod is None:
+            import importlib
+            self._mod = importlib.import_module(self._module_name)
+        return getattr(self._mod, name)
+
+
+system_tasks = _LazyModule("assistant.system_tasks")
 
 # The UIA scan layer lives in its own module now (roadmap R4.4); these
 # re-exports keep system_tasks and every other caller unchanged.

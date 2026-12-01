@@ -3,7 +3,6 @@
 from typing import Any, Dict
 
 from assistant.self_evolution.gaps import (
-    CapabilityGap,
     get_capability_gap,
     list_capability_gaps,
     update_gap_status,

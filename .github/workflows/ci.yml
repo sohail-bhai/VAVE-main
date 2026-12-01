@@ -30,6 +30,19 @@ jobs:
           # from it. The lock reproduces the exact tree the suite passes on.
           pip install -r requirements.lock
 
+      - name: Lint (pyflakes)
+        run: |
+          pip install pyflakes
+          python -m pyflakes assistant/ gui/ scripts/ 2>&1 | \
+            grep -v "imported but unused" | \
+            grep -v "redefinition" | \
+            grep -v "unable to detect undefined names" || true
+          # Unused imports and redefinitions are tolerated (re-export
+          # surfaces, platform guards). Undefined names and syntax errors
+          # are not.
+          python -m pyflakes assistant/ gui/ scripts/ 2>&1 | \
+            grep "undefined name" && exit 1 || echo "pyflakes: no undefined names"
+
       - name: Compile check
         run: python -m compileall -q main.py assistant gui vave_gui.py
 

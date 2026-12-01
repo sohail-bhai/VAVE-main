@@ -379,6 +379,21 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     def health():
         return {"ok": True, "version": API_VERSION}
 
+    @app.get("/api/health", tags=["system"])
+    def health_detail():
+        """Aggregated read-only health checks for monitoring and the PWA."""
+        try:
+            from assistant.reliability.diagnostics import run_checks
+            checks = run_checks()
+            return {
+                "ok": all(c.get("status") != "fail" for c in checks),
+                "version": API_VERSION,
+                "checks": checks,
+            }
+        except Exception as error:
+            return {"ok": False, "version": API_VERSION,
+                    "error": str(error), "checks": []}
+
     @app.get("/api/status", tags=["system"])
     def status():
         return plane.status()
