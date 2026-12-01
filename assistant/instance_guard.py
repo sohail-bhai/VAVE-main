@@ -121,13 +121,21 @@ def acquire(name: str = "voice", directory=None,
     runtime data folder.
     """
     name = str(name or "voice")
+    path = _lock_path(name, directory)
     with _lock:
         if reentrant:
             existing = _held.get(name)
-            if existing is not None and existing.acquired:
+            # Same file only: the same channel name in another data folder is a
+            # different lock, and handing back this folder's lease for it would
+            # report a lock that is not the one that was asked for.
+            if (existing is not None and existing.acquired
+                    and Path(existing.path) == path):
+                # The same lease, not a copy: whoever releases it releases the
+                # lock for this process. Callers that only need to *know* the
+                # lock is theirs should not wrap a short block in
+                # `startup_lease` and expect the outer holder to keep it.
                 return existing
 
-        path = _lock_path(name, directory)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(str(path),
@@ -154,8 +162,13 @@ def acquire(name: str = "voice", directory=None,
             logger.info("Could not record the %s lock PID: %s", name, error)
 
         lease = Lease(name, path, fd=fd)
-        if reentrant:
-            _held[name] = lease
+        # Recorded even for a launcher-facing (non-re-entrant) lease, so another
+        # module in this process can recognise the lock it already holds: the
+        # dashboard asks for the ``gui`` lease that ``main.py --gui`` took a
+        # moment earlier, and without this the OS refuses the second handle and
+        # the window never opens. The lookup below is what stays re-entrant;
+        # a second `InstanceLock` still asks the OS and still conflicts.
+        _held[name] = lease
         atexit.register(lease.release)
         return lease
 

@@ -132,6 +132,20 @@ class InstanceLockTests(unittest.TestCase):
             self.assertTrue(second.acquire())
             second.release()
 
+    def test_acquiring_twice_keeps_the_first_lease(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory(prefix="vave-instance-") as root:
+            lock = InstanceLock("voice", root)
+            self.assertTrue(lock.acquire())
+            first = lock._lease
+            try:
+                self.assertTrue(lock.acquire())
+                self.assertIs(first, lock._lease)
+            finally:
+                lock.release()
+            self.assertFalse(lock.acquired)
+
     def test_it_uses_the_same_lock_file_as_the_instance_guard(self):
         """One lock file per role: two schemes could not see each other."""
         import tempfile

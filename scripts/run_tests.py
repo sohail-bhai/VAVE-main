@@ -146,10 +146,15 @@ def data_dir() -> Path:
 
 
 def data_snapshot(directory=None) -> set:
-    """Names of the files in the real data folder."""
+    """Names in the real data folder: files, and folders with a trailing /.
+
+    Folders count: a test that leaves a whole `chroma_db/` behind is the same
+    kind of leak as a stray JSON store, and a name-only listing would miss it.
+    """
     folder = Path(directory) if directory else data_dir()
     try:
-        return {path.name for path in folder.iterdir() if path.is_file()}
+        return {path.name + ("/" if path.is_dir() else "")
+                for path in folder.iterdir()}
     except OSError:
         return set()
 
@@ -195,9 +200,14 @@ def load_history(path=None) -> list:
     return runs if isinstance(runs, list) else []
 
 
-def record_run(label: str, ran: int, failed, path=None,
+def record_run(label: str, ran: int, failed, status: int = 0, path=None,
                keep: int = 50) -> list:
-    """Append one run to the history and return the stored runs."""
+    """Append one run to the history and return the stored runs.
+
+    ``status`` matters: a run that dies before unittest prints its summary has
+    no failing test to name, and recording only "0 tests, 0 failing" would make
+    a crashed gate look green in the doctor.
+    """
     path = Path(path) if path else history_path()
     runs = load_history(path)
     runs.append({
@@ -205,6 +215,7 @@ def record_run(label: str, ran: int, failed, path=None,
         "set": label,
         "ran": int(ran),
         "failed": list(failed),
+        "status": int(status),
     })
     runs = runs[-keep:]
     try:
@@ -284,7 +295,7 @@ def main(argv=None) -> int:
 
     ran = tests_run(lines)
     failed = failed_test_ids(lines)
-    runs = record_run(label, ran, failed)
+    runs = record_run(label, ran, failed, status=status)
     flaky = flaky_tests(runs)
     if flaky:
         print(f"[tests] flaky: {len(flaky)} test(s) failed in a recent run and "

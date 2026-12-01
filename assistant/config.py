@@ -120,8 +120,7 @@ DEFAULT_CONFIG = {
     # A model running on the CPU needs longer to read a long prompt than one
     # on a GPU. A timeout is indistinguishable from "no model", so be generous.
     "llm_timeout_seconds": 300,
-    "ollama_num_gpu": None,
-    
+
     "telegram_bot_token": "",
     "telegram_chat_id": "",
     
@@ -134,12 +133,13 @@ DEFAULT_CONFIG = {
     "api_trust_localhost": True,
     # The embedded local server's bind address. These were read through
     # get_setting() but were missing from the defaults, so config drift could
-    # not tell a typo from a supported setting.
-    "api_host": "0.0.0.0",
-    "api_port": 8765,
-    "api_rate_limit_per_minute": 120,
+    # not tell a typo from a supported setting. Loopback by default; `--server
+    # --host 0.0.0.0` is the deliberate opt-in for phone access. (This block was
+    # added twice during a merge; the second copy silently won, which is why a
+    # repeated key in DEFAULT_CONFIG is now a test failure.)
     "api_host": "127.0.0.1",
     "api_port": 8765,
+    "api_rate_limit_per_minute": 120,
     # Extra origins allowed to READ cross-origin API responses (same-origin
     # callers like the served PWA need nothing). Empty = same-origin only.
     # Pairing endpoints additionally reject any cross-origin browser request.

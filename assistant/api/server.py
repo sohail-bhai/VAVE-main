@@ -177,6 +177,8 @@ def get_local_server(host=None, port=None):
     if _server is None:
         from assistant.config import get_setting
 
-        _server = LocalServer(host=host or get_setting("api_host", "0.0.0.0"),
+        # Loopback fallback, matching DEFAULT_CONFIG: the embedded server is for
+        # this machine, and phone access is an explicit `--host 0.0.0.0`.
+        _server = LocalServer(host=host or get_setting("api_host", "127.0.0.1"),
                               port=int(port or get_setting("api_port", 8765)))
     return _server

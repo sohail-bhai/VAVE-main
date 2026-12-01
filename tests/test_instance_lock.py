@@ -116,6 +116,60 @@ class LauncherLockProcessTests(unittest.TestCase):
         self.assertEqual("ACQUIRED", self._result(server))
 
 
+class SharedLockWithinOneProcessTests(unittest.TestCase):
+    """`main.py --gui` takes the lock, then the dashboard asks for it again.
+
+    Both used to be separate mechanisms (`.pid` and `.lock`), so asking twice in
+    one process was harmless. Now that they are one OS lock, the second ask must
+    recognise the first: refusing it closed the dashboard with "already running
+    its dashboard (this process)".
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="vave-shared-")
+        self.addCleanup(_cleanup_temp, self._tmp)
+        self.root = Path(self._tmp.name)
+
+    def test_the_dashboard_can_reuse_the_lease_main_py_holds(self):
+        from assistant import instance_guard
+        from assistant.reliability.instance import InstanceLock
+
+        launcher = InstanceLock("gui", self.root)
+        self.assertTrue(launcher.acquire())
+        self.addCleanup(launcher.release)
+
+        lease = instance_guard.acquire("gui", directory=self.root)
+
+        self.assertTrue(lease.acquired)
+        self.addCleanup(lease.release)
+
+    def test_two_launcher_facing_asks_still_conflict(self):
+        from assistant.reliability.instance import InstanceLock
+
+        first = InstanceLock("gui", self.root)
+        second = InstanceLock("gui", self.root)
+        self.assertTrue(first.acquire())
+        self.addCleanup(first.release)
+        try:
+            self.assertFalse(second.acquire())
+        finally:
+            second.release()
+
+    def test_a_lease_in_another_folder_is_not_handed_back(self):
+        from assistant import instance_guard
+
+        other = Path(self._tmp.name) / "other"
+        other.mkdir()
+        held = instance_guard.acquire("voice", directory=self.root)
+        self.addCleanup(held.release)
+
+        elsewhere = instance_guard.acquire("voice", directory=other)
+        self.addCleanup(elsewhere.release)
+
+        self.assertTrue(elsewhere.acquired)
+        self.assertNotEqual(held.path, elsewhere.path)
+
+
 class LauncherLockRaceTests(unittest.TestCase):
     """The race the old PID-file lock lost: a lock file with no PID written yet."""
 

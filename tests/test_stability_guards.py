@@ -91,6 +91,58 @@ class RepairUnknownSettingsTests(unittest.TestCase):
         self.assertFalse(any("dropped" in action for action in actions), actions)
 
 
+class TestHistoryInDoctorTests(unittest.TestCase):
+    def _history(self, folder, **run):
+        path = Path(folder) / "test_history.json"
+        entry = {"when": "2026-01-01T10:00:00", "set": "fast",
+                 "ran": 100, "failed": []}
+        entry.update(run)
+        path.write_text(json.dumps({"runs": [entry]}), encoding="utf-8")
+        return Path(folder)
+
+    def test_a_clean_run_is_ok(self):
+        with tempfile.TemporaryDirectory(prefix="vave-history-") as folder:
+            root = self._history(folder, status=0)
+            with mock.patch("assistant.memory.get_data_dir", return_value=root):
+                result = doctor.check_test_history()
+
+        self.assertEqual(doctor.OK, result["status"])
+        self.assertIn("0 failing", result["detail"])
+
+    def test_a_run_that_exited_without_naming_a_test_is_a_warning(self):
+        with tempfile.TemporaryDirectory(prefix="vave-history-") as folder:
+            root = self._history(folder, status=2)
+            with mock.patch("assistant.memory.get_data_dir", return_value=root):
+                result = doctor.check_test_history()
+
+        self.assertEqual(doctor.WARN, result["status"])
+        self.assertIn("exited 2", result["detail"])
+
+    def test_a_test_that_failed_before_and_passes_now_is_called_flaky(self):
+        with tempfile.TemporaryDirectory(prefix="vave-history-") as folder:
+            path = Path(folder) / "test_history.json"
+            path.write_text(json.dumps({"runs": [
+                {"when": "2026-01-01T10:00:00", "set": "fast", "ran": 10,
+                 "failed": ["tests.test_a.C.test_b"], "status": 1},
+                {"when": "2026-01-01T11:00:00", "set": "fast", "ran": 10,
+                 "failed": [], "status": 0},
+            ]}), encoding="utf-8")
+            with mock.patch("assistant.memory.get_data_dir",
+                            return_value=Path(folder)):
+                result = doctor.check_test_history()
+
+        self.assertEqual(doctor.WARN, result["status"])
+        self.assertIn("flaky", result["detail"])
+
+    def test_no_history_is_not_a_problem(self):
+        with tempfile.TemporaryDirectory(prefix="vave-history-") as folder:
+            with mock.patch("assistant.memory.get_data_dir",
+                            return_value=Path(folder)):
+                result = doctor.check_test_history()
+
+        self.assertEqual(doctor.OK, result["status"])
+
+
 class ServerPortPreflightTests(unittest.TestCase):
     def setUp(self):
         from main import _port_in_use
@@ -164,6 +216,46 @@ class AutoApproveSafeTests(unittest.TestCase):
 
         self.assertFalse(answer)
         record.assert_called_once()
+
+
+class DefaultSettingsShapeTests(unittest.TestCase):
+    def test_no_setting_is_defined_twice_in_the_defaults(self):
+        """A repeated key in DEFAULT_CONFIG silently wins over the earlier one.
+
+        The API bind pair was added twice during a merge: `api_host` was both
+        0.0.0.0 and 127.0.0.1 in the literal, so the loopback copy won and the
+        dead one read like the intended default. Only the source can show this -
+        the dict has already collapsed by the time anything imports it.
+        """
+        import ast
+
+        from assistant import config as config_module
+
+        source = Path(config_module.__file__).read_text(encoding="utf-8")
+        duplicates = []
+        for node in ast.walk(ast.parse(source)):
+            targets = getattr(node, "targets", [])
+            if not any(isinstance(target, ast.Name)
+                       and target.id == "DEFAULT_CONFIG" for target in targets):
+                continue
+            value = getattr(node, "value", None)
+            if not isinstance(value, ast.Dict):
+                continue
+            seen = set()
+            for key in value.keys:
+                name = getattr(key, "value", None)
+                if not isinstance(name, str):
+                    continue
+                if name in seen:
+                    duplicates.append(name)
+                seen.add(name)
+
+        self.assertEqual([], duplicates)
+
+    def test_the_api_binds_to_loopback_by_default(self):
+        from assistant.config import DEFAULT_CONFIG
+
+        self.assertEqual("127.0.0.1", DEFAULT_CONFIG["api_host"])
 
 
 if __name__ == "__main__":

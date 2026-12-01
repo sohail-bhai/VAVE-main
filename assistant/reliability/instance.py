@@ -39,6 +39,11 @@ class InstanceLock:
         self._lease = None
 
     def acquire(self):
+        # Asking twice on the same object is not a second start; taking a new
+        # lease here would fail (the OS sees this process already holding the
+        # file) and overwrite the live one, leaving its handle open until exit.
+        if self.acquired:
+            return True
         lease = instance_guard.acquire(
             self.role, directory=self.directory, reentrant=False)
         self._lease = lease

@@ -687,6 +687,19 @@ def check_test_history() -> Dict[str, str]:
     if failed:
         return _result("Test suite", WARN, detail,
                        "Fix the failing tests: " + ", ".join(failed[:3]))
+    status = latest.get("status", 0)
+    try:
+        status = int(status)
+    except (TypeError, ValueError):
+        status = 0
+    if status != 0:
+        # Died before unittest could name a test: a crash, a collection error,
+        # or an interrupted run. Not a green result, and not silent either.
+        return _result(
+            "Test suite", WARN,
+            detail + f" but the run exited {status}",
+            "The suite did not finish cleanly; run it again and read the "
+            "output above the summary.")
     earlier = {test for run in runs[-10:-1] for test in (run.get("failed") or [])}
     flaky = sorted(earlier - set(failed))
     if flaky:
@@ -835,17 +848,24 @@ def repair() -> List[str]:
     if config_path.exists():
         try:
             from assistant.config import DEFAULT_CONFIG, save_config
+            from assistant.filelock import locked
 
-            raw = json.loads(config_path.read_text(encoding="utf-8"))
-            unknown = sorted(set(raw) - set(DEFAULT_CONFIG)) if isinstance(raw, dict) else []
-            if unknown:
-                for key in unknown:
-                    raw.pop(key, None)
-                save_config(raw)
-                shown = ", ".join(unknown[:5]) + ("..." if len(unknown) > 5 else "")
-                actions.append(
-                    f"dropped {len(unknown)} setting(s) this version never "
-                    f"reads: {shown}")
+            # Read and write under the same lock the settings writer takes: a
+            # dashboard changing a setting at the same moment would otherwise
+            # have its update replaced by this file.
+            with locked(config_path):
+                raw = json.loads(config_path.read_text(encoding="utf-8"))
+                unknown = (sorted(set(raw) - set(DEFAULT_CONFIG))
+                           if isinstance(raw, dict) else [])
+                if unknown:
+                    for key in unknown:
+                        raw.pop(key, None)
+                    save_config(raw)
+                    shown = ", ".join(unknown[:5])
+                    shown += "..." if len(unknown) > 5 else ""
+                    actions.append(
+                        f"dropped {len(unknown)} setting(s) this version never "
+                        f"reads: {shown}")
         except (OSError, ValueError):
             pass  # check_config already reports an unreadable file
         except Exception as error:

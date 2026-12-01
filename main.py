@@ -102,9 +102,10 @@ def build_parser():
         "--auto-approve-safe",
         dest="auto_approve_safe",
         action="store_true",
-        help="With --text: answer the guard's question for a tool it already "
-             "classifies as safe. Sensitive and destructive actions still "
-             "wait in the approvals queue.",
+        help="With --text: answer a confirmation about a tool the guard "
+             "classifies as safe. Only reachable when the safety policy asks "
+             "about safe tools (allow_safe off, confirm_safe on); sensitive "
+             "and destructive actions always wait in the approvals queue.",
     )
     parser.add_argument(
         "--json",

@@ -540,7 +540,7 @@ python main.py --smoke-test
 # Test single command without speech
 python main.py --text "what time is it" --no-speech
 
-# Let a script answer the guard's questions for tools it already calls safe
+# If your policy asks about safe tools, let a script answer that question
 python main.py --text "remember to call the bank" --auto-approve-safe
 ```
 `python main.py --doctor --repair-safe` additionally repairs validated config,

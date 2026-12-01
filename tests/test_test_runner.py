@@ -119,6 +119,15 @@ class RunRecordTests(VaveTestCase):
         self.assertEqual(10, runs[0]["ran"])
         self.assertEqual(["tests.test_a.C.test_b"], runs[0]["failed"])
 
+    def test_a_run_that_died_before_its_summary_keeps_its_exit_status(self):
+        # No failing test to name, but the run was not green either: the doctor
+        # reads this instead of reporting "0 tests, 0 failing".
+        run_tests.record_run("fast", 0, [], status=3, path=self.path)
+
+        runs = run_tests.load_history(self.path)
+
+        self.assertEqual(3, runs[-1]["status"])
+
     def test_an_unreadable_history_is_treated_as_empty(self):
         self.path.write_text("not json", encoding="utf-8")
 
@@ -158,6 +167,11 @@ class DataFolderReportTests(VaveTestCase):
             set(), {"site_notes.json", "reminders.json.lock"})
 
         self.assertEqual(["site_notes.json"], leaked)
+
+    def test_a_whole_folder_left_behind_is_reported_too(self):
+        leaked = run_tests.unexpected_new_files(set(), {"chroma_db/"})
+
+        self.assertEqual(["chroma_db/"], leaked)
 
     def test_failure_ids_are_read_from_unittest_output(self):
         lines = [

@@ -494,27 +494,39 @@ class ModelEscalationTests(unittest.TestCase):
     """Reasoning work gets the bigger brain; keystrokes stay on the quick one."""
 
     def setUp(self):
+        from unittest import mock
+
         import assistant.ai_brain as ai_brain
         import assistant.model_selection as model_selection
-        from assistant.config import get_setting
+
         self.ai_brain = ai_brain
-        self.fast = get_setting("llm_model_fast", "qwen2.5:3b")
-        self.smart = get_setting("llm_model_smart", "qwen3.5:9b")
+        # A fixed routing table, not this checkout's config: llm_model_fast may
+        # name a model that is not pulled, and the fallback then correctly
+        # answers with the small one - which is a property of the machine, not
+        # of routing. Real latency samples would reroute them on a slow box, so
+        # those are pinned off too. select_model lives in model_selection, so
+        # its helpers are patched there.
+        self.fast, self.smart, self.deep = "fast:test", "smart:test", "deep:test"
         self._unavailable = dict(ai_brain._unavailable_models)
         ai_brain._unavailable_models.clear()
         self._orig_installed = ai_brain.installed_models
         ai_brain.installed_models = lambda: None
-        # These tests assert the routing table, not this machine's history.
-        # Real latency samples would otherwise reroute them on a slow box.
-        # select_model lives in model_selection, so its helpers are patched
-        # there.
-        from unittest import mock
-        self._slow = mock.patch.object(model_selection, "_too_slow",
-                                       return_value=False)
-        self._slow.start()
+        self._patches = [
+            mock.patch.object(model_selection, "_tier_models",
+                              return_value=(self.fast, self.smart, self.deep)),
+            mock.patch.object(model_selection, "_pinned_model", return_value=""),
+            mock.patch.object(model_selection, "_too_slow", return_value=False),
+            mock.patch.object(model_selection, "_quality_too_low",
+                              return_value=False),
+            mock.patch.object(model_selection, "installed_models",
+                              return_value={self.fast, self.smart, self.deep}),
+        ]
+        for patch in self._patches:
+            patch.start()
 
     def tearDown(self):
-        self._slow.stop()
+        for patch in reversed(self._patches):
+            patch.stop()
         self.ai_brain._unavailable_models.clear()
         self.ai_brain._unavailable_models.update(self._unavailable)
         self.ai_brain.installed_models = self._orig_installed
@@ -595,6 +607,20 @@ class ModelEscalationTests(unittest.TestCase):
             self.ai_brain.select_model("research and summarise this"), self.smart)
 
     def test_losing_the_big_model_costs_quality_not_the_task(self):
+        from unittest import mock
+
+        # chat_with_fallback reads llm_model_fast straight from config (routing
+        # may override the simple tier, but the fallback stays the configured
+        # one), so both names are pinned here rather than taken from the box.
+        settings = mock.patch(
+            "assistant.ai_brain.get_setting",
+            side_effect=lambda key, default=None: (
+                self.fast if key == "llm_model_fast"
+                else self.smart if key == "llm_model_smart"
+                else default))
+        settings.start()
+        self.addCleanup(settings.stop)
+
         real = self.ai_brain.query_local_llm_chat
         asked = []
 
