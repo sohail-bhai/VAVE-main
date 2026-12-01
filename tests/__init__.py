@@ -64,3 +64,38 @@ def _close_apps_opened_by_the_run() -> None:
 
 
 atexit.register(_close_apps_opened_by_the_run)
+
+
+# Tcl objects (StringVar, after callbacks) must be finalized in the same
+# thread that created the Tk interpreter.  A worker thread that triggers a
+# GC cycle can otherwise collect them and crash with Tcl_AsyncDelete.
+# Wrapping destroy() to run gc.collect() in the main thread right after
+# teardown forces any orphaned Tcl objects to finalize here, not later.
+import gc as _gc  # noqa: E402
+
+
+def _patch_destroy_with_gc(cls):
+    _orig_destroy = cls.destroy
+
+    def _destroy_and_collect(self, *_args, **_kwargs):
+        try:
+            return _orig_destroy(self, *_args, **_kwargs)
+        finally:
+            _gc.collect()
+
+    cls.destroy = _destroy_and_collect
+
+
+try:
+    import tkinter  # noqa: E402
+    _patch_destroy_with_gc(tkinter.Tk)
+    _patch_destroy_with_gc(tkinter.Toplevel)
+except ImportError:
+    pass
+
+try:
+    import customtkinter  # noqa: E402
+    _patch_destroy_with_gc(customtkinter.CTk)
+    _patch_destroy_with_gc(customtkinter.CTkToplevel)
+except (ImportError, AttributeError):
+    pass

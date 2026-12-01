@@ -4,6 +4,7 @@ Provides VaveTestCase to ensure tests never write to real user data or leave
 leaky global state across runs.
 """
 
+import gc
 import os
 import shutil
 import tempfile
@@ -15,6 +16,7 @@ from assistant import call_context
 from assistant import guard
 from assistant import audit
 from assistant import memory
+from assistant import config as _config
 from assistant.workspace import drive_indexer
 from assistant.control import service
 
@@ -88,6 +90,12 @@ class VaveTestCase(unittest.TestCase):
         memory.reset_chroma(self.temp_dir)
         drive_indexer.reset_drive_collection()
 
+        # Redirect config reads/writes to the isolated temp directory.
+        self._orig_config_file = _config.CONFIG_FILE
+        self._orig_local_config_file = _config.LOCAL_CONFIG_FILE
+        _config.CONFIG_FILE = Path(self.temp_dir) / "config.json"
+        _config.LOCAL_CONFIG_FILE = Path(self.temp_dir) / "config.local.json"
+
     def tearDown(self):
         # Reset and close any active singletons
         if service._control_plane is not None:
@@ -104,6 +112,8 @@ class VaveTestCase(unittest.TestCase):
         guard._kill_switch = self._orig_kill_switch
         guard._bus = self._orig_guard_bus
         audit._audit_path = self._orig_audit_path
+        _config.CONFIG_FILE = self._orig_config_file
+        _config.LOCAL_CONFIG_FILE = self._orig_local_config_file
         call_context.clear_taint()
         if hasattr(self, "_origin_token"):
             call_context.reset_origin(self._origin_token)
@@ -119,5 +129,9 @@ class VaveTestCase(unittest.TestCase):
         # Clean up temporary files
         if os.path.exists(self.temp_dir):
             shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+        # Force garbage collection in the test thread so orphaned Tk/Tcl
+        # objects are never finalized later by a worker thread's GC cycle.
+        gc.collect()
 
         super().tearDown()

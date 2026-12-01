@@ -70,9 +70,11 @@ class StartupTests(unittest.TestCase):
     def test_direct_and_cli_dashboard_launches_share_the_gui_lock(self, _install):
         import vave_gui
         from assistant import instance_guard
+        from assistant.reliability.instance import InstanceLock
 
         blocked = instance_guard.Lease("gui", acquired=False, holder_pid=42)
         with (mock.patch.object(sys, "argv", ["vave_gui.py"]),
+              mock.patch.object(InstanceLock, "acquire", return_value=True),
               mock.patch.object(instance_guard, "acquire", return_value=blocked) as acquire,
               mock.patch("assistant.bootstrap.warm_start") as warm_start):
             self.assertEqual(1, vave_gui.main())
@@ -83,9 +85,11 @@ class StartupTests(unittest.TestCase):
     def test_direct_and_cli_server_launches_share_the_server_lock(self, _install):
         from assistant import instance_guard
         from assistant.api import app
+        from assistant.reliability.instance import InstanceLock
 
         blocked = instance_guard.Lease("server", acquired=False, holder_pid=42)
-        with (mock.patch.object(instance_guard, "acquire", return_value=blocked) as acquire,
+        with (mock.patch.object(InstanceLock, "acquire", return_value=True),
+              mock.patch.object(instance_guard, "acquire", return_value=blocked) as acquire,
               mock.patch.object(app, "_port_available") as port_available):
             self.assertEqual(1, app.main([]))
             self.assertEqual(1, vave_main.main(["--server"]))

@@ -1,36 +1,19 @@
 import logging
-import re
 logger = logging.getLogger(__name__)
 
-import functools
 import json
 import time
 import urllib.parse
 import urllib.request
 import urllib.error
-import traceback
 from contextvars import ContextVar
 from assistant import call_context
 from assistant import guard
 from assistant import audit
 from assistant.speech import speak
-from assistant.config import get_setting, update_setting
-import assistant.system_tasks as system_tasks
-import assistant.notes as notes
-import assistant.openclaw as openclaw_worker
-import assistant.email_tasks as email_tasks
-import assistant.dev_tools as dev_tools
-import assistant.calendar_sync as calendar_sync
+from assistant.config import get_setting
 import assistant.browser as browser
-import assistant.gitlab_agent as gitlab_agent
-import assistant.github_agent as github_agent
-import assistant.home as home_agent
-import assistant.web_api as web_api
-import assistant.site_memory as site_memory
-import assistant.model_router as model_router
 import assistant.cloud_brain as cloud_brain
-import assistant.files as shared_files
-import assistant.workspace as workspace
 
 
 from assistant.tool_registry import (  # noqa: F401
