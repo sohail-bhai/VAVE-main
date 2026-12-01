@@ -12,8 +12,9 @@ repository and shows each one against the real control plane and policy:
                       after the approval is answered.
 
 Usage:
-    python scripts/pm_proof.py            # scripted worker (deterministic)
-    python scripts/pm_proof.py --live     # real OpenClaw worker (local model)
+    python scripts/pm_proof.py                    # scripted worker (deterministic)
+    python scripts/pm_proof.py --live             # direct local model (fast)
+    python scripts/pm_proof.py --live --openclaw  # OpenClaw delegation
 
 The exit code is 0 only when all three phenomena were observed.
 """
@@ -46,6 +47,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true",
                         help="Ask OpenClaw for the fix proposal.")
+    parser.add_argument("--openclaw", action="store_true",
+                        help="Delegate the live proposal to OpenClaw.")
     parser.add_argument("--model", default="",
                         help="Worker model, e.g. ollama/qwen3.5:9b.")
     args = parser.parse_args(argv)
@@ -89,12 +92,16 @@ def main(argv=None):
             seen["cancelled"] = result["status"] == "cancelled"
 
             _banner("3. apply blocks on an approval, then lands after it")
-            runner = (pm.OpenClawRunner(timeout=900, model=args.model or None)
-                      if args.live
-                      else pm.ScriptedRunner([
-                          {"ok": True, "file": "calc.py", "content": FIXED},
-                          {"ok": True, "file": "calc.py", "content": FIXED},
-                      ]))
+            if args.live:
+                runner = (pm.OpenClawRunner(timeout=900,
+                                            model=args.model or None)
+                          if args.openclaw
+                          else pm.OllamaRunner(model=args.model or None))
+            else:
+                runner = pm.ScriptedRunner([
+                    {"ok": True, "file": "calc.py", "content": FIXED},
+                    {"ok": True, "file": "calc.py", "content": FIXED},
+                ])
             workflow = pm.Workflow(repo, "fix the failing addition",
                                    runner=runner, plane=plane)
             result = workflow.run()

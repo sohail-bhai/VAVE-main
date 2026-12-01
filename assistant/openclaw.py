@@ -176,7 +176,7 @@ def _parse_envelope(text):
 def _final_text(payload):
     """The assistant's reply inside an agent-exec envelope."""
     for key in ("finalAssistantMessageRawText", "finalAssistantMessage",
-                "assistantText", "text"):
+                "assistantText", "final", "text"):
         found = _find_first(payload, key)
         if isinstance(found, str) and found.strip():
             return found.strip()
@@ -216,26 +216,37 @@ def run_task(prompt, model=None, timeout=DEFAULT_TIMEOUT):
         return {"ok": False,
                 "error": f"OpenClaw is not installed. Install it with: {INSTALL_HINT}"}
 
-    command = [str(cli), "agent", "--local", "-m", task, "--json"]
     chosen_model = model or default_model()
-    if chosen_model:
-        command += ["--model", str(chosen_model)]
 
-    # Output goes to files, not pipes. A timeout kills the CLI wrapper, but
-    # its grandchild (node) can outlive the kill and keep the pipe handles,
-    # which makes reading the pipes wait forever - the timeout has to be a
-    # real bound on the conversation's wait.
+    # One isolated headless turn: no shared session, no ambient config, no
+    # gateway database. The lean tool surface keeps local-model runs focused;
+    # agent file writes land in the scratch dir and are removed with it.
+    # Output goes to files, not pipes: a timeout kills the CLI wrapper, but
+    # its grandchild (node) can outlive the kill and keep the pipe handles.
     with tempfile.TemporaryDirectory(prefix="vave-openclaw-",
                                      ignore_cleanup_errors=True) as scratch:
+        prompt_path = Path(scratch) / "prompt.txt"
+        prompt_path.write_text(task, encoding="utf-8")
         out_path = Path(scratch) / "stdout.txt"
         err_path = Path(scratch) / "stderr.txt"
+        command = [str(cli), "agent", "exec",
+                   "--isolated", "--local-model-lean",
+                   "--thinking", "off", "--json",
+                   "--cwd", scratch,
+                   "--message-file", str(prompt_path)]
+        if chosen_model:
+            command += ["--model", str(chosen_model)]
+        try:
+            command += ["--timeout", str(max(1, int(timeout) - 5))]
+        except (TypeError, ValueError):
+            pass
         try:
             with open(out_path, "w", encoding="utf-8", errors="replace") as out, \
                     open(err_path, "w", encoding="utf-8",
                          errors="replace") as err:
                 process = subprocess.Popen(
                     command, stdout=out, stderr=err, env=_env(),
-                    cwd=str(cli.parent), creationflags=_no_window())
+                    cwd=scratch, creationflags=_no_window())
                 try:
                     process.wait(timeout=timeout)
                 except subprocess.TimeoutExpired:

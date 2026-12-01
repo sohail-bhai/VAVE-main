@@ -65,6 +65,10 @@ class EnvelopeTests(unittest.TestCase):
     def test_junk_is_not_a_reply(self):
         self.assertIsNone(openclaw._parse_envelope("no json here"))
 
+    def test_the_agent_exec_final_field_is_read(self):
+        self.assertEqual(openclaw._final_text({"ok": True, "final": "EXEC"}),
+                         "EXEC")
+
 
 def _popen_factory(stdout_text="", stderr_text="", times_out=False):
     """A fake at the Popen seam (run_task writes CLI output to files).
@@ -103,8 +107,9 @@ class RunTaskTests(unittest.TestCase):
         self.assertEqual(result["output"], "OPENCLAW_OK")
         command = calls[0][0]
         self.assertIn("agent", command)
-        self.assertIn("--local", command)
-        self.assertIn("say openclaw ok", command)
+        self.assertIn("exec", command)
+        self.assertIn("--isolated", command)
+        self.assertIn("--message-file", command)
 
     def test_the_configured_local_model_is_used_by_default(self):
         process, calls = _popen_factory(stdout_text=json.dumps(ENVELOPE))

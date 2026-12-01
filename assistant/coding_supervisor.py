@@ -134,15 +134,76 @@ class ScriptedRunner:
         return self._proposals.pop(0)
 
 
+def _proposal_prompt(goal, name, content, evidence):
+    return (
+        f"Goal: {goal}. The file {name} contains:\n{content}\n"
+        f"The checks failed with: {' '.join(evidence.split())[:400]}. "
+        f"Fix the file so the checks pass. Reply with the complete new "
+        f"content of {name} between the markers BEGIN_FILE and END_FILE "
+        f"and nothing else."
+    )
+
+
+def _file_proposal(name, text):
+    """Extract one complete file from a worker reply, or explain its absence."""
+    body = ""
+    if "BEGIN_FILE" in text and "END_FILE" in text:
+        body = text.split("BEGIN_FILE", 1)[1].split("END_FILE", 1)[0]
+    elif "```" in text:
+        # Some workers answer in markdown despite the markers; take the first
+        # fenced block as the complete file.
+        fenced = text.split("```", 2)
+        if len(fenced) >= 3:
+            body = fenced[1]
+            if "\n" in body:
+                body = body.split("\n", 1)[1]  # drop the language tag
+    body = body.strip("\n")
+    if body.startswith("```") and body.endswith("```"):
+        body = "\n".join(body.splitlines()[1:-1]).strip("\n")
+    if body:
+        return {"ok": True, "file": name, "content": body + "\n"}
+    return {"ok": False, "error": "the proposal had no file content",
+            "raw": text[:400]}
+
+
+class OllamaRunner:
+    """The default worker: one direct local-model turn, no agent framework.
+
+    VAVE already uses Ollama for ordinary requests. A small complete-file fix
+    needs that same short prompt, not OpenClaw's persistent session, gateway
+    database and multi-tool system prompt. There are no worker-side tools or
+    writes; the proposal still has to pass the sandbox and approval below.
+    """
+
+    def __init__(self, model=None):
+        self.model = model
+
+    def propose(self, goal, name, content, evidence):
+        from assistant import ai_brain
+        from assistant.config import get_setting
+
+        model = self.model or get_setting("llm_model", "qwen2.5:3b")
+        model = str(model).removeprefix("ollama/")
+        try:
+            message = ai_brain.query_local_llm_chat(
+                [{"role": "user", "content":
+                  _proposal_prompt(goal, name, content, evidence)}],
+                model=model, tools=False)
+        except Exception as error:
+            return {"ok": False, "error": f"local model failed: {error}"}
+        if not message or not str(message.get("content", "")).strip():
+            return {"ok": False,
+                    "error": f"local model {model or 'default'} returned no reply"}
+        return _file_proposal(name, str(message.get("content", "")))
+
+
 class OpenClawRunner:
-    """The optional OpenClaw worker, as complete-file proposals.
+    """Explicit opt-in delegation to OpenClaw for a complete-file proposal.
 
     `model` is the worker model (for example "ollama/qwen3.5:9b"); None uses
-    VAVE's configured local model. A coding worker wants a capable model:
-    OpenClaw's embedded agent carries a long system prompt that a 3B model
-    handles unreliably. Missing, broken or slow OpenClaw answers
-    {"ok": False, ...}; nothing raises, because VAVE must stay useful
-    without it.
+    VAVE's configured smart model. OpenClaw's larger prompt and tool loop earn
+    their cost only on harder jobs. Missing, broken or slow answers become
+    {"ok": False, ...}; nothing raises.
     """
 
     def __init__(self, timeout=300, model=None):
@@ -154,13 +215,7 @@ class OpenClawRunner:
         if not openclaw.available():
             return {"ok": False,
                     "error": f"OpenClaw is not installed. {openclaw.INSTALL_HINT}"}
-        prompt = (
-            f"Goal: {goal}. The file {name} contains:\n{content}\n"
-            f"The checks failed with: {' '.join(evidence.split())[:400]}. "
-            f"Fix the file so the checks pass. Reply with the complete new "
-            f"content of {name} between the markers BEGIN_FILE and END_FILE "
-            f"and nothing else."
-        )
+        prompt = _proposal_prompt(goal, name, content, evidence)
         # A proposal is a pure read: it changes nothing, so one retry after a
         # flaky worker turn is safe (no side effect can replay). A timeout is
         # not flakiness though - retrying would only double the wait.
@@ -175,25 +230,10 @@ class OpenClawRunner:
                     return last
                 continue
             text = result.get("output", "")
-            body = ""
-            if "BEGIN_FILE" in text and "END_FILE" in text:
-                body = text.split("BEGIN_FILE", 1)[1].split("END_FILE", 1)[0]
-            elif "```" in text:
-                # Some workers answer in markdown despite the markers; take
-                # the first fenced block as the complete file.
-                fenced = text.split("```", 2)
-                if len(fenced) >= 3:
-                    body = fenced[1]
-                    if "\n" in body:
-                        body = body.split("\n", 1)[1]  # drop the language tag
-            body = body.strip("\n")
-            if body.startswith("```") and body.endswith("```"):
-                # A fence inside the markers: unwrap it.
-                body = "\n".join(body.splitlines()[1:-1]).strip("\n")
-            if body:
-                return {"ok": True, "file": name, "content": body + "\n"}
-            last = {"ok": False, "error": "the proposal had no file content",
-                    "raw": text[:400]}
+            proposal = _file_proposal(name, text)
+            if proposal.get("ok"):
+                return proposal
+            last = proposal
         return last
 
 
@@ -207,7 +247,7 @@ class Workflow:
         self.goal = str(goal)
         self.target_file = str(target_file)
         self.check_command = check_command
-        self.runner = runner if runner is not None else OpenClawRunner()
+        self.runner = runner if runner is not None else OllamaRunner()
         self.plane = plane
         self.agent_id = str(agent_id)
         self.on_event = on_event

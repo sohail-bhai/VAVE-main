@@ -9,6 +9,7 @@ cannot escape the repo) and the real policy's default for `repo.apply`.
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from assistant import coding_supervisor as pm
 
@@ -202,6 +203,44 @@ class RealPolicyTests(unittest.TestCase):
 
         self.assertIn("repository", describe("repo.apply"))
         self.assertEqual("high", risk_for("repo.apply").value)
+
+
+class OllamaRunnerTests(unittest.TestCase):
+    def test_a_direct_model_reply_becomes_a_proposal(self):
+        with mock.patch("assistant.ai_brain.query_local_llm_chat",
+                        return_value={"content":
+                            "BEGIN_FILE\ndef add(a, b):\n    return a + b\nEND_FILE"}):
+            runner = pm.OllamaRunner(model="qwen2.5:3b")
+            result = runner.propose("fix it", "calc.py", "broken", "FAIL")
+        self.assertTrue(result["ok"])
+        self.assertEqual("calc.py", result["file"])
+        self.assertIn("return a + b", result["content"])
+
+    def test_an_empty_reply_is_a_failure(self):
+        with mock.patch("assistant.ai_brain.query_local_llm_chat",
+                        return_value={"content": ""}):
+            runner = pm.OllamaRunner(model="qwen2.5:3b")
+            result = runner.propose("fix it", "calc.py", "broken", "FAIL")
+        self.assertFalse(result["ok"])
+
+    def test_a_model_error_is_reported_not_raised(self):
+        with mock.patch("assistant.ai_brain.query_local_llm_chat",
+                        side_effect=RuntimeError("Ollama down")):
+            runner = pm.OllamaRunner(model="qwen2.5:3b")
+            result = runner.propose("fix it", "calc.py", "broken", "FAIL")
+        self.assertFalse(result["ok"])
+        self.assertIn("Ollama down", result["error"])
+
+
+class OllamaRunnerDefaultsTests(unittest.TestCase):
+    def test_the_fast_model_is_used_for_structured_proposals(self):
+        with mock.patch("assistant.config.get_setting",
+                        side_effect=lambda k, d="":
+                            "qwen2.5:3b" if k == "llm_model" else d), \
+                mock.patch("assistant.ai_brain.query_local_llm_chat",
+                           return_value={"content": "x"}) as call:
+            pm.OllamaRunner().propose("g", "calc.py", "c", "e")
+        self.assertIn("qwen2.5:3b", str(call.call_args))
 
 
 if __name__ == "__main__":
