@@ -147,34 +147,41 @@ def check_disk_space():
 
 
 def check_model_storage():
+    """Ollama models must live off the system drive (C:), not on it.
+
+    The point is to keep multi-GB model files off the small system drive; any
+    other drive is fine. An unset OLLAMA_MODELS is also a fail: Ollama then
+    falls back to its profile folder, which is on the system drive.
+    """
     if platform.system().lower() != "windows":
         return HealthCheck(
             "model_storage",
             CheckStatus.SKIPPED,
-            "F: model-storage policy applies on Windows",
+            "model-storage policy applies on Windows",
         )
-    expected = Path(r"F:\ollama\models")
+    system_drive = os.environ.get("SystemDrive", "C:").rstrip(":\\/").casefold()
     configured = os.environ.get("OLLAMA_MODELS", "").strip()
     if not configured:
         return HealthCheck(
             "model_storage",
             CheckStatus.FAILED,
-            "OLLAMA_MODELS is not set to F:\\ollama\\models",
+            "OLLAMA_MODELS is unset, so models fall under the system drive; "
+            "set it to a folder on another drive",
             critical=True,
-            details={"expected": str(expected)},
+            details={"system_drive": system_drive},
         )
-    actual = Path(configured)
-    try:
-        matches = actual.resolve() == expected.resolve()
-    except OSError:
-        matches = str(actual).casefold() == str(expected).casefold()
-    if not matches:
+    # Drive letter these files land on. abspath+expanduser is lexical (no
+    # filesystem walk), so a relative OLLAMA_MODELS resolves against the
+    # working directory and a ~ path lands on the system drive, both correct.
+    actual = Path(os.path.abspath(os.path.expanduser(configured)))
+    drive = (actual.drive or "").rstrip(":\\/").casefold()
+    if not drive or drive == system_drive:
         return HealthCheck(
             "model_storage",
             CheckStatus.FAILED,
-            "Ollama models are configured outside required F: location",
+            f"Ollama models are on the system drive ({system_drive}:); move them to another drive",
             critical=True,
-            details={"configured": str(actual), "expected": str(expected)},
+            details={"configured": str(actual), "system_drive": system_drive},
         )
     if not actual.is_dir():
         return HealthCheck(
@@ -188,9 +195,9 @@ def check_model_storage():
     return HealthCheck(
         "model_storage",
         CheckStatus.OK,
-        "Ollama models remain on F: drive",
+        f"Ollama models are off the system drive ({drive}:)",
         critical=True,
-        details={"path": str(actual)},
+        details={"path": str(actual), "drive": drive},
     )
 
 

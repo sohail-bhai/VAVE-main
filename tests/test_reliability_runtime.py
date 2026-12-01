@@ -41,6 +41,41 @@ class HealthModelTests(unittest.TestCase):
         self.assertEqual(0, report.exit_code)
 
 
+class ModelStorageTests(unittest.TestCase):
+    def _check(self, ollama_models, *, is_dir=True, system="Windows",
+               system_drive="C:"):
+        from assistant.reliability.diagnostics import check_model_storage
+        env = {"SystemDrive": system_drive, "OLLAMA_MODELS": ollama_models}
+        with mock.patch("platform.system", return_value=system), \
+             mock.patch.dict("os.environ", env), \
+             mock.patch("pathlib.Path.is_dir", return_value=is_dir):
+            return check_model_storage()
+
+    def test_models_on_a_non_system_drive_are_ok(self):
+        self.assertEqual(CheckStatus.OK,
+                         self._check(r"E:\ollama\models").status)
+
+    def test_models_on_the_system_drive_fail(self):
+        self.assertEqual(
+            CheckStatus.FAILED,
+            self._check(r"C:\ollama\models", system_drive="C:").status)
+
+    def test_unset_models_path_fails(self):
+        # Unset means Ollama falls back to its profile folder on the system
+        # drive, so it is not exempt from the off-C: rule.
+        self.assertEqual(CheckStatus.FAILED, self._check("").status)
+
+    def test_missing_directory_warns(self):
+        self.assertEqual(
+            CheckStatus.WARNING,
+            self._check(r"E:\ollama\models", is_dir=False).status)
+
+    def test_non_windows_is_skipped(self):
+        self.assertEqual(
+            CheckStatus.SKIPPED,
+            self._check(r"E:\ollama\models", system="Linux").status)
+
+
 class CircuitBreakerTests(unittest.TestCase):
     def test_opens_and_half_opens_after_cooldown(self):
         now = [100.0]

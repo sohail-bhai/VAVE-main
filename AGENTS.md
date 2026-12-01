@@ -222,7 +222,7 @@ Dependencies include:
 
 PyAudio can be difficult to install on Windows. The README suggests `pipwin install pyaudio` if normal installation fails.
 
-Ollama models MUST always be stored on F: drive (`F:\ollama\models`), never on C: drive. The environment variable `OLLAMA_MODELS` is set to `F:\ollama\models` for the user.
+Ollama models must be kept off the system drive (C:); any other drive (D:, E:, F:, ...) is fine. The point is to keep multi-GB model files off the small system drive, not to mandate one letter. The environment variable `OLLAMA_MODELS` points at the folder (currently `E:\ollama\models`). Unset is not allowed: Ollama then falls back to its profile folder on C:.
 
 ## Verification
 
