@@ -49,7 +49,9 @@ Primary user-facing capabilities:
 - `assistant/system_tasks.py`: OS and hardware actions (time/date/battery, screenshot, volume, lock, shutdown, restart, files, clipboard, terminal, notifications) and the compat façade for the task modules: it re-exports everything from `tasks_common`/`tasks_windows`, and all patches on `assistant.system_tasks.*` still work because cross-module calls resolve through this namespace.
 - `assistant/tasks_common.py`: shared OS primitives - lazy GUI imports, `get_os`, `_have_tool`, `_run_capture`, `_osascript`, `_ensure_com`.
 - `assistant/tasks_windows.py`: desktop window and input automation - app launching, window find/focus, clickable-element scans, clicks, typing, snapping.
-- `assistant/instance_guard.py`: one long-lived VAVE per entry point per data folder. `acquire("gui"|"server"|"voice")` reports a live other PID, takes over a stale lock, and `VAVE_ALLOW_MULTI=1` allows a deliberate second copy. Never make it a hard dependency of a short-lived mode.
+- `assistant/filelock.py`: the only cross-process file lock. `hold()` waits and raises on timeout; `locked()` is the best-effort advisory form the JSON stores use (it writes anyway rather than dropping a change). `assistant/file_lock.py` was folded into this module.
+- `assistant/reliability/instance.py`: `InstanceLock`, the launcher-facing API over `instance_guard`. It is an adapter only - there is one lock file per role, `.vave-<role>.lock`.
+- `assistant/instance_guard.py`: one long-lived VAVE per entry point per data folder, held by the OS. `acquire("gui"|"server"|"voice")` reports a live other PID, takes over a stale lock, and `VAVE_ALLOW_MULTI=1` allows a deliberate second copy. Never make it a hard dependency of a short-lived mode.
 - `assistant/startup_budget.py`: records the safety bootstrap's duration to `data/startup.json`; the doctor compares it with a 3-second budget.
 - `assistant/data_backup.py`: zips the whole data folder (`python -m assistant.data_backup`), snapshotting live SQLite through the backup API and keeping the newest five archives.
 - `scripts/lock_requirements.py`: writes/checks `requirements.lock` from the installed environment.
@@ -228,7 +230,12 @@ Ollama models must be kept off the system drive (C:); any other drive (D:, E:, F
 
 There are small standard-library tests under `tests/`, plus a safe smoke-test CLI mode.
 
-`python scripts/run_tests.py --fast` runs everything except the modules that open windows, bind ports, launch Chromium or call a model (about a minute); plain `python scripts/run_tests.py` is the full six-minute set and the one that gates a release.
+`python scripts/run_tests.py --fast` runs everything except the modules that open windows, bind ports, launch Chromium or call a model (a few minutes); plain
+`python scripts/run_tests.py` is the full six-minute set and the one that gates a release.
+Both reuse the project `venv` automatically when a global Python was used by
+mistake, record each run in `data/test_history.json` (the doctor reports a test
+that failed before and passes now), and note any file a run added to the real
+`data/` folder.
 
 Low-risk syntax check:
 
@@ -327,6 +334,21 @@ Likely future work:
 - Smoke Test in the GUI must use the safe existing smoke-test path and avoid real browser/app/volume/screenshot/destructive side effects.
 - Keep GUI files modular under `gui/`; do not collapse everything into `main.py`.
 - Do not add web frameworks, Electron, Node, or browser-based UI layers.
+
+## Working With Another Agent In This Repo
+
+More than one agent session can work this tree at the same time. The rules that
+keep a merge cheap:
+
+- One branch per concern (`refine/<topic>`, `fix/<topic>`); never commit another
+  session's in-progress files - stage paths explicitly, not `git commit -a`.
+- Prefer adding a new module or a new function over editing a file another
+  session is likely to be inside; if you must touch a shared file, keep the diff
+  to the lines your change needs.
+- Write the reason in the commit body. The other session reads commit messages
+  (not your chat) when it decides whose version of an overlapping change wins.
+- Run `python scripts/run_tests.py --fast` before every commit; it records the
+  run in `data/test_history.json`, which is where the doctor looks for flakes.
 
 ## Agent Working Rules
 

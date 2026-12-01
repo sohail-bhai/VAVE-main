@@ -539,10 +539,15 @@ python main.py --smoke-test
 
 # Test single command without speech
 python main.py --text "what time is it" --no-speech
+
+# Let a script answer the guard's questions for tools it already calls safe
+python main.py --text "remember to call the bank" --auto-approve-safe
 ```
 `python main.py --doctor --repair-safe` additionally repairs validated config,
-missing runtime directories, and stale Telegram locks. It creates a local
-`config.json.bak`; review diagnostics before using repair mode.
+missing runtime directories, and stale Telegram locks, and drops settings this
+version never reads (it keeps `config.json.bak`). Review diagnostics before
+using repair mode. `--auto-approve-safe` never approves a sensitive or
+destructive action: those still wait in the approvals queue.
 
 ---
 

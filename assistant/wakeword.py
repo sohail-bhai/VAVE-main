@@ -6,6 +6,10 @@ import pyaudio
 import numpy as np
 import time
 
+# The one model every openwakeword build ships. Used when a configured
+# bundled name is missing from this build.
+FALLBACK_WAKE_WORD = "hey_jarvis"
+
 _wakeword_thread = None
 _wakeword_active = False
 _wakeword_callback = None
@@ -42,13 +46,35 @@ def _load_wakeword_model():
             except Exception as e:
                 logger.info(f"[VAVE] Could not fetch wake word model '{choice}': {e}")
 
+    def _build(name):
+        return Model(wakeword_models=[name], inference_framework="onnx")
+
     try:
-        model = Model(wakeword_models=[choice], inference_framework="onnx")
+        model = _build(choice)
     except Exception as e:
+        # A bundled name that this openwakeword build does not ship (the old
+        # default "hey_vave" was exactly that) should not silently turn
+        # hands-free off: fall back to the model every build bundles, and say
+        # so once. A custom .onnx path is the user's own choice, so a missing
+        # file there fails closed instead of loading something else.
+        if is_path or choice == FALLBACK_WAKE_WORD:
+            logger.info(f"[VAVE] Wake word model '{choice}' unavailable ({e}); "
+                        "hands-free mode disabled. Set 'wakeword_model' in "
+                        "config to a bundled name (e.g. hey_jarvis) or a .onnx "
+                        "file.")
+            return None
         logger.info(f"[VAVE] Wake word model '{choice}' unavailable ({e}); "
-                    "hands-free mode disabled. Set 'wakeword_model' in config "
-                    "to a bundled name (e.g. hey_jarvis) or a .onnx file.")
-        return None
+                    f"falling back to '{FALLBACK_WAKE_WORD}'.")
+        try:
+            model = _build(FALLBACK_WAKE_WORD)
+        except Exception as fallback_error:
+            logger.info(f"[VAVE] Fallback wake word model '{FALLBACK_WAKE_WORD}' "
+                        f"unavailable too ({fallback_error}); hands-free mode "
+                        "disabled.")
+            return None
+        logger.info(f"[VAVE] Wake word ready. Listening model: "
+                    f"'{FALLBACK_WAKE_WORD}'.")
+        return model
 
     logger.info(f"[VAVE] Wake word ready. Listening model: '{choice}'.")
     return model

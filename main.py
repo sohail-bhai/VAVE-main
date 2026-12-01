@@ -6,6 +6,25 @@ from assistant.smoke_test import run_smoke_tests
 from assistant import events
 from assistant import logging_setup
 
+def _port_in_use(host: str, port: int) -> bool:
+    """True when something already answers on host:port.
+
+    The API server binds late, after the safety bootstrap, so a taken port used
+    to surface as a traceback from inside uvicorn. One probe up front turns that
+    into a sentence. A wildcard bind is probed on loopback: that is the address
+    the user's phone and the dashboard actually use.
+    """
+    import socket
+
+    probe_host = "127.0.0.1" if host in {"", "0.0.0.0", "::"} else host
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.settimeout(0.5)
+            return probe.connect_ex((probe_host, int(port))) == 0
+    except OSError:
+        return False
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         description="VAVE Desktop Assistant"
@@ -66,7 +85,8 @@ def build_parser():
         dest="repair_safe",
         action="store_true",
         help="With --doctor: apply safe repairs (create missing folders, "
-             "clear expired state).",
+             "clear expired state, drop settings this version never reads). "
+             "The previous config.json is kept as config.json.bak.",
     )
     parser.add_argument(
         "--deny",
@@ -77,6 +97,14 @@ def build_parser():
         "--no-speech",
         action="store_true",
         help="Print responses without using pyttsx3 text-to-speech."
+    )
+    parser.add_argument(
+        "--auto-approve-safe",
+        dest="auto_approve_safe",
+        action="store_true",
+        help="With --text: answer the guard's question for a tool it already "
+             "classifies as safe. Sensitive and destructive actions still "
+             "wait in the approvals queue.",
     )
     parser.add_argument(
         "--json",
@@ -223,6 +251,13 @@ def main(argv=None):
             return gui_main(acquire_lock=False)
 
         if args.server:
+            if _port_in_use(args.host, args.port):
+                print(
+                    f"VAVE server cannot start: {args.host}:{args.port} is "
+                    "already in use (another VAVE, or another program)."
+                )
+                print("Stop it, or pick a free port: --port 8766")
+                return 2
             try:
                 from assistant.api.app import main as api_main
             except ModuleNotFoundError as error:
@@ -290,6 +325,8 @@ def main(argv=None):
             # be answered. Say that up front instead of looping on the microphone.
             from assistant import confirm
             confirm.set_interactive(False)
+            if args.auto_approve_safe:
+                confirm.set_auto_approve_safe(True)
             confirm.set_instruction(args.text)
             print(f"Running text command once: {args.text}")
             controller.handle_text_command(args.text)

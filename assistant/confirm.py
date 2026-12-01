@@ -47,6 +47,10 @@ class ConfirmationBroker:
             # No mouth to ask. An approval given in an earlier run is used
             # once; otherwise the question is stored so a person can answer it
             # from a real terminal instead of the action being lost.
+            if _auto_approve_safe and _is_safe_tier(tier):
+                logger.info("[VAVE] auto-approving a safe action: %s",
+                            message[:120])
+                return True
             from assistant import approvals
             if approvals.consume_grant(message, tool, tier):
                 logger.info("[VAVE] acting on an approval given in another run")
@@ -167,6 +171,23 @@ _interactive = True
 # approval can be re-run later; without it an approval would be an id and a
 # question with no way to act on the original ask.
 _instruction = ""
+
+
+# `main.py --text "..." --auto-approve-safe` lets a script answer the questions
+# the guard asks for tools it already classifies as safe. Nothing sensitive or
+# destructive is ever auto-approved: those still wait in the approvals queue,
+# because the classification is the same one the guard refused to trust.
+_auto_approve_safe = False
+
+
+def set_auto_approve_safe(active: bool) -> None:
+    """Answer safe-tier confirmations without a person (opt-in per run)."""
+    global _auto_approve_safe
+    _auto_approve_safe = bool(active)
+
+
+def _is_safe_tier(tier: str) -> bool:
+    return str(tier or "").strip().lower() == "safe"
 
 
 def set_interactive(active: bool) -> None:

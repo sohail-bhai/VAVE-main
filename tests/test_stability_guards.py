@@ -1,0 +1,170 @@
+"""Guards added by the stability pass: residue, repair, ports, auto-approval.
+
+Each one exists because the failure it prevents was silent: a corrupt store
+moved aside and never mentioned, a typo'd setting that turned nothing on, a
+taken port surfacing as a uvicorn traceback, and a one-shot run that could not
+answer the guard's question about a tool it already calls safe.
+"""
+
+import json
+import socket
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from assistant import confirm, doctor
+
+
+class StoreResidueTests(unittest.TestCase):
+    def test_set_aside_stores_are_named(self):
+        with tempfile.TemporaryDirectory(prefix="vave-residue-") as folder:
+            root = Path(folder)
+            (root / "site_notes.json.bad").write_text("", encoding="utf-8")
+            (root / "cloud_usage.json.bad-2").write_text("", encoding="utf-8")
+            (root / "latency.json.corrupt").write_text("", encoding="utf-8")
+            (root / "control.db").write_text("", encoding="utf-8")
+            with mock.patch("assistant.memory.get_data_dir", return_value=root):
+                result = doctor.check_store_residue()
+
+        self.assertEqual(doctor.WARN, result["status"])
+        self.assertIn("site_notes.json.bad", result["detail"])
+        self.assertNotIn("control.db", result["detail"])
+        self.assertTrue(result["fix"])
+
+    def test_a_clean_folder_has_nothing_to_report(self):
+        with tempfile.TemporaryDirectory(prefix="vave-residue-") as folder:
+            root = Path(folder)
+            (root / "notes.txt").write_text("hello", encoding="utf-8")
+            with mock.patch("assistant.memory.get_data_dir", return_value=root):
+                result = doctor.check_store_residue()
+
+        self.assertEqual(doctor.OK, result["status"])
+
+    def test_a_missing_data_folder_is_not_a_problem(self):
+        with mock.patch("assistant.memory.get_data_dir",
+                        return_value=Path("C:/nowhere/vave-missing")):
+            result = doctor.check_store_residue()
+
+        self.assertEqual(doctor.OK, result["status"])
+
+
+class RepairUnknownSettingsTests(unittest.TestCase):
+    def test_repair_drops_settings_this_version_never_reads(self):
+        with tempfile.TemporaryDirectory(prefix="vave-repair-") as folder:
+            root = Path(folder)
+            config_path = root / "config.json"
+            config_path.write_text(
+                json.dumps({"user_name": "Sohail", "test_key": True}),
+                encoding="utf-8")
+            data_dir = root / "data"
+
+            with mock.patch("assistant.config.CONFIG_FILE", config_path), \
+                    mock.patch("assistant.config._config_backup_path",
+                               return_value=root / "config.json.bak"), \
+                    mock.patch("assistant.memory.get_data_dir",
+                               return_value=data_dir), \
+                    mock.patch("assistant.paths.state_root", return_value=root):
+                actions = doctor.repair()
+
+            saved = json.loads(config_path.read_text(encoding="utf-8"))
+        self.assertEqual({"user_name": "Sohail"}, saved)
+        self.assertTrue(any("dropped" in action for action in actions), actions)
+
+    def test_a_clean_config_is_left_alone(self):
+        with tempfile.TemporaryDirectory(prefix="vave-repair-") as folder:
+            root = Path(folder)
+            config_path = root / "config.json"
+            original = json.dumps({"user_name": "Sohail"})
+            config_path.write_text(original, encoding="utf-8")
+
+            with mock.patch("assistant.config.CONFIG_FILE", config_path), \
+                    mock.patch("assistant.config._config_backup_path",
+                               return_value=root / "config.json.bak"), \
+                    mock.patch("assistant.memory.get_data_dir",
+                               return_value=root / "data"), \
+                    mock.patch("assistant.paths.state_root", return_value=root):
+                actions = doctor.repair()
+
+            unchanged = config_path.read_text(encoding="utf-8")
+        self.assertEqual(original, unchanged)
+        self.assertFalse(any("dropped" in action for action in actions), actions)
+
+
+class ServerPortPreflightTests(unittest.TestCase):
+    def setUp(self):
+        from main import _port_in_use
+
+        self.port_in_use = _port_in_use
+
+    def test_a_listening_port_is_in_use(self):
+        # Bound to the wildcard address, as `--server` does by default, and
+        # probed through the same function for both spellings of the host.
+        with socket.socket() as listener:
+            listener.bind(("0.0.0.0", 0))
+            listener.listen(5)
+            port = listener.getsockname()[1]
+
+            self.assertTrue(self.port_in_use("127.0.0.1", port))
+            self.assertTrue(self.port_in_use("0.0.0.0", port))
+
+    def test_a_free_port_is_free(self):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+
+        self.assertFalse(self.port_in_use("127.0.0.1", port))
+
+
+class AutoApproveSafeTests(unittest.TestCase):
+    """`--text ... --auto-approve-safe` answers only safe-tier questions."""
+
+    def tearDown(self):
+        confirm.set_auto_approve_safe(False)
+        confirm.set_interactive(True)
+
+    def _ask(self, tier):
+        broker = confirm.ConfirmationBroker()
+        with mock.patch("assistant.approvals.record") as record:
+            answer = broker.request_confirmation(
+                "Run the tool?", "voice", tool="some_tool", tier=tier)
+        return answer, record
+
+    def test_a_safe_action_is_answered_without_a_person(self):
+        confirm.set_interactive(False)
+        confirm.set_auto_approve_safe(True)
+
+        answer, record = self._ask("safe")
+
+        self.assertTrue(answer)
+        record.assert_not_called()
+
+    def test_a_sensitive_action_still_waits_for_a_person(self):
+        confirm.set_interactive(False)
+        confirm.set_auto_approve_safe(True)
+
+        answer, record = self._ask("sensitive")
+
+        self.assertFalse(answer)
+        record.assert_called_once()
+
+    def test_a_destructive_action_still_waits_for_a_person(self):
+        confirm.set_interactive(False)
+        confirm.set_auto_approve_safe(True)
+
+        answer, record = self._ask("destructive")
+
+        self.assertFalse(answer)
+        record.assert_called_once()
+
+    def test_the_switch_is_off_unless_asked_for(self):
+        confirm.set_interactive(False)
+
+        answer, record = self._ask("safe")
+
+        self.assertFalse(answer)
+        record.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
