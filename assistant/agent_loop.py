@@ -21,7 +21,6 @@ import time
 
 from assistant import call_context, guard
 from assistant.tool_registry import (
-    AVAILABLE_FUNCTIONS,
     LLM_TOOLS,
     WEB_SERVICES,
     _has_installed_desktop_app,
@@ -31,6 +30,18 @@ from assistant.tool_registry import (
     _sign_in_hint,
     _site_hint,
 )
+
+# AVAILABLE_FUNCTIONS is accessed lazily through tool_registry to avoid
+# triggering heavy imports (chromadb, etc.) at module load time.
+def _available_functions():
+    from assistant.tool_registry import AVAILABLE_FUNCTIONS
+    return AVAILABLE_FUNCTIONS
+
+
+def __getattr__(name):
+    if name == "AVAILABLE_FUNCTIONS":
+        return _available_functions()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 from assistant.model_selection import next_stronger_model, select_model
 
 logger = logging.getLogger("assistant")
@@ -465,7 +476,7 @@ def _extract_tool_calls_from_text(text):
                     args = json.loads(args)
                 except Exception:
                     args = {}
-            if name and name in AVAILABLE_FUNCTIONS:
+            if name and name in _available_functions():
                 calls.append({"type": "function", "function": {"name": name, "arguments": args}})
         except Exception:
             continue
@@ -729,8 +740,8 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                         })
                         continue
 
-                if func_name in AVAILABLE_FUNCTIONS:
-                    func_to_call = AVAILABLE_FUNCTIONS[func_name]
+                if func_name in _available_functions():
+                    func_to_call = _available_functions()[func_name]
                     logger.info(f"[VAVE tool requested] {func_name}({args_dict})")
 
                     args_dict = _repair_named_path(

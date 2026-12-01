@@ -17,20 +17,33 @@ import time
 import urllib.parse
 import webbrowser
 
-import assistant.system_tasks as system_tasks
-import assistant.notes as notes
-import assistant.openclaw as openclaw_worker
-import assistant.memory as memory
-import assistant.email_tasks as email_tasks
-import assistant.dev_tools as dev_tools
-import assistant.calendar_sync as calendar_sync
-import assistant.browser as browser
-import assistant.gitlab_agent as gitlab_agent
-import assistant.github_agent as github_agent
-import assistant.home as home_agent
-import assistant.web_api as web_api
-import assistant.files as shared_files
-import assistant.workspace as workspace
+# These are heavy module chains (system_tasks -> tasks_windows -> uia, etc.).
+# Loading them at import time costs ~2.5s. Lazy proxies defer to first use.
+class _LazyModule:
+    def __init__(self, module_name: str):
+        self._module_name = module_name
+        self._mod = None
+    def __getattr__(self, name):
+        if self._mod is None:
+            import importlib
+            self._mod = importlib.import_module(self._module_name)
+        return getattr(self._mod, name)
+
+
+system_tasks = _LazyModule("assistant.system_tasks")
+notes = _LazyModule("assistant.notes")
+openclaw_worker = _LazyModule("assistant.openclaw")
+memory = _LazyModule("assistant.memory")
+email_tasks = _LazyModule("assistant.email_tasks")
+dev_tools = _LazyModule("assistant.dev_tools")
+calendar_sync = _LazyModule("assistant.calendar_sync")
+browser = _LazyModule("assistant.browser")
+gitlab_agent = _LazyModule("assistant.gitlab_agent")
+github_agent = _LazyModule("assistant.github_agent")
+home_agent = _LazyModule("assistant.home")
+web_api = _LazyModule("assistant.web_api")
+shared_files = _LazyModule("assistant.files")
+workspace = _LazyModule("assistant.workspace")
 from assistant.config import get_setting, update_setting
 
 # The tool schemas live in their own module now (roadmap R4.4); these
@@ -99,7 +112,14 @@ def search_youtube(query: str):
     return f"YouTube search opened. Now call browse('{url}') to read the page, browser_elements() to list videos, then browser_click(index) to play one."
 
 # Mapping of tool names to actual Python functions
-AVAILABLE_FUNCTIONS = {
+_AVAILABLE_FUNCTIONS = None
+
+
+def _build_available_functions():
+    global _AVAILABLE_FUNCTIONS
+    if _AVAILABLE_FUNCTIONS is not None:
+        return _AVAILABLE_FUNCTIONS
+    _AVAILABLE_FUNCTIONS = {
     "search_google_drive": search_google_drive,
     "read_google_drive_file": read_google_drive_file,
     "upload_google_drive_file": upload_google_drive_file,
@@ -247,7 +267,15 @@ AVAILABLE_FUNCTIONS = {
     "get_device_state": home_agent.get_device_state,
     "control_device": home_agent.control_device,
 
-}
+    }
+    return _AVAILABLE_FUNCTIONS
+
+
+def __getattr__(name):
+    """Lazy AVAILABLE_FUNCTIONS: heavy module imports deferred to first use."""
+    if name == 'AVAILABLE_FUNCTIONS':
+        return _build_available_functions()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 # Handing a small model every tool at once is expensive: the whole schema is

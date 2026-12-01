@@ -8,7 +8,7 @@ module-level state must not be re-bound in two places.
 """
 from __future__ import annotations
 
-import assistant.memory as memory
+# assistant.memory imports chromadb (1.6s). Lazy: only needed for RAG.
 
 def get_system_prompt():
     return (
@@ -127,6 +127,7 @@ def get_system_prompt():
     )
 def _memory_message(query):
     """Relevant permanent memories, as a system message for one turn."""
+    import assistant.memory as memory
     relevant_memories = memory.get_relevant_memories_text(query)
     return {
         "role": "system",

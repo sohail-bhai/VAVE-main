@@ -20,7 +20,6 @@ _history_lock = threading.Lock()
 
 
 from assistant.tool_registry import (  # noqa: F401
-    AVAILABLE_FUNCTIONS,
     BROWSER_ONLY_TOOLS,
     COMMON_APP_STOPWORDS,
     CORE_TOOL_NAMES,
@@ -65,6 +64,15 @@ from assistant.tool_registry import (  # noqa: F401
     sync_google_drive,
     upload_google_drive_file,
 )
+
+
+def __getattr__(name):
+    """Lazy AVAILABLE_FUNCTIONS re-export: defers heavy tool_registry imports."""
+    if name == "AVAILABLE_FUNCTIONS":
+        from assistant.tool_registry import AVAILABLE_FUNCTIONS
+        return AVAILABLE_FUNCTIONS
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 # Short-term Memory (Conversation History)
 
