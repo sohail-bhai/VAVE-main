@@ -46,6 +46,8 @@ data/eval_ab.json
 data/eval_ab_log.txt
 data/coverage.json
 data/startup.json
+# Per-run suite results, written by scripts/run_tests.py for the doctor.
+data/test_history.json
 data/backups/
 
 # Google OAuth client secret from the Cloud Console, and the tokens it earns.

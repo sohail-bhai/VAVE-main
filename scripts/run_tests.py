@@ -14,9 +14,12 @@ there is nothing to keep in sync when a test is added.
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -126,6 +129,127 @@ def modules(fast: bool) -> list[str]:
     return chosen
 
 
+# Files the suite is allowed to create in the real data folder: sidecar locks
+# and the runner's own records. Anything else a run writes there is test state
+# leaking into user state, which is worth seeing. A live VAVE writing its own
+# stores is the reason this is a report, not a failure.
+ALLOWED_DATA_SUFFIXES = (".lock", ".pid")
+ALLOWED_DATA_NAMES = {"coverage.json", "test_history.json", "startup.json"}
+
+_FAILED_RE = re.compile(r"^(?:FAIL|ERROR): .+ \((?P<where>[^()]+)\)\s*$")
+_RAN_RE = re.compile(r"^Ran (\d+) tests? in ")
+
+
+def data_dir() -> Path:
+    override = os.environ.get("VAVE_DATA_DIR")
+    return Path(override) if override else ROOT / "data"
+
+
+def data_snapshot(directory=None) -> set:
+    """Names of the files in the real data folder."""
+    folder = Path(directory) if directory else data_dir()
+    try:
+        return {path.name for path in folder.iterdir() if path.is_file()}
+    except OSError:
+        return set()
+
+
+def unexpected_new_files(before, after) -> list:
+    """New files in the data folder that no runtime sidecar explains."""
+    return sorted(
+        name for name in set(after) - set(before)
+        if name not in ALLOWED_DATA_NAMES
+        and not name.endswith(ALLOWED_DATA_SUFFIXES)
+    )
+
+
+def failed_test_ids(lines) -> list:
+    """The failing test ids from unittest's output, as `module.Class.test`."""
+    found = set()
+    for line in lines:
+        match = _FAILED_RE.match(str(line).strip())
+        if match:
+            found.add(match.group("where").strip())
+    return sorted(found)
+
+
+def tests_run(lines) -> int:
+    for line in lines:
+        match = _RAN_RE.match(str(line).strip())
+        if match:
+            return int(match.group(1))
+    return 0
+
+
+def history_path() -> Path:
+    return data_dir() / "test_history.json"
+
+
+def load_history(path=None) -> list:
+    path = Path(path) if path else history_path()
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    runs = document.get("runs") if isinstance(document, dict) else document
+    return runs if isinstance(runs, list) else []
+
+
+def record_run(label: str, ran: int, failed, path=None,
+               keep: int = 50) -> list:
+    """Append one run to the history and return the stored runs."""
+    path = Path(path) if path else history_path()
+    runs = load_history(path)
+    runs.append({
+        "when": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "set": label,
+        "ran": int(ran),
+        "failed": list(failed),
+    })
+    runs = runs[-keep:]
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(json.dumps({"runs": runs}, indent=2),
+                             encoding="utf-8")
+        os.replace(temporary, path)
+    except OSError:
+        pass  # a missing history file is not a test failure
+    return runs
+
+
+def flaky_tests(runs, lookback: int = 10) -> list:
+    """Tests that failed in a recent run and passed in the newest one.
+
+    The suite has no per-test timing, so "flaky" here means exactly that: it
+    has failed before and it passes now. A test that fails every run is broken,
+    not flaky, and is not listed.
+    """
+    recent = [run for run in runs[-lookback:] if isinstance(run, dict)]
+    if len(recent) < 2:
+        return []
+    latest = set(recent[-1].get("failed") or [])
+    earlier = {test for run in recent[:-1] for test in (run.get("failed") or [])}
+    return sorted(earlier - latest)
+
+
+def run_suite(command):
+    """Run unittest, echo its output, and return (status, output lines)."""
+    process = subprocess.Popen(
+        command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding="utf-8", errors="replace", bufsize=1,
+    )
+    lines = []
+    stream = process.stdout
+    if stream is not None:
+        for line in stream:
+            lines.append(line.rstrip("\n"))
+            sys.stdout.write(line)
+            sys.stdout.flush()
+        stream.close()
+    return process.wait(), lines
+
+
 def main(argv=None) -> int:
     arguments = sys.argv[1:] if argv is None else list(argv)
     relaunched = relaunch_in_venv(arguments)
@@ -146,7 +270,28 @@ def main(argv=None) -> int:
     label = "fast" if args.fast else "full"
     print(f"[tests] {label}: {len(chosen)} modules", flush=True)
     command = [sys.executable, "-m", "unittest", *chosen, *args.extra]
-    return subprocess.call(command, cwd=ROOT)
+
+    before = data_snapshot()
+    status, lines = run_suite(command)
+    after = data_snapshot()
+
+    leaked = unexpected_new_files(before, after)
+    if leaked:
+        print("[tests] note: this run added files to the real data folder: "
+              + ", ".join(leaked), flush=True)
+        print("[tests]       expected only sidecar locks; a live VAVE writes its "
+              "own stores, a test writing them is a leak", flush=True)
+
+    ran = tests_run(lines)
+    failed = failed_test_ids(lines)
+    runs = record_run(label, ran, failed)
+    flaky = flaky_tests(runs)
+    if flaky:
+        print(f"[tests] flaky: {len(flaky)} test(s) failed in a recent run and "
+              "passed now:", flush=True)
+        for test in flaky[:5]:
+            print(f"[tests]   {test}", flush=True)
+    return status
 
 
 if __name__ == "__main__":

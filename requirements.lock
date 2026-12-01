@@ -38,9 +38,9 @@ pyperclip==1.11.0
 openwakeword==0.5.1
 numpy==2.5.2
 keyboard==0.13.5
-pycaw==20251023
-comtypes==1.4.16
-uiautomation==2.0.29
+pycaw==20251023; sys_platform == "win32"
+comtypes==1.4.16; sys_platform == "win32"
+uiautomation==2.0.29; sys_platform == "win32"
 cryptography==50.0.1
 python-multipart==0.0.32
 pywebpush==2.5.0

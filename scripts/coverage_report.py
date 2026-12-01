@@ -120,6 +120,10 @@ def report(fast=True, out=None):
 
     print(f"[coverage] {payload['set']} set: {payload['tests']} tests, "
           f"{payload['failures']} failures, {elapsed:.0f}s")
+    # The trace run reports through a StringIO, so a failure would otherwise be
+    # only a number: name it, or the percentage is impossible to trust.
+    for test, _detail in list(result.failures) + list(result.errors):
+        print(f"[coverage] FAILED: {test.id()}")
     print(f"[coverage] assistant/: {covered}/{total} lines "
           f"({payload['lines']['percent']}%) -> {target}")
 

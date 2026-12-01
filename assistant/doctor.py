@@ -628,6 +628,77 @@ def check_config_drift(path: Path | None = None) -> Dict[str, str]:
     return _result("config drift", OK, "matches this version's settings")
 
 
+def check_store_residue() -> Dict[str, str]:
+    """JSON stores that were set aside because they could not be read.
+
+    `assistant.store_recovery` never deletes an unreadable store: it renames it
+    to `<name>.bad` (or `.bad-<n>`) so the next save cannot overwrite the
+    evidence. Nothing used to look at those files again, so a store that had
+    silently reset stayed invisible. This counts them.
+    """
+    from assistant.memory import get_data_dir
+
+    data_dir = get_data_dir()
+    if not data_dir.is_dir():
+        return _result("Set-aside stores", OK, "none (data folder not made yet)")
+    kept = sorted(
+        path.name for path in data_dir.iterdir()
+        if path.is_file()
+        and (path.name.endswith(".corrupt") or ".bad" in path.name)
+    )
+    if not kept:
+        return _result("Set-aside stores", OK, "none")
+    shown = ", ".join(kept[:4]) + ("..." if len(kept) > 4 else "")
+    return _result(
+        "Set-aside stores", WARN,
+        f"{len(kept)} unreadable store(s) kept: {shown}",
+        "Look at them, then delete the ones you do not need; the next save "
+        "writes a fresh store beside them.")
+
+
+def check_test_history() -> Dict[str, str]:
+    """The last suite run, and tests that fail in some runs and pass in others.
+
+    Read-only, and optional by design: a machine that never ran the suite is
+    not in trouble. When a history exists, the newest run is reported and a test
+    that failed before and passes now is called out - the gate is only worth
+    trusting if it agrees with itself.
+    """
+    from assistant.memory import get_data_dir
+
+    path = get_data_dir() / "test_history.json"
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return _result("Test suite", OK, "no run recorded yet (optional)")
+    except (OSError, ValueError) as error:
+        return _result("Test suite", WARN, f"history is unreadable: {error}",
+                       f"Delete {path} to start a new history.")
+    runs = document.get("runs") if isinstance(document, dict) else document
+    runs = [run for run in runs or [] if isinstance(run, dict)]
+    if not runs:
+        return _result("Test suite", OK, "no run recorded yet (optional)")
+
+    latest = runs[-1]
+    failed = list(latest.get("failed") or [])
+    detail = (f"last {latest.get('set', '?')} run "
+              f"{str(latest.get('when', ''))[:16].replace('T', ' ')}: "
+              f"{latest.get('ran', '?')} tests, {len(failed)} failing")
+    if failed:
+        return _result("Test suite", WARN, detail,
+                       "Fix the failing tests: " + ", ".join(failed[:3]))
+    earlier = {test for run in runs[-10:-1] for test in (run.get("failed") or [])}
+    flaky = sorted(earlier - set(failed))
+    if flaky:
+        return _result(
+            "Test suite", WARN,
+            detail + f"; {len(flaky)} flaky before: " + ", ".join(flaky[:3]),
+            "A test that fails in some runs and passes in others makes the "
+            "gate untrustworthy; pin the timing or the shared state it "
+            "depends on.")
+    return _result("Test suite", OK, detail)
+
+
 def check_startup_budget() -> Dict[str, str]:
     """How long the last startup took, against a fixed budget."""
     from assistant import startup_budget
@@ -646,6 +717,7 @@ CHECKS = [
     check_venv,
     check_config,
     check_config_drift,
+    check_store_residue,
     check_startup_budget,
     check_data_dir,
     check_control_db,
@@ -659,6 +731,7 @@ CHECKS = [
     check_speech_engine,
     check_pending_approvals,
     check_journal_health,
+    check_test_history,
     check_browser_engine,
     check_openclaw,
     check_phone_port,
@@ -754,6 +827,29 @@ def repair() -> List[str]:
             actions.append("wrote a default config.json")
         except Exception as error:
             actions.append(f"could not write config.json: {error}")
+
+    # Settings this version never reads: a typo'd key is accepted, saved, and
+    # then silently ignored, so the feature it was meant to turn on stays off
+    # with nothing to explain why. Removing it is mechanical, and save_config
+    # keeps the previous file as config.json.bak first.
+    if config_path.exists():
+        try:
+            from assistant.config import DEFAULT_CONFIG, save_config
+
+            raw = json.loads(config_path.read_text(encoding="utf-8"))
+            unknown = sorted(set(raw) - set(DEFAULT_CONFIG)) if isinstance(raw, dict) else []
+            if unknown:
+                for key in unknown:
+                    raw.pop(key, None)
+                save_config(raw)
+                shown = ", ".join(unknown[:5]) + ("..." if len(unknown) > 5 else "")
+                actions.append(
+                    f"dropped {len(unknown)} setting(s) this version never "
+                    f"reads: {shown}")
+        except (OSError, ValueError):
+            pass  # check_config already reports an unreadable file
+        except Exception as error:
+            actions.append(f"could not clean config.json: {error}")
 
     from assistant import paths as _paths
     screenshots = _paths.state_root() / "assets" / "screenshots"

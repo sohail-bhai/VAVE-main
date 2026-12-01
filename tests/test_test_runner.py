@@ -101,5 +101,78 @@ class RunnerPreflightTests(VaveTestCase):
         self.assertLess(len(fast), len(full))
 
 
+class RunRecordTests(VaveTestCase):
+    """The history is what lets the doctor see a test that agrees with itself."""
+
+    def setUp(self):
+        super().setUp()
+        if run_tests is None:
+            self.skipTest("scripts/run_tests.py is not present")
+        self.path = Path(self.temp_dir) / "test_history.json"
+
+    def test_a_run_is_appended_and_read_back(self):
+        run_tests.record_run("fast", 10, ["tests.test_a.C.test_b"], path=self.path)
+        runs = run_tests.load_history(self.path)
+
+        self.assertEqual(1, len(runs))
+        self.assertEqual("fast", runs[0]["set"])
+        self.assertEqual(10, runs[0]["ran"])
+        self.assertEqual(["tests.test_a.C.test_b"], runs[0]["failed"])
+
+    def test_an_unreadable_history_is_treated_as_empty(self):
+        self.path.write_text("not json", encoding="utf-8")
+
+        self.assertEqual([], run_tests.load_history(self.path))
+
+    def test_a_test_that_failed_before_and_passes_now_is_flaky(self):
+        runs = [
+            {"failed": ["tests.test_a.C.test_b", "tests.test_c.D.test_e"]},
+            {"failed": []},
+        ]
+
+        self.assertEqual(["tests.test_a.C.test_b", "tests.test_c.D.test_e"],
+                         run_tests.flaky_tests(runs))
+
+    def test_a_test_that_fails_every_run_is_broken_not_flaky(self):
+        runs = [{"failed": ["tests.test_a.C.test_b"]},
+                {"failed": ["tests.test_a.C.test_b"]}]
+
+        self.assertEqual([], run_tests.flaky_tests(runs))
+
+    def test_one_recorded_run_is_not_enough_to_call_anything_flaky(self):
+        self.assertEqual([], run_tests.flaky_tests([{"failed": ["x"]}]))
+
+
+class DataFolderReportTests(VaveTestCase):
+    def setUp(self):
+        super().setUp()
+        if run_tests is None:
+            self.skipTest("scripts/run_tests.py is not present")
+
+    def test_sidecar_locks_are_expected(self):
+        self.assertEqual([], run_tests.unexpected_new_files(
+            set(), {"pending_approvals.lock", "coverage.json"}))
+
+    def test_a_store_written_by_a_test_is_reported(self):
+        leaked = run_tests.unexpected_new_files(
+            set(), {"site_notes.json", "reminders.json.lock"})
+
+        self.assertEqual(["site_notes.json"], leaked)
+
+    def test_failure_ids_are_read_from_unittest_output(self):
+        lines = [
+            "FAIL: test_a (tests.test_x.Case.test_a)",
+            "ERROR: setUpClass (tests.test_y.Case)",
+            "OK",
+        ]
+
+        self.assertEqual(["tests.test_x.Case.test_a", "tests.test_y.Case"],
+                         run_tests.failed_test_ids(lines))
+
+    def test_the_test_count_is_read_from_the_summary(self):
+        self.assertEqual(12, run_tests.tests_run(["...", "Ran 12 tests in 3.1s"]))
+        self.assertEqual(0, run_tests.tests_run(["no summary"]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -38,3 +38,49 @@ jobs:
 
       - name: Smoke test
         run: python main.py --smoke-test
+
+  # The product is Windows-first, but a third of it is not: the advisory file
+  # lock (fcntl), path resolution (XDG vs LOCALAPPDATA), config, the command
+  # router and the control plane all have POSIX branches. Before this job
+  # nothing ever executed them.
+  #
+  # Deliberately narrow: the full lock needs PortAudio, Cairo and GTK to build
+  # here, and none of that is what this job is for. It installs the imports the
+  # cross-platform core actually needs and runs the modules that exercise it.
+  cross-platform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install the cross-platform core
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install cryptography numpy pillow psutil requests \
+            python-dateutil httpx fastapi python-multipart websockets
+
+      - name: Compile check
+        run: python -m compileall -q main.py assistant gui vave_gui.py
+
+      - name: Cross-platform tests
+        run: |
+          python -m unittest \
+            tests.test_config \
+            tests.test_config_reliability \
+            tests.test_command_intelligence \
+            tests.test_destructive_requests \
+            tests.test_events \
+            tests.test_files \
+            tests.test_confirmation_words \
+            tests.test_approvals \
+            tests.test_capabilities \
+            tests.test_control_plane \
+            tests.test_instance_lock

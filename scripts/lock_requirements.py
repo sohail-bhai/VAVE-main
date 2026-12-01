@@ -61,16 +61,38 @@ def installed_version(name):
         return ""
 
 
+def requirement_markers(path=REQUIREMENTS):
+    """{package name: environment marker}, e.g. ``sys_platform == "win32"``.
+
+    The lock has to carry the markers too: without them a Linux install of the
+    lock tries pycaw and comtypes and fails, which is what kept the lock
+    unusable anywhere but Windows.
+    """
+    markers = {}
+    for raw in Path(path).read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line or line.startswith("-") or ";" not in line:
+            continue
+        requirement, _, marker = line.partition(";")
+        match = _NAME.match(requirement)
+        if match and marker.strip():
+            markers[match.group(1).lower().replace("_", "-")] = marker.strip()
+    return markers
+
+
 def render(path=REQUIREMENTS):
     lines = [HEADER]
     missing = []
+    markers = requirement_markers(path)
     for name in requirement_names(path):
         version = installed_version(name)
+        key = name.lower().replace("_", "-")
+        suffix = f"; {markers[key]}" if key in markers else ""
         if version:
-            lines.append(f"{name}=={version}\n")
+            lines.append(f"{name}=={version}{suffix}\n")
         else:
             missing.append(name)
-            lines.append(f"# {name} is not installed here; no version pinned\n")
+            lines.append(f"# {name} is not installed here; no version pinned{suffix}\n")
     return "".join(lines), missing
 
 
