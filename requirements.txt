@@ -88,3 +88,9 @@ cryptography
 
 # Receiving files from the phone: FastAPI needs this for multipart uploads.
 python-multipart
+
+# Delivering Web Push to the phone. Optional in web_push.py (sends are held
+# back without them), but installed here so the PWA can actually receive
+# pushes. py_vapid generates the VAPID key pair.
+pywebpush
+py_vapid

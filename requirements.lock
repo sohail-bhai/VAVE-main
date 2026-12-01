@@ -43,3 +43,5 @@ comtypes==1.4.16
 uiautomation==2.0.29
 cryptography==50.0.1
 python-multipart==0.0.32
+pywebpush==2.5.0
+py_vapid==1.9.6
