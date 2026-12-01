@@ -69,7 +69,7 @@ def record(model: str, seconds: float, ok: bool = True) -> None:
         seconds = max(0.0, float(seconds))
     except (TypeError, ValueError):
         return
-    from assistant.file_lock import locked
+    from assistant.filelock import locked
     with _lock, locked(_path()):
         # Re-read inside the lock so a second process's samples are kept.
         data = _load()
@@ -165,7 +165,7 @@ def record_probe(model: str, passed: int, total: int) -> None:
     name = str(model or "")
     if not name:
         return
-    from assistant.file_lock import locked
+    from assistant.filelock import locked
     with _lock, locked(_path()):
         data = _load()
         entry = data.setdefault(name, {"samples": [], "failures": 0})
@@ -199,7 +199,7 @@ def probe_score(model: str):
 
 def reset() -> None:
     """Tests only: forget every sample."""
-    from assistant.file_lock import locked
+    from assistant.filelock import locked
     with _lock, locked(_path()):
         _save({})
 

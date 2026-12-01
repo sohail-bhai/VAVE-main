@@ -132,19 +132,32 @@ class InstanceLockTests(unittest.TestCase):
             self.assertTrue(second.acquire())
             second.release()
 
-    def test_stale_lock_is_reclaimed(self):
+    def test_it_uses_the_same_lock_file_as_the_instance_guard(self):
+        """One lock file per role: two schemes could not see each other."""
         import tempfile
         from pathlib import Path
 
         with tempfile.TemporaryDirectory(prefix="vave-instance-") as root:
-            path = Path(root) / ".vave-server.pid"
-            path.write_text('{"pid": 99999999}', encoding="utf-8")
             lock = InstanceLock("server", root)
-            with mock.patch(
-                "assistant.reliability.instance._pid_alive",
-                return_value=False,
-            ):
-                self.assertTrue(lock.acquire())
+            self.assertTrue(lock.acquire())
+            try:
+                self.assertEqual(Path(root) / ".vave-server.lock", lock.path)
+                self.assertFalse((Path(root) / ".vave-server.pid").exists())
+            finally:
+                lock.release()
+
+    def test_a_lock_file_left_by_a_crashed_run_is_reclaimed(self):
+        # The OS drops the lock when the holder dies; the file it leaves behind
+        # is empty of meaning, so the next launcher simply takes it.
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory(prefix="vave-instance-") as root:
+            stale = Path(root) / ".vave-server.lock"
+            stale.write_text("99999999", encoding="utf-8")
+            lock = InstanceLock("server", root)
+
+            self.assertTrue(lock.acquire())
             lock.release()
 
 

@@ -910,7 +910,7 @@ def update_setting(key, value):
     # orders processes. A GUI and a CLI run share config.json, and a
     # read-modify-write with only the thread lock could lose one side's
     # change to the other's.
-    from assistant.file_lock import locked
+    from assistant.filelock import locked
     with _config_lock, locked(CONFIG_FILE):
         # Work on a copy: load_config() returns the shared cache, and the
         # secret-stripping below used to destroy cached credentials in memory.

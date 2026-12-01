@@ -1,107 +1,68 @@
-"""Cross-process singleton locks for long-lived VAVE roles."""
+"""Cross-process singleton locks for long-lived VAVE roles.
+
+One implementation, not two. ``assistant.instance_guard`` holds an operating
+system lock for the life of the process, so a crash releases it and a launcher
+that has locked the file but not yet written anything is never mistaken for a
+stale one.
+
+This module used to keep a second scheme beside it - a ``.vave-<role>.pid`` file
+whose PID was probed for liveness. The two could not see each other: a process
+holding ``.vave-gui.lock`` did not stop one taking ``.vave-gui.pid``, so the
+"only one dashboard" rule held only because every current launcher happened to
+take both. ``InstanceLock`` is now an adapter over the guard, which keeps the
+API the launchers already use.
+
+The guard is re-entrant on purpose (one entry point calling another must not
+block itself). That is switched off here: a launcher asking twice in one process
+is a double start, not a nested call.
+"""
 
 from __future__ import annotations
 
-import json
 import os
-import time
 from pathlib import Path
 
-
-def _runtime_dir():
-    override = os.environ.get("VAVE_DATA_DIR", "").strip()
-    if override:
-        return Path(override)
-    return Path(__file__).resolve().parents[2] / "data"
-
-
-def _pid_alive(pid):
-    if pid <= 0:
-        return False
-    try:
-        import psutil
-
-        return psutil.pid_exists(pid)
-    except Exception:
-        try:
-            os.kill(pid, 0)
-            return True
-        except PermissionError:
-            return True
-        except (OSError, ProcessLookupError):
-            return False
+from assistant import instance_guard
 
 
 class InstanceLock:
+    """One long-lived role's lock, held by the operating system."""
+
     def __init__(self, role, directory=None):
-        safe_role = "".join(
+        self.role = "".join(
             char for char in str(role).lower() if char.isalnum() or char in "-_"
         ) or "runtime"
-        self.role = safe_role
-        self.directory = Path(directory) if directory else _runtime_dir()
-        self.path = self.directory / f".vave-{safe_role}.pid"
+        self.directory = Path(directory) if directory else None
+        self.path = None
         self.acquired = False
         self.owner_pid = None
-
-    def _read_owner(self):
-        try:
-            payload = json.loads(self.path.read_text(encoding="utf-8"))
-            return int(payload.get("pid", -1))
-        except Exception:
-            try:
-                return int(self.path.read_text(encoding="utf-8").strip())
-            except Exception:
-                return -1
+        self._lease = None
 
     def acquire(self):
-        self.directory.mkdir(parents=True, exist_ok=True)
-        for _attempt in range(2):
-            try:
-                descriptor = os.open(
-                    self.path,
-                    os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-                )
-            except FileExistsError:
-                owner = self._read_owner()
-                self.owner_pid = owner
-                if owner == os.getpid():
-                    return False
-                if _pid_alive(owner):
-                    return False
-                try:
-                    self.path.unlink()
-                except OSError:
-                    return False
-                continue
-            payload = json.dumps({
-                "pid": os.getpid(),
-                "role": self.role,
-                "created_at": time.time(),
-            }).encode("utf-8")
-            try:
-                os.write(descriptor, payload)
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
-            self.owner_pid = os.getpid()
-            self.acquired = True
-            return True
-        return False
+        lease = instance_guard.acquire(
+            self.role, directory=self.directory, reentrant=False)
+        self._lease = lease
+        self.path = lease.path
+        self.acquired = bool(lease.acquired)
+        # The guard records this process's PID in the lock file it holds, so
+        # the holder of a busy lock is the same number the owner reports.
+        self.owner_pid = (os.getpid() if self.acquired else lease.holder_pid) or None
+        return self.acquired
 
     def release(self):
-        if not self.acquired:
-            return False
-        try:
-            if self._read_owner() == os.getpid():
-                self.path.unlink(missing_ok=True)
-        finally:
+        lease, self._lease = self._lease, None
+        if lease is None or not self.acquired:
             self.acquired = False
+            return False
+        lease.release()
+        self.acquired = False
         return True
 
     def __enter__(self):
         if not self.acquire():
             raise RuntimeError(
-                f"VAVE role '{self.role}' is already running under PID {self.owner_pid}."
+                f"VAVE role '{self.role}' is already running under PID "
+                f"{self.owner_pid}."
             )
         return self
 

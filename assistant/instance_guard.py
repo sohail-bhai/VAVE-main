@@ -45,8 +45,9 @@ def data_dir() -> Path:
     return paths.data_root()
 
 
-def _lock_path(name: str) -> Path:
-    return data_dir() / f".vave-{name}.lock"
+def _lock_path(name: str, directory=None) -> Path:
+    base = Path(directory) if directory else data_dir()
+    return base / f".vave-{name}.lock"
 
 
 def _alive(pid: int) -> bool:
@@ -107,19 +108,26 @@ def _read_pid(path: Path) -> int:
         return 0
 
 
-def acquire(name: str = "voice") -> Lease:
+def acquire(name: str = "voice", directory=None,
+            reentrant: bool = True) -> Lease:
     """Take ``name``'s lock, or report who holds it.
 
-    Re-entrant inside one process: asking twice returns the same live lease,
-    because an entry point that calls another must not block itself.
+    Re-entrant inside one process by default: asking twice returns the same
+    live lease, because an entry point that calls another must not block
+    itself. ``reentrant=False`` is for a launcher-facing caller, where a second
+    ask in one process is a second start rather than a nested call.
+
+    ``directory`` names the folder the lock file lives in; it defaults to the
+    runtime data folder.
     """
     name = str(name or "voice")
     with _lock:
-        existing = _held.get(name)
-        if existing is not None and existing.acquired:
-            return existing
+        if reentrant:
+            existing = _held.get(name)
+            if existing is not None and existing.acquired:
+                return existing
 
-        path = _lock_path(name)
+        path = _lock_path(name, directory)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(str(path),
@@ -146,7 +154,8 @@ def acquire(name: str = "voice") -> Lease:
             logger.info("Could not record the %s lock PID: %s", name, error)
 
         lease = Lease(name, path, fd=fd)
-        _held[name] = lease
+        if reentrant:
+            _held[name] = lease
         atexit.register(lease.release)
         return lease
 

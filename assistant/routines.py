@@ -132,7 +132,7 @@ def run_due(dispatch: Callable[[str], Any],
     # A GUI run and a CLI run can share one data directory. Holding the lock
     # across the due check and the state write stops both from running the
     # same routine in the same interval.
-    from assistant.file_lock import locked
+    from assistant.filelock import locked
     ran: List[str] = []
     run_at = time.time() if now is None else float(now)
     with locked(_state_path()):

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 # Windows locks are byte ranges. The lock sits far past any content so other
@@ -43,6 +43,31 @@ def unlock(fd: int) -> None:
             fcntl.flock(fd, fcntl.LOCK_UN)
     except OSError:
         pass
+
+
+@contextmanager
+def locked(path, timeout: float = 10.0):
+    """Serialise writers of one JSON store; never fail the write.
+
+    The lock is a sidecar ``<name>.lock`` file beside the store, not the store
+    itself: the writes are atomic renames, so an open handle to the old file
+    would lock an inode nobody else opens afterwards. When the lock cannot be
+    taken (another process holds it, or the folder refuses one) the caller
+    still writes: a lost update is better than a lost change.
+
+    This used to live in ``assistant/file_lock.py`` next to this module's
+    ``hold()``. Two modules, two policies and two spellings of one idea is how
+    they drift, so the advisory form lives here now.
+    """
+    stack = ExitStack()
+    try:
+        stack.enter_context(hold(Path(str(path) + ".lock"), timeout=timeout))
+    except (TimeoutError, OSError):
+        pass
+    try:
+        yield
+    finally:
+        stack.close()
 
 
 @contextmanager

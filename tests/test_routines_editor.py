@@ -147,7 +147,7 @@ class StaleStatePruneTests(unittest.TestCase):
                 mock.patch.object(routines, "_load_state",
                                   return_value=dict(state)), \
                 mock.patch.object(routines, "_save_state") as save, \
-                mock.patch("assistant.file_lock.locked",
+                mock.patch("assistant.filelock.locked",
                            mock.MagicMock()), \
                 mock.patch.object(routines, "due",
                                   return_value=[{"name": "live",
