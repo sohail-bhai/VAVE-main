@@ -22,7 +22,7 @@ AFFIRMATIVE_RE = re.compile(
     r"okay|ok|affirmative)\b", re.IGNORECASE)
 
 
-def is_affirmative(text) -> bool:
+def is_affirmative(text: str) -> bool:
     """True when the answer means go, by the shared list."""
     return bool(AFFIRMATIVE_RE.search(str(text or "")))
 

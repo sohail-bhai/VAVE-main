@@ -646,7 +646,7 @@ def _validate_value(key, value, default, path, issues):
     return value
 
 
-def validate_config(config_data):
+def validate_config(config_data: dict) -> tuple[dict, list]:
     """Return ``(sanitized_overrides, issues)`` without mutating input."""
     if not isinstance(config_data, dict):
         return {}, [_issue("config", "root must be a JSON object", "error")]
@@ -665,7 +665,7 @@ def validate_config(config_data):
             sanitized[key] = _bounded_unknown(value, str(key), issues)
     return sanitized, issues
 
-def create_default_config():
+def create_default_config() -> dict:
     # First run on a fresh profile: the directory may not exist yet.
     CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_FILE.write_text(
@@ -673,7 +673,7 @@ def create_default_config():
         encoding="utf-8"
     )
 
-def deep_merge(base, override):
+def deep_merge(base: dict, override: dict) -> dict:
     merged = base.copy()
     for k, v in override.items():
         if isinstance(v, dict) and k in merged and isinstance(merged[k], dict):
@@ -724,7 +724,7 @@ def _atomic_write_text(path, text, prefix):
         raise
 
 
-def inspect_config():
+def inspect_config() -> dict:
     """Return safe config diagnostics without returning setting values."""
     path = Path(CONFIG_FILE)
     backup = _config_backup_path()
@@ -776,7 +776,7 @@ def inspect_config():
     return result
 
 
-def load_config():
+def load_config() -> dict:
     global _config_cache, _config_mtime, _local_mtime
     global _backup_mtime, _config_source, _config_validation_issues
     with _config_lock:
@@ -897,11 +897,11 @@ def repair_config():
             "issues_repaired": len(issues),
         }
 
-def get_setting(key, default=None):
+def get_setting(key: str, default=None):
     config = load_config()
     return config.get(key, default)
 
-def update_setting(key, value):
+def update_setting(key: str, value) -> None:
     """Change one setting. Credentials go to the untracked local file."""
     if key in SECRET_KEYS:
         return _update_local_setting(key, value)
