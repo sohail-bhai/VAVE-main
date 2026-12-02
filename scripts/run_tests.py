@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SLOW_PREFIXES = (
     "test_gui",
     "test_api",
+    "test_chaos",
     "test_browser",
     "test_chromium_click_path",
     "test_mobile_pwa",
