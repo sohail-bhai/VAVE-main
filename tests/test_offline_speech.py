@@ -8,6 +8,69 @@ from unittest import mock
 from assistant import speech
 
 
+class _FakeWaitTimeout(Exception):
+    pass
+
+
+class _FakeUnknownValue(Exception):
+    pass
+
+
+class _FakeRequestError(Exception):
+    pass
+
+
+class ListenFeedbackTests(unittest.TestCase):
+    """A captured phrase that yields no text must not be answered with silence.
+
+    The Google path says "Sorry, I could not understand"; the local engine
+    used to return "" with no feedback at all (QA follow-up: empty-transcript
+    fallback).
+    """
+
+    def setUp(self):
+        self.recognizer = mock.MagicMock()
+        self.spoken = []
+        self.sr = SimpleNamespace(
+            Microphone=mock.MagicMock(),
+            WaitTimeoutError=_FakeWaitTimeout,
+            UnknownValueError=_FakeUnknownValue,
+            RequestError=_FakeRequestError,
+        )
+        self.enterContext(mock.patch.object(
+            speech, "_get_speech_recognition_module", return_value=self.sr))
+        self.enterContext(mock.patch.object(
+            speech, "_get_recognizer", return_value=self.recognizer))
+        self.enterContext(mock.patch.object(speech, "MIC_CALIBRATED", True))
+        self.enterContext(mock.patch.object(
+            speech, "active_engine", return_value="whisper"))
+        self.enterContext(mock.patch.object(
+            speech, "speak", side_effect=self.spoken.append))
+        self.enterContext(mock.patch.object(
+            speech, "get_setting", side_effect=lambda key, default=None: default))
+
+    def listen_result(self, transcript):
+        self.recognizer.listen.return_value = mock.Mock()
+        self.enterContext(mock.patch.object(
+            speech, "transcribe_local", return_value=transcript))
+        return speech.listen()
+
+    def test_an_empty_transcript_is_reported_to_the_user(self):
+        self.assertEqual("", self.listen_result(""))
+        self.assertEqual(["Sorry, I could not understand. Please try again."],
+                         self.spoken)
+
+    def test_a_recognised_phrase_is_returned_without_an_apology(self):
+        self.assertEqual("take a note", self.listen_result("Take a note"))
+        self.assertEqual([], self.spoken)
+
+    def test_silence_is_still_just_silence(self):
+        self.recognizer.listen.side_effect = _FakeWaitTimeout()
+
+        self.assertEqual("", speech.listen())
+        self.assertEqual([], self.spoken)
+
+
 class WhisperFallbackTests(unittest.TestCase):
     def setUp(self):
         self.cuda = mock.Mock()

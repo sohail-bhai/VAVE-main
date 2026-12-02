@@ -26,6 +26,15 @@ class NotesFileTests(unittest.TestCase):
             notes, "NOTES_FILE", self.missing_dir / "notes.txt")
         self.patch_file.start()
         self.addCleanup(self.patch_file.stop)
+        # add_note records an undo receipt beside the data root. With
+        # VAVE_DATA_DIR unset (the point of these tests) that is the real
+        # data folder, which the test harness treats as a leak.
+        from assistant import receipts
+        self.patch_receipts = mock.patch.object(
+            receipts, "_path",
+            return_value=Path(self.tmp.name) / "receipts.jsonl")
+        self.patch_receipts.start()
+        self.addCleanup(self.patch_receipts.stop)
         self.spoken = []
         self.patch_speak = mock.patch.object(
             notes, "speak", side_effect=self.spoken.append)
