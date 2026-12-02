@@ -41,8 +41,16 @@ def snapshot():
     except Exception:
         waiting = 0
 
+    try:
+        from assistant import model_ledger
+        ledger = model_ledger.summary()
+    except Exception:
+        ledger = {"calls": 0, "fallbacks": 0, "failures": 0,
+                  "fallback_share": 0.0, "slowest": 0.0,
+                  "by_model": {}, "by_reason": {}, "cloud": 0}
+
     return {"cloud": cloud, "providers": cloud.get("chain") or [],
-            "models": models, "approvals": waiting}
+            "models": models, "approvals": waiting, "ledger": ledger}
 
 
 def summary_line():
@@ -60,6 +68,9 @@ def summary_line():
     calls = sum(row["calls"] for row in data["models"])
     waiting = data["approvals"]
     parts = [cloud, f"{calls} local call(s) measured"]
+    ledger = data.get("ledger") or {}
+    if ledger.get("calls") and ledger.get("fallbacks"):
+        parts.append(f"{ledger['fallbacks']} fallback(s) in 24h")
     if waiting:
         parts.append(f"{waiting} approval(s) waiting")
     return " | ".join(parts)

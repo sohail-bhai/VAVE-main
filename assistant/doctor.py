@@ -410,9 +410,36 @@ def check_latency() -> Dict[str, str]:
         parts.append(f"{key} median {s['median']:.1f}s, p95 {s['p95']:.1f}s")
     over = latency.flagged()
     if over:
+        budget = latency.VOICE_BUDGET_SECONDS
         return _result("Voice latency", WARN, "; ".join(parts),
-                       f"Over the 12s budget: {', '.join(over)}")
+                       f"Over the {budget:.0f}s voice budget at p95: "
+                       f"{', '.join(over)}")
     return _result("Voice latency", OK, "; ".join(parts))
+
+
+def check_model_ledger() -> Dict[str, str]:
+    """Why models were chosen in the last day, and how often that failed over.
+
+    The routing table can be entirely wrong while every individual call looks
+    fine. A high fallback share is the signal for that: the chosen model keeps
+    being replaced, so the routing, the hardware or the model list is off.
+    """
+    from assistant import model_ledger
+
+    stats = model_ledger.summary()
+    detail = model_ledger.format_line(stats)
+    if not stats.get("calls"):
+        return _result("Model choices", OK, detail)
+    if stats["fallback_share"] >= 0.5:
+        reasons = ", ".join(f"{key} {value}"
+                            for key, value in stats["by_reason"].items())
+        return _result(
+            "Model choices", WARN,
+            f"{detail}; {round(stats['fallback_share'] * 100)}% fell back ({reasons})",
+            "A model that keeps being replaced is not a slow model, it is a "
+            "wrong one: check `model_min_quality`, free RAM, and that the "
+            "configured model is pulled.")
+    return _result("Model choices", OK, detail)
 
 
 def check_cloud_brain() -> Dict[str, str]:
@@ -845,6 +872,7 @@ CHECKS = [
     check_model_quality,
     check_usefulness,
     check_latency,
+    check_model_ledger,
     check_cloud_brain,
     check_speech_engine,
     check_pending_approvals,

@@ -119,7 +119,18 @@ def summary() -> dict:
     return out
 
 
-def flagged(budget_seconds: float = 12.0) -> list:
+# R5.1 sets the target: the common commands answer in under 8 s at p95.
+# Keeping the number here (rather than only in a doc) is what lets the doctor
+# fail the claim instead of quietly hoping for it.
+VOICE_BUDGET_SECONDS = 8.0
+
+# Speech-to-text is never judged: its number includes however long the user
+# spent thinking before speaking, which is not VAVE's latency.
+STAGE_BUDGETS = {"act": VOICE_BUDGET_SECONDS, "brain": VOICE_BUDGET_SECONDS,
+                 "speak": 10.0, "cold": 10.0}
+
+
+def flagged(budget_seconds: float = VOICE_BUDGET_SECONDS) -> list:
     """Stage keys whose p95 is over budget - the ones users feel.
 
     Per-stage budgets instead of one flat number: a listen that took 9 s
@@ -127,8 +138,7 @@ def flagged(budget_seconds: float = 12.0) -> list:
     stt stages are never flagged. `stt:empty` and `stt:heard` both include
     that wait-for-speech wall time; they inform, they do not judge.
     """
-    budgets = {"act": budget_seconds, "brain": budget_seconds,
-               "speak": 10.0, "cold": 10.0}
+    budgets = dict(STAGE_BUDGETS, act=budget_seconds, brain=budget_seconds)
     return [key for key, stats in summary().items()
             if key.split(":")[0] in budgets
             and stats.get("p95", 0) > budgets[key.split(":")[0]]]

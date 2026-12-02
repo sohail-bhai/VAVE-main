@@ -379,20 +379,23 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
     Local requests share one inference deadline across retries and tiers.
     A local timeout ends this turn because those tiers use the same server.
     """
+    from assistant import model_ledger
+
     chosen = model or select_model(instruction)
+    reason = "named" if model else "routed"
     fast = str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
     smart = str(get_setting("llm_model_smart", "") or "")
     deep = str(get_setting("llm_model_deep", "") or "")
 
     # Already known not to load. Asking again costs a full timeout per step.
     if _is_unserviceable(chosen):
-        chosen = fast
+        chosen, reason = fast, "fallback:unserviceable"
     # A model the user pinned by name is their call, however slow it measures.
     elif chosen != fast and chosen != _pinned_model() and _unfit(chosen):
         logger.info(
             "[VAVE] %s measured unfit (slow or wrong tool choices); using %s",
             chosen, fast)
-        chosen = fast
+        chosen, reason = fast, "fallback:unfit"
 
     fault = server_fault_active()
     if fault:
@@ -405,21 +408,32 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
     deadline = None
     tried = set()
 
-    def ask(candidate):
+    def ask(candidate, why="routed"):
         nonlocal deadline
         tried.add(candidate)
-        if cloud_brain.is_cloud_model(candidate):
-            return query_local_llm_chat(messages, model=candidate, tools=tools)
-        if deadline is None:
-            deadline = time.monotonic() + _ollama_timeout_seconds()
-        token = _ollama_deadline.set(deadline)
+        cloud = cloud_brain.is_cloud_model(candidate)
+        token = None
+        if not cloud:
+            if deadline is None:
+                deadline = time.monotonic() + _ollama_timeout_seconds()
+            token = _ollama_deadline.set(deadline)
+        started_at = time.monotonic()
+        answer = None
         try:
-            return query_local_llm_chat(messages, model=candidate, tools=tools)
+            answer = query_local_llm_chat(messages, model=candidate, tools=tools)
         finally:
-            _ollama_deadline.reset(token)
+            if token is not None:
+                _ollama_deadline.reset(token)
+            # Every attempt is recorded, including the ones that failed: a
+            # fallback rate nobody can see is a routing bug that hides.
+            model_ledger.record(
+                candidate, reason=why,
+                source="cloud" if cloud else "local",
+                seconds=time.monotonic() - started_at, ok=bool(answer))
+        return answer
 
     started = time.monotonic()
-    reply = ask(chosen)
+    reply = ask(chosen, reason)
     _note_latency(chosen, time.monotonic() - started)
     if reply:
         # Only clear strikes for the model that actually answered —
@@ -443,14 +457,14 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
                 and _is_installed(next_model)
                 and get_setting("model_escalation_enabled", True)):
             logger.info(f"[VAVE] {chosen} produced no reply; trying {next_model}...")
-            fallback_reply = ask(next_model)
+            fallback_reply = ask(next_model, "escalation")
             if fallback_reply:
                 return fallback_reply
             if server_fault_active():
                 return None
 
     # The fast model is still the last resort when it was not tried above.
-    return ask(fast) if fast not in tried else None
+    return ask(fast, "last_resort") if fast not in tried else None
 
 # The task-execution loop tells the model it is working a single control plane
 # step, so it finishes the step instead of chatting about it.
