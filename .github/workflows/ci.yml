@@ -31,6 +31,7 @@ jobs:
           pip install -r requirements.lock
 
       - name: Lint (pyflakes)
+        shell: bash
         run: |
           pip install pyflakes
           # Fail only on undefined names and syntax errors. Unused imports
