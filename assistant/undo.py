@@ -39,9 +39,20 @@ def available() -> bool:
 
 
 def undo_last() -> str:
-    """Reverse the most recent undoable action. Returns a plain sentence."""
+    """Reverse the most recent undoable action. Returns a plain sentence.
+
+    A durable receipt outlives the process that took the action, so it is
+    tried when nothing is registered in memory - the notes that were cleared
+    before a restart are exactly when this matters most.
+    """
     with _lock:
         if not _stack:
+            from assistant import receipts
+
+            ok, detail = receipts.undo_last()
+            if detail:
+                return (f"Undid {detail}." if ok
+                        else f"I could not undo {detail}.")
             return ("There is nothing I can undo right now. Only actions that "
                     "can be reversed are offered here.")
         entry = _stack.pop()

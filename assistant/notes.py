@@ -48,6 +48,11 @@ def add_note(text=None):
 
     timestamp = datetime.now().strftime("%d %B %Y, %I:%M %p")
 
+    # Receipt first, write second: the previous contents are what an undo
+    # needs, and they are gone once the append lands.
+    from assistant import receipts
+    receipts.record_restore_file(_notes_path(), "the note I added")
+
     with open(_writable_notes_path(), "a", encoding="utf-8") as file:
         file.write(f"[{timestamp}] {note}\n")
 
@@ -70,5 +75,7 @@ def read_notes():
         speak(note)
 
 def clear_notes():
+    from assistant import receipts
+    receipts.record_restore_file(_notes_path(), "clearing your notes")
     _writable_notes_path().write_text("", encoding="utf-8")
     speak("All notes cleared.")

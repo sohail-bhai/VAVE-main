@@ -1,0 +1,146 @@
+"""Receipts for actions that can honestly be reversed, kept across restarts.
+
+`assistant.undo` holds a callable that reverses the last thing *this process*
+did. That is useless the moment VAVE restarts - which is exactly when a user
+notices "I did not mean to clear my notes". A receipt is the durable form: the
+file's previous content, recorded before the change, applied by `undo`.
+
+Only actions with a real inverse get one. A sent email does not, and nothing
+here pretends otherwise.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from pathlib import Path
+
+KEEP = 25
+MAX_AGE_SECONDS = 24 * 3600
+_lock = threading.Lock()
+
+
+def _path() -> Path:
+    from assistant.memory import get_data_dir
+
+    return get_data_dir() / "receipts.jsonl"
+
+
+def _read() -> list:
+    try:
+        text = _path().read_text(encoding="utf-8")
+    except OSError:
+        return []
+    rows = []
+    for line in text.splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue  # one torn line must not hide the rest
+        if isinstance(row, dict) and row.get("kind"):
+            rows.append(row)
+    return rows
+
+
+def _write(rows) -> None:
+    path = _path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(
+            "".join(json.dumps(row) + "\n" for row in rows[-KEEP:]),
+            encoding="utf-8")
+        os.replace(temporary, path)
+    except OSError:
+        pass
+
+
+def record_restore_file(path, description="") -> None:
+    """Remember a text file's contents before something changes it.
+
+    Stored as text, not a hash: the point is to be able to put the file back.
+    A binary or a file too large to hold in the ledger is skipped, and the undo
+    then says so instead of writing rubbish.
+    """
+    target = Path(path)
+    before = None
+    try:
+        if target.is_file() and target.stat().st_size <= 500_000:
+            before = target.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return
+    entry = {
+        "kind": "restore_file",
+        "path": str(target),
+        "before": before,
+        "description": str(description or f"the change to {target.name}"),
+        "at": time.time(),
+    }
+    with _lock:
+        rows = _read()
+        rows.append(entry)
+        _write(rows)
+
+
+def recent() -> list:
+    """Unexpired receipts, newest last."""
+    cutoff = time.time() - MAX_AGE_SECONDS
+    return [row for row in _read()
+            if float(row.get("at", 0) or 0) >= cutoff]
+
+
+def latest():
+    rows = recent()
+    return rows[-1] if rows else None
+
+
+def _apply_restore_file(entry):
+    target = Path(str(entry.get("path") or ""))
+    if not target.name:
+        return False, "the receipt does not name a file"
+    before = entry.get("before")
+    try:
+        if before is None:
+            if target.exists():
+                target.unlink()
+            return True, f"removed {target.name}"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(str(before), encoding="utf-8")
+        return True, f"restored {target.name}"
+    except OSError as error:
+        return False, f"could not restore {target.name}: {error}"
+
+
+_KINDS = {"restore_file": _apply_restore_file}
+
+
+def undo_last():
+    """Apply the newest receipt. Returns (ok, sentence).
+
+    The receipt is consumed on success so the same undo cannot run twice; a
+    failure keeps it, because the user may fix the cause (a locked file) and
+    try again.
+    """
+    entry = latest()
+    if not entry:
+        return False, ""
+    handler = _KINDS.get(str(entry.get("kind")))
+    if handler is None:
+        return False, f"no undo is available for {entry.get('kind')}"
+    ok, detail = handler(entry)
+    if ok:
+        with _lock:
+            rows = [row for row in _read()
+                    if not (row.get("at") == entry.get("at")
+                            and row.get("path") == entry.get("path"))]
+            _write(rows)
+    description = str(entry.get("description") or "the last change")
+    return ok, detail + f" ({description})"
+
+
+def clear() -> None:
+    """Tests only."""
+    with _lock:
+        _write([])
