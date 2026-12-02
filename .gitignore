@@ -37,6 +37,8 @@ data/cloud_usage.json
 # normal session does not leave the tree dirty.
 data/latency.json
 data/model_stats.json
+data/model_ledger.jsonl
+data/receipts.jsonl
 data/routine_state.json
 # Sidecar *.lock files the state writers create beside their JSON. Runtime
 # artifacts, one per store, never source.
