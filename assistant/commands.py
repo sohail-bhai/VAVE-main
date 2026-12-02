@@ -172,23 +172,40 @@ def handle_settings_command(command):
 
 def handle_model_switch_command(command):
     """
-    Hardcoded model switcher to bypass the LLM.
-    Example: 'switch to high performance', 'switch to normal mode', or 'switch model qwen2.5:7b'
-    Three tiers: fast (qwen2.5:7b), smart (qwen2.5:14b), deep (deepseek-r1:14b).
+    Model switcher that bypasses the LLM.
+    Example: 'switch to high performance', 'switch to normal mode', or
+    'switch model qwen3:4b'. Three tiers - fast, smart, deep - and each one
+    is the configured model, not a name baked in here: the old hardcoded
+    qwen2.5:7b/14b switched users onto models they had never pulled.
     """
+    def tier(key):
+        return str(get_setting(key, "") or "")
+
     if "switch to high performance" in command or "switch to deep" in command:
-        update_setting("llm_model", "deepseek-r1:14b")
-        speak("Switched to deep reasoning model (deepseek-r1:14b).")
+        model = tier("llm_model_deep")
+        if not model:
+            speak("No deep model is configured yet, so I kept the current one.")
+            return True
+        update_setting("llm_model", model)
+        speak(f"Switched to deep reasoning model ({model}).")
         return True
 
     if "switch to smart" in command:
-        update_setting("llm_model", "qwen2.5:14b")
-        speak("Switched to smart model (qwen2.5:14b).")
+        model = tier("llm_model_smart")
+        if not model:
+            speak("No smart model is configured yet, so I kept the current one.")
+            return True
+        update_setting("llm_model", model)
+        speak(f"Switched to smart model ({model}).")
         return True
 
     if "switch to normal mode" in command or "switch to fast" in command:
-        update_setting("llm_model", "qwen2.5:7b")
-        speak("Switched to fast model (qwen2.5:7b).")
+        model = tier("llm_model_fast")
+        if not model:
+            speak("No fast model is configured yet, so I kept the current one.")
+            return True
+        update_setting("llm_model", model)
+        speak(f"Switched to fast model ({model}).")
         return True
 
     if "switch to auto" in command or "auto mode" in command:

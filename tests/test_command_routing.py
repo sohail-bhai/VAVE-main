@@ -742,5 +742,44 @@ class StructuredCommandRoutingTests(unittest.TestCase):
         self.assertIsNotNone(_CLEAR_NOTES_PATTERN.match("delete my notes"))
 
 
+class ModelSwitchTests(unittest.TestCase):
+    """Switching tiers follows the configured names, not baked-in ones."""
+
+    @staticmethod
+    def _switch(command, settings):
+        from unittest import mock
+        from assistant import commands
+        with mock.patch("assistant.commands.get_setting",
+                        lambda key, default=None: settings.get(key, default)), \
+                mock.patch("assistant.commands.update_setting") as update, \
+                mock.patch("assistant.commands.speak") as speak:
+            handled = commands.handle_model_switch_command(command)
+        return handled, update, speak
+
+    def test_the_fast_tier_is_the_configured_fast_model(self):
+        handled, update, speak = self._switch(
+            "switch to fast", {"llm_model_fast": "qwen2.5:3b"})
+        self.assertTrue(handled)
+        update.assert_called_once_with("llm_model", "qwen2.5:3b")
+        self.assertIn("qwen2.5:3b", speak.call_args[0][0])
+
+    def test_an_unconfigured_tier_keeps_the_current_model(self):
+        handled, update, speak = self._switch("switch to smart", {})
+        self.assertTrue(handled)
+        update.assert_not_called()
+        self.assertIn("No smart model", speak.call_args[0][0])
+
+
+class FreshProfileModelDefaultsTests(unittest.TestCase):
+    """A fresh profile must route to a model the wizard actually pulls."""
+
+    def test_default_tiers_match_the_default_single_model_or_are_blank(self):
+        from assistant.config import DEFAULT_CONFIG
+        self.assertEqual(DEFAULT_CONFIG["llm_model"],
+                         DEFAULT_CONFIG["llm_model_fast"])
+        self.assertEqual("", DEFAULT_CONFIG["llm_model_smart"])
+        self.assertEqual("", DEFAULT_CONFIG["llm_model_deep"])
+
+
 if __name__ == "__main__":
     unittest.main()

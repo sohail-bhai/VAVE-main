@@ -61,13 +61,15 @@ DEFAULT_CONFIG = {
     # "Open notepad", "take a screenshot" and battery answered without the
     # model. Only safe tools, and every call still goes through the guard.
     "fast_path_enabled": True,
-    # Two brains, picked per task. The small one is quick and handles the
-    # atomic desktop work well; the large one is for genuine reasoning -
-    # planning, research, code, anything with several moving parts. Escalation
-    # is automatic, and falls back to the fast model if the big one won't load.
-    "llm_model_fast": "qwen2.5:7b",
-    "llm_model_smart": "qwen2.5:14b",
-    "llm_model_deep": "deepseek-r1:14b",
+    # Two brains, picked per task. Only the fast model is named by default,
+    # and it is the same one `llm_model` names and the setup wizard pulls -
+    # the defaults used to name qwen2.5:7b/14b here while the brain's own
+    # fallbacks named qwen2.5:3b, so a fresh profile routed to models that
+    # were never pulled and the doctor warned on every clean install.
+    # Add smart/deep names once those models exist; escalation skips blanks.
+    "llm_model_fast": "qwen2.5:3b",
+    "llm_model_smart": "",
+    "llm_model_deep": "",
     "model_escalation_enabled": True,
     # Complexity routing: each request is scored as simple, standard or
     # complex and sent to the matching model, so a project-scale task never
