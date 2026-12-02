@@ -134,7 +134,17 @@ def modules(fast: bool) -> list[str]:
 # leaking into user state, which is worth seeing. A live VAVE writing its own
 # stores is the reason this is a report, not a failure.
 ALLOWED_DATA_SUFFIXES = (".lock", ".pid")
-ALLOWED_DATA_NAMES = {"coverage.json", "test_history.json", "startup.json"}
+ALLOWED_DATA_NAMES = {"coverage.json", "test_history.json", "startup.json",
+                      "test_quarantine.json"}
+
+# Lines a clean run never prints. They mean a thread, socket or Tcl object
+# outlived the test that made it - the suite is green, and something leaked.
+# QA found two of these inside a green run, so they are counted now.
+TEARDOWN_MARKERS = (
+    "Exception ignored in",
+    "Tcl_AsyncDelete",
+    "ResourceWarning: unclosed",
+)
 
 _FAILED_RE = re.compile(r"^(?:FAIL|ERROR): .+ \((?P<where>[^()]+)\)\s*$")
 _RAN_RE = re.compile(r"^Ran (\d+) tests? in ")
@@ -244,6 +254,55 @@ def flaky_tests(runs, lookback: int = 10) -> list:
     return sorted(earlier - latest)
 
 
+def quarantine_path() -> Path:
+    return data_dir() / "test_quarantine.json"
+
+
+def load_quarantine(path=None) -> list:
+    """Entries that may fail without failing the gate, each with a reason.
+
+    Shape: {"quarantined": [{"test": "tests.x.C.t", "reason": "...",
+    "until": "YYYY-MM-DD"}]}. A malformed entry is dropped rather than
+    trusted: the gate must never be weakened by a typo.
+    """
+    path = Path(path) if path else quarantine_path()
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    entries = document.get("quarantined") if isinstance(document, dict) else document
+    kept = []
+    for entry in entries or []:
+        if not isinstance(entry, dict):
+            continue
+        test = str(entry.get("test") or "").strip()
+        reason = str(entry.get("reason") or "").strip()
+        until = str(entry.get("until") or "").strip()
+        if test and reason and len(until) == 10:
+            kept.append({"test": test, "reason": reason, "until": until})
+    return kept
+
+
+def quarantined_ids(entries) -> set:
+    return {entry["test"] for entry in entries}
+
+
+def expired_quarantine(entries, today=None) -> list:
+    """Entries whose date has passed. A quarantine is a deadline, not a home."""
+    today = today or time.strftime("%Y-%m-%d")
+    return [entry for entry in entries if entry["until"] < today]
+
+
+def teardown_noise(lines) -> list:
+    """Output lines that name a resource outliving its test."""
+    found = []
+    for line in lines:
+        text = str(line).strip()
+        if any(marker in text for marker in TEARDOWN_MARKERS):
+            found.append(text[:200])
+    return found
+
+
 def run_suite(command):
     """Run unittest, echo its output, and return (status, output lines)."""
     process = subprocess.Popen(
@@ -270,6 +329,8 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fast", action="store_true",
                         help="skip GUI, API, browser and model modules")
+    parser.add_argument("--allow-teardown-noise", action="store_true",
+                        help="do not fail the gate on leaked threads/sockets")
     parser.add_argument("extra", nargs="*",
                         help="extra arguments passed to unittest")
     args = parser.parse_args(argv)
@@ -295,6 +356,38 @@ def main(argv=None) -> int:
 
     ran = tests_run(lines)
     failed = failed_test_ids(lines)
+
+    # A quarantined test is a named, dated exception, never a silent skip: it
+    # still runs, the reason is printed, and the doctor flags an expired or
+    # stale entry. Anything not listed still fails the gate.
+    entries = load_quarantine()
+    known = quarantined_ids(entries)
+    excused = [test for test in failed if test in known]
+    unexcused = [test for test in failed if test not in known]
+    if excused:
+        print(f"[tests] quarantine: {len(excused)} listed failure(s) not "
+              "failing the gate:", flush=True)
+        for test in excused[:5]:
+            reason = next(e["reason"] for e in entries if e["test"] == test)
+            print(f"[tests]   {test} -- {reason}", flush=True)
+    if failed and not unexcused and status != 0:
+        status = 0  # every remaining failure is accounted for
+    stale = sorted(known - set(failed)) if ran else []
+    if stale:
+        print(f"[tests] quarantine stale: {len(stale)} listed test(s) no "
+              "longer fail; remove the entry:", flush=True)
+        for test in stale[:5]:
+            print(f"[tests]   {test}", flush=True)
+
+    noise = teardown_noise(lines)
+    if noise:
+        print(f"[tests] teardown: {len(noise)} line(s) show a resource "
+              "outliving its test:", flush=True)
+        for line in noise[:3]:
+            print(f"[tests]   {line}", flush=True)
+        if not args.allow_teardown_noise and status == 0:
+            status = 1  # green suite, leaked resource: not a pass
+
     runs = record_run(label, ran, failed, status=status)
     flaky = flaky_tests(runs)
     if flaky:

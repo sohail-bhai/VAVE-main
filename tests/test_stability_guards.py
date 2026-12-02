@@ -218,6 +218,66 @@ class AutoApproveSafeTests(unittest.TestCase):
         record.assert_called_once()
 
 
+class CoverageAndQuarantineDoctorTests(unittest.TestCase):
+    def _doctor_with_data(self, name, document):
+        """Run one doctor check against a temporary data folder."""
+        import json
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from assistant import doctor
+
+        root = tempfile.mkdtemp(prefix="vave-doctor-")
+        Path(root, name).write_text(json.dumps(document), encoding="utf-8")
+        patched = mock.patch.dict(os.environ, {"VAVE_DATA_DIR": root})
+        patched.start()
+        self.addCleanup(patched.stop)
+        return doctor
+
+    def test_a_coverage_drop_is_a_warning(self):
+        doctor = self._doctor_with_data("coverage.json", {
+            "set": "fast",
+            "failures": 0,
+            "lines": {"executable": 1000, "covered": 330, "percent": 33.0},
+            "history": [{"set": "fast", "percent": 38.0},
+                        {"set": "fast", "percent": 33.0}],
+        })
+
+        result = doctor.check_coverage()
+
+        self.assertEqual(doctor.WARN, result["status"])
+        self.assertIn("down 5.0", result["detail"])
+
+    def test_a_coverage_report_taken_over_a_red_run_is_not_trusted(self):
+        doctor = self._doctor_with_data("coverage.json", {
+            "set": "fast", "failures": 2,
+            "lines": {"executable": 1000, "covered": 330, "percent": 33.0},
+        })
+
+        result = doctor.check_coverage()
+
+        self.assertEqual(doctor.WARN, result["status"])
+        self.assertIn("failing test", result["detail"])
+
+    def test_an_expired_quarantine_is_a_warning(self):
+        doctor = self._doctor_with_data("test_quarantine.json", {
+            "quarantined": [{"test": "tests.x.C.t", "reason": "flaky",
+                             "until": "2020-01-01"}],
+        })
+
+        result = doctor.check_test_quarantine()
+
+        self.assertEqual(doctor.WARN, result["status"])
+        self.assertIn("tests.x.C.t", result["detail"])
+
+    def test_no_quarantine_file_is_not_a_warning(self):
+        doctor = self._doctor_with_data("unrelated.json", {})
+
+        self.assertEqual(doctor.OK, doctor.check_test_quarantine()["status"])
+
+
 class DefaultSettingsShapeTests(unittest.TestCase):
     def test_no_setting_is_defined_twice_in_the_defaults(self):
         """A repeated key in DEFAULT_CONFIG silently wins over the earlier one.

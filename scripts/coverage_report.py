@@ -68,6 +68,25 @@ def _executable_lines(path: Path):
     return lines
 
 
+def _history(target: Path, payload) -> list:
+    """Previous runs for the same test set, oldest first, newest 30 kept."""
+    previous = []
+    try:
+        document = json.loads(target.read_text(encoding="utf-8"))
+        previous = [row for row in document.get("history") or []
+                    if isinstance(row, dict)]
+    except (OSError, ValueError):
+        previous = []
+    previous.append({
+        "when": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "set": payload["set"],
+        "tests": payload["tests"],
+        "failures": payload["failures"],
+        "percent": payload["lines"]["percent"],
+    })
+    return previous[-30:]
+
+
 def report(fast=True, out=None):
     tracer = trace.Trace(count=1, trace=0,
                          ignoredirs=[sys.prefix, sys.exec_prefix])
@@ -116,6 +135,11 @@ def report(fast=True, out=None):
     if not target.is_absolute():
         target = ROOT / target
     target.parent.mkdir(parents=True, exist_ok=True)
+
+    # Keep the trend, not just the newest number: a percentage nobody compares
+    # against last week is a percentage nobody notices falling. The doctor reads
+    # this history and warns on a drop.
+    payload["history"] = _history(target, payload)
     target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     print(f"[coverage] {payload['set']} set: {payload['tests']} tests, "

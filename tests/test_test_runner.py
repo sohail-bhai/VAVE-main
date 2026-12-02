@@ -152,6 +152,51 @@ class RunRecordTests(VaveTestCase):
         self.assertEqual([], run_tests.flaky_tests([{"failed": ["x"]}]))
 
 
+class QuarantineTests(VaveTestCase):
+    def _write(self, document):
+        import json
+        import tempfile
+
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".json", delete=False, encoding="utf-8")
+        with handle:
+            json.dump(document, handle)
+        self.addCleanup(lambda: Path(handle.name).unlink(missing_ok=True))
+        return handle.name
+
+    def test_a_malformed_entry_is_dropped_not_trusted(self):
+        path = self._write({"quarantined": [
+            {"test": "tests.a.B.c", "reason": "flaky DNS", "until": "2099-01-01"},
+            {"test": "tests.a.B.d", "reason": "", "until": "2099-01-01"},
+            {"test": "tests.a.B.e", "reason": "no date"},
+            "nonsense",
+        ]})
+
+        entries = run_tests.load_quarantine(path)
+
+        self.assertEqual(["tests.a.B.c"], [entry["test"] for entry in entries])
+
+    def test_an_expired_entry_is_found(self):
+        entries = [{"test": "tests.a.B.c", "reason": "r", "until": "2020-01-01"},
+                   {"test": "tests.a.B.d", "reason": "r", "until": "2099-01-01"}]
+
+        expired = run_tests.expired_quarantine(entries, today="2026-12-02")
+
+        self.assertEqual(["tests.a.B.c"], [entry["test"] for entry in expired])
+
+    def test_a_leaked_resource_line_is_counted(self):
+        lines = [
+            "....",
+            "Exception ignored in: <_io.FileIO name='x'>",
+            "ResourceWarning: unclosed socket",
+            "Ran 3 tests in 0.1s",
+        ]
+
+        noise = run_tests.teardown_noise(lines)
+
+        self.assertEqual(2, len(noise))
+
+
 class DataFolderReportTests(VaveTestCase):
     def setUp(self):
         super().setUp()

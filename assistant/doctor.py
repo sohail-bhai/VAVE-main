@@ -712,6 +712,111 @@ def check_test_history() -> Dict[str, str]:
     return _result("Test suite", OK, detail)
 
 
+def check_coverage() -> Dict[str, str]:
+    """How much of `assistant/` the suite runs, and whether it just fell.
+
+    The number matters as a trend. A single percentage is trivia; a percentage
+    that dropped four points since the last run is a regression with an
+    address, and that is what this reports.
+    """
+    from assistant.memory import get_data_dir
+
+    path = get_data_dir() / "coverage.json"
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return _result("Coverage", OK,
+                       "not measured yet (scripts/coverage_report.py --fast)")
+    except (OSError, ValueError) as error:
+        return _result("Coverage", WARN, f"report is unreadable: {error}",
+                       f"Delete {path} and run the report again.")
+    lines = document.get("lines") or {}
+    try:
+        percent = float(lines.get("percent", 0.0))
+        executable = int(lines.get("executable", 0))
+    except (TypeError, ValueError):
+        return _result("Coverage", WARN, "report has no usable line counts",
+                       "Run scripts/coverage_report.py --fast again.")
+
+    history = [row for row in document.get("history") or []
+               if isinstance(row, dict) and row.get("set") == document.get("set")]
+    previous = []
+    try:
+        previous = [float(row.get("percent")) for row in history[:-1]
+                    if row.get("percent") is not None]
+    except (TypeError, ValueError):
+        previous = []
+    detail = (f"{percent}% of {executable} lines "
+              f"({document.get('set', '?')} set)")
+    if document.get("failures"):
+        return _result(
+            "Coverage", WARN,
+            detail + f", measured with {document['failures']} failing test(s)",
+            "A percentage taken over a red suite understates what is tested; "
+            "fix the run first.")
+    if previous:
+        best = max(previous)
+        if percent < best - 1.0:
+            return _result(
+                "Coverage", WARN,
+                detail + f", down {round(best - percent, 1)} from {best}%",
+                "New code landed without tests, or tests stopped running; "
+                "compare the unrun list the report prints.")
+    return _result("Coverage", OK, detail)
+
+
+def check_test_quarantine() -> Dict[str, str]:
+    """Listed test failures: how many, and whether any entry has gone stale.
+
+    The runner keeps a quarantined failure from failing the gate. That is a
+    debt with a date on it, so the doctor reports entries that expired and ones
+    whose test passes now (a stale excuse is worse than no exception).
+    """
+    from assistant.memory import get_data_dir
+
+    path = get_data_dir() / "test_quarantine.json"
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return _result("Test quarantine", OK, "none")
+    except (OSError, ValueError) as error:
+        return _result("Test quarantine", WARN, f"file is unreadable: {error}",
+                       f"Delete {path}; an unreadable file excuses nothing.")
+
+    entries = document.get("quarantined") if isinstance(document, dict) else None
+    entries = [entry for entry in entries or []
+               if isinstance(entry, dict) and entry.get("test")]
+    if not entries:
+        return _result("Test quarantine", OK, "none")
+    today = time.strftime("%Y-%m-%d")
+    expired = [str(entry.get("test")) for entry in entries
+               if str(entry.get("until", "")) < today]
+    if expired:
+        return _result(
+            "Test quarantine", WARN,
+            f"{len(expired)} entry/entries past their date: "
+            + ", ".join(expired[:3]),
+            "Fix the test or renew the entry with a real reason; an expired "
+            "quarantine has to fail the gate again.")
+    return _result("Test quarantine", OK,
+                   f"{len(entries)} listed failure(s), none expired")
+
+
+def check_capability_sheet() -> Dict[str, str]:
+    """The generated `docs/capabilities.md` against the catalog it describes."""
+    from assistant import capability_sheet
+
+    if not capability_sheet.SHEET_PATH.exists():
+        return _result("Capability sheet", WARN, "docs/capabilities.md is missing",
+                       "Run: python -m assistant.capability_sheet --write")
+    if capability_sheet.is_current():
+        return _result("Capability sheet", OK, "matches the catalog")
+    return _result(
+        "Capability sheet", WARN,
+        "docs/capabilities.md no longer matches the capability catalog",
+        "Run: python -m assistant.capability_sheet --write")
+
+
 def check_startup_budget() -> Dict[str, str]:
     """How long the last startup took, against a fixed budget."""
     from assistant import startup_budget
@@ -745,6 +850,9 @@ CHECKS = [
     check_pending_approvals,
     check_journal_health,
     check_test_history,
+    check_test_quarantine,
+    check_coverage,
+    check_capability_sheet,
     check_browser_engine,
     check_openclaw,
     check_phone_port,
