@@ -18,6 +18,10 @@ class OllamaInferenceBudgetTests(unittest.TestCase):
             SimpleNamespace(monotonic=lambda: self.now, sleep=self.sleeper)))
         self.enterContext(mock.patch.object(
             ai_brain, "get_setting", side_effect=self.setting))
+        # Numeric settings go through get_int_setting since the empty-value
+        # fix, so the 10s budget has to arrive there too.
+        self.enterContext(mock.patch.object(
+            ai_brain, "get_int_setting", side_effect=self.int_setting))
         self.enterContext(mock.patch.object(ai_brain, "_is_installed", return_value=True))
         self.enterContext(mock.patch.object(ai_brain, "_unfit", return_value=False))
         self.enterContext(mock.patch.object(ai_brain, "_note_latency"))
@@ -36,6 +40,14 @@ class OllamaInferenceBudgetTests(unittest.TestCase):
             "llm_model_smart": "smart",
             "llm_model_deep": "smart",
         }.get(key, default)
+
+    @staticmethod
+    def int_setting(key, default=None):
+        value = OllamaInferenceBudgetTests.setting(key, default)
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return default
 
     def advance(self, seconds):
         self.now += seconds
