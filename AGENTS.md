@@ -53,6 +53,10 @@ Primary user-facing capabilities:
 - `assistant/reliability/instance.py`: `InstanceLock`, the launcher-facing API over `instance_guard`. It is an adapter only - there is one lock file per role, `.vave-<role>.lock`.
 - `assistant/instance_guard.py`: one long-lived VAVE per entry point per data folder, held by the OS. `acquire("gui"|"server"|"voice")` reports a live other PID, takes over a stale lock, and `VAVE_ALLOW_MULTI=1` allows a deliberate second copy. Never make it a hard dependency of a short-lived mode.
 - `assistant/startup_budget.py`: records the safety bootstrap's duration to `data/startup.json`; the doctor compares it with a 3-second budget.
+- `assistant/receipts.py`: durable undo. `assistant/undo.py` holds callables for this process; a receipt is the form that survives a restart - the file's previous text, recorded before notes add or clear, applied by `undo_last` and consumed once. Only actions with a real inverse get one.
+- `assistant/model_ledger.py`: one JSONL line per model attempt with the model, the reason it was asked (`routed`, `named`, `fallback:<why>`, `escalation`, `last_resort`), source, time and outcome. The doctor warns when half of the last day fell back, which is the signal for a wrong routing table rather than a slow model.
+- `assistant/mcp_server.py`: VAVE's tools over MCP (stdio JSON-RPC), so Claude Desktop or Cursor can call them. `tools/list` comes from `tool_schemas.LLM_TOOLS`, every call goes through `guard.call`, high/critical capabilities are refused unless `--allow-risky`. See `docs/mcp.md`.
+- `assistant/capability_sheet.py`: generates `docs/capabilities.md` from the capability catalog and the tool map (`--write`, `--check`); the doctor warns when the committed sheet drifts, and an unmapped capability prints as `unmapped` instead of vanishing.
 - `assistant/data_backup.py`: zips the whole data folder (`python -m assistant.data_backup`), snapshotting live SQLite through the backup API and keeping the newest five archives.
 - `scripts/lock_requirements.py`: writes/checks `requirements.lock` from the installed environment.
 - `scripts/coverage_report.py`: stdlib `trace` line coverage of `assistant/` into `data/coverage.json` (`--fast` skips the slow modules).
@@ -236,6 +240,21 @@ Both reuse the project `venv` automatically when a global Python was used by
 mistake, record each run in `data/test_history.json` (the doctor reports a test
 that failed before and passes now), and note any file a run added to the real
 `data/` folder.
+
+Two gate rules that keep a green run honest: a failure listed in
+`data/test_quarantine.json` (reason and date required) is run and printed but
+does not fail the gate, and the doctor reports expired or stale entries; a
+leaked thread, socket or Tcl object ("Exception ignored in", `Tcl_AsyncDelete`,
+`ResourceWarning: unclosed`) fails the gate unless `--allow-teardown-noise` is
+passed. `data/coverage.json` keeps a 30-run history and the doctor warns on a
+drop of more than a point, or when the percentage came from a failing run.
+`tests/test_chaos_recovery.py` spawns real processes to prove a claim race has
+one winner and a crash resumes without repeating a finished step.
+
+Agent API: `/api/agents/{id}/token` mints a per-agent credential (hash stored,
+returned once) and the middleware allows it only the capability catalog, its
+own heartbeat, a capability request and submitting a task; `request_capability`
+takes the asker from the token, never from the body.
 
 Low-risk syntax check:
 

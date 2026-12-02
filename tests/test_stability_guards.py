@@ -278,6 +278,38 @@ class CoverageAndQuarantineDoctorTests(unittest.TestCase):
         self.assertEqual(doctor.OK, doctor.check_test_quarantine()["status"])
 
 
+class WebPushDoctorTests(unittest.TestCase):
+    def _check(self, enabled=True, missing=(), key="pub", subs=1):
+        from unittest import mock
+
+        from assistant import doctor, web_push
+
+        with mock.patch.object(web_push, "enabled", return_value=enabled), \
+                mock.patch("assistant.doctor.importlib.util.find_spec",
+                           side_effect=lambda name: None if name in missing else object()), \
+                mock.patch.object(web_push, "vapid_public_key", return_value=key), \
+                mock.patch.object(web_push, "subscriptions_count", return_value=subs):
+            return doctor.check_web_push()
+
+    def test_off_is_not_a_warning(self):
+        self.assertEqual("ok", self._check(enabled=False)["status"])
+
+    def test_missing_client_library_is_a_warning(self):
+        result = self._check(missing=("pywebpush",))
+
+        self.assertEqual("warn", result["status"])
+        self.assertIn("pywebpush", result["detail"])
+
+    def test_enabled_without_a_subscription_is_a_warning(self):
+        self.assertEqual("warn", self._check(subs=0)["status"])
+
+    def test_a_ready_setup_is_ok(self):
+        result = self._check()
+
+        self.assertEqual("ok", result["status"])
+        self.assertIn("1 device", result["detail"])
+
+
 class DefaultSettingsShapeTests(unittest.TestCase):
     def test_no_setting_is_defined_twice_in_the_defaults(self):
         """A repeated key in DEFAULT_CONFIG silently wins over the earlier one.

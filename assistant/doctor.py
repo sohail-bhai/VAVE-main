@@ -265,6 +265,36 @@ def check_ollama_inference(timeout: float = 20.0) -> Dict[str, str]:
                    f"{model} answered in {monotonic() - started:.1f}s")
 
 
+def check_web_push() -> Dict[str, str]:
+    """Push to the phone: off is fine, half-configured is not.
+
+    A subscription without VAPID keys (or without pywebpush) fails silently by
+    design - the notifier holds the message back rather than shouting - so the
+    only way to learn it never worked is this check.
+    """
+    from assistant import web_push
+
+    if not web_push.enabled():
+        return _result("Web push", OK, "off (optional)",
+                       "Turn on web_push_enabled and subscribe from /m to "
+                       "get notifications while the phone is closed.")
+    missing = [name for name in ("pywebpush", "py_vapid")
+               if importlib.util.find_spec(name) is None]
+    if missing:
+        return _result("Web push", WARN,
+                       "enabled, but missing: " + ", ".join(missing),
+                       "pip install pywebpush py_vapid")
+    if not web_push.vapid_public_key():
+        return _result("Web push", WARN, "enabled, but no VAPID key yet",
+                       "Open Settings and enable web push again to generate "
+                       "the key pair.")
+    count = web_push.subscriptions_count()
+    if count == 0:
+        return _result("Web push", WARN, "enabled, but no device subscribed",
+                       "Open the phone page (/m) and allow notifications.")
+    return _result("Web push", OK, f"enabled, {count} device(s) subscribed")
+
+
 def check_browser_engine() -> Dict[str, str]:
     """Is there a Chromium for the browser tools to drive?"""
     if importlib.util.find_spec("playwright") is None:
@@ -882,6 +912,7 @@ CHECKS = [
     check_coverage,
     check_capability_sheet,
     check_browser_engine,
+    check_web_push,
     check_openclaw,
     check_phone_port,
     check_knowledge_folders,
