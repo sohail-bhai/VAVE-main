@@ -1,13 +1,17 @@
 """Reliability models, circuit breaker, lifecycle, and supervisor tests."""
 
 import json
+import os
+import tempfile
 import threading
 import time
 import unittest
 from io import StringIO
+from pathlib import Path
 from unittest import mock
 
-from assistant.reliability import lifecycle, supervisor
+from assistant import paths
+from assistant.reliability import diagnostics, lifecycle, supervisor
 from assistant.reliability.circuit_breaker import (
     CircuitBreaker,
     CircuitOpen,
@@ -294,6 +298,69 @@ class DoctorOutputTests(unittest.TestCase):
             code = doctor_cli(json_output=True, stream=stream)
         self.assertEqual(0, code)
         self.assertEqual("healthy", json.loads(stream.getvalue())["level"])
+
+
+class PackagedStatePathTests(unittest.TestCase):
+    """State paths follow paths.py, not the project folder.
+
+    The installed doctor named ``PROJECT_ROOT/data`` and ``PROJECT_ROOT/logs``
+    (live QA on the built bundle), which in a packaged copy is inside the
+    uninstaller's own tree - not the folder the writers use.
+    """
+
+    def setUp(self):
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop("VAVE_DATA_DIR", None)
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(mock.patch.object(
+            paths, "state_root", return_value=self.root))
+        self.enterContext(mock.patch(
+            "assistant.config.get_setting", lambda key, default=None: default))
+
+    def test_the_data_folder_is_the_one_the_writers_use(self):
+        self.assertEqual(self.root / "data", diagnostics._data_dir())
+
+    def test_the_control_database_is_read_where_the_store_puts_it(self):
+        check = diagnostics.check_control_database()
+        self.assertEqual(str(self.root / "data" / "control.db"),
+                         check.details["path"])
+
+    def test_repair_creates_directories_under_the_state_root(self):
+        result = diagnostics._repair_directories()
+        self.assertTrue(result["ok"])
+        for folder in ("data", "logs", Path("assets") / "screenshots"):
+            self.assertTrue((self.root / folder).is_dir(), folder)
+
+
+class ConfigCheckTests(unittest.TestCase):
+    """A config that was never written is a first run, not a failure."""
+
+    @staticmethod
+    def info(**changes):
+        base = {
+            "path": "X:/profile/config.json",
+            "backup_path": "X:/profile/config.backup.json",
+            "exists": False, "valid_json": False, "backup_valid": False,
+            "recoverable": False, "source": "default", "issues": [],
+        }
+        base.update(changes)
+        return base
+
+    def test_a_missing_config_is_the_first_run(self):
+        with mock.patch.object(diagnostics.config, "inspect_config",
+                               return_value=self.info()):
+            check = diagnostics.check_config()
+        self.assertEqual(CheckStatus.OK, check.status)
+        self.assertIn("first run", check.summary)
+
+    def test_an_unparseable_config_is_still_a_failure(self):
+        broken = self.info(exists=True,
+                           issues=[{"severity": "error",
+                                    "message": "cannot parse config.json"}])
+        with mock.patch.object(diagnostics.config, "inspect_config",
+                               return_value=broken):
+            check = diagnostics.check_config()
+        self.assertEqual(CheckStatus.FAILED, check.status)
 
 
 if __name__ == "__main__":

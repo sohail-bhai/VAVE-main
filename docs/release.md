@@ -34,7 +34,9 @@ exit 1 silently on this install) with `--collect-all chromadb
 - `googleapiclient\discovery_cache\documents` except `calendar.v3.json`
   — only calendar v3 is used anywhere.
 
-Expect `dist\VAVE` around 570 MB. The installer reads this directory.
+Expect `dist\VAVE` around 735 MB. The 2026-11-24 diet number was 572 MB;
+local speech (faster-whisper, CTranslate2, PyAV) added about 160 MB since.
+Installer about 199 MB. The installer reads this directory.
 Running `build.bat` without arguments produces the standalone
 `dist\VAVE` bundle. The remaining bulk is serving
 features (playwright, cv2 for OCR, the chromadb rust binding,
@@ -69,7 +71,12 @@ and verify the packaged doctor reports that version.
 
 ## 4. Silent install / uninstall check
 
-Needs a user at the machine (UAC prompt). Run manually:
+Per-user install (`PrivilegesRequired=lowest`): no UAC prompt, so the silent
+cycle below runs unattended. Verified 2026-12-02: install, upgrade and
+uninstall preserved `%LOCALAPPDATA%\VAVE` (settings and notes) and removed
+all shortcuts. The installer never ships runtime state (`Excludes` in
+`installer.iss`), so whatever step 2 wrote into `dist\VAVE\_internal`
+stays out of `VAVE-Setup.exe`.
 
 ```bat
 build\output\VAVE-Setup.exe /VERYSILENT /NORESTART

@@ -20,8 +20,23 @@ from assistant.reliability.models import CheckStatus, HealthCheck, HealthReport
 
 
 def _data_dir():
+    """Where user data really lives: notes, memory, backups, the control DB.
+
+    The same three steps the writers resolve through (environment override,
+    ``vave_data_dir`` setting, then the state root from ``paths``) without
+    importing ``memory``, which boots Chroma at import time - a health probe
+    must not create what it inspects. A packaged copy keeps state in the
+    per-user profile, so reporting ``PROJECT_ROOT / "data"`` here made the
+    installed doctor look inside the uninstaller's own tree (live QA).
+    """
     override = os.environ.get("VAVE_DATA_DIR", "").strip()
-    return Path(override) if override else config.PROJECT_ROOT / "data"
+    if override:
+        return Path(override)
+    configured = str(config.get_setting("vave_data_dir", "") or "").strip()
+    if configured:
+        return Path(configured)
+    from assistant import paths
+    return paths.data_root()
 
 
 def _timed(name, critical, probe):
@@ -48,6 +63,18 @@ def check_config():
     info = config.inspect_config()
     issues = info["issues"]
     errors = [item for item in issues if item.get("severity") == "error"]
+    if not info["exists"]:
+        # First run on a fresh bundle or profile: the defaults are written
+        # moments later, and a file that was never there is not an invalid
+        # one. The release gate failed on a pristine build because of this.
+        return HealthCheck(
+            "config",
+            CheckStatus.OK,
+            "config.json not created yet (the first run writes defaults)",
+            critical=True,
+            repairable=True,
+            details={"path": info["path"], "source": info["source"]},
+        )
     if not info["valid_json"]:
         summary = (
             "primary config invalid; backup can recover it"
@@ -321,7 +348,10 @@ def check_browser():
 
 
 def check_control_database():
-    path = _data_dir() / "control.db"
+    # The store's own resolution: the settings, the profile fallback and the
+    # VAVE_DATA_DIR override all meet there.
+    from assistant.control.store import get_default_db_path
+    path = get_default_db_path()
     if not path.exists():
         return HealthCheck(
             "control_database",
@@ -435,10 +465,11 @@ def run_diagnostics():
 
 def _repair_directories():
     created = []
+    from assistant import paths
     for path in (
         _data_dir(),
-        config.PROJECT_ROOT / "logs",
-        config.PROJECT_ROOT / "assets" / "screenshots",
+        paths.log_root(),
+        paths.state_root() / "assets" / "screenshots",
     ):
         if not path.exists():
             path.mkdir(parents=True, exist_ok=True)

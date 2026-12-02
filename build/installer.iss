@@ -39,7 +39,13 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
 
 [Files]
-Source: "..\dist\VAVE\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Runtime state ends up inside the bundle whenever the app is run from
+; dist\VAVE - the release runbook verifies the bundle before compiling this,
+; and that verification writes config.json, data\ and logs\. It must never
+; ship: config.json can carry credentials, and data\ holds the user's notes
+; and database. Walkthroughs are re-added below because data\* excludes it.
+Source: "..\dist\VAVE\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "config.json,config.local.json,data\*,logs\*,assets\screenshots\*"
+Source: "..\data\walkthroughs.json"; DestDir: "{app}\_internal\data"; Flags: ignoreversion
 Source: "..\assets\icon.ico"; DestDir: "{app}\assets"; Flags: ignoreversion
 
 [Icons]
