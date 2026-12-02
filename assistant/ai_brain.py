@@ -12,7 +12,7 @@ from assistant import call_context
 from assistant import guard
 from assistant import audit
 from assistant.speech import speak
-from assistant.config import get_setting
+from assistant.config import get_int_setting, get_setting
 import assistant.browser as browser
 import assistant.cloud_brain as cloud_brain
 
@@ -178,7 +178,7 @@ class OllamaInferenceTimeout(TimeoutError):
 
 def _ollama_timeout_seconds():
     try:
-        return max(0, int(get_setting("llm_timeout_seconds", 300)))
+        return max(0, get_int_setting("llm_timeout_seconds", 300))
     except (TypeError, ValueError, OverflowError):
         return 300
 
@@ -211,7 +211,7 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
     # the next. Deciding which action to take is not a creative act, so sampling
     # is pulled right down whenever tools are on the table, and left alone when
     # the model is only talking.
-    options = {"num_ctx": int(get_setting("ollama_num_ctx", 8192))}
+    options = {"num_ctx": get_int_setting("ollama_num_ctx", 8192)}
     num_gpu = get_setting("ollama_num_gpu", None)
     if num_gpu is not None:
         options["num_gpu"] = int(num_gpu)

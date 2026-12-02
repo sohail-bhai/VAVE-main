@@ -50,6 +50,15 @@ def undo_last() -> str:
             from assistant import receipts
 
             ok, detail = receipts.undo_last()
+            if not detail:
+                # A note in a relocated profile kept its receipt beside the
+                # notes file, so that folder is the second place to look.
+                try:
+                    from assistant import notes
+                    ok, detail = receipts.undo_last(
+                        directory=notes._notes_path().parent)
+                except Exception:
+                    pass
             if detail:
                 return (f"Undid {detail}." if ok
                         else f"I could not undo {detail}.")

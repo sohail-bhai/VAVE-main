@@ -7,7 +7,8 @@ import sys
 import tempfile
 import threading
 import uuid
-from assistant.config import get_setting
+from assistant.config import (get_float_setting, get_int_setting,
+                             get_setting)
 
 MIC_CALIBRATED = False
 _whisper_model = None
@@ -96,8 +97,8 @@ def _apply_voice_settings(engine):
     if voices:
         engine.setProperty("voice", voices[0].id)
 
-    engine.setProperty("rate", int(get_setting("voice_rate", 170)))
-    engine.setProperty("volume", float(get_setting("voice_volume", 1.0)))
+    engine.setProperty("rate", get_int_setting("voice_rate", 170))
+    engine.setProperty("volume", get_float_setting("voice_volume", 1.0))
 
 
 def _get_engine():
@@ -106,7 +107,7 @@ def _get_engine():
 
 def _apply_recognizer_settings(recognizer):
     recognizer.dynamic_energy_threshold = True
-    recognizer.pause_threshold = float(get_setting("normal_pause_seconds", 2.0))
+    recognizer.pause_threshold = get_float_setting("normal_pause_seconds", 2.0)
     recognizer.phrase_threshold = 0.3
     recognizer.non_speaking_duration = 0.6
 
@@ -480,10 +481,10 @@ def listen(
         return ""
 
     if max_phrase_time is None:
-        max_phrase_time = int(get_setting("normal_max_phrase_time", 25))
+        max_phrase_time = get_int_setting("normal_max_phrase_time", 25)
 
     if pause_seconds is None:
-        pause_seconds = float(get_setting("normal_pause_seconds", 2.0))
+        pause_seconds = get_float_setting("normal_pause_seconds", 2.0)
 
     old_pause_threshold = recognizer.pause_threshold
     recognizer.pause_threshold = pause_seconds
@@ -529,6 +530,14 @@ def listen(
             _emit_listen_status("Local recognition unavailable", status_callback)
             speak("Local speech recognition is not ready. Install faster-whisper "
                   "or set stt_engine to auto.")
+            return ""
+        if not command:
+            # A phrase was captured but nothing came back: either the audio
+            # held no words or the engine failed on it. Google reports the
+            # same situation as UnknownValueError, and staying silent here
+            # left the user talking to nothing (QA follow-up).
+            _emit_listen_status("Could not understand", status_callback)
+            speak("Sorry, I could not understand. Please try again.")
             return ""
         command = command.lower().strip()
 

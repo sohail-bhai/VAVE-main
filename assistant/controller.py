@@ -5,7 +5,7 @@ logger = logging.getLogger(__name__)
 import traceback
 
 from assistant.commands import execute_command
-from assistant.config import get_setting
+from assistant.config import get_int_setting, get_setting
 from assistant.events import (
     EVENT_ASSISTANT_RESPONSE,
     EVENT_ERROR,
@@ -291,7 +291,7 @@ class AssistantController:
         )
 
     def _listen_for_command(self):
-        timeout = int(get_setting("listen_timeout_seconds", 8))
+        timeout = get_int_setting("listen_timeout_seconds", 8)
         max_phrase_time = int(
             get_setting(
                 "listen_phrase_time_limit_seconds",

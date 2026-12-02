@@ -39,6 +39,44 @@ class CrossProcessConfigTests(unittest.TestCase):
 FIXTURE_V142 = Path(__file__).parent / "fixtures" / "config_v1_4_2.json"
 
 
+class NumericSettingTests(unittest.TestCase):
+    """config.json is hand-edited: an empty number must fall back, not crash."""
+
+    def _with(self, value):
+        from unittest import mock
+
+        from assistant import config
+
+        return mock.patch.object(config, "get_setting", return_value=value)
+
+    def test_an_empty_string_returns_the_default(self):
+        from assistant import config
+
+        with self._with(""):
+            self.assertEqual(25, config.get_int_setting("x", 25))
+            self.assertEqual(2.0, config.get_float_setting("y", 2.0))
+
+    def test_text_returns_the_default(self):
+        from assistant import config
+
+        with self._with("soon"):
+            self.assertEqual(8, config.get_int_setting("x", 8))
+
+    def test_a_real_number_is_kept(self):
+        from assistant import config
+
+        with self._with("12"):
+            self.assertEqual(12, config.get_int_setting("x", 8))
+        with self._with(3.5):
+            self.assertEqual(3.5, config.get_float_setting("x", 1.0))
+
+    def test_none_returns_the_default(self):
+        from assistant import config
+
+        with self._with(None):
+            self.assertEqual(60, config.get_int_setting("x", 60))
+
+
 class ConfigMigrationTests(unittest.TestCase):
     """Roadmap H1: a config.json saved by v1.4.2 must load under this build with
     its values intact, every later default filled in, and unknown keys kept.

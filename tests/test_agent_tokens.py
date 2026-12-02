@@ -21,6 +21,7 @@ class AgentCredentialTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.store = ControlStore(self.root / "control.db")
+        self.addCleanup(self.store.close)
         self.plane = ControlPlane(store=self.store)
         self.helper = self.plane.register_helper("scout", ["web.search"])
 

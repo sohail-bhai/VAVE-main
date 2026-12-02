@@ -3,7 +3,8 @@ from datetime import datetime
 from pathlib import Path
 
 from assistant.speech import speak, listen
-from assistant.config import get_setting
+from assistant.config import (get_float_setting, get_int_setting,
+                             get_setting)
 from assistant import paths as _paths
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -34,8 +35,8 @@ def add_note(text=None):
         speak("What should I write?")
         note = listen(
             timeout=10,
-            max_phrase_time=int(get_setting("notes_max_phrase_time", 60)),
-            pause_seconds=float(get_setting("notes_pause_seconds", 3.0))
+            max_phrase_time=get_int_setting("notes_max_phrase_time", 60),
+            pause_seconds=get_float_setting("notes_pause_seconds", 3.0)
         )
         if not note:
             speak("No note was added.")
@@ -51,7 +52,8 @@ def add_note(text=None):
     # Receipt first, write second: the previous contents are what an undo
     # needs, and they are gone once the append lands.
     from assistant import receipts
-    receipts.record_restore_file(_notes_path(), "the note I added")
+    receipts.record_restore_file(_notes_path(), "the note I added",
+                                 directory=_notes_path().parent)
 
     with open(_writable_notes_path(), "a", encoding="utf-8") as file:
         file.write(f"[{timestamp}] {note}\n")
@@ -76,6 +78,7 @@ def read_notes():
 
 def clear_notes():
     from assistant import receipts
-    receipts.record_restore_file(_notes_path(), "clearing your notes")
+    receipts.record_restore_file(_notes_path(), "clearing your notes",
+                                 directory=_notes_path().parent)
     _writable_notes_path().write_text("", encoding="utf-8")
     speak("All notes cleared.")

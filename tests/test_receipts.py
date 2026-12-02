@@ -74,6 +74,21 @@ class ReceiptStoreTests(unittest.TestCase):
 
         self.assertIsNotNone(receipts.latest())
 
+    def test_a_relocated_profile_keeps_its_receipt_beside_the_file(self):
+        profile = self.root / "configured-profile"
+        profile.mkdir()
+        target = profile / "notes.txt"
+        target.write_text("keep\n", encoding="utf-8")
+
+        receipts.record_restore_file(target, "the note I added",
+                                     directory=profile)
+        target.write_text("", encoding="utf-8")
+        ok, _detail = receipts.undo_last(directory=profile)
+
+        self.assertTrue(ok)
+        self.assertEqual("keep\n", target.read_text(encoding="utf-8"))
+        self.assertTrue((profile / "receipts.jsonl").exists())
+
     def test_an_undo_with_no_receipt_says_nothing_was_done(self):
         ok, detail = receipts.undo_last()
 

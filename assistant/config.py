@@ -901,6 +901,28 @@ def get_setting(key: str, default=None):
     config = load_config()
     return config.get(key, default)
 
+
+def get_int_setting(key: str, default: int = 0) -> int:
+    """A numeric setting, tolerating what a hand-edited config can hold.
+
+    config.json is user-editable and is also written by older versions, so
+    `"normal_max_phrase_time": ""` happens. `int("")` used to raise inside the
+    listen loop, which turned a typo into a broken microphone instead of a
+    default.
+    """
+    try:
+        return int(get_setting(key, default))
+    except (TypeError, ValueError):
+        return int(default)
+
+
+def get_float_setting(key: str, default: float = 0.0) -> float:
+    """The same tolerance for float settings such as pause thresholds."""
+    try:
+        return float(get_setting(key, default))
+    except (TypeError, ValueError):
+        return float(default)
+
 def update_setting(key: str, value) -> None:
     """Change one setting. Credentials go to the untracked local file."""
     if key in SECRET_KEYS:

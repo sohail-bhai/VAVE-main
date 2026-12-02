@@ -22,15 +22,23 @@ MAX_AGE_SECONDS = 24 * 3600
 _lock = threading.Lock()
 
 
-def _path() -> Path:
+def _path(directory=None) -> Path:
+    """The receipt file for one runtime folder.
+
+    A caller that already resolved a profile (notes, when `vave_data_dir` or
+    VAVE_DATA_DIR points elsewhere) passes it, so the receipt lands beside the
+    file it protects instead of in a folder that has nothing to do with it.
+    """
+    if directory is not None:
+        return Path(directory) / "receipts.jsonl"
     from assistant.memory import get_data_dir
 
     return get_data_dir() / "receipts.jsonl"
 
 
-def _read() -> list:
+def _read(directory=None) -> list:
     try:
-        text = _path().read_text(encoding="utf-8")
+        text = _path(directory).read_text(encoding="utf-8")
     except OSError:
         return []
     rows = []
@@ -44,8 +52,8 @@ def _read() -> list:
     return rows
 
 
-def _write(rows) -> None:
-    path = _path()
+def _write(rows, directory=None) -> None:
+    path = _path(directory)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_name(path.name + ".tmp")
@@ -57,7 +65,7 @@ def _write(rows) -> None:
         pass
 
 
-def record_restore_file(path, description="") -> None:
+def record_restore_file(path, description="", directory=None) -> None:
     """Remember a text file's contents before something changes it.
 
     Stored as text, not a hash: the point is to be able to put the file back.
@@ -78,21 +86,23 @@ def record_restore_file(path, description="") -> None:
         "description": str(description or f"the change to {target.name}"),
         "at": time.time(),
     }
+    if directory is not None:
+        entry["directory"] = str(directory)
     with _lock:
-        rows = _read()
+        rows = _read(directory)
         rows.append(entry)
-        _write(rows)
+        _write(rows, directory)
 
 
-def recent() -> list:
+def recent(directory=None) -> list:
     """Unexpired receipts, newest last."""
     cutoff = time.time() - MAX_AGE_SECONDS
-    return [row for row in _read()
+    return [row for row in _read(directory)
             if float(row.get("at", 0) or 0) >= cutoff]
 
 
-def latest():
-    rows = recent()
+def latest(directory=None):
+    rows = recent(directory)
     return rows[-1] if rows else None
 
 
@@ -116,26 +126,27 @@ def _apply_restore_file(entry):
 _KINDS = {"restore_file": _apply_restore_file}
 
 
-def undo_last():
+def undo_last(directory=None):
     """Apply the newest receipt. Returns (ok, sentence).
 
     The receipt is consumed on success so the same undo cannot run twice; a
     failure keeps it, because the user may fix the cause (a locked file) and
     try again.
     """
-    entry = latest()
+    entry = latest(directory)
     if not entry:
         return False, ""
     handler = _KINDS.get(str(entry.get("kind")))
     if handler is None:
         return False, f"no undo is available for {entry.get('kind')}"
+    folder = directory if directory is not None else entry.get("directory")
     ok, detail = handler(entry)
     if ok:
         with _lock:
-            rows = [row for row in _read()
+            rows = [row for row in _read(folder)
                     if not (row.get("at") == entry.get("at")
                             and row.get("path") == entry.get("path"))]
-            _write(rows)
+            _write(rows, folder)
     description = str(entry.get("description") or "the last change")
     return ok, detail + f" ({description})"
 
