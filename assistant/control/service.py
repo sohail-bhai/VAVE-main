@@ -12,6 +12,7 @@ the desktop app, the HTTP API, or a background worker.
 
 import logging
 import platform
+import secrets
 import socket
 import threading
 
@@ -217,6 +218,39 @@ class ControlPlane:
 
     def get_helper(self, helper_id):
         return self.store.get_helper(helper_id)
+
+    # -- agent credentials --------------------------------------------------
+
+    def issue_agent_token(self, helper_id):
+        """Mint a credential for one agent. Returned once; only its hash is kept.
+
+        A helper used to borrow a paired device's token, which made every remote
+        worker indistinguishable from the owner. The returned token is scoped to
+        that agent's identity; the API refuses it on anything but agent paths.
+        """
+        helper = self.get_helper(helper_id)
+        if helper is None:
+            return None
+        from assistant.api.auth import hash_token
+
+        token = secrets.token_urlsafe(32)
+        self.store.add_agent_token(
+            helper.id, helper.name, hash_token(token),
+            ",".join(helper.capabilities or []))
+        self.record(f"Minted a credential for {helper.name}",
+                    EventType.AGENT_REGISTERED, metadata={"agent_id": helper.id})
+        return token
+
+    def authenticate_agent(self, token):
+        """The agent a token names, or None. Never raises on a bad token."""
+        if not token:
+            return None
+        from assistant.api.auth import hash_token
+
+        return self.store.agent_for_token(hash_token(token))
+
+    def revoke_agent_tokens(self, helper_id):
+        self.store.revoke_agent_tokens(helper_id)
 
     def heartbeat(self, helper_id, latency_ms=None, ok=None, status=None):
         """An agent reports that it is alive, and how its last work went."""

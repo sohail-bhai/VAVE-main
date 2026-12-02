@@ -237,6 +237,21 @@ OPEN_PATHS = ("/", "/health", "/docs", "/redoc", "/openapi.json",
               "/api/webhooks/voice", "/api/webhooks/voice/answer")
 
 
+# What an agent's own credential may reach. Everything else on this API is
+# the owner's, and a helper has no business there: keeping the list short is
+# the point, so adding an endpoint is a deliberate decision.
+def _agent_path_allowed(path: str, method: str) -> bool:
+    if path in ("/", "/health", "/api/health", "/api/capabilities"):
+        return method == "GET"
+    if path == "/api/capabilities/request":
+        return method == "POST"
+    if path == "/api/tasks":
+        return method == "POST"
+    if path.startswith("/api/agents/") and path.endswith("/heartbeat"):
+        return method == "POST"
+    return False
+
+
 def create_app(control=None, executor=None, security=None, notifier=None):
     """Build the API.
 
@@ -343,8 +358,23 @@ def create_app(control=None, executor=None, security=None, notifier=None):
                 return JSONResponse(status_code=401,
                                     content=error_body(401, str(error)))
 
+        # An agent's own credential names that agent, and reaches only the
+        # endpoints a helper has business calling: the capability catalog, its
+        # own heartbeat, and asking for a capability. Everything else is the
+        # owner's, and stays behind a device token.
+        agent = None
+        if device is None and token:
+            agent = plane.authenticate_agent(token)
+        if agent is not None and not _agent_path_allowed(path, request.method):
+            return JSONResponse(
+                status_code=403,
+                content=error_body(
+                    403, "An agent token reaches agent endpoints only."))
+
         try:
-            guard.check_rate(device.id if device is not None else client_host or "local")
+            caller = (device.id if device is not None
+                      else agent["agent_id"] if agent else client_host or "local")
+            guard.check_rate(caller)
         except RateLimited as error:
             return JSONResponse(
                 status_code=429,
@@ -352,6 +382,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
                 headers={"Retry-After": str(error.retry_after)})
 
         request.state.device = device
+        request.state.agent = agent
         return await call_next(request)
 
     # -- health and status -------------------------------------------------
@@ -713,11 +744,17 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         return catalog(prefix)
 
     @app.post("/api/capabilities/request", tags=["security"])
-    def request_capability(request: CapabilityRequest):
-        """Ask for access. Answers granted, waiting on you, or denied."""
+    def request_capability(request: CapabilityRequest, http_request: Request):
+        """Ask for access. Answers granted, waiting on you, or denied.
+
+        An agent token pins the asker: the body cannot name a different agent,
+        because otherwise one helper's credential would let it act as another.
+        """
+        authenticated = getattr(http_request.state, "agent", None)
+        agent_id = (authenticated or {}).get("agent_id") or request.agent_id
         try:
             return plane.request_capability(
-                request.capability, agent_id=request.agent_id,
+                request.capability, agent_id=agent_id,
                 task_id=request.task_id, resource=request.resource,
                 seconds=request.seconds, reason=request.reason)
         except RuntimeError as error:
@@ -1186,6 +1223,21 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     @app.get("/api/helpers", tags=["helpers"])
     def list_agents():
         return [helper.to_dict() for helper in plane.list_helpers()]
+
+    @app.post("/api/agents/{agent_id}/token", status_code=201,
+              tags=["security"])
+    def mint_agent_token(agent_id: str):
+        """Give one agent its own credential. Shown once; only a hash is kept."""
+        token = plane.issue_agent_token(agent_id)
+        if token is None:
+            raise HTTPException(status_code=404, detail="No such agent.")
+        return {"agent_id": agent_id, "token": token,
+                "note": "Store this where the agent runs; it is not shown again."}
+
+    @app.delete("/api/agents/{agent_id}/token", tags=["security"])
+    def revoke_agent_token(agent_id: str):
+        plane.revoke_agent_tokens(agent_id)
+        return {"agent_id": agent_id, "revoked": True}
 
     @app.post("/api/agents", status_code=201, tags=["agents"])
     @app.post("/api/helpers", status_code=201, tags=["helpers"])

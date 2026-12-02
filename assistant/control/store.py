@@ -275,6 +275,22 @@ MIGRATIONS = [
         ("tasks", "owner", "ALTER TABLE tasks ADD COLUMN owner TEXT DEFAULT ''"),
         ("tasks", "lease_until", "ALTER TABLE tasks ADD COLUMN lease_until REAL DEFAULT 0"),
     ]),
+    # A helper used to borrow a paired device's token, so every remote worker was
+    # the owner. One hashed credential per agent fixes that; the plaintext token
+    # is returned once, at issue time, and never stored.
+    ("0022_agent_tokens", """
+        CREATE TABLE IF NOT EXISTS agent_tokens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            agent_id TEXT NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            token_hash TEXT NOT NULL UNIQUE,
+            capabilities TEXT NOT NULL DEFAULT '',
+            created_at REAL NOT NULL,
+            last_used REAL
+        );
+        CREATE INDEX IF NOT EXISTS idx_agent_tokens_agent
+            ON agent_tokens (agent_id);
+    """),
 ]
 
 from assistant import paths as _paths
@@ -463,6 +479,33 @@ class ControlStore:
 
     def list_helpers(self):
         return [_to_helper(row) for row in self._rows("SELECT * FROM helpers ORDER BY name")]
+
+    # -- agent credentials --------------------------------------------------
+
+    def add_agent_token(self, agent_id, name, token_hash, capabilities=""):
+        """Store a hash for one agent. Re-issuing replaces the previous token."""
+        self._write(
+            "INSERT INTO agent_tokens (agent_id, name, token_hash, capabilities, "
+            "created_at) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(token_hash) DO UPDATE SET agent_id=excluded.agent_id",
+            (agent_id, name, token_hash, capabilities, time.time()))
+
+    def agent_for_token(self, token_hash):
+        """The agent a presented token belongs to, or None. Marks it used."""
+        row = self._row(
+            "SELECT agent_id, name, capabilities FROM agent_tokens "
+            "WHERE token_hash = ?", (token_hash,))
+        if row is None:
+            return None
+        self._write("UPDATE agent_tokens SET last_used = ? WHERE token_hash = ?",
+                    (time.time(), token_hash))
+        capabilities = [name for name in str(row["capabilities"] or "").split(",")
+                        if name]
+        return {"agent_id": row["agent_id"], "name": row["name"],
+                "capabilities": capabilities}
+
+    def revoke_agent_tokens(self, agent_id):
+        self._write("DELETE FROM agent_tokens WHERE agent_id = ?", (agent_id,))
 
     # -- tasks --------------------------------------------------------------
 
