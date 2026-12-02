@@ -92,8 +92,16 @@ def report(fast=True, out=None):
                          ignoredirs=[sys.prefix, sys.exec_prefix])
     started = time.time()
     stream = io.StringIO()
-    result = tracer.runfunc(
-        unittest.TextTestRunner(stream=stream, verbosity=0).run, _suite(fast))
+    # A few tests build the real CLI parser, which reads sys.argv. Running the
+    # suite from a script that takes its own flags (--fast) then failed inside
+    # those tests, so the arguments seen by the suite are neutralised here.
+    saved_argv = sys.argv
+    sys.argv = [saved_argv[0]]
+    try:
+        result = tracer.runfunc(
+            unittest.TextTestRunner(stream=stream, verbosity=0).run, _suite(fast))
+    finally:
+        sys.argv = saved_argv
     elapsed = time.time() - started
 
     hits = {}
