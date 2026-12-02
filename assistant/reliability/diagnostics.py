@@ -483,7 +483,8 @@ def _repair_directories():
 
 
 def _repair_stale_telegram_lock():
-    lock_path = config.PROJECT_ROOT / "data" / ".telegram.pid"
+    from assistant.control.store import get_default_db_path
+    lock_path = get_default_db_path().with_name(".telegram.pid")
     if not lock_path.exists():
         return {
             "ok": True,

@@ -38,11 +38,13 @@ class CommandIntelligenceTests(unittest.TestCase):
         self.assertEqual("system", frequent[0]["category"])
 
     def test_execute_command_records_usage(self):
+        # Patch the names the router imported (commands.tell_time), not the
+        # module they came from: patching assistant.system_tasks leaves the
+        # real tell_time running, which speaks and starts the audio worker.
         with mock.patch("assistant.control.service.get_control_plane", return_value=self.plane):
-            with mock.patch("assistant.system_tasks.tell_time"):
+            with mock.patch("assistant.commands.tell_time"), \
+                    mock.patch("assistant.commands.tell_battery"):
                 execute_command("what time is it")
-
-            with mock.patch("assistant.system_tasks.tell_battery"):
                 execute_command("battery")
 
         frequent = self.store.get_frequent_commands(limit=10)

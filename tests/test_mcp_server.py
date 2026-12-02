@@ -53,6 +53,13 @@ class ToolListTests(unittest.TestCase):
 
 class CallToolTests(unittest.TestCase):
     def test_a_safe_tool_runs_through_the_guard(self):
+        # The guard path is real; speech output is not part of what is under
+        # test, and leaving it on starts the audio worker for real.
+        from assistant import speech
+        was_enabled = speech.is_speech_enabled()
+        speech.set_speech_enabled(False)
+        self.addCleanup(speech.set_speech_enabled, was_enabled)
+
         result = mcp_server.call_tool("tell_time", {})
 
         self.assertFalse(result["isError"])

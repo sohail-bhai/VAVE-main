@@ -112,11 +112,19 @@ def get_active_telegram_pairing_code() -> str:
 # --- Cross-process singleton lock ---
 # Prevents MKL/numpy-spawned child processes from starting a second Telegram
 # poller and causing a 409 Conflict.
-_LOCK_PATH = os.path.join(os.path.dirname(__file__), "..", "data", ".telegram.pid")
+def _telegram_lock_path():
+    """The lock lives with the control database, never beside the app.
+
+    Resolved each time: tests move the profile, and an installed copy must
+    not try to create this inside the program folder.
+    """
+    from assistant.control.store import get_default_db_path
+    return get_default_db_path().with_name(".telegram.pid")
+
 
 def _acquire_lock():
     """Return True only if THIS process owns the singleton lock."""
-    lock_path = os.path.abspath(_LOCK_PATH)
+    lock_path = str(_telegram_lock_path())
     os.makedirs(os.path.dirname(lock_path), exist_ok=True)
     my_pid = os.getpid()
 
@@ -152,7 +160,7 @@ def _acquire_lock():
 
 def _release_lock():
     """Release the lock if we own it."""
-    lock_path = os.path.abspath(_LOCK_PATH)
+    lock_path = str(_telegram_lock_path())
     try:
         with open(lock_path, "r") as f:
             existing_pid = int(f.read().strip())

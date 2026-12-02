@@ -64,9 +64,12 @@ class ShortcutCommandTests(unittest.TestCase):
     def _run(self, command, **extra_patches):
         with mock.patch("assistant.control.service.get_control_plane", return_value=self.plane):
             with mock.patch("assistant.commands.speak") as speak:
-                with mock.patch("assistant.commands.webbrowser.open") as open_web:
-                    result = execute_command(command)
-                    return result, speak, open_web
+                # The launcher reports through system_tasks.speak, which is
+                # speech output: unpatched it starts the real audio worker.
+                with mock.patch("assistant.system_tasks.speak"):
+                    with mock.patch("assistant.commands.webbrowser.open") as open_web:
+                        result = execute_command(command)
+                        return result, speak, open_web
 
     def test_create_and_use_shortcut(self):
         result, speak, _ = self._run("when i say coffee mode do open youtube")

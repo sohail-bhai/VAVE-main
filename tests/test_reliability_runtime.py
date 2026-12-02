@@ -331,6 +331,22 @@ class PackagedStatePathTests(unittest.TestCase):
         for folder in ("data", "logs", Path("assets") / "screenshots"):
             self.assertTrue((self.root / folder).is_dir(), folder)
 
+    def test_telegram_uses_the_same_profile_for_its_singleton_lock(self):
+        from assistant import telegram_sync
+        lock_path = self.root / "data" / ".telegram.pid"
+
+        self.assertEqual(lock_path, telegram_sync._telegram_lock_path())
+        self.assertTrue(telegram_sync._acquire_lock())
+        self.addCleanup(telegram_sync._release_lock)
+        self.assertTrue(lock_path.is_file())
+        telegram_sync._release_lock()
+        self.assertFalse(lock_path.exists())
+
+        lock_path.write_text("not a running pid", encoding="utf-8")
+        result = diagnostics._repair_stale_telegram_lock()
+        self.assertTrue(result["ok"])
+        self.assertFalse(lock_path.exists())
+
 
 class ConfigCheckTests(unittest.TestCase):
     """A config that was never written is a first run, not a failure."""
