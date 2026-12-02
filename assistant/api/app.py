@@ -345,26 +345,32 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         # headers. Everywhere else the bearer header is the only way in.
         url_token = request.query_params.get("token", "") if path == "/api/events/stream" else ""
         token = bearer_token(request.headers.get("authorization")) or url_token
+        agent = None
         if (path in OPEN_PATHS or path.startswith("/docs") or path.startswith("/static")
                 or path.startswith("/m/") or path == "/m"
                 or path.startswith("/handoff/")):
             # Open to everyone, but a token still names the caller: pairing a
             # second device from a phone depends on knowing who is asking.
             device = guard.device_for_token(token)
+            if device is None and token:
+                agent = plane.authenticate_agent(token)
         else:
             try:
                 device = guard.authenticate(token, client_host)
             except PermissionError as error:
-                return JSONResponse(status_code=401,
-                                    content=error_body(401, str(error)))
+                # An unrecognized bearer token (not a known or expired device)
+                # may be a helper agent's scoped credential.
+                if token and guard.device_for_token(token) is None:
+                    agent = plane.authenticate_agent(token)
+                if agent is None:
+                    return JSONResponse(status_code=401,
+                                        content=error_body(401, str(error)))
+                device = None
 
         # An agent's own credential names that agent, and reaches only the
         # endpoints a helper has business calling: the capability catalog, its
         # own heartbeat, and asking for a capability. Everything else is the
         # owner's, and stays behind a device token.
-        agent = None
-        if device is None and token:
-            agent = plane.authenticate_agent(token)
         if agent is not None and not _agent_path_allowed(path, request.method):
             return JSONResponse(
                 status_code=403,
@@ -635,10 +641,15 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
         try:
             caller = getattr(getattr(request, "state", None), "device", None)
+            authenticated_agent = getattr(getattr(request, "state", None), "agent", None)
+            caller_id = (
+                getattr(caller, "id", "")
+                or (f"agent:{authenticated_agent['agent_id']}" if authenticated_agent else "")
+            )
             task = plane.create_task(
                 body.goal, steps=steps,
                 capability=body.capability or None,
-                device_id=getattr(caller, "id", "") or "")
+                device_id=caller_id)
         except RuntimeError as error:
             # Raised while an emergency stop is latched.
             raise HTTPException(status_code=409, detail=str(error))
@@ -1262,8 +1273,13 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         return helper.to_dict()
 
     @app.post("/api/agents/{agent_id}/heartbeat", tags=["agents"])
-    def agent_heartbeat(agent_id: str, request: HeartbeatRequest):
+    def agent_heartbeat(agent_id: str, request: HeartbeatRequest, http_request: Request):
         """An agent reports that it is alive, and how its last work went."""
+        authenticated = getattr(http_request.state, "agent", None)
+        if authenticated is not None and authenticated.get("agent_id") != agent_id:
+            raise HTTPException(
+                status_code=403,
+                detail="An agent may heartbeat only itself.")
         try:
             helper = plane.heartbeat(agent_id, latency_ms=request.latency_ms,
                                      ok=request.ok, status=request.status or None)

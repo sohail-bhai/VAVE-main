@@ -484,11 +484,16 @@ class ControlStore:
 
     def add_agent_token(self, agent_id, name, token_hash, capabilities=""):
         """Store a hash for one agent. Re-issuing replaces the previous token."""
-        self._write(
-            "INSERT INTO agent_tokens (agent_id, name, token_hash, capabilities, "
-            "created_at) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(token_hash) DO UPDATE SET agent_id=excluded.agent_id",
-            (agent_id, name, token_hash, capabilities, time.time()))
+        now_ts = time.time()
+        with self._lock:
+            self._connection.execute(
+                "DELETE FROM agent_tokens WHERE agent_id = ?", (agent_id,))
+            self._connection.execute(
+                "INSERT INTO agent_tokens (agent_id, name, token_hash, capabilities, "
+                "created_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(token_hash) DO UPDATE SET agent_id=excluded.agent_id",
+                (agent_id, name, token_hash, capabilities, now_ts))
+            self._connection.commit()
 
     def agent_for_token(self, token_hash):
         """The agent a presented token belongs to, or None. Marks it used."""

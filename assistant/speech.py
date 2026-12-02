@@ -147,6 +147,8 @@ import threading
 
 _speech_queue = queue.Queue()
 _speech_thread = None
+_speech_stop_event = None
+_speech_lock = threading.RLock()
 _edge_breaker = None
 
 
@@ -161,15 +163,20 @@ def _get_edge_breaker():
         )
     return _edge_breaker
 
-def _audio_worker():
+def _audio_worker(worker_queue=None, stop_event=None):
     import asyncio
-    import tempfile
-    
-    while True:
-        item = _speech_queue.get()
+
+    active_queue = worker_queue if worker_queue is not None else _speech_queue
+    stopped = stop_event if stop_event is not None else threading.Event()
+
+    while not stopped.is_set():
+        item = active_queue.get()
         if item is None:
-            _speech_queue.task_done()
-            break
+            active_queue.task_done()
+            # Only exit on the sentinel belonging to this worker's own stop.
+            if stopped.is_set():
+                break
+            continue
         text, start_cb, end_cb = item
         start_cb(text)
         
@@ -259,34 +266,47 @@ def _audio_worker():
                 except OSError:
                     pass
             end_cb(text)
-            _speech_queue.task_done()
+            active_queue.task_done()
 
 def start_speech_thread():
-    global _speech_thread
-    if _speech_thread is None or not _speech_thread.is_alive():
-        _speech_thread = threading.Thread(
-            target=_audio_worker,
-            daemon=True,
-            name="vave-speech-output",
-        )
-        _speech_thread.start()
-        try:
-            from assistant.reliability import lifecycle
+    global _speech_thread, _speech_stop_event
+    with _speech_lock:
+        if _speech_thread is None or not _speech_thread.is_alive():
+            stop_event = threading.Event()
+            worker_queue = _speech_queue
+            _speech_stop_event = stop_event
+            _speech_thread = threading.Thread(
+                target=_audio_worker,
+                args=(worker_queue, stop_event),
+                daemon=True,
+                name="vave-speech-output",
+            )
+            _speech_thread.start()
+            try:
+                from assistant.reliability import lifecycle
 
-            lifecycle.register_thread("speech_output", _speech_thread, stop_speech_thread)
-        except Exception:
-            pass
+                lifecycle.register_thread("speech_output", _speech_thread, stop_speech_thread)
+            except Exception:
+                pass
 
 
 def stop_speech_thread():
     """Interrupt, stop, and join speech worker."""
-    global _speech_thread
-    interrupt_speech()
-    thread, _speech_thread = _speech_thread, None
-    if thread is not None and thread.is_alive():
-        _speech_queue.put(None)
-        if thread is not threading.current_thread():
-            thread.join(timeout=5)
+    global _speech_thread, _speech_stop_event, _speech_queue
+    with _speech_lock:
+        interrupt_speech()
+        thread, _speech_thread = _speech_thread, None
+        stop_event, _speech_stop_event = _speech_stop_event, None
+        retired_queue = _speech_queue
+        # Swap in a clean queue so even if a timed-out old worker finishes
+        # later, a fresh start_speech_thread() never contends on its sentinel.
+        _speech_queue = queue.Queue()
+        if stop_event is not None:
+            stop_event.set()
+        if thread is not None and thread.is_alive():
+            retired_queue.put(None)
+    if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+        thread.join(timeout=5)
     try:
         from assistant.reliability import lifecycle
 
@@ -297,18 +317,20 @@ def stop_speech_thread():
 def interrupt_speech():
     """Instantly clears the speech queue and stops any currently playing audio."""
     # 1. Clear queued speech while keeping Queue.task_done accounting valid.
-    while True:
-        try:
-            queued = _speech_queue.get_nowait()
-        except queue.Empty:
-            break
-        if queued is not None:
+    with _speech_lock:
+        active_queue = _speech_queue
+        while True:
             try:
-                _, _, end_cb = queued
-                end_cb(queued[0])
-            except Exception:
-                pass
-        _speech_queue.task_done()
+                queued = active_queue.get_nowait()
+            except queue.Empty:
+                break
+            if queued is not None:
+                try:
+                    _, _, end_cb = queued
+                    end_cb(queued[0])
+                except Exception:
+                    pass
+            active_queue.task_done()
         
     # 2. Stop playing audio
     try:
@@ -358,15 +380,17 @@ def speak(text):
     if not _speech_enabled:
         return
 
-    start_speech_thread()
-    
+    with _speech_lock:
+        start_speech_thread()
+        target_queue = _speech_queue
+
     def start_cb(t):
         _notify(_speech_started_callback, t)
-        
+
     def end_cb(t):
         _notify(_speech_finished_callback, t)
-        
-    _speech_queue.put((text, start_cb, end_cb))
+
+    target_queue.put((text, start_cb, end_cb))
 
 def _stt_engine():
     return str(get_setting("stt_engine", "auto") or "auto").lower()

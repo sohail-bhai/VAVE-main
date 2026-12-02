@@ -100,6 +100,48 @@ class CallToolTests(unittest.TestCase):
         self.assertTrue(result["isError"])
         self.assertIn("not allowed", result["content"][0]["text"])
 
+    def test_guard_tiers_are_registered_without_importing_ai_brain(self):
+        import subprocess, sys
+        from pathlib import Path
+        root = str(Path(__file__).resolve().parent.parent)
+        code = (
+            "from assistant import mcp_server, guard; "
+            "assert guard.tier_of('shutdown_laptop') == 'destructive', guard.tier_of('shutdown_laptop'); "
+            "res = mcp_server.call_tool('shutdown_laptop', {}, allow_risky=True); "
+            "assert res['isError'], res; "
+            "assert 'Refused' in res['content'][0]['text'], res"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=root, capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(0, proc.returncode, proc.stderr or proc.stdout)
+
+    def test_unmapped_tool_is_refused_unless_allow_risky(self):
+        with mock.patch("assistant.control.capabilities.capability_for_tool",
+                        return_value=""), \
+                mock.patch("assistant.guard.call") as guard_call:
+            result = mcp_server.call_tool("tell_time", {}, allow_risky=False)
+
+        self.assertTrue(result["isError"])
+        self.assertIn("Refused", result["content"][0]["text"])
+        guard_call.assert_not_called()
+
+    def test_taint_is_cleared_between_mcp_calls_and_args_are_coerced(self):
+        from assistant import call_context
+
+        call_context.mark_tainted("previous web page")
+        try:
+            with mock.patch("assistant.guard.call",
+                            return_value="ok") as guard_call:
+                res = mcp_server.call_tool(
+                    "sync_google_drive", {"full_reindex": "false"})
+            self.assertFalse(res["isError"], res)
+            self.assertFalse(call_context.is_tainted())
+            self.assertIs(guard_call.call_args.kwargs["full_reindex"], False)
+        finally:
+            call_context.clear_taint()
+
 
 class ServeTests(unittest.TestCase):
     def test_newline_delimited_requests_are_answered_in_order(self):

@@ -144,7 +144,6 @@ def _get_windows_start_apps():
     """Cache and return all registered Windows Store & desktop applications."""
     global _STARTAPPS_CACHE, _STARTAPPS_CACHE_TIME
     import time
-    import json
     now = time.time()
     if _STARTAPPS_CACHE is not None and (now - _STARTAPPS_CACHE_TIME) < 300:
         return _STARTAPPS_CACHE
@@ -333,7 +332,6 @@ def open_app(app_name):
     """
     global _LAST_OPENED_APP
     import webbrowser
-    import urllib.parse
     from assistant.config import get_setting
 
     system = system_tasks.get_os()

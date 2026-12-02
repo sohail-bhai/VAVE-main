@@ -22,6 +22,10 @@ import json
 import sys
 from typing import Dict
 
+from assistant.tool_tiers import ensure_registered
+
+ensure_registered()
+
 PROTOCOL_VERSION = "2024-11-05"
 RISKY = {"high", "critical"}
 
@@ -63,37 +67,52 @@ def _capability_note(name: str) -> str:
 
 def call_tool(name: str, arguments=None, allow_risky: bool = False) -> dict:
     """Run one VAVE tool and answer in MCP's content shape."""
+    from assistant import call_context, guard
     from assistant.control import capabilities
+    from assistant.tool_registry import AVAILABLE_FUNCTIONS
+    from assistant.tool_tiers import ensure_registered
 
+    ensure_registered()
     arguments = arguments if isinstance(arguments, dict) else {}
     if name not in _tool_functions():
         return _error(f"Unknown tool: {name}")
 
     capability = capabilities.capability_for_tool(name)
-    if (capability and not allow_risky
-            and capabilities.risk_for(capability).value in RISKY):
+    if not allow_risky and (
+        not capability
+        or not capabilities.is_known(capability)
+        or capabilities.risk_for(capability).value in RISKY
+    ):
+        note = _capability_note(name) or f"{name} has no mapped capability."
         return _error(
-            f"Refused: {_capability_note(name)} An external client cannot "
-            "reach high-risk tools; start the server with --allow-risky if "
-            "that is really what you want.")
-
-    from assistant import guard
-    from assistant.tool_registry import AVAILABLE_FUNCTIONS
+            f"Refused: {note} An external client cannot reach unmapped or "
+            "high-risk tools; start the server with --allow-risky if that "
+            "is really what you want.")
 
     function = AVAILABLE_FUNCTIONS.get(name)
     if function is None:
         return _error(f"Tool {name} is described but not implemented.")
 
+    # Isolate MCP requests from voice origin (which would block stdio waiting
+    # on a spoken confirmation) and prevent taint from leaking across calls.
+    call_context.clear_taint()
+    origin_token = call_context.set_origin("mcp")
     try:
+        coerced = guard.coerce_args(function, arguments)
+        # Keep unexpected keys so Python raises TypeError -> Bad arguments.
+        call_kwargs = {**arguments, **coerced}
         # The same door every other caller uses: policy, confirmation and the
         # audit ledger apply to an MCP client exactly as they do to the brain.
-        result = guard.call(function, _tool_name=name, **arguments)
+        result = guard.call(function, _tool_name=name, **call_kwargs)
     except TypeError as error:
         return _error(f"Bad arguments for {name}: {error}")
-    except PermissionError as error:
+    except (guard.ToolDenied, PermissionError) as error:
         return _error(f"Refused: {error}")
     except Exception as error:  # a tool raising must not kill the server
         return _error(f"{name} failed: {error}")
+    finally:
+        call_context.clear_taint()
+        call_context.reset_origin(origin_token)
 
     return {"content": [{"type": "text", "text": _as_text(result)}],
             "isError": False}

@@ -46,25 +46,25 @@ def undo_last() -> str:
     before a restart are exactly when this matters most.
     """
     with _lock:
-        if not _stack:
-            from assistant import receipts
+        entry = _stack.pop() if _stack else None
+    if entry is None:
+        from assistant import receipts
 
-            ok, detail = receipts.undo_last()
-            if not detail:
-                # A note in a relocated profile kept its receipt beside the
-                # notes file, so that folder is the second place to look.
-                try:
-                    from assistant import notes
-                    ok, detail = receipts.undo_last(
-                        directory=notes._notes_path().parent)
-                except Exception:
-                    pass
-            if detail:
-                return (f"Undid {detail}." if ok
-                        else f"I could not undo {detail}.")
-            return ("There is nothing I can undo right now. Only actions that "
-                    "can be reversed are offered here.")
-        entry = _stack.pop()
+        ok, detail = receipts.undo_last()
+        if not detail:
+            # A note in a relocated profile kept its receipt beside the
+            # notes file, so that folder is the second place to look.
+            try:
+                from assistant import notes
+                ok, detail = receipts.undo_last(
+                    directory=notes._notes_path().parent)
+            except Exception:
+                pass
+        if detail:
+            return (f"Undid {detail}." if ok
+                    else f"I could not undo {detail}.")
+        return ("There is nothing I can undo right now. Only actions that "
+                "can be reversed are offered here.")
     try:
         ok = entry["undo"]()
     except Exception:

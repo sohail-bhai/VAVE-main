@@ -114,9 +114,24 @@ def get_active_telegram_pairing_code() -> str:
 # poller and causing a 409 Conflict.
 _LOCK_PATH = os.path.join(os.path.dirname(__file__), "..", "data", ".telegram.pid")
 
+
+def _lock_path() -> str:
+    """Resolve the Telegram PID lock path inside the active data directory."""
+    from pathlib import Path
+    from assistant import paths as _paths
+
+    override = os.environ.get("VAVE_DATA_DIR", "").strip()
+    if override:
+        base = Path(override)
+    else:
+        configured = str(get_setting("vave_data_dir", "") or "").strip()
+        base = Path(configured) if configured else _paths.data_root()
+    return str(base / ".telegram.pid")
+
+
 def _acquire_lock():
     """Return True only if THIS process owns the singleton lock."""
-    lock_path = os.path.abspath(_LOCK_PATH)
+    lock_path = os.path.abspath(_lock_path())
     os.makedirs(os.path.dirname(lock_path), exist_ok=True)
     my_pid = os.getpid()
 
@@ -152,7 +167,7 @@ def _acquire_lock():
 
 def _release_lock():
     """Release the lock if we own it."""
-    lock_path = os.path.abspath(_LOCK_PATH)
+    lock_path = os.path.abspath(_lock_path())
     try:
         with open(lock_path, "r") as f:
             existing_pid = int(f.read().strip())

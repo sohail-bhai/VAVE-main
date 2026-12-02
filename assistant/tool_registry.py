@@ -635,7 +635,6 @@ def _store_app_installed(fragment):
     there is recoverable, a wrong "installed" is not.
     """
     import subprocess
-    import time
 
     now = time.time()
     cached = _STORE_APP_CACHE.get(fragment)

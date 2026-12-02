@@ -478,8 +478,6 @@ def propose_new_feature(feature_name, description):
         return f"Failed to add feature to plan: {e}"
 
 
-import datetime
-
 def provide_morning_briefing():
     """
     On-Demand Morning Briefing.

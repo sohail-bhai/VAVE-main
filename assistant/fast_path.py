@@ -100,6 +100,9 @@ def match(instruction):
 def _execute(tool, args):
     """One guard-checked call for a matched request, or None."""
     from assistant import ai_brain, guard
+    from assistant.tool_tiers import ensure_registered
+
+    ensure_registered()
 
     function = ai_brain.AVAILABLE_FUNCTIONS.get(tool)
     if function is None:

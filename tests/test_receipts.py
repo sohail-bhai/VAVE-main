@@ -95,6 +95,16 @@ class ReceiptStoreTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual("", detail)
 
+    def test_a_large_existing_file_is_never_deleted_on_undo(self):
+        target = self.root / "notes.txt"
+        target.write_text("x" * 500_005, encoding="utf-8")
+
+        receipts.record_restore_file(target, "large file change")
+        ok, _detail = receipts.undo_last()
+
+        self.assertFalse(ok)
+        self.assertTrue(target.is_file(), "undo must never delete an oversized file")
+
 
 class UndoFallbackTests(unittest.TestCase):
     def setUp(self):

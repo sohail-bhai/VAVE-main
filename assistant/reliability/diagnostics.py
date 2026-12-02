@@ -123,8 +123,15 @@ def check_data_directory():
     )
 
 
+def _existing_ancestor(path: Path) -> Path:
+    candidate = path
+    while not candidate.exists() and candidate.parent != candidate:
+        candidate = candidate.parent
+    return candidate if candidate.exists() else config.PROJECT_ROOT
+
+
 def check_disk_space():
-    target = config.PROJECT_ROOT
+    target = _existing_ancestor(_data_dir())
     usage = shutil.disk_usage(target)
     free_gb = usage.free / (1024 ** 3)
     warning_gb = float(config.get_setting("disk_warning_gb", 15.0))
@@ -452,36 +459,47 @@ def _repair_directories():
 
 
 def _repair_stale_telegram_lock():
-    lock_path = config.PROJECT_ROOT / "data" / ".telegram.pid"
-    if not lock_path.exists():
+    candidates = [_data_dir() / ".telegram.pid"]
+    legacy = config.PROJECT_ROOT / "data" / ".telegram.pid"
+    if legacy not in candidates:
+        candidates.append(legacy)
+    existing = [p for p in candidates if p.exists()]
+    if not existing:
         return {
             "ok": True,
             "action": "Telegram singleton lock",
             "message": "no stale lock found",
         }
-    try:
-        pid = int(lock_path.read_text(encoding="utf-8").strip())
-    except (OSError, ValueError):
-        pid = -1
-    alive = False
-    if pid > 0:
+    removed = 0
+    active_pids = []
+    for lock_path in existing:
         try:
-            import psutil
+            pid = int(lock_path.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            pid = -1
+        alive = False
+        if pid > 0:
+            try:
+                import psutil
 
-            alive = psutil.pid_exists(pid)
-        except Exception:
-            alive = False
-    if alive:
+                alive = psutil.pid_exists(pid)
+            except Exception:
+                alive = False
+        if alive:
+            active_pids.append(pid)
+        else:
+            lock_path.unlink(missing_ok=True)
+            removed += 1
+    if active_pids and not removed:
         return {
             "ok": True,
             "action": "Telegram singleton lock",
-            "message": f"active owner PID {pid}; unchanged",
+            "message": f"active owner PID {active_pids[0]}; unchanged",
         }
-    lock_path.unlink(missing_ok=True)
     return {
         "ok": True,
         "action": "Telegram singleton lock",
-        "message": "removed stale lock",
+        "message": f"removed {removed} stale lock(s)" if removed else "no stale lock found",
     }
 
 

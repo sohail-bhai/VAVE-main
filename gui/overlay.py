@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import math
+import sys
 import time
 import tkinter as tk
 from pathlib import Path
@@ -26,19 +27,22 @@ from gui import theme
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
 def _find_frames_dir() -> Path:
-    candidates = [
-        PROJECT_ROOT / "assets" / "branding" / "knot_frames",
-        Path(r"D:\F drive Backup\sohail\jarvis\JarvisAssistant_V1_2_Config\assets\branding\knot_frames"),
-        Path(r"F:\sohail\jarvis\JarvisAssistant_V1_2_Config\assets\branding\knot_frames"),
-    ]
+    """Locate pre-rendered 3D knot frames across dev and packaged builds."""
+    candidates = [PROJECT_ROOT / "assets" / "branding" / "knot_frames"]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "assets" / "branding" / "knot_frames")
     for cand in candidates:
         try:
             if cand.exists() and any(cand.iterdir()):
                 return cand
-        except Exception:
+        except OSError:
             pass
     return candidates[0]
+
 
 FRAMES_DIR = _find_frames_dir()
 MARK_PATH = PROJECT_ROOT / "assets" / "branding" / "vave_mark.png"
@@ -109,6 +113,8 @@ class PresenceOverlay:
         # 3D Knot animation frames
         self._frames: Dict[str, List[tk.PhotoImage]] = {}
         self._frame_idx = 0
+        self._frame_cursor = 0.0
+        self._active_frame_state = ""
         self._fallback_logo = None
 
         # Canvas element IDs
@@ -127,8 +133,11 @@ class PresenceOverlay:
         self._visible = False
         self._hidden_by_user = False
         self._drag_offset = None
+        self._drag_start_pos = None
+        self._did_drag = False
         self._tick_job = None
         self._is_expanded = False
+        self._anchor_x: Optional[int] = None
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -172,13 +181,15 @@ class PresenceOverlay:
                 for i in range(36):
                     p = FRAMES_DIR / f"{st}_{i:02d}.png"
                     if p.exists():
-                        im = Image.open(p)
-                        self._frames[st].append(ImageTk.PhotoImage(im))
+                        with Image.open(p) as im:
+                            im.load()
+                            self._frames[st].append(ImageTk.PhotoImage(im))
 
             # Fallback static mark
             if MARK_PATH.exists():
-                raw = Image.open(MARK_PATH).convert("RGBA").resize((60, 60), Image.LANCZOS)
-                self._fallback_logo = ImageTk.PhotoImage(raw)
+                with Image.open(MARK_PATH) as src:
+                    raw = src.convert("RGBA").resize((60, 60), Image.LANCZOS)
+                    self._fallback_logo = ImageTk.PhotoImage(raw)
         except Exception:
             logger.debug("Could not preload 3D knot frames", exc_info=True)
 
@@ -351,13 +362,18 @@ class PresenceOverlay:
             cur_x = self.window.winfo_x()
             cur_y = self.window.winfo_y()
 
-            # Ensure expanded bubble doesn't get pushed off the right edge
-            try:
-                screen_w = self.master.winfo_screenwidth()
-                if cur_x + w > screen_w:
-                    cur_x = max(10, screen_w - w - 10)
-            except Exception:
-                pass
+            if has_msg:
+                # Remember pre-expansion x so edge-clamping never walks the orb left.
+                self._anchor_x = cur_x
+                try:
+                    screen_w = self.master.winfo_screenwidth()
+                    if cur_x + w > screen_w:
+                        cur_x = max(10, screen_w - w - 10)
+                except Exception:
+                    pass
+            elif self._anchor_x is not None:
+                cur_x = self._anchor_x
+                self._anchor_x = None
 
             self.window.geometry(f"{w}x{HEIGHT}+{cur_x}+{cur_y}")
         except Exception:
@@ -410,36 +426,52 @@ class PresenceOverlay:
 
         if self._visible and self.canvas is not None:
             _title, _subtitle, colour, speed = self._current_look()
-            self._phase += TICK_MS / 1000.0 * speed
+            cx, cy = ORB_SIZE / 2, HEIGHT / 2
 
-            # Map state to knot frame category
-            if self._state in ("processing", "recognizing"):
-                state_key = "thinking"
-            elif self._state in ("listening", "calibrating"):
-                state_key = "listening"
-            elif self._state == "speaking":
-                state_key = "speaking"
-            else:
-                state_key = "idle"
-
-            frame_list = self._frames.get(state_key, [])
-            if frame_list:
-                self._frame_idx = (self._frame_idx + 1) % len(frame_list)
-                current_frame = frame_list[self._frame_idx]
+            if self._state == "stopped":
+                # Keep stopped orb still instead of spinning at 30 FPS.
                 try:
-                    self.canvas.itemconfigure(self._logo_id, image=current_frame)
+                    r = ORB_SIZE / 2 - 2
+                    self.canvas.coords(self._rim_id, cx - r, cy - r, cx + r, cy + r)
+                    self.canvas.itemconfigure(self._rim_id, outline=colour)
                 except Exception:
                     pass
+            else:
+                self._phase += TICK_MS / 1000.0 * speed
 
-            # Subtle rim breathing pulse
-            try:
-                swell = math.sin(self._phase * 2.0) * 0.8
-                cx, cy = ORB_SIZE / 2, HEIGHT / 2
-                r = (ORB_SIZE / 2 - 2) + swell
-                self.canvas.coords(self._rim_id, cx - r, cy - r, cx + r, cy + r)
-                self.canvas.itemconfigure(self._rim_id, outline=colour)
-            except Exception:
-                pass
+                if self._state in ("processing", "recognizing"):
+                    state_key = "thinking"
+                elif self._state in ("listening", "calibrating"):
+                    state_key = "listening"
+                elif self._state == "speaking":
+                    state_key = "speaking"
+                else:
+                    state_key = "idle"
+
+                frame_list = self._frames.get(state_key, [])
+                if frame_list:
+                    self._frame_cursor = (self._frame_cursor + max(0.5, speed * 0.7)) % len(frame_list)
+                    next_idx = int(self._frame_cursor) % len(frame_list)
+                    if next_idx != self._frame_idx or state_key != self._active_frame_state:
+                        self._frame_idx = next_idx
+                        self._active_frame_state = state_key
+                        try:
+                            self.canvas.itemconfigure(
+                                self._logo_id, image=frame_list[self._frame_idx])
+                        except Exception:
+                            pass
+
+                # Subtle rim breathing pulse (alert pulse on error)
+                try:
+                    if self._state == "error":
+                        swell = abs(math.sin(self._phase * 2.5)) * 1.4
+                    else:
+                        swell = math.sin(self._phase * 2.0) * 0.8
+                    r = (ORB_SIZE / 2 - 2) + swell
+                    self.canvas.coords(self._rim_id, cx - r, cy - r, cx + r, cy + r)
+                    self.canvas.itemconfigure(self._rim_id, outline=colour)
+                except Exception:
+                    pass
 
         self._schedule_tick()
 
@@ -448,10 +480,15 @@ class PresenceOverlay:
     def _drag_start(self, event) -> None:
         self._drag_offset = (event.x_root - self.window.winfo_x(),
                              event.y_root - self.window.winfo_y())
+        self._drag_start_pos = (event.x_root, event.y_root)
+        self._did_drag = False
 
     def _drag_move(self, event) -> None:
         if not self._drag_offset:
             return
+        if self._drag_start_pos and (event.x_root, event.y_root) != self._drag_start_pos:
+            self._did_drag = True
+            self._anchor_x = None
         dx, dy = self._drag_offset
         w = EXPANDED_WIDTH if self._is_expanded else ORB_SIZE
         try:
@@ -462,7 +499,12 @@ class PresenceOverlay:
     def _drag_end(self, _event) -> None:
         if not self._drag_offset or self.window is None:
             return
+        moved = self._did_drag
         self._drag_offset = None
+        self._drag_start_pos = None
+        self._did_drag = False
+        if not moved:
+            return
         try:
             position = [self.window.winfo_x(), self.window.winfo_y()]
             update_setting("presence_position", position)

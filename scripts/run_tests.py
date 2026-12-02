@@ -152,8 +152,23 @@ _RAN_RE = re.compile(r"^Ran (\d+) tests? in ")
 
 
 def data_dir() -> Path:
-    override = os.environ.get("VAVE_DATA_DIR")
-    return Path(override) if override else ROOT / "data"
+    override = os.environ.get("VAVE_DATA_DIR", "").strip()
+    if override:
+        return Path(override)
+    try:
+        cfg_file = ROOT / "config.json"
+        if cfg_file.exists():
+            raw = json.loads(cfg_file.read_text(encoding="utf-8"))
+            configured = str((raw or {}).get("vave_data_dir") or "").strip()
+            if configured:
+                return Path(configured)
+    except (OSError, ValueError):
+        pass
+    try:
+        from assistant import paths
+        return paths.data_root()
+    except Exception:
+        return ROOT / "data"
 
 
 def data_snapshot(directory=None) -> set:
