@@ -429,10 +429,11 @@ def transcribe_local(audio) -> str:
         model, device = _load_whisper()
         try:
             return _whisper_text(model, wav_data)
-        except (RuntimeError, OSError) as error:
+        except Exception as error:
             if device != "cuda":
                 raise
-            # CUDA dependencies can fail when the segment iterator runs.
+            # CUDA dependencies can fail when the segment iterator runs, and
+            # the native layer does not always raise RuntimeError or OSError.
             logger.info("[VAVE] CUDA transcription failed, retrying on CPU: %s", error)
             model, _ = _load_whisper(force_cpu=True)
             return _whisper_text(model, wav_data)

@@ -46,6 +46,13 @@ class WhisperFallbackTests(unittest.TestCase):
             mock.call("tiny", device="cpu", compute_type="int8"),
         ], self.factory.call_args_list)
 
+    def test_cuda_failure_of_any_type_retries_on_cpu(self):
+        self.cuda.transcribe.side_effect = ValueError("native CUDA layer failed")
+        self.cpu.transcribe.return_value = iter([SimpleNamespace(text="Recovered")]), None
+
+        self.assertEqual("Recovered", speech.transcribe_local(self.audio))
+        self.assertEqual(1, self.cpu.transcribe.call_count)
+
     def test_successful_silence_does_not_switch_from_cuda(self):
         self.cuda.transcribe.return_value = iter(()), None
 

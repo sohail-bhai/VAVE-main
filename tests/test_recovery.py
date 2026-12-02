@@ -368,6 +368,21 @@ class DraftRecoveryTests(RecoveryTestCase):
         self.assertEqual([], self.calls)
         self.assertEqual(TaskStatus.PENDING, self.plane.get_task(task.id).status)
 
+    def test_a_draft_stays_pending_after_a_real_restart(self):
+        # QA-03: a fresh process reads the same database and must not run it.
+        task = self.plane.create_task("Draft across restart", steps=["Do the thing"])
+
+        store = ControlStore(self.path)
+        self.addCleanup(store.close)
+        restarted = ControlPlane(store=store)
+        resumed = TaskExecutor(plane=restarted, backoff=0,
+                               runner=lambda i, c: self.calls.append(i) or "Done.",
+                               approval_timeout=5).resume_interrupted()
+
+        self.assertEqual([], resumed)
+        self.assertEqual([], self.calls)
+        self.assertEqual(TaskStatus.PENDING, restarted.get_task(task.id).status)
+
     def test_a_task_whose_run_was_requested_is_still_resumed(self):
         task = self.plane.create_task("Wanted work", steps=["Do the thing"])
         executor = self.executor()
