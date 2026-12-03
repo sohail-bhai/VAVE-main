@@ -14,14 +14,18 @@ from assistant.overwatch.scanner import scan_windows
 
 logger = logging.getLogger(__name__)
 
+# How long stop() waits for the scan thread to finish one pass and leave.
+JOIN_TIMEOUT = 5.0
+
 class OverwatchEngine:
     def __init__(self):
         self._active = False
         self._thread = None
+        self._stop_event = threading.Event()
         self._bus = None
         self.rules = []
         self.limiter = RateLimiter(max_actions=5, interval=10.0)
-        self._recent_clicks = {} 
+        self._recent_clicks = {}
         
     def configure(self, bus: events.EventBus):
         self._bus = bus
@@ -42,14 +46,33 @@ class OverwatchEngine:
         if self._active:
             return
         self._active = True
+        self._stop_event.clear()
         self._reload_rules()
         self._thread = threading.Thread(target=self._run_loop, daemon=True, name="OverwatchEngine")
         self._thread.start()
+        # Registered so a shutdown can ask for a stop and wait for the thread,
+        # instead of leaving a scanning loop behind on a daemon thread.
+        from assistant.reliability import lifecycle
+        lifecycle.register_thread("overwatch", self._thread, stop=self.stop)
         if self._bus:
             self._bus.emit(events.EVENT_OVERWATCH_STATE, "Overwatch activated.")
-            
+
     def stop(self):
+        """Ask the scan loop to leave, and wait for it to actually leave."""
         self._active = False
+        self._stop_event.set()
+        thread = self._thread
+        self._thread = None
+        if thread is not None and thread.is_alive():
+            if thread is threading.current_thread():
+                # stop() from inside the loop would deadlock on its own join.
+                return
+            thread.join(timeout=JOIN_TIMEOUT)
+            if thread.is_alive():
+                logger.warning("Overwatch thread did not stop within %.1fs",
+                               JOIN_TIMEOUT)
+        from assistant.reliability import lifecycle
+        lifecycle.unregister("overwatch")
         if self._bus:
             self._bus.emit(events.EVENT_OVERWATCH_STATE, "Overwatch stopped.")
             
@@ -60,19 +83,21 @@ class OverwatchEngine:
         while self._active:
             try:
                 elements = scan_windows(max_z_order=get_setting("overwatch", {}).get("max_z_order", 3))
-                
+
                 for el in elements:
                     if not self._active:
                         break
-                        
+
                     for rule in self.rules:
                         if rule.matches(el["name"]):
                             self._handle_match(el, rule)
-                            
+
             except Exception as e:
                 logger.error(f"Overwatch engine error: {e}")
-                
-            time.sleep(get_setting("overwatch", {}).get("scan_interval", 1.0))
+
+            # Event, not sleep: stop() wakes this immediately instead of
+            # waiting out a scan interval, and shutdown is not a sleep away.
+            self._stop_event.wait(get_setting("overwatch", {}).get("scan_interval", 1.0))
             
         if auto:
             auto.UIAutomationUninitializerInThread()

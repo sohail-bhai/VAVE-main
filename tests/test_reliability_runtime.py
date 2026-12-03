@@ -122,6 +122,54 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual([], remaining)
 
 
+class OverwatchLifecycleTests(unittest.TestCase):
+    """The UI scan loop stops cleanly and is a managed thread while it runs."""
+
+    def setUp(self):
+        lifecycle.clear_for_tests()
+
+    def tearDown(self):
+        from assistant.overwatch import engine as overwatch
+        overwatch._engine.stop()
+        lifecycle.clear_for_tests()
+
+    def test_stop_wakes_and_joins_the_scan_thread(self):
+        from assistant.overwatch import engine as overwatch
+
+        engine = overwatch.OverwatchEngine()
+        # A long interval is the point: stop must wake the loop, not wait it out.
+        setting = lambda key, default=None: {"rules": [], "scan_interval": 30.0}
+        with mock.patch.object(overwatch, "scan_windows", return_value=[]), \
+                mock.patch.object(overwatch, "get_setting", side_effect=setting):
+            engine.start()
+            thread = engine._thread
+            self.assertTrue(thread.is_alive())
+            self.assertIn("overwatch",
+                          [item["name"] for item in lifecycle.snapshot()])
+
+            started = time.monotonic()
+            engine.stop()
+            elapsed = time.monotonic() - started
+
+            self.assertFalse(thread.is_alive())
+            self.assertLess(elapsed, 5.0)
+            self.assertNotIn("overwatch",
+                             [item["name"] for item in lifecycle.snapshot()])
+
+    def test_shutdown_all_stops_the_scan_thread(self):
+        from assistant.overwatch import engine as overwatch
+
+        engine = overwatch.OverwatchEngine()
+        setting = lambda key, default=None: {"rules": [], "scan_interval": 30.0}
+        with mock.patch.object(overwatch, "scan_windows", return_value=[]), \
+                mock.patch.object(overwatch, "get_setting", side_effect=setting):
+            engine.start()
+            thread = engine._thread
+            remaining = lifecycle.shutdown_all(join_timeout=5)
+
+            self.assertFalse(thread.is_alive())
+            self.assertEqual([], remaining)
+
 class InstanceLockTests(unittest.TestCase):
     def test_duplicate_role_is_refused_until_owner_releases(self):
         import tempfile
