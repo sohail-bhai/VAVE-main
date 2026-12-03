@@ -71,11 +71,17 @@ queue holds at most 20 goals.
 
 ## Live updates
 
-The app opens one `EventSource` to
-`/api/events/stream?token=<token>` (query param, because `EventSource`
-cannot set request headers — the server's auth middleware accepts it). On
-any activity event the visible tab refreshes. A 15-second poll is the safety
-net while the app is open, and SSE reconnects with backoff capped at 30s.
+The app mints a stream ticket first: `POST /api/events/ticket` with the
+device's bearer token answers a single-use ticket, and the `EventSource` opens
+`/api/events/stream?ticket=<ticket>` (query param, because `EventSource`
+cannot set request headers). The ticket lives 30 seconds, is spent by the
+first connection and is accepted only on the stream path; a reconnect asks for
+a fresh one. A device token in the URL reached browser history, proxy logs and
+Referer headers, which is why it is no longer used. `api_sse_query_token`
+(off by default) restores the old `?token=` form for a client that cannot be
+updated. On any activity event the visible tab refreshes. A 15-second poll is
+the safety net while the app is open, and SSE reconnects with backoff capped
+at 30s.
 
 ## Security notes
 

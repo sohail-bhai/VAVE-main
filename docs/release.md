@@ -48,7 +48,12 @@ onnxruntime), not waste — see `docs/roadmap-v2.md` R1.1.
 dist\VAVE\VAVE.exe --doctor --json
 ```
 
-Require exit 0 and zero failed checks. Record and review the warnings
+Require exit 0 and zero failed checks. The gate runs both the runtime probes
+and the deeper checkup in one report, so the exit code covers model routing,
+the eval score, the journal, the test quarantine and the capability sheet as
+well as the microphone and disk. `python scripts/coverage_report.py --fast`
+also exits non-zero when a module falls under its coverage floor, and the
+doctor reports the same finding. Record and review the warnings
 against the VM setup, such as a credential key that is created on first
 use or optional speech dependencies that are absent.
 

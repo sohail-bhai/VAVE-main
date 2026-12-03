@@ -636,3 +636,24 @@ the token in it. The access log now redacts `token=` values
 (`RedactTokenFilter`, installed through `access_log_config()`). Browsers and
 proxies can still record the stream URL, so keep the server on localhost or a
 trusted network until TLS is in place.
+
+## Review, 2026-12
+
+Two follow-ups from that review, plus the inventory that keeps them honest:
+
+- **The stream no longer takes the device token.** `POST /api/events/ticket`
+  answers a single-use ticket valid for 30 seconds, accepted only on
+  `/api/events/stream`, spent by the first connection. `api_sse_query_token`
+  (default off) keeps the old `?token=` form for a client that cannot be
+  updated; with it off, a query token is not a credential anywhere.
+- **Agent credentials expire.** `agent_token_ttl_seconds` (30 days by default,
+  0 for a deliberate no-expiry workstation) is stamped on the token when it is
+  minted. A token presented after its expiry is revoked on the spot and the
+  revocation is recorded in the activity trail, so an agent that stopped
+  working has a line explaining why. `GET /api/agents/{id}/token` reports
+  created, last used and expiry without returning the value.
+- **The route surface is pinned.** `tests/test_api_route_surface.py` lists
+  every (method, path), proves each protected route answers 401 without a
+  credential, pins the open list and pins exactly which endpoints an agent
+  token may reach. Adding a route fails the test until the list is updated on
+  purpose.

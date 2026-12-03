@@ -9,6 +9,7 @@ no voice confirmation, which is why the server is narrow by design.
 ```bash
 python -m assistant.mcp_server            # stdio server
 python -m assistant.mcp_server --list     # what a client would see
+python -m assistant.mcp_server --allow-tools "browser_*,read_notes" --max-calls 50
 ```
 
 Claude Desktop, in `claude_desktop_config.json`:
@@ -40,6 +41,17 @@ with no second list to maintain.
 - Tools whose capability is **high** or **critical** (shell commands, file
   deletion, sending mail, merging code) are refused unless the operator starts
   the server with `--allow-risky`.
+
+`--allow-risky` answers *how dangerous*. Two more flags answer *how much and
+which*, because a research client has no business calling `write_file` and a
+model in a loop should not run unattended forever:
+
+- `--allow-tools` takes comma-separated `fnmatch` patterns (`browser_*`,
+  `read_notes`). Omitted means every tool the risk rule allows.
+- `--max-calls` caps tool calls for the session (default 100, 0 disables).
+
+Both are checked before a tool runs, so a refusal costs no work and is not
+counted against the budget. `tools/list` is not a tool call.
 - An unknown tool, bad arguments or a tool that raises becomes an error result;
   the server keeps serving.
 
