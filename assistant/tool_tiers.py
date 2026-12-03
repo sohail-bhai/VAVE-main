@@ -74,6 +74,7 @@ SAFE_TOOLS = [
     "list_home_devices", "get_device_state",
     "notify_user",
     "list_coding_agents", "coding_workflow_stats", "list_opencode_models", "record_capability_gap", "list_capability_gaps",
+    "start_focus_mode", "stop_focus_mode", "recall_clipboard_history", "daily_digest",
 ]
 
 

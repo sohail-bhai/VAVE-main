@@ -242,8 +242,13 @@ def _audio_worker(worker_queue=None, stop_event=None):
             import pygame
             
             async def _generate():
-                communicate = edge_tts.Communicate(text, "en-US-ChristopherNeural")
-                await communicate.save(temp_audio)
+                try:
+                    communicate = edge_tts.Communicate(text, "en-US-ChristopherNeural")
+                    await communicate.save(temp_audio)
+                finally:
+                    # Allow aiohttp SSL transport callbacks on Windows ProactorEventLoop
+                    # to close before asyncio.run tears down the loop.
+                    await asyncio.sleep(0.25)
                 
             asyncio.run(_generate())
             

@@ -537,6 +537,12 @@ def read_clipboard():
     import pyperclip
     try:
         content = pyperclip.paste()
+        if content:
+            try:
+                from assistant import clipboard_history
+                clipboard_history.record_clipboard_entry(content, source="read")
+            except Exception:
+                pass
         return content if content else "Clipboard is empty."
     except Exception as e:
         return f"Failed to read clipboard: {e}"
@@ -546,6 +552,12 @@ def write_clipboard(text):
     import pyperclip
     try:
         pyperclip.copy(text)
+        if text:
+            try:
+                from assistant import clipboard_history
+                clipboard_history.record_clipboard_entry(str(text), source="write")
+            except Exception:
+                pass
         return "Successfully copied to clipboard."
     except Exception as e:
         return f"Failed to write to clipboard: {e}"

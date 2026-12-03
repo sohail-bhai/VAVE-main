@@ -103,6 +103,20 @@ class AssistantController:
             if get_setting("auto_resume_tasks", True):
                 self._start_task_auto_resume()
 
+            try:
+                from assistant import idle_unload
+                idle_unload.start_idle_watcher()
+            except Exception:
+                pass
+
+            if get_setting("clipboard_history_enabled", True):
+                try:
+                    from assistant.clipboard_history import ClipboardWatcher
+                    self._clipboard_watcher = ClipboardWatcher()
+                    self._clipboard_watcher.start()
+                except Exception:
+                    self._clipboard_watcher = None
+
     def _start_task_auto_resume(self):
         def _runner():
             try:
@@ -191,6 +205,19 @@ class AssistantController:
                 stop_telegram_sync()
             except Exception:
                 pass
+            try:
+                from assistant import idle_unload
+
+                idle_unload.stop_idle_watcher()
+            except Exception:
+                pass
+            watcher = getattr(self, "_clipboard_watcher", None)
+            if watcher is not None:
+                try:
+                    watcher.stop()
+                except Exception:
+                    pass
+                self._clipboard_watcher = None
         self.set_state(AssistantState.STOPPED)
 
     def greet(self):

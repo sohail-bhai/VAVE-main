@@ -209,6 +209,14 @@ DEFAULT_CONFIG = {
     "presence_position": [],
     # How long a reply or a heard phrase stays in the pill.
     "presence_hold_seconds": 8,
+    # Freeze 3D orb motion while preserving live state colours and messages.
+    "presence_reduced_motion": False,
+    # Auto-unload idle Ollama models after this many minutes (0 = disabled).
+    "ollama_idle_unload_minutes": 0,
+    # Serve the local control-plane API over self-signed HTTPS when enabled.
+    "api_tls_enabled": False,
+    # Keep a memory-only ring buffer of the last 10 non-secret copies.
+    "clipboard_history_enabled": True,
     # The window's X hides the dashboard and leaves VAVE running in the tray
     # instead of quitting. Off restores plain close.
     "close_to_tray": True,
@@ -500,6 +508,7 @@ _NUMBER_RANGES = {
     "normal_max_phrase_time": (1, 600),
     "notes_max_phrase_time": (1, 1200),
     "wakeword_threshold": (0.0, 1.0),
+    "ollama_idle_unload_minutes": (0, 1440),
 }
 
 _URL_KEYS = frozenset({"ollama_url", "browser_cdp_url", "home_assistant_url"})

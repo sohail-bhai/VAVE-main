@@ -139,3 +139,17 @@ def focus_remaining_seconds(
 ) -> int:
     """Whole seconds remaining in the current focus window, or 0."""
     return int(focus_status(now=now, path=path)["remaining_seconds"])
+
+
+def start_focus_mode(minutes: float = 25.0, reason: str = "") -> str:
+    """Tool/voice helper enabling timed Focus Mode."""
+    status = start_focus(minutes=minutes, reason=reason)
+    mins = max(1, int(round(status["remaining_seconds"] / 60.0)))
+    suffix = f" ({status['reason']})" if status.get("reason") else ""
+    return f"Focus mode enabled for {mins} minute{'s' if mins != 1 else ''}{suffix}."
+
+
+def stop_focus_mode() -> str:
+    """Tool/voice helper ending Focus Mode."""
+    stop_focus()
+    return "Focus mode turned off."

@@ -43,6 +43,9 @@ github_agent = _LazyModule("assistant.github_agent")
 home_agent = _LazyModule("assistant.home")
 web_api = _LazyModule("assistant.web_api")
 shared_files = _LazyModule("assistant.files")
+focus_mode = _LazyModule("assistant.focus_mode")
+clipboard_history = _LazyModule("assistant.clipboard_history")
+daily_brief = _LazyModule("assistant.daily_brief")
 workspace = _LazyModule("assistant.workspace")
 from assistant.config import get_setting, update_setting
 
@@ -266,6 +269,12 @@ def _build_available_functions():
     "list_home_devices": home_agent.list_home_devices,
     "get_device_state": home_agent.get_device_state,
     "control_device": home_agent.control_device,
+
+    # Productivity Round 2 tools: Focus mode, non-secret clipboard recall, daily digest.
+    "start_focus_mode": focus_mode.start_focus_mode,
+    "stop_focus_mode": focus_mode.stop_focus_mode,
+    "recall_clipboard_history": clipboard_history.format_clipboard_recall,
+    "daily_digest": daily_brief.build_digest,
 
     }
     return _AVAILABLE_FUNCTIONS
@@ -507,6 +516,9 @@ SEMANTIC_TOOL_ALIASES = (
     (re.compile(r"\b(notify|notification|alert me|show a notification)\b"), ("notify_user",)),
     (re.compile(r"\b(pause|resume|next track|skip song|previous track|play song|media)\b"), ("media_control",)),
     (re.compile(r"\b(snap|snap window|maximize|minimize|center window|split screen|tile|organize workspace|side by side)\b"), ("snap_window", "organize_workspace", "list_windows")),
+    (re.compile(r"\b(focus mode|do not disturb|dnd)\b"), ("start_focus_mode", "stop_focus_mode")),
+    (re.compile(r"\b(clipboard history|copied earlier|what did i copy)\b"), ("recall_clipboard_history",)),
+    (re.compile(r"\b(daily digest|day digest|what did you do today)\b"), ("daily_digest",)),
 )
 
 # When nothing in the request points anywhere, these are what a person most
