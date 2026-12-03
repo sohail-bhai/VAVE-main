@@ -79,15 +79,48 @@ def load_key(path=None):
     return key
 
 
-def _coerce_key(value):
-    """Accept a real Fernet key, or derive one from any passphrase."""
-    raw = value.encode("utf-8") if isinstance(value, str) else value
+# A passphrase has to become a Fernet key somehow, and one SHA-256 of it is
+# a dictionary attack away from the plaintext. PBKDF2 makes every guess cost
+# real time instead: ~0.2 s per candidate at this count, not microseconds.
+# The salt is fixed because an environment passphrase must derive the same
+# key on every start and has nowhere to store a random one; a passphrase
+# backup carries its own salt in the bundle (assistant.secrets_backup).
+KDF_ALGORITHM = "pbkdf2-sha256"
+KDF_ITERATIONS = 600_000
+KDF_APPLICATION_SALT = b"vave secret-store passphrase v2"
+
+
+def _as_bytes(value):
+    return value.encode("utf-8") if isinstance(value, str) else value
+
+
+def is_fernet_key(value):
+    """Whether a value is already a real (random) Fernet key."""
     try:
-        Fernet(raw)
-        return raw
+        Fernet(_as_bytes(value))
+        return True
     except (ValueError, TypeError):
-        digest = hashlib.sha256(raw).digest()
-        return base64.urlsafe_b64encode(digest)
+        return False
+
+
+def derive_key(passphrase, salt, iterations=KDF_ITERATIONS):
+    """Stretch a passphrase into a Fernet key with PBKDF2-HMAC-SHA256."""
+    material = hashlib.pbkdf2_hmac("sha256", _as_bytes(passphrase),
+                                   salt, max(1, int(iterations)))
+    return base64.urlsafe_b64encode(material)
+
+
+def _legacy_key(value):
+    """The pre-PBKDF2 derivation. Read-only, so an old vault still opens."""
+    return base64.urlsafe_b64encode(hashlib.sha256(_as_bytes(value)).digest())
+
+
+def _coerce_key(value):
+    """Accept a real Fernet key, or stretch any passphrase into one."""
+    raw = _as_bytes(value)
+    if is_fernet_key(raw):
+        return raw
+    return derive_key(raw, KDF_APPLICATION_SALT)
 
 
 class SecretStore:
@@ -95,7 +128,15 @@ class SecretStore:
 
     def __init__(self, store, key=None):
         self.store = store
-        self._fernet = Fernet(key or load_key())
+        # Either a real Fernet key or a passphrase to stretch; the bundle
+        # path hands a passphrase, the store path hands the key file.
+        self._fernet = Fernet(_coerce_key(key) if key is not None else load_key())
+        # A vault written before PBKDF2 was unlocked by one SHA-256 of the
+        # same passphrase. Kept only as a read fallback, so an upgrade does
+        # not lock the owner out of their own credentials.
+        self._legacy_fernet = None
+        if key is not None and not is_fernet_key(_as_bytes(key)):
+            self._legacy_fernet = Fernet(_legacy_key(_as_bytes(key)))
         self._lock = threading.RLock()
         self._plaintext_cache = None
 
@@ -165,6 +206,12 @@ class SecretStore:
         try:
             return self._fernet.decrypt(row["ciphertext"].encode()).decode("utf-8")
         except InvalidToken as error:
+            if self._legacy_fernet is not None:
+                try:
+                    return self._legacy_fernet.decrypt(
+                        row["ciphertext"].encode()).decode("utf-8")
+                except InvalidToken:
+                    pass
             raise SecretNotFound(
                 f"'{name}' cannot be read with this key. Was the key replaced?"
             ) from error

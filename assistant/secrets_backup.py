@@ -34,10 +34,69 @@ from cryptography.fernet import Fernet, InvalidToken
 
 BACKUP_VERSION = 1
 
+# The bundle's outer envelope. Version 1 bundles are a bare Fernet token keyed
+# with one SHA-256 of the passphrase; version 2 carries its own random salt
+# and PBKDF2 count, so two backups of the same vault never share a key and a
+# stolen bundle costs a real amount of time per guess.
+ENVELOPE_VERSION = 2
+MIN_KDF_ITERATIONS = 100_000
+MAX_KDF_ITERATIONS = 2_000_000
 
-def _passphrase_key(passphrase):
+
+def _legacy_passphrase_key(passphrase):
+    """The pre-envelope key, kept only to read a version 1 bundle."""
     from assistant.control import secrets as secrets_module
-    return secrets_module._coerce_key(passphrase)
+    return secrets_module._legacy_key(passphrase)
+
+
+def _seal(passphrase, payload):
+    """Encrypt the inner bundle and wrap it with its PBKDF2 parameters."""
+    from assistant.control import secrets as secrets_module
+    salt = os.urandom(16)
+    iterations = secrets_module.KDF_ITERATIONS
+    token = Fernet(secrets_module.derive_key(passphrase, salt, iterations))
+    return json.dumps({
+        "envelope": ENVELOPE_VERSION,
+        "kdf": {"algorithm": secrets_module.KDF_ALGORITHM,
+                "iterations": iterations,
+                "salt": base64.b64encode(salt).decode("ascii")},
+        "payload": token.encrypt(payload).decode("ascii"),
+    }).encode("utf-8")
+
+
+def _unseal(passphrase, raw):
+    """Decrypt a bundle, accepting both envelope versions."""
+    from assistant.control import secrets as secrets_module
+    try:
+        envelope = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        envelope = None
+    if isinstance(envelope, dict) and envelope.get("envelope") == ENVELOPE_VERSION:
+        kdf = envelope.get("kdf") or {}
+        try:
+            salt = base64.b64decode(str(kdf["salt"]).encode("ascii"))
+            iterations = int(kdf.get("iterations"))
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("The bundle is corrupt.") from error
+        # A bundle is a file a person was handed. One claiming a CPU-hour of
+        # stretching, or none at all, is refused rather than obeyed.
+        if not MIN_KDF_ITERATIONS <= iterations <= MAX_KDF_ITERATIONS:
+            raise ValueError("The bundle asks for an unsupported key derivation.")
+        token = str(envelope.get("payload") or "")
+        try:
+            return Fernet(secrets_module.derive_key(passphrase, salt,
+                                                     iterations)).decrypt(
+                token.encode("ascii"))
+        except (InvalidToken, TypeError, ValueError) as error:
+            raise ValueError("Wrong passphrase, or the bundle is corrupt.") from error
+    if isinstance(envelope, dict):
+        raise ValueError("Unsupported bundle version.")
+
+    # A version 1 bundle: the whole file was one token under one SHA-256.
+    try:
+        return Fernet(_legacy_passphrase_key(passphrase)).decrypt(raw)
+    except (InvalidToken, TypeError, ValueError) as error:
+        raise ValueError("Wrong passphrase, or the bundle is corrupt.") from error
 
 
 def _cloud_keys():
@@ -100,8 +159,7 @@ def export_bundle(out_path, passphrase, data_dir=None):
             for row in rows
         ],
     }
-    payload = Fernet(_passphrase_key(passphrase)).encrypt(
-        json.dumps(bundle).encode("utf-8"))
+    payload = _seal(passphrase, json.dumps(bundle).encode("utf-8"))
     out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(payload)
@@ -110,11 +168,7 @@ def export_bundle(out_path, passphrase, data_dir=None):
 
 
 def _read_bundle(bundle_path, passphrase):
-    try:
-        payload = Fernet(_passphrase_key(passphrase)).decrypt(
-            Path(bundle_path).read_bytes())
-    except InvalidToken as error:
-        raise ValueError("Wrong passphrase, or the bundle is corrupt.") from error
+    payload = _unseal(passphrase, Path(bundle_path).read_bytes())
     try:
         bundle = json.loads(payload.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as error:
