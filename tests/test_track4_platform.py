@@ -188,6 +188,87 @@ class NotifyTests(unittest.TestCase):
             self.assertIn("logged instead",
                           system_tasks.notify_user("Hi", "there"))
 
+class ActionToastTests(unittest.TestCase):
+    """A toast button opens a vave:// link, so the click answers a question."""
+
+    def test_the_action_pairs_are_encoded_for_the_toast_script(self):
+        from assistant import system_tasks
+        pairs = system_tasks._action_pairs([
+            ("Approve", "vave://approval/approve/3f9a1c"),
+            ("Deny", "vave://approval/deny/3f9a1c"),
+        ])
+        self.assertEqual(
+            "Approve|vave://approval/approve/3f9a1c;"
+            "Deny|vave://approval/deny/3f9a1c", pairs)
+
+    def test_a_label_cannot_change_the_shape_of_the_message(self):
+        from assistant import system_tasks
+        pairs = system_tasks._action_pairs([("Ye;s|now", "vave://x|y;rm")])
+        self.assertEqual("Ye s now|vave://x y rm", pairs)
+        self.assertEqual("", system_tasks._action_pairs([("", "vave://x")]))
+
+    def test_the_toast_script_carries_protocol_buttons(self):
+        from assistant import system_tasks
+        script = system_tasks._WINDOWS_TOAST_ACTIONS_PS1
+        self.assertIn('activationType=`"protocol`"', script)
+        self.assertIn("<actions>$buttons</actions>", script)
+        self.assertIn("CreateToastNotifier(\"VAVE\")", script)
+
+    def test_action_toasts_are_windows_only(self):
+        from assistant import system_tasks
+        with mock.patch("assistant.system_tasks.get_os", return_value="linux"):
+            self.assertFalse(system_tasks.notify_actions(
+                "Hi", "there", [("Approve", "vave://approval/approve/1")]))
+
+    def test_the_toast_script_is_written_and_run(self):
+        from assistant import system_tasks
+        with mock.patch("assistant.system_tasks.get_os",
+                        return_value="windows"), \
+                mock.patch("subprocess.run",
+                           return_value=mock.Mock(returncode=0)) as run:
+            shown = system_tasks.notify_actions(
+                "Hi", "there", [("Approve", "vave://approval/approve/1")])
+        self.assertTrue(shown)
+        argv = run.call_args[0][0]
+        self.assertIn("-Actions", argv)
+        self.assertIn("Approve|vave://approval/approve/1", argv)
+
+class UriActionTests(unittest.TestCase):
+    """The link names one approval and one answer, and nothing else."""
+
+    def test_an_action_link_round_trips(self):
+        from assistant import uri_actions
+        self.assertEqual("vave://approval/approve/3f9a1c",
+                         uri_actions.build_uri("approve", "3f9A1C"))
+        self.assertEqual(("approve", "3f9a1c"),
+                         uri_actions.parse_uri("vave://approval/approve/3f9a1c"))
+        self.assertEqual(("deny", "3f9a1c"),
+                         uri_actions.parse_uri("VAVE://approval/deny/3f9a1c"))
+
+    def test_anything_else_in_the_link_is_refused(self):
+        from assistant import uri_actions
+        for uri in ("vave://approval/approve/../../etc",
+                    "vave://approval/run/3f9a1c",
+                    "vave://approval/approve/3f9a1c/extra",
+                    "vave://approval/approve/",
+                    "https://evil.example/approve/3f9a1c",
+                    "",
+                    None):
+            with self.subTest(uri=uri):
+                self.assertIsNone(uri_actions.parse_uri(uri))
+
+    def test_an_answer_is_approve_or_deny(self):
+        from assistant import uri_actions
+        with self.assertRaises(ValueError):
+            uri_actions.build_uri("run", "3f9a1c")
+        with self.assertRaises(ValueError):
+            uri_actions.build_uri("approve", "not an id")
+
+    def test_registering_the_protocol_is_windows_only(self):
+        from assistant import uri_actions
+        with mock.patch.object(uri_actions.sys, "platform", "linux"):
+            self.assertFalse(uri_actions.ensure_registered())
+
 
 if __name__ == "__main__":
     unittest.main()

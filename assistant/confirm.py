@@ -26,6 +26,48 @@ def is_affirmative(text: str) -> bool:
     """True when the answer means go, by the shared list."""
     return bool(AFFIRMATIVE_RE.search(str(text or "")))
 
+def _is_security_alert(tool: str, tier: str) -> bool:
+    """Whether a question is about something security-relevant.
+
+    A destructive or sensitive action is a security alert: silencing it is how
+    something happens that nobody wanted. Anything less waits out Focus Mode.
+    """
+    return str(tier or "").strip().lower() in ("destructive", "sensitive")
+
+def _toast_stored_approval(entry, message, tool="", tier="") -> None:
+    """Tell the person at the machine, with buttons that answer the question.
+
+    A headless run has nobody to ask, so the question is stored and used to
+    wait for a terminal or a phone. A toast with Approve and Deny answers it
+    where the person already is. Focus Mode silences the notice, never the
+    question - except for a security alert, which breaks through.
+    """
+    try:
+        approval_id = str((entry or {}).get("id") or "").strip()
+        if not approval_id:
+            return
+        from assistant import focus_mode
+        if focus_mode.is_focus_active() and not _is_security_alert(tool, tier):
+            logger.debug("Focus Mode: holding the approval notice for %s",
+                         approval_id)
+            return
+        from assistant import system_tasks, uri_actions
+        uri_actions.ensure_registered()
+        text = str(message or "").strip()[:240]
+        actions = [
+            ("Approve", uri_actions.build_uri("approve", approval_id)),
+            ("Deny", uri_actions.build_uri("deny", approval_id)),
+        ]
+        if not system_tasks.notify_actions("VAVE needs approval", text,
+                                          actions):
+            # No actionable toast here: the question is still waiting in the
+            # approvals queue, and a plain notice says where to find it.
+            system_tasks.notify_user(
+                "VAVE needs approval",
+                f"{text}\nAnswer it with: python main.py --approve {approval_id}")
+    except Exception as error:
+        logger.debug("Could not announce the stored approval: %s", error)
+
 class ConfirmationBroker:
     def __init__(self):
         self._pending = {}
@@ -60,6 +102,7 @@ class ConfirmationBroker:
             logger.warning("[VAVE] approval %s needed: %s", entry["id"],
                            message[:120])
             logger.warning("[VAVE] nothing was run. See: python main.py --approvals")
+            _toast_stored_approval(entry, message, tool, tier)
             return False
         speech.speak(message)
         response = speech.listen()
@@ -109,9 +152,10 @@ class ConfirmationBroker:
             # A question nobody answered in the window is not a no. Keep it
             # where it can still be answered instead of dropping it.
             try:
-                approvals.record(message, origin, "", tool=tool, tier=tier)
+                entry = approvals.record(message, origin, "", tool=tool, tier=tier)
                 logger.warning("[VAVE] nothing was run; the question is in "
                                "data/pending_approvals.json")
+                _toast_stored_approval(entry, message, tool, tier)
             except Exception as error:
                 logger.debug("Could not store the timed-out approval: %s", error)
             return False

@@ -863,6 +863,94 @@ def _notify_windows(title, message):
         except OSError:
             pass
 
+# A toast with buttons. The buttons can only launch a URI, so the click comes
+# back as a vave:// link (see assistant.uri_actions) rather than into this
+# process. Everything is passed as an argument and escaped inside the script,
+# so a question containing quotes or angle brackets stays text.
+_WINDOWS_TOAST_ACTIONS_PS1 = r'''
+param([string]$Title, [string]$Body, [string]$Actions)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+$title = [System.Security.SecurityElement]::Escape($Title)
+$body = [System.Security.SecurityElement]::Escape($Body)
+$buttons = ""
+foreach ($pair in ($Actions -split ";")) {
+    if (-not $pair) { continue }
+    $parts = $pair -split "\|", 2
+    if ($parts.Length -ne 2) { continue }
+    $label = [System.Security.SecurityElement]::Escape($parts[0])
+    $argument = [System.Security.SecurityElement]::Escape($parts[1])
+    $buttons += "<action content=`"$label`" activationType=`"protocol`" arguments=`"$argument`"/>"
+}
+$xml = "<toast activationType=`"protocol`"><visual><binding template=`"ToastGeneric`"><text>$title</text><text>$body</text></binding></visual><actions>$buttons</actions></toast>"
+$doc = New-Object Windows.Data.Xml.Dom.XmlDocument
+$doc.LoadXml($xml)
+$toast = [Windows.UI.Notifications.ToastNotification]::new($doc)
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("VAVE").Show($toast)
+'''
+
+def _action_pairs(actions):
+    """`label|uri;label|uri` - the toast script splits this back apart.
+
+    A label or a URI containing `;` or `|` would change the shape of the
+    message, so those characters are dropped rather than encoded.
+    """
+    pairs = []
+    for action in actions or []:
+        if isinstance(action, dict):
+            label = action.get("label", "")
+            uri = action.get("uri", "")
+        else:
+            label, uri = (list(action) + ["", ""])[:2]
+        label = str(label or "").strip().replace(";", " ").replace("|", " ")
+        uri = str(uri or "").strip().replace(";", " ").replace("|", " ")
+        if label and uri:
+            pairs.append(f"{label}|{uri}")
+    return ";".join(pairs)
+
+def _notify_windows_actions(title, message, actions):
+    """Best-effort Windows toast with buttons. True when it was shown."""
+    import os
+    import subprocess
+    import tempfile
+    payload = _action_pairs(actions)
+    if not payload:
+        return False
+    fd, path = tempfile.mkstemp(prefix="vave-toast-", suffix=".ps1")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(_WINDOWS_TOAST_ACTIONS_PS1)
+        completed = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+             "-File", path, "-Title", title, "-Body", message,
+             "-Actions", payload],
+            capture_output=True, timeout=30,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return completed.returncode == 0
+    except Exception as error:
+        logger.debug(f"Windows toast with actions note: {error}")
+        return False
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+def notify_actions(title, message="", actions=None) -> bool:
+    """A desktop notification whose buttons answer it. True when shown.
+
+    `actions` is a list of `(label, uri)` pairs - or `label`/`uri` dicts - and
+    a button can only open its URI, never call back into this process. Where
+    there are no actionable toasts this returns False and the caller falls
+    back to a plain notification.
+    """
+    title = str(title or "VAVE").strip() or "VAVE"
+    message = str(message or "").strip()
+    if get_os() != "windows":
+        return False
+    return _notify_windows_actions(title, message, actions)
+
 
 def notify_user(title, message=""):
     """Shows a desktop notification with a title and message text."""

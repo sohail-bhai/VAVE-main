@@ -94,6 +94,13 @@ def build_parser():
         help="Discard one waiting approval.",
     )
     parser.add_argument(
+        "--toast-action",
+        metavar="URI",
+        help="Answer a waiting approval from a notification button: a "
+             "vave://approval/approve/<id> or vave://approval/deny/<id> link. "
+             "Same effect as --approve/--deny.",
+    )
+    parser.add_argument(
         "--no-speech",
         action="store_true",
         help="Print responses without using pyttsx3 text-to-speech."
@@ -196,6 +203,21 @@ def main(argv=None):
     # surprising thing to do to someone who asked for machine-readable output.
     if (args.doctor_json or args.repair_safe) and not args.doctor:
         build_parser().error("--json and --repair-safe require --doctor")
+
+    # A notification button answers a stored approval by opening a vave://
+    # link. It is the same action as --approve or --deny, so it is translated
+    # into one here and everything below stays a single path.
+    if args.toast_action:
+        from assistant import uri_actions
+        parsed = uri_actions.parse_uri(args.toast_action)
+        if parsed is None:
+            print("That is not a VAVE action link.")
+            return 1
+        kind, approval_id = parsed
+        if kind == "approve":
+            args.approve = approval_id
+        else:
+            args.deny = approval_id
 
     if args.doctor:
         from assistant.reliability.diagnostics import doctor_cli
