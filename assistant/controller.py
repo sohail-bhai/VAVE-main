@@ -136,7 +136,7 @@ class AssistantController:
     def _on_wakeword_detected(self):
         """Called by the background thread when 'Hey Vave' is heard."""
         from assistant.speech import interrupt_speech
-        from assistant.wakeword import pause_wakeword
+        from assistant.wakeword import pause_wakeword, record_outcome
         
         # Instantly silence any ongoing audio
         interrupt_speech()
@@ -144,8 +144,16 @@ class AssistantController:
         # Pause wake word so it doesn't conflict with main mic
         pause_wakeword()
         
-        # Run one loop of listening
-        self.run_once()
+        # Run one loop of listening. What it heard is recorded next to the
+        # detection: a detection that produces no command is the shape of a
+        # false accept, and that is the only way to measure the threshold.
+        heard = []
+        self._wake_outcome_hook = lambda command: heard.append(command)
+        try:
+            self.run_once()
+        finally:
+            self._wake_outcome_hook = None
+            record_outcome(bool(heard))
         
         # Resume wake word engine after we're done, only if not explicitly disabled
         from assistant.config import get_setting
@@ -268,6 +276,14 @@ class AssistantController:
         if not command:
             self.set_state(AssistantState.IDLE)
             return True
+
+        # Set only while a wake-word detection is waiting for its outcome.
+        hook = getattr(self, "_wake_outcome_hook", None)
+        if hook is not None:
+            try:
+                hook(command)
+            except Exception:
+                pass
 
         self.events.emit(EVENT_RECOGNIZED_TEXT, command, text=command)
         self.set_state(AssistantState.PROCESSING)

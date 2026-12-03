@@ -1,10 +1,16 @@
 import logging
 logger = logging.getLogger(__name__)
 
+import json
 import threading
 import pyaudio
 import numpy as np
 import time
+
+# How long after a detection a command still counts as "that detection was
+# real". The engine pauses itself for one listen, so a command that arrives
+# later than this belongs to something else.
+OUTCOME_WINDOW_SECONDS = 20.0
 
 # The one model every openwakeword build ships. Used when a configured
 # bundled name is missing from this build.
@@ -131,6 +137,7 @@ def _wakeword_worker():
                     score = max(prediction.values()) if prediction else 0.0
                     if score > threshold:
                         logger.info(f"\n[VAVE] Wake word detected! (Score: {score})")
+                        record_detection(score, get_setting("wakeword_model", ""))
                         if _wakeword_callback:
                             # We MUST close stream before callback so the main microphone can be used by speech_recognition
                             mic_stream.stop_stream()
@@ -180,6 +187,127 @@ def set_callback(callback):
     """Remember what to call on detection without starting the engine."""
     global _wakeword_callback
     _wakeword_callback = callback
+
+
+# -- measurement ---------------------------------------------------------
+# A wake word is a classifier with a threshold, and the only honest way to
+# choose the threshold is to know how often it fires at nothing. Every
+# detection and what came of it is one line in a small log, because the answer
+# cannot be reconstructed after the fact: "it woke up a lot last week" is what
+# a user says when there is no number.
+
+def _log_path():
+    from assistant import paths
+    return paths.data_dir() / "wakeword.jsonl"
+
+
+def _append(record):
+    try:
+        path = _log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    except Exception:
+        logger.debug("Could not record a wake-word event", exc_info=True)
+
+
+def record_detection(score=0.0, model=""):
+    """One time the engine decided it heard the wake word."""
+    try:
+        score = round(float(score), 3)
+    except (TypeError, ValueError):
+        score = 0.0
+    _append({"event": "detected", "ts": time.time(), "score": score,
+             "model": str(model or "")})
+
+
+def record_outcome(heard):
+    """What followed a detection: a command, or nothing.
+
+    Nothing is the shape of a false accept. It is not proof - the person may
+    have changed their mind - but a rate near 100% means the threshold or the
+    model is wrong, and a rate near 0% means it is fine.
+    """
+    _append({"event": "outcome", "ts": time.time(), "heard": bool(heard)})
+
+
+def read_events(path=None):
+    """Every recorded event, oldest first. A bad line is skipped, not fatal."""
+    path = path or _log_path()
+    events = []
+    try:
+        handle = open(path, "r", encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    with handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(record, dict) and record.get("event") in ("detected", "outcome"):
+                events.append(record)
+    return events
+
+
+def summarize(events, window=OUTCOME_WINDOW_SECONDS):
+    """Detections, real ones, false accepts, and the rate per hour.
+
+    A detection is matched to the first outcome inside the window. A detection
+    with no outcome at all counts as a false accept only once the window has
+    passed, so a report run mid-listen does not blame the engine for a command
+    that is still being spoken.
+    """
+    window = float(window or OUTCOME_WINDOW_SECONDS)
+    ordered = sorted(events, key=lambda record: float(record.get("ts") or 0))
+    detections = [record for record in ordered if record.get("event") == "detected"]
+    outcomes = [record for record in ordered if record.get("event") == "outcome"]
+    used = set()
+    accepted = rejected = pending = 0
+    for detection in detections:
+        started = float(detection.get("ts") or 0)
+        match = None
+        for index, outcome in enumerate(outcomes):
+            if index in used:
+                continue
+            when = float(outcome.get("ts") or 0)
+            if started <= when <= started + window:
+                match = index
+                break
+        if match is None:
+            # Not matched: a command may still be coming, or the log ends here.
+            pending += 1
+            continue
+        used.add(match)
+        if outcomes[match].get("heard"):
+            accepted += 1
+        else:
+            rejected += 1
+    if detections:
+        span = max(0.0, float(detections[-1].get("ts") or 0)
+                   - float(detections[0].get("ts") or 0))
+    else:
+        span = 0.0
+    resolved = accepted + rejected
+    return {
+        "detections": len(detections),
+        "commands": accepted,
+        "false_accepts": rejected,
+        "unresolved": pending,
+        "false_accept_rate": round(rejected / resolved, 3) if resolved else 0.0,
+        "hours": round(span / 3600.0, 2),
+        "per_hour": round(len(detections) / (span / 3600.0), 2) if span else 0.0,
+        "mean_score": round(sum(float(record.get("score") or 0)
+                                for record in detections)
+                            / len(detections), 3) if detections else 0.0,
+    }
+
+
+def report(path=None, window=OUTCOME_WINDOW_SECONDS):
+    return summarize(read_events(path), window=window)
 
 
 def is_running():
