@@ -323,7 +323,7 @@ class DoctorRepairTests(TempData):
         with mock.patch.object(doctor, "PROJECT_ROOT", root), \
              mock.patch("assistant.config.CONFIG_FILE", root / "config.json"), \
              mock.patch("assistant.paths.state_root", return_value=root), \
-             mock.patch("assistant.memory.get_data_dir", return_value=data_dir), \
+             mock.patch("assistant.paths.data_dir", return_value=data_dir), \
              mock.patch("assistant.config.create_default_config", fake_config), \
              mock.patch.object(cloud_brain, "_path", return_value=usage):
             actions = doctor.repair()

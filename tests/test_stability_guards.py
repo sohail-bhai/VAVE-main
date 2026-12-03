@@ -24,7 +24,7 @@ class StoreResidueTests(unittest.TestCase):
             (root / "cloud_usage.json.bad-2").write_text("", encoding="utf-8")
             (root / "latency.json.corrupt").write_text("", encoding="utf-8")
             (root / "control.db").write_text("", encoding="utf-8")
-            with mock.patch("assistant.memory.get_data_dir", return_value=root):
+            with mock.patch("assistant.paths.data_dir", return_value=root):
                 result = doctor.check_store_residue()
 
         self.assertEqual(doctor.WARN, result["status"])
@@ -36,13 +36,13 @@ class StoreResidueTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="vave-residue-") as folder:
             root = Path(folder)
             (root / "notes.txt").write_text("hello", encoding="utf-8")
-            with mock.patch("assistant.memory.get_data_dir", return_value=root):
+            with mock.patch("assistant.paths.data_dir", return_value=root):
                 result = doctor.check_store_residue()
 
         self.assertEqual(doctor.OK, result["status"])
 
     def test_a_missing_data_folder_is_not_a_problem(self):
-        with mock.patch("assistant.memory.get_data_dir",
+        with mock.patch("assistant.paths.data_dir",
                         return_value=Path("C:/nowhere/vave-missing")):
             result = doctor.check_store_residue()
 
@@ -62,7 +62,7 @@ class RepairUnknownSettingsTests(unittest.TestCase):
             with mock.patch("assistant.config.CONFIG_FILE", config_path), \
                     mock.patch("assistant.config._config_backup_path",
                                return_value=root / "config.json.bak"), \
-                    mock.patch("assistant.memory.get_data_dir",
+                    mock.patch("assistant.paths.data_dir",
                                return_value=data_dir), \
                     mock.patch("assistant.paths.state_root", return_value=root):
                 actions = doctor.repair()
@@ -81,7 +81,7 @@ class RepairUnknownSettingsTests(unittest.TestCase):
             with mock.patch("assistant.config.CONFIG_FILE", config_path), \
                     mock.patch("assistant.config._config_backup_path",
                                return_value=root / "config.json.bak"), \
-                    mock.patch("assistant.memory.get_data_dir",
+                    mock.patch("assistant.paths.data_dir",
                                return_value=root / "data"), \
                     mock.patch("assistant.paths.state_root", return_value=root):
                 actions = doctor.repair()
@@ -103,7 +103,7 @@ class TestHistoryInDoctorTests(unittest.TestCase):
     def test_a_clean_run_is_ok(self):
         with tempfile.TemporaryDirectory(prefix="vave-history-") as folder:
             root = self._history(folder, status=0)
-            with mock.patch("assistant.memory.get_data_dir", return_value=root):
+            with mock.patch("assistant.paths.data_dir", return_value=root):
                 result = doctor.check_test_history()
 
         self.assertEqual(doctor.OK, result["status"])
@@ -112,7 +112,7 @@ class TestHistoryInDoctorTests(unittest.TestCase):
     def test_a_run_that_exited_without_naming_a_test_is_a_warning(self):
         with tempfile.TemporaryDirectory(prefix="vave-history-") as folder:
             root = self._history(folder, status=2)
-            with mock.patch("assistant.memory.get_data_dir", return_value=root):
+            with mock.patch("assistant.paths.data_dir", return_value=root):
                 result = doctor.check_test_history()
 
         self.assertEqual(doctor.WARN, result["status"])
@@ -127,7 +127,7 @@ class TestHistoryInDoctorTests(unittest.TestCase):
                 {"when": "2026-01-01T11:00:00", "set": "fast", "ran": 10,
                  "failed": [], "status": 0},
             ]}), encoding="utf-8")
-            with mock.patch("assistant.memory.get_data_dir",
+            with mock.patch("assistant.paths.data_dir",
                             return_value=Path(folder)):
                 result = doctor.check_test_history()
 
@@ -136,7 +136,7 @@ class TestHistoryInDoctorTests(unittest.TestCase):
 
     def test_no_history_is_not_a_problem(self):
         with tempfile.TemporaryDirectory(prefix="vave-history-") as folder:
-            with mock.patch("assistant.memory.get_data_dir",
+            with mock.patch("assistant.paths.data_dir",
                             return_value=Path(folder)):
                 result = doctor.check_test_history()
 

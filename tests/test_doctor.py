@@ -79,7 +79,7 @@ class PathCheckTests(unittest.TestCase):
     def test_a_missing_data_folder_is_reported_not_created(self):
         with tempfile.TemporaryDirectory() as tempdir:
             missing = Path(tempdir) / "not-created-yet"
-            with mock.patch("assistant.memory.get_data_dir",
+            with mock.patch("assistant.paths.data_dir",
                             return_value=missing):
                 result = doctor.check_data_dir()
         self.assertEqual(doctor.OK, result["status"])

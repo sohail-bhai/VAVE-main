@@ -27,13 +27,16 @@ class CrossProcessConfigTests(unittest.TestCase):
             )
             return subprocess.Popen([sys.executable, "-c", code])
 
-        a = child("volume_test_a", "A" * 5000)
-        b = child("volume_test_b", "B" * 5000)
+        # Two real settings: update_setting refuses a key the code never
+        # reads, so a made-up name would only test that refusal. Long values
+        # make a half-written file more likely to be caught than a short one.
+        a = child("cloud_model", "A" * 5000)
+        b = child("push_to_talk_hotkey", "B" * 5000)
         a.wait()
         b.wait()
         data = json.loads(config_file.read_text(encoding="utf-8"))
-        self.assertEqual("A" * 5000, data.get("volume_test_a"))
-        self.assertEqual("B" * 5000, data.get("volume_test_b"))
+        self.assertEqual("A" * 5000, data.get("cloud_model"))
+        self.assertEqual("B" * 5000, data.get("push_to_talk_hotkey"))
 
 
 FIXTURE_V142 = Path(__file__).parent / "fixtures" / "config_v1_4_2.json"

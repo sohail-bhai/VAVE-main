@@ -136,6 +136,13 @@ def _history(target: Path, payload) -> list:
 
 
 def report(fast=True, out=None):
+    # Resolve the report path before the suite runs: a test that moves the data
+    # folder and is interrupted can leave VAVE_DATA_DIR pointing at a temp
+    # directory, and the numbers must not land somewhere nobody reads.
+    target = Path(out) if out else _default_out_path()
+    if not target.is_absolute():
+        target = ROOT / target
+
     tracer = trace.Trace(count=1, trace=0,
                          ignoredirs=[sys.prefix, sys.exec_prefix])
     started = time.time()
@@ -188,9 +195,6 @@ def report(fast=True, out=None):
         "module_floors": evaluate_floors(files),
     }
 
-    target = Path(out) if out else _default_out_path()
-    if not target.is_absolute():
-        target = ROOT / target
     target.parent.mkdir(parents=True, exist_ok=True)
 
     # Keep the trend, not just the newest number: a percentage nobody compares
