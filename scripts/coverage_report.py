@@ -41,15 +41,15 @@ from scripts.run_tests import SLOW_PREFIXES  # noqa: E402
 # names no file is reported too: a renamed module must not leave a promise
 # applying to nothing.
 FLOORS = {
-    "assistant/notes.py": 70.0,
-    "assistant/audit.py": 48.0,
-    "assistant/task_journal.py": 50.0,
-    "assistant/receipts.py": 48.0,
-    "assistant/latency.py": 55.0,
-    "assistant/files.py": 54.0,
-    "assistant/secrets_backup.py": 60.0,
-    "assistant/file_handoff.py": 65.0,
-    "assistant/control/service.py": 55.0,
+    "assistant/notes.py": 77.0,
+    "assistant/audit.py": 53.0,
+    "assistant/task_journal.py": 57.0,
+    "assistant/receipts.py": 55.0,
+    "assistant/latency.py": 61.0,
+    "assistant/files.py": 60.0,
+    "assistant/secrets_backup.py": 66.0,
+    "assistant/file_handoff.py": 69.0,
+    "assistant/control/service.py": 62.0,
 }
 
 
