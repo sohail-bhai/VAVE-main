@@ -46,8 +46,16 @@ jobs:
       - name: Compile check
         run: python -m compileall -q main.py assistant gui vave_gui.py
 
-      - name: Unit tests
-        run: python -m unittest discover -s tests -v
+      - name: Dependency lock
+        run: python scripts/lock_requirements.py --check
+
+      # The documented gate, not a bare discovery: it records the run where
+      # the doctor reads it, keeps a quarantined failure quarantined, and
+      # turns leaked threads or Tcl objects into a failure. `unittest
+      # discover` did none of that, so a green CI run and a green release
+      # run meant different things.
+      - name: Unit tests (the documented gate)
+        run: python scripts/run_tests.py
 
       - name: Smoke test
         run: python main.py --smoke-test

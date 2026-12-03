@@ -12,8 +12,10 @@ pyautogui>=0.9.54
 pyscreeze>=1.0.1
 pillow>=11.0.0
 # Draws the desktop UI's line icons. Optional: without it the interface
-# falls back to text labels instead of glyphs.
-cairosvg>=2.7.0
+# falls back to text labels instead of glyphs. It also needs the native
+# Cairo library, so the lock (built from the reference venv) may not carry
+# it; a line marked "optional:" is exempt from that comparison.
+cairosvg>=2.7.0  # optional: needs native Cairo; the UI falls back to labels
 psutil==5.9.8
 customtkinter
 requests
