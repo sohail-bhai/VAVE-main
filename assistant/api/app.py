@@ -25,21 +25,18 @@ import re
 from pathlib import Path
 import threading
 import time
-from typing import Optional, List, Dict, Any
+from typing import Optional
 
 from fastapi import (
     FastAPI,
-    File,
-    Form,
     HTTPException,
     Request,
     Response,
-    UploadFile,
     WebSocket,
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from assistant.api.auth import (
@@ -49,7 +46,6 @@ from assistant.api.auth import (
     bearer_token,
 )
 from assistant.api.errors import error_body, install_error_handlers
-from assistant import files as shared_files
 from assistant.control.capabilities import catalog
 from assistant.control.models import EventType
 from assistant.control.notifier import Notifier, TelegramChannel
@@ -71,6 +67,8 @@ class PlannedStep(BaseModel):
                                   description="Positions that must finish first.")
     agent_id: str = Field("", description="Which agent should do it.")
     capability: str = Field("", description="Access this step needs.")
+    fallback_label: str = Field("", description="Optional fallback step if primary fails cleanly.")
+    fallback_capability: str = Field("", description="Capability needed by the fallback step.")
 
 
 class CreateTaskRequest(BaseModel):
@@ -87,53 +85,28 @@ class CreateTaskRequest(BaseModel):
                            description="Let VAVE break the goal into steps.")
 
 
-class ResolveApprovalRequest(BaseModel):
-    approved: bool
-
-
-class GrantRequest(BaseModel):
-    resource: str
-    actions: list[str]
-    task_id: str = ""
-    seconds: int = Field(1800, gt=0, le=24 * 3600)
-
-
-class RegisterHelperRequest(BaseModel):
-    name: str
-    capabilities: list[str]
-    framework: str = Field("native", description="native, http, mcp, langgraph, crewai.")
-    version: str = ""
-    endpoint: str = Field("", description="Where a remote agent is reached.")
-    metadata: dict = Field(default_factory=dict)
-
-
-class HeartbeatRequest(BaseModel):
-    status: str = Field("", description="idle, working or offline.")
-    latency_ms: int | None = Field(None, ge=0, description="How long the last work took.")
-    ok: bool | None = Field(None, description="Whether the last work succeeded.")
-
-
-class KillAgentRequest(BaseModel):
-    reason: str = ""
-
-
-class RegisterDeviceRequest(BaseModel):
-    name: str
-    kind: str = "computer"
-    platform: str = ""
-    capabilities: list[str] = Field(default_factory=list)
-
-
-class HomeControlRequest(BaseModel):
-    entity_id: str = Field(..., min_length=1, description="The device, e.g. 'light.bedroom'.")
-    action: str = Field(..., min_length=1, description="on, off, toggle, brightness, temperature.")
-    value: float | None = Field(None, description="Number for brightness or temperature.")
-
-
-class DeviceHeartbeatRequest(BaseModel):
-    capabilities: list[str] | None = None
-
-
+from assistant.api.routes_agents import (  # noqa: E402, F401
+    DeviceHeartbeatRequest,
+    GrantRequest,
+    HeartbeatRequest,
+    KillAgentRequest,
+    RegisterDeviceRequest,
+    RegisterHelperRequest,
+    ResolveApprovalRequest,
+    SecretGrantRequest,
+    SecretRedeemRequest,
+    SecretRequest,
+)
+from assistant.api.routes_files import MoveFileRequest, NewFolderRequest  # noqa: E402, F401
+from assistant.api.routes_workspace import (  # noqa: E402, F401
+    CalendarEventRequest,
+    DraftEmailRequest,
+    DriveUploadRequest,
+    HomeControlRequest,
+    NewDeckRequest,
+    NewDocRequest,
+    SendEmailRequest,
+)
 class StepUpdateRequest(BaseModel):
     position: int
     detail: str = ""
@@ -168,57 +141,6 @@ class DelegateRequest(BaseModel):
         None, description="Positions this must wait for. Defaults to the unfinished ones.")
 
 
-class MoveFileRequest(BaseModel):
-    source: str = Field(..., description="What to move, as it was listed.")
-    destination: str = Field(..., description="Where it should end up.")
-
-
-class NewFolderRequest(BaseModel):
-    path: str = Field(..., min_length=1, description="Folder to create.")
-
-
-class SecretRequest(BaseModel):
-    value: str = Field(..., min_length=1,
-                       description="The credential. It is never returned again.")
-    description: str = Field("", description="What this is for.")
-    allowed_capabilities: str = Field("", description="Allowed capability patterns (e.g. 'google.*,email.*').")
-
-
-class DraftEmailRequest(BaseModel):
-    to: str = Field(..., min_length=3, description="Who it goes to.")
-    subject: str = Field("", description="Subject line.")
-    body: str = Field("", description="The message.")
-
-
-class SendEmailRequest(DraftEmailRequest):
-    """Sending is the same shape as drafting; only the consequence differs."""
-
-
-class CalendarEventRequest(BaseModel):
-    summary: str = Field(..., min_length=1, description="What the event is called.")
-    start_time_iso: str = Field("", description="When it starts, ISO 8601. "
-                                                "Empty means an hour from now.")
-    duration_minutes: int = Field(60, gt=0, le=24 * 60)
-    description: str = Field("", description="Details shown on the event.")
-
-
-class NewDocRequest(BaseModel):
-    title: str = Field(..., min_length=1)
-    content: str = Field("", description="Text to put in the document.")
-
-
-class NewDeckRequest(BaseModel):
-    title: str = Field(..., min_length=1)
-    slides: list = Field(default_factory=list,
-                         description="Slide titles, or {title, bullets} entries.")
-
-
-class DriveUploadRequest(BaseModel):
-    name: str = Field(..., min_length=1, description="The file name in Drive.")
-    content: str = Field("", description="The file's text content.")
-    mime_type: str = Field("text/plain")
-
-
 class PairRequest(BaseModel):
     code: str = Field(..., min_length=4, description="The pairing code shown on the computer.")
     name: str = Field("", description="What to call this device, e.g. 'Rav's phone'.")
@@ -246,6 +168,8 @@ def _agent_path_allowed(path: str, method: str) -> bool:
     if path == "/api/capabilities/request":
         return method == "POST"
     if path == "/api/tasks":
+        return method == "POST"
+    if path in ("/api/secrets/grants", "/api/secrets/redeem"):
         return method == "POST"
     if path.startswith("/api/agents/") and path.endswith("/heartbeat"):
         return method == "POST"
@@ -345,26 +269,32 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         # headers. Everywhere else the bearer header is the only way in.
         url_token = request.query_params.get("token", "") if path == "/api/events/stream" else ""
         token = bearer_token(request.headers.get("authorization")) or url_token
+        agent = None
         if (path in OPEN_PATHS or path.startswith("/docs") or path.startswith("/static")
                 or path.startswith("/m/") or path == "/m"
                 or path.startswith("/handoff/")):
             # Open to everyone, but a token still names the caller: pairing a
             # second device from a phone depends on knowing who is asking.
             device = guard.device_for_token(token)
+            if device is None and token:
+                agent = plane.authenticate_agent(token)
         else:
             try:
                 device = guard.authenticate(token, client_host)
             except PermissionError as error:
-                return JSONResponse(status_code=401,
-                                    content=error_body(401, str(error)))
+                # An unrecognized bearer token (not a known or expired device)
+                # may be a helper agent's scoped credential.
+                if token and guard.device_for_token(token) is None:
+                    agent = plane.authenticate_agent(token)
+                if agent is None:
+                    return JSONResponse(status_code=401,
+                                        content=error_body(401, str(error)))
+                device = None
 
         # An agent's own credential names that agent, and reaches only the
         # endpoints a helper has business calling: the capability catalog, its
         # own heartbeat, and asking for a capability. Everything else is the
         # owner's, and stays behind a device token.
-        agent = None
-        if device is None and token:
-            agent = plane.authenticate_agent(token)
         if agent is not None and not _agent_path_allowed(path, request.method):
             return JSONResponse(
                 status_code=403,
@@ -635,10 +565,34 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
         try:
             caller = getattr(getattr(request, "state", None), "device", None)
+            authenticated_agent = getattr(getattr(request, "state", None), "agent", None)
+            if authenticated_agent is not None:
+                from assistant.control.models import matches_pattern
+
+                agent_caps = list(authenticated_agent.get("capabilities") or [])
+                requested_caps = []
+                if body.capability.strip():
+                    requested_caps.append(body.capability.strip())
+                for step in steps or []:
+                    if isinstance(step, dict):
+                        for key in ("capability", "fallback_capability"):
+                            cap = str(step.get(key) or "").strip()
+                            if cap:
+                                requested_caps.append(cap)
+                for cap in requested_caps:
+                    if not any(matches_pattern(pat, cap) for pat in agent_caps):
+                        raise HTTPException(
+                            status_code=403,
+                            detail=f"Agent credential does not authorize capability '{cap}'.",
+                        )
+            caller_id = (
+                getattr(caller, "id", "")
+                or (f"agent:{authenticated_agent['agent_id']}" if authenticated_agent else "")
+            )
             task = plane.create_task(
                 body.goal, steps=steps,
                 capability=body.capability or None,
-                device_id=getattr(caller, "id", "") or "")
+                device_id=caller_id)
         except RuntimeError as error:
             # Raised while an emergency stop is latched.
             raise HTTPException(status_code=409, detail=str(error))
@@ -784,569 +738,15 @@ def create_app(control=None, executor=None, security=None, notifier=None):
             raise HTTPException(status_code=404, detail="No such policy rule.")
         return rule.to_dict()
 
-    # -- files -------------------------------------------------------------
-    # Your computer's files, reachable from a paired phone anywhere. Only the
-    # folders in `file_shares` are visible, and every path is resolved before
-    # it is checked, so a symlink out of a share fails like any other path.
 
-    def _files_or_404(action, *args, **kwargs):
-        try:
-            return action(*args, **kwargs)
-        except shared_files.FileAccessError as error:
-            raise HTTPException(status_code=404, detail=str(error))
-
-    def _writing_allowed():
-        if not get_setting("files_allow_write", True):
-            raise HTTPException(
-                status_code=403,
-                detail="Changing files from a phone is switched off. "
-                       "Set files_allow_write in config.json.")
-
-    @app.get("/api/files/shares", tags=["files"])
-    def list_shares():
-        """The folders that are reachable at all."""
-        return shared_files.describe_shares()
-
-    @app.get("/api/files", tags=["files"])
-    def list_files(path: str = ""):
-        """What is in a folder, folders first."""
-        return _files_or_404(shared_files.list_dir, path)
-
-    @app.get("/api/files/search", tags=["files"])
-    async def search_files(query: str, path: str = "", limit: int = 100):
-        """Find a file by name, without knowing where you left it."""
-        try:
-            return await asyncio.to_thread(shared_files.search, query,
-                                           path, limit)
-        except shared_files.FileAccessError as error:
-            raise HTTPException(status_code=404, detail=str(error))
-
-    @app.get("/api/files/download", tags=["files"])
-    def download_file(path: str, request: Request):
-        """Send a file to the phone. Streamed, so size is not a problem."""
-        target, media_type = _files_or_404(shared_files.open_for_download, path)
-
-        device = getattr(request.state, "device", None)
-        plane.record(f"Sent {target.name} to {device.name if device else 'this computer'}.",
-                     metadata={"path": str(target)})
-        return FileResponse(target, media_type=media_type, filename=target.name)
-
-    @app.get("/handoff/{token}", tags=["files"])
-    def handoff_file(token: str):
-        """One expiring link for one file, created by the desktop app.
-
-        The token is the secret: it is long, random and time-limited, and
-        only files registered in the handoff folder can be served. Nothing
-        outside that folder is reachable through here.
-        """
-        from assistant import file_handoff
-
-        target = file_handoff.resolve(token)
-        if target is None:
-            raise HTTPException(
-                status_code=404,
-                detail="This link has expired or does not exist.")
-        # Name the download for the person, not for the token.
-        return FileResponse(target, filename=file_handoff.resolve_name(token))
-
-    @app.post("/api/files/upload", status_code=201, tags=["files"])
-    async def upload_file(request: Request, file: UploadFile = File(...),
-                          folder: str = Form(""), overwrite: bool = Form(False)):
-        """Take a file from the phone and put it in a shared folder."""
-        _writing_allowed()
-        saved = _files_or_404(shared_files.save_upload, folder, file.filename,
-                              file.file, overwrite)
-
-        device = getattr(request.state, "device", None)
-        plane.record(f"Received {saved['name']} from "
-                     f"{device.name if device else 'this computer'}.",
-                     metadata={"path": saved["path"]})
-        return saved
-
-    @app.post("/api/files/folder", status_code=201, tags=["files"])
-    def create_folder(request_body: NewFolderRequest):
-        _writing_allowed()
-        return _files_or_404(shared_files.make_folder, request_body.path)
-
-    @app.post("/api/files/move", tags=["files"])
-    def move_file(request_body: MoveFileRequest):
-        _writing_allowed()
-        return _files_or_404(shared_files.move, request_body.source,
-                             request_body.destination)
-
-    @app.delete("/api/files", tags=["files"])
-    def delete_file(path: str, request: Request):
-        """Delete a file, or an empty folder. Off unless you turn it on."""
-        if not get_setting("files_allow_delete", False):
-            raise HTTPException(
-                status_code=403,
-                detail="Deleting from a phone is switched off. "
-                       "Set files_allow_delete in config.json.")
-
-        result = _files_or_404(shared_files.delete, path)
-        device = getattr(request.state, "device", None)
-        plane.record(f"Deleted {Path(result['path']).name} at the request of "
-                     f"{device.name if device else 'this computer'}.",
-                     metadata=result)
-        return result
-
-    # -- Google Workspace --------------------------------------------------
-    # Drive, Gmail, Calendar, Docs, Sheets and Slides through one gateway.
-    # Reading is direct. Anything the outside world would notice - sending
-    # mail, putting an event on a calendar, uploading a file - is held for
-    # approval, and the approval is bound to those exact arguments.
-
-    def _google():
-        from assistant.workspace.gateway import gateway as workspace_gateway
-        return workspace_gateway
-
-    def _google_live():
-        """Whether these answers come from Google or are examples."""
-        return _google().is_connected()
-
-    def _google_payload(items, **extra):
-        """Every Google answer says which it is, so no screen has to guess."""
-        body = {"live": _google_live(), "items": items}
-        if not body["live"]:
-            body["notice"] = ("Google isn't connected yet. These are examples, "
-                              "not your data.")
-        body.update(extra)
-        return body
-
-    def _fingerprint(action, arguments):
-        """Bind an approval to one specific action.
-
-        Approving "email Sam the budget" must not also authorise emailing
-        someone else, so the resource carries a hash of the arguments.
-        """
-        import hashlib
-        import json
-
-        digest = hashlib.sha256(
-            json.dumps(arguments, sort_keys=True, default=str).encode("utf-8")
-        ).hexdigest()[:16]
-        return f"google:{action}:{digest}"
-
-    def _held_for_approval(capability, action, question, impact, arguments,
-                           request):
-        """Run a consequential Google action only once the user has said yes.
-
-        Returns None when the action may go ahead - the grant is spent on the
-        way out, so one approval is one action. Otherwise returns the pending
-        approval for the client to show.
-        """
-        resource = _fingerprint(action, arguments)
-
-        for permission in plane.list_permissions(active_only=True):
-            if permission.resource == resource and permission.allows(capability):
-                # Spend it. A second identical call needs a second approval.
-                plane.revoke(permission.id, reason="Used once, as approved.")
-                return None
-
-        device = getattr(request.state, "device", None)
-        approval = plane.request_approval(
-            action=action, question=question, impact=impact,
-            reason=f"Asked from {device.name}." if device else "",
-            capability=capability, resource=resource,
-            risk=plane.capability_risk(capability))
-        return approval
-
-    @app.get("/api/google/status", tags=["google"])
-    def google_status():
-        """Whether Google is connected, and what it can reach if it is."""
-        return _google().get_status()
-
-    @app.post("/api/google/connect", tags=["google"])
-    def google_connect():
-        """Start the Google sign-in. The browser opens on this computer.
-
-        The consent screen can only be answered where the browser is, so this
-        returns immediately and the status endpoint reports the outcome.
-        """
-        from assistant.workspace import auth as workspace_auth
-
-        state = workspace_auth.connection_state()
-        if state["state"] == workspace_auth.LIVE:
-            return _google().get_status()
-        if state["state"] == workspace_auth.NOT_CONFIGURED:
-            raise HTTPException(status_code=409, detail=state["detail"])
-
-        def _run():
-            result = workspace_auth.authorize()
-            plane.record(
-                "Connected your Google account." if result["state"] == workspace_auth.LIVE
-                else f"Google sign-in did not finish. {result['detail']}",
-                metadata={"state": result["state"]})
-
-        threading.Thread(target=_run, daemon=True, name="google-oauth").start()
-        plane.record("Opened Google sign-in on this computer.")
-        return {"state": workspace_auth.NEEDS_AUTHORIZATION,
-                "detail": "Finish signing in to Google in the browser on your "
-                          "computer, then check the status again.",
-                "connected": False}
-
-    @app.post("/api/google/disconnect", tags=["google"])
-    def google_disconnect():
-        """Forget this computer's Google token. The account is untouched."""
-        from assistant.workspace import auth as workspace_auth
-
-        state = workspace_auth.disconnect()
-        plane.record("Disconnected your Google account from this computer.")
-        return {"connected": False, **state}
-
-    @app.get("/api/google/drive", tags=["google"])
-    def google_drive(limit: int = 20):
-        """Recent files in Drive."""
-        return _google_payload(_google().execute_capability(
-            "google.drive.list", limit=limit))
-
-    @app.get("/api/google/drive/search", tags=["google"])
-    def google_drive_search(query: str, limit: int = 20):
-        return _google_payload(_google().execute_capability(
-            "google.drive.search", query=query, limit=limit))
-
-    @app.get("/api/google/gmail", tags=["google"])
-    def google_gmail(query: str = "is:unread", limit: int = 10):
-        return _google_payload(_google().execute_capability(
-            "google.gmail.search", query=query, max_results=limit),
-            query=query)
-
-    @app.get("/api/google/calendar", tags=["google"])
-    def google_calendar(limit: int = 10):
-        return _google_payload(_google().execute_capability(
-            "google.calendar.read", max_results=limit))
-
-    @app.post("/api/google/gmail/draft", status_code=201, tags=["google"])
-    def google_draft_email(body: DraftEmailRequest):
-        """A draft changes nothing until someone sends it, so it needs no approval."""
-        try:
-            result = _google().execute_capability(
-                "google.gmail.draft", to=body.to, subject=body.subject, body=body.body)
-            plane.record(f"Drafted an email to {body.to}.")
-            return {"live": _google_live(), "draft": result}
-        except ValueError as err:
-            raise HTTPException(status_code=400, detail=str(err))
-
-    @app.post("/api/google/gmail/send", tags=["google"])
-    def google_send_email(body: SendEmailRequest, request: Request):
-        """Send mail - held for approval, and the approval names the recipient."""
-        arguments = {"to": body.to, "subject": body.subject, "body": body.body}
-        approval = _held_for_approval(
-            "google.gmail.send", "Send email",
-            f"Send \"{body.subject}\" to {body.to}?",
-            "The message leaves your account and cannot be unsent.",
-            arguments, request)
-        if approval is not None:
-            return JSONResponse(status_code=202, content={
-                "status": "waiting_approval",
-                "approval": approval.to_dict(),
-                "detail": "Approve this on your phone or the desktop app, then "
-                          "send it again."})
-
-        try:
-            result = _google().execute_capability("google.gmail.send", **arguments)
-            plane.record(f"Sent an email to {body.to}.", result="sent")
-            return {"live": _google_live(), "status": "sent", "message": result}
-        except ValueError as err:
-            raise HTTPException(status_code=400, detail=str(err))
-
-    @app.post("/api/google/calendar/events", tags=["google"])
-    def google_create_event(body: CalendarEventRequest, request: Request):
-        """Put an event on the calendar - other people may see it, so ask first."""
-        arguments = {"summary": body.summary, "start_time_iso": body.start_time_iso,
-                     "duration_minutes": body.duration_minutes,
-                     "description": body.description}
-        approval = _held_for_approval(
-            "google.calendar.write", "Create calendar event",
-            f"Put \"{body.summary}\" on your calendar?",
-            "The event appears on your calendar and to anyone you invite.",
-            arguments, request)
-        if approval is not None:
-            return JSONResponse(status_code=202, content={
-                "status": "waiting_approval",
-                "approval": approval.to_dict(),
-                "detail": "Approve this, then create it again."})
-
-        conflicts = _google().execute_capability(
-            "google.calendar.conflicts",
-            start_iso=body.start_time_iso or "",
-            end_iso=body.start_time_iso or "") if body.start_time_iso else []
-        result = _google().execute_capability("google.calendar.write", **arguments)
-        plane.record(f"Added \"{body.summary}\" to your calendar.", result="created")
-        return {"live": _google_live(), "event": result, "conflicts": conflicts}
-
-    @app.post("/api/google/docs", status_code=201, tags=["google"])
-    def google_create_doc(body: NewDocRequest):
-        """A new document in your own Drive. Nothing is shared by creating it."""
-        result = _google().execute_capability(
-            "google.docs.create", title=body.title, content=body.content)
-        plane.record(f"Created the document \"{body.title}\".")
-        return {"live": _google_live(), "document": result}
-
-    @app.post("/api/google/slides", status_code=201, tags=["google"])
-    def google_create_slides(body: NewDeckRequest):
-        """Turn an outline into a presentation."""
-        result = _google().execute_capability(
-            "google.slides.create", title=body.title, slides=body.slides)
-        plane.record(f"Created the presentation \"{body.title}\".")
-        return {"live": _google_live(), "presentation": result}
-
-    @app.post("/api/google/drive/upload", status_code=201, tags=["google"])
-    def google_upload(body: DriveUploadRequest, request: Request):
-        """Put a file in Drive - held for approval, like anything that leaves."""
-        arguments = {"name": body.name, "content": body.content,
-                     "mime_type": body.mime_type}
-        approval = _held_for_approval(
-            "google.drive.write", "Upload to Drive",
-            f"Upload \"{body.name}\" to your Google Drive?",
-            "The file is stored in your Drive.",
-            arguments, request)
-        if approval is not None:
-            return JSONResponse(status_code=202, content={
-                "status": "waiting_approval",
-                "approval": approval.to_dict(),
-                "detail": "Approve this, then upload it again."})
-
-        result = _google().execute_capability("google.drive.write", **arguments)
-        plane.record(f"Uploaded \"{body.name}\" to your Google Drive.")
-        return {"live": _google_live(), "file": result}
-
-    @app.post("/api/google/drive/sync", tags=["google"])
-    def google_drive_sync(request: Request, full_reindex: bool = False, limit: int = 50):
-        """Synchronizes Google Drive documents with local semantic vector memory."""
-        arguments = {"full_reindex": full_reindex, "limit": limit}
-        judgement = plane.policy.evaluate("google.drive.sync")
-        if judgement.needs_approval:
-            approval = _held_for_approval(
-                "google.drive.sync", "Sync Google Drive",
-                "Synchronize your Google Drive files into local semantic index?",
-                "Reads Drive documents and stores embeddings in local vector memory.",
-                arguments, request)
-            if approval is not None:
-                return JSONResponse(status_code=202, content={
-                    "status": "waiting_approval",
-                    "approval": approval.to_dict(),
-                    "detail": "Approve this, then trigger sync again."})
-        elif judgement.denied:
-            raise HTTPException(status_code=403, detail=judgement.reason)
-
-        res = _google().execute_capability(
-            "google.drive.sync", full_reindex=full_reindex, limit=limit)
-        plane.record("Synchronized Google Drive files into semantic index.")
-        return {"live": _google_live(), "sync": res}
-
-    @app.get("/api/google/drive/semantic-search", tags=["google"])
-    def google_drive_semantic_search(query: str, limit: int = 5, mime_type: str = None):
-        """Natural language semantic search across indexed Google Drive files."""
-        results = _google().execute_capability(
-            "google.drive.semantic_search", query=query, limit=limit, mime_type=mime_type)
-        return {"live": _google_live(), "query": query, "items": results}
-
-    @app.post("/api/google/drive/export", status_code=201, tags=["google"])
-    def google_drive_export(body: DriveUploadRequest, request: Request):
-        """Uploads a file to Google Drive and immediately indexes it in vector memory."""
-        arguments = {"name": body.name, "content": body.content, "mime_type": body.mime_type}
-        approval = _held_for_approval(
-            "google.drive.write", "Export to Google Drive",
-            f"Export and index \"{body.name}\" to Google Drive?",
-            "The file will be uploaded to Drive and indexed into local vector memory.",
-            arguments, request)
-        if approval is not None:
-            return JSONResponse(status_code=202, content={
-                "status": "waiting_approval",
-                "approval": approval.to_dict(),
-                "detail": "Approve this, then export it again."})
-
-        res = _google().execute_capability("google.drive.export", **arguments)
-        plane.record(f"Exported and indexed \"{body.name}\" to Google Drive.")
-        return {"live": _google_live(), "export": res}
-
-    # -- secrets -----------------------------------------------------------
-    # Values go in and are never handed back. Agents receive secret://name and
-    # the control plane resolves it at the moment a tool runs.
-
-    @app.get("/api/secrets", tags=["security"])
-    def list_secrets():
-        """What VAVE holds, by name. Never the values."""
-        return plane.secrets.list()
-
-    @app.put("/api/secrets/{name}", status_code=201, tags=["security"])
-    def put_secret(name: str, request: SecretRequest):
-        """Store or replace a credential. Use secret://<name> to refer to it."""
-        try:
-            return plane.secrets.put(name, request.value,
-                                     description=request.description,
-                                     allowed_capabilities=request.allowed_capabilities)
-        except ValueError as error:
-            raise HTTPException(status_code=422, detail=str(error))
-
-    @app.delete("/api/secrets/{name}", tags=["security"])
-    def delete_secret(name: str):
-        if plane.secrets.delete(name) is None:
-            raise HTTPException(status_code=404, detail="No such secret.")
-        return {"name": name, "deleted": True}
-
-    @app.post("/api/secrets/import-config", tags=["security"])
-    def import_config_secrets():
-        """Move credentials out of config.json, leaving references behind."""
-        moved = plane.secrets.import_from_config()
-        if moved:
-            plane.record(f"Moved {len(moved)} credential"
-                         f"{'s' if len(moved) != 1 else ''} into the secret store.")
-        return {"moved": moved}
-
-    # -- devices and helpers ----------------------------------------------
-
-    @app.get("/api/devices", tags=["devices"])
-    def list_devices():
-        return [device.to_dict() for device in plane.list_devices()]
-
-    @app.post("/api/devices", status_code=201, tags=["devices"])
-    def register_device(request: RegisterDeviceRequest):
-        device = plane.register_device(request.name, kind=request.kind,
-                                       platform_name=request.platform,
-                                       capabilities=request.capabilities)
-        return device.to_dict()
-
-    @app.post("/api/devices/{device_id}/heartbeat", tags=["devices"])
-    def device_heartbeat(device_id: str, request: DeviceHeartbeatRequest):
-        """A device says it is still here, and what it can do."""
-        device = plane.device_heartbeat(device_id, capabilities=request.capabilities)
-        if device is None:
-            raise HTTPException(status_code=404, detail="No such device.")
-        return device.to_dict()
-
-    # -- agents -------------------------------------------------------------
-    # /api/helpers is the older name for the same thing and still works.
-
-    @app.get("/api/agents", tags=["agents"])
-    @app.get("/api/helpers", tags=["helpers"])
-    def list_agents():
-        return [helper.to_dict() for helper in plane.list_helpers()]
-
-    @app.post("/api/agents/{agent_id}/token", status_code=201,
-              tags=["security"])
-    def mint_agent_token(agent_id: str):
-        """Give one agent its own credential. Shown once; only a hash is kept."""
-        token = plane.issue_agent_token(agent_id)
-        if token is None:
-            raise HTTPException(status_code=404, detail="No such agent.")
-        return {"agent_id": agent_id, "token": token,
-                "note": "Store this where the agent runs; it is not shown again."}
-
-    @app.delete("/api/agents/{agent_id}/token", tags=["security"])
-    def revoke_agent_token(agent_id: str):
-        plane.revoke_agent_tokens(agent_id)
-        return {"agent_id": agent_id, "revoked": True}
-
-    @app.post("/api/agents", status_code=201, tags=["agents"])
-    @app.post("/api/helpers", status_code=201, tags=["helpers"])
-    def register_agent(request: RegisterHelperRequest):
-        helper = plane.register_helper(request.name, request.capabilities,
-                                       framework=request.framework,
-                                       version=request.version,
-                                       endpoint=request.endpoint,
-                                       metadata=request.metadata)
-        return helper.to_dict()
-
-    @app.get("/api/agents/health", tags=["agents"])
-    def agent_health():
-        """One row per agent: status, error rate and slow-end latency."""
-        return plane.agent_health()
-
-    @app.get("/api/agents/{agent_id}", tags=["agents"])
-    def get_agent(agent_id: str):
-        helper = plane.get_helper(agent_id)
-        if helper is None:
-            raise HTTPException(status_code=404, detail="No such agent.")
-        return helper.to_dict()
-
-    @app.post("/api/agents/{agent_id}/heartbeat", tags=["agents"])
-    def agent_heartbeat(agent_id: str, request: HeartbeatRequest):
-        """An agent reports that it is alive, and how its last work went."""
-        try:
-            helper = plane.heartbeat(agent_id, latency_ms=request.latency_ms,
-                                     ok=request.ok, status=request.status or None)
-        except ValueError:
-            raise HTTPException(status_code=422,
-                                detail="Status must be idle, working or offline.")
-        if helper is None:
-            raise HTTPException(status_code=404, detail="No such agent.")
-        return helper.to_dict()
-
-    @app.post("/api/agents/{agent_id}/enable", tags=["agents"])
-    def enable_agent(agent_id: str):
-        helper = plane.set_helper_enabled(agent_id, True)
-        if helper is None:
-            raise HTTPException(status_code=404, detail="No such agent.")
-        return helper.to_dict()
-
-    @app.post("/api/agents/{agent_id}/disable", tags=["agents"])
-    def disable_agent(agent_id: str):
-        """Stop giving this agent work, without forgetting what it did."""
-        helper = plane.set_helper_enabled(agent_id, False)
-        if helper is None:
-            raise HTTPException(status_code=404, detail="No such agent.")
-        return helper.to_dict()
-
-    @app.post("/api/agents/{agent_id}/kill", tags=["security"])
-    def kill_agent(agent_id: str, request: KillAgentRequest):
-        """Stop an agent now: its work, its access, and any future request."""
-        helper = plane.kill_helper(agent_id, reason=request.reason)
-        if helper is None:
-            raise HTTPException(status_code=404, detail="No such agent.")
-        return helper.to_dict()
-
-    # -- approvals ---------------------------------------------------------
-
-    @app.get("/api/approvals", tags=["approvals"])
-    def list_approvals(pending_only: bool = True):
-        return [approval.to_dict()
-                for approval in plane.list_approvals(pending_only=pending_only)]
-
-    @app.post("/api/approvals/{approval_id}", tags=["approvals"])
-    def resolve_approval(approval_id: str, request: ResolveApprovalRequest):
-        approval = plane.resolve_approval(approval_id, request.approved)
-        if approval is None:
-            raise HTTPException(status_code=404,
-                                detail="No such approval, or it was already decided.")
-        return approval.to_dict()
- 
-    # -- confirmations -----------------------------------------------------
-
-    @app.get("/api/confirmations", tags=["confirmations"])
-    def list_confirmations():
-        from assistant import confirm
-        return {"pending_ids": confirm.list_pending()}
-
-    @app.post("/api/confirmations/{req_id}", tags=["confirmations"])
-    def resolve_confirmation(req_id: str, request: ResolveApprovalRequest):
-        from assistant import confirm
-        success = confirm.resolve(req_id, request.approved)
-        if not success:
-            raise HTTPException(status_code=404,
-                                detail="No such confirmation request, or it was already decided.")
-        return {"req_id": req_id, "approved": request.approved, "resolved": True}
-
-    # -- permissions -------------------------------------------------------
-
-    @app.get("/api/permissions", tags=["security"])
-    def list_permissions(active_only: bool = True):
-        return [permission.to_dict()
-                for permission in plane.list_permissions(active_only=active_only)]
-
-    @app.post("/api/permissions", status_code=201, tags=["security"])
-    def grant_permission(request: GrantRequest):
-        permission = plane.grant(request.resource, request.actions,
-                                 task_id=request.task_id, seconds=request.seconds)
-        return permission.to_dict()
-
-    @app.delete("/api/permissions/{permission_id}", tags=["security"])
-    def revoke_permission(permission_id: str):
-        permission = plane.revoke(permission_id)
-        if permission is None:
-            raise HTTPException(status_code=404, detail="No such permission.")
-        return permission.to_dict()
+    # -- modular domain route groups -------------------------------------
+    from assistant.api.routes_files import register_file_routes
+    from assistant.api.routes_workspace import register_workspace_routes
+    from assistant.api.routes_agents import register_agent_routes
+
+    register_file_routes(app, plane, lambda k, d=None: get_setting(k, d))
+    register_workspace_routes(app, plane)
+    register_agent_routes(app, plane)
 
     # -- activity ----------------------------------------------------------
 
@@ -1414,59 +814,6 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         if not plane.store.delete_command_shortcut(trigger):
             raise HTTPException(status_code=404, detail="No such shortcut.")
         return {"deleted": trigger.lower().strip()}
-
-    # -- smart home ----------------------------------------------------------
-
-    @app.get("/api/home/devices", tags=["home"])
-    def home_devices(domain: str = ""):
-        """Smart home device states, structured for clients."""
-        from assistant import home as home_module
-        try:
-            client = home_module._client("home.read")
-            states = client.get_states() or []
-        except home_module.HomeAssistantError as error:
-            raise HTTPException(status_code=400, detail=str(error))
-        wanted = str(domain or "").strip().lower()
-        devices = []
-        for state in states:
-            entity_id = str(state.get("entity_id", ""))
-            if "." not in entity_id:
-                continue
-            state_domain = entity_id.split(".", 1)[0]
-            if state_domain not in home_module.DEVICE_DOMAINS:
-                continue
-            if wanted and state_domain != wanted:
-                continue
-            attrs = state.get("attributes") or {}
-            devices.append({
-                "entity_id": entity_id,
-                "state": state.get("state"),
-                "friendly_name": attrs.get("friendly_name") or entity_id,
-            })
-        return {"live": True, "devices": devices}
-
-    @app.post("/api/home/control", tags=["home"])
-    def home_control(body: HomeControlRequest, request: Request):
-        """Act on a home device - held for approval, then verified."""
-        from assistant import home as home_module
-        arguments = {"entity_id": body.entity_id.strip().lower(),
-                     "action": body.action.strip().lower(),
-                     "value": body.value}
-        approval = _held_for_approval(
-            "home.control", "Control home device",
-            f"{arguments['action']} {arguments['entity_id']}?",
-            "This moves something in your physical home.",
-            arguments, request)
-        if approval is not None:
-            return JSONResponse(status_code=202, content={
-                "status": "waiting_approval",
-                "approval": approval.to_dict(),
-                "detail": "Approve this, then send it again."})
-
-        result = home_module.control_device(
-            arguments["entity_id"], arguments["action"], arguments["value"])
-        plane.record(f"Controlled home device {arguments['entity_id']}.", result=result)
-        return {"live": True, "status": "done", "result": result}
 
     # -- emergency stop ----------------------------------------------------
 
@@ -1786,17 +1133,17 @@ def request_pairing_code(port):
     return 0
 
 
-def _print_welcome(host, port):
+def _print_welcome(host, port, scheme="http"):
     """Tell the user what to type on the phone, since only they can see this."""
     print()
     print("  VAVE is listening.")
     print()
     if host in ("127.0.0.1", "localhost"):
-        print(f"  This computer only:      http://127.0.0.1:{port}")
+        print(f"  This computer only:      {scheme}://127.0.0.1:{port}")
         print("  To let a phone connect, start it with --host 0.0.0.0")
     else:
         for address in local_addresses() or [host]:
-            print(f"  Enter on your phone:     {address}:{port}")
+            print(f"  Enter on your phone:     {scheme}://{address}:{port}")
     print(f"  To connect a phone:      python -m assistant.api --pair --port {port}")
     print()
 
@@ -1854,6 +1201,8 @@ def main(argv=None):
     parser.add_argument("--pair", action="store_true",
                         help="Show a code for a new phone, then exit. "
                              "VAVE must already be running.")
+    parser.add_argument("--tls", action="store_true",
+                        help="Enable self-signed local HTTPS (or use api_tls_enabled).")
     args = parser.parse_args(argv)
 
     if args.pair:
@@ -1882,13 +1231,58 @@ def main(argv=None):
             )
             return 1
 
+        use_tls = bool(args.tls or get_setting("api_tls_enabled", False))
+        ssl_kwargs = {}
+        if use_tls:
+            from assistant.api.tls import ensure_local_tls_cert
+            cert_path, key_path = ensure_local_tls_cert()
+            ssl_kwargs = {"ssl_certfile": str(cert_path), "ssl_keyfile": str(key_path)}
+
         app = create_app()
         warm_start()
-        _print_welcome(args.host, args.port)
+        _print_welcome(args.host, args.port, scheme="https" if use_tls else "http")
         uvicorn.run(app, host=args.host, port=args.port, log_level="info",
-                    log_config=access_log_config())
+                    log_config=access_log_config(), **ssl_kwargs)
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+__all__ = [
+    "API_VERSION",
+    "CalendarEventRequest",
+    "CapabilityRequest",
+    "CreateTaskRequest",
+    "DelegateRequest",
+    "DeviceHeartbeatRequest",
+    "DraftEmailRequest",
+    "DriveUploadRequest",
+    "GrantRequest",
+    "HeartbeatRequest",
+    "HomeControlRequest",
+    "KillAgentRequest",
+    "MoveFileRequest",
+    "NewDeckRequest",
+    "NewDocRequest",
+    "NewFolderRequest",
+    "OPEN_PATHS",
+    "PairRequest",
+    "PlannedStep",
+    "PolicyRuleRequest",
+    "RedactTokenFilter",
+    "RegisterDeviceRequest",
+    "RegisterHelperRequest",
+    "ResolveApprovalRequest",
+    "SecretGrantRequest",
+    "SecretRedeemRequest",
+    "SecretRequest",
+    "SendEmailRequest",
+    "StepUpdateRequest",
+    "_agent_path_allowed",
+    "access_log_config",
+    "create_app",
+    "get_setting",
+    "main",
+]

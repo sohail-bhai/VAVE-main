@@ -72,3 +72,56 @@ def build_brief(now: Optional[datetime.datetime] = None) -> str:
     if stats["failures"]:
         lines.append("Needs another look: " + "; ".join(stats["failures"]) + ".")
     return "\n".join(lines)
+
+
+def summarize_digest(
+    now: Optional[datetime.datetime] = None,
+    consume_notices: bool = False,
+) -> Dict[str, Any]:
+    """Structured daily digest combining journal work, held notices, and receipts."""
+    stats = summarize(entries_today(now))
+    try:
+        from assistant import notify_policy
+        notices = (
+            notify_policy.digest_take() if consume_notices else notify_policy.digest_peek()
+        )
+    except Exception:
+        notices = []
+    try:
+        from assistant import receipts
+        undo_count = len(receipts.recent())
+    except Exception:
+        undo_count = 0
+    try:
+        from assistant import focus_mode
+        focus = focus_mode.focus_status()
+    except Exception:
+        focus = {"active": False, "remaining_seconds": 0, "until": 0.0, "reason": ""}
+
+    stats["deferred_notices"] = [str(n.get("text") or "")[:120] for n in notices if n.get("text")]
+    stats["deferred_count"] = len(notices)
+    stats["undo_available"] = undo_count
+    stats["focus"] = focus
+    return stats
+
+
+def build_digest(
+    now: Optional[datetime.datetime] = None,
+    consume_notices: bool = False,
+) -> str:
+    """Enriched daily digest for voice/UI summary (R2.5)."""
+    info = summarize_digest(now=now, consume_notices=consume_notices)
+    base = build_brief(now=now)
+    extras: List[str] = []
+    if info["deferred_count"]:
+        preview = "; ".join(info["deferred_notices"][:3])
+        extras.append(f"Held notices ({info['deferred_count']}): {preview}.")
+    if info["undo_available"]:
+        n = info["undo_available"]
+        extras.append(f"Undo history: {n} reversible change{'s' if n != 1 else ''} ready.")
+    if info["focus"].get("active"):
+        mins = max(1, info["focus"]["remaining_seconds"] // 60)
+        extras.append(f"Focus mode active ({mins} min remaining).")
+    if not extras:
+        return base
+    return base + "\n" + "\n".join(extras)

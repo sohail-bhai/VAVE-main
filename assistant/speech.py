@@ -2,7 +2,9 @@ import logging
 logger = logging.getLogger(__name__)
 
 import io
+import math
 import os
+import struct
 import sys
 import tempfile
 import threading
@@ -24,6 +26,7 @@ _assistant_response_callback = None
 _speech_error_callback = None
 _speech_started_callback = None
 _speech_finished_callback = None
+_audio_level_callback = None
 
 
 def set_speech_event_hooks(
@@ -32,18 +35,59 @@ def set_speech_event_hooks(
     error_callback=None,
     speech_started_callback=None,
     speech_finished_callback=None,
+    audio_level_callback=None,
 ):
     global _listen_status_callback
     global _assistant_response_callback
     global _speech_error_callback
     global _speech_started_callback
     global _speech_finished_callback
+    global _audio_level_callback
 
     _listen_status_callback = status_callback
     _assistant_response_callback = response_callback
     _speech_error_callback = error_callback
     _speech_started_callback = speech_started_callback
     _speech_finished_callback = speech_finished_callback
+    _audio_level_callback = audio_level_callback
+
+
+def compute_pcm_rms(pcm_bytes, sample_width=2):
+    """Return normalized [0.0, 1.0] RMS amplitude for raw linear PCM audio."""
+    if not pcm_bytes or sample_width != 2:
+        return 0.0
+    total_samples = len(pcm_bytes) // 2
+    if total_samples <= 0:
+        return 0.0
+    step = max(1, total_samples // 256)
+    sum_sq = 0.0
+    count = 0
+    for idx in range(0, total_samples, step):
+        sample = struct.unpack_from("<h", pcm_bytes, idx * 2)[0]
+        sum_sq += sample * sample
+        count += 1
+    if count == 0:
+        return 0.0
+    rms = math.sqrt(sum_sq / count) / 32768.0
+    return min(1.0, max(0.0, rms * 3.5))
+
+
+class _AudioMeterStream:
+    """Wrap source.stream.read transiently to meter live microphone RMS."""
+
+    def __init__(self, inner, sample_width, on_level):
+        self._inner = inner
+        self._sample_width = sample_width
+        self._on_level = on_level
+
+    def read(self, size):
+        data = self._inner.read(size)
+        if data and self._on_level is not None:
+            _notify(self._on_level, compute_pcm_rms(data, self._sample_width))
+        return data
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
 
 
 def clear_speech_event_hooks():
@@ -131,8 +175,6 @@ def _get_piper_voice():
     if _piper_voice is None:
         try:
             from piper.voice import PiperVoice
-            from pathlib import Path
-            
             from assistant import paths as _paths
             voice_model_path = _paths.data_root() / "voices" / "en_US-ryan-medium.onnx"
             if voice_model_path.exists():
@@ -147,6 +189,8 @@ import threading
 
 _speech_queue = queue.Queue()
 _speech_thread = None
+_speech_stop_event = None
+_speech_lock = threading.RLock()
 _edge_breaker = None
 
 
@@ -161,15 +205,20 @@ def _get_edge_breaker():
         )
     return _edge_breaker
 
-def _audio_worker():
+def _audio_worker(worker_queue=None, stop_event=None):
     import asyncio
-    import tempfile
-    
-    while True:
-        item = _speech_queue.get()
+
+    active_queue = worker_queue if worker_queue is not None else _speech_queue
+    stopped = stop_event if stop_event is not None else threading.Event()
+
+    while not stopped.is_set():
+        item = active_queue.get()
         if item is None:
-            _speech_queue.task_done()
-            break
+            active_queue.task_done()
+            # Only exit on the sentinel belonging to this worker's own stop.
+            if stopped.is_set():
+                break
+            continue
         text, start_cb, end_cb = item
         start_cb(text)
         
@@ -193,16 +242,27 @@ def _audio_worker():
             import pygame
             
             async def _generate():
-                communicate = edge_tts.Communicate(text, "en-US-ChristopherNeural")
-                await communicate.save(temp_audio)
+                try:
+                    communicate = edge_tts.Communicate(text, "en-US-ChristopherNeural")
+                    await communicate.save(temp_audio)
+                finally:
+                    # Allow aiohttp SSL transport callbacks on Windows ProactorEventLoop
+                    # to close before asyncio.run tears down the loop.
+                    await asyncio.sleep(0.25)
                 
             asyncio.run(_generate())
             
             pygame.mixer.init()
             pygame.mixer.music.load(temp_audio)
             pygame.mixer.music.play()
-            
+
+            tick_idx = 0
             while pygame.mixer.music.get_busy():
+                if _audio_level_callback is not None:
+                    # Synthetic vocal pulse when pygame is driving music playback.
+                    pulse = 0.45 + 0.35 * abs(math.sin(tick_idx * 0.7))
+                    _notify(_audio_level_callback, min(1.0, pulse))
+                tick_idx += 1
                 pygame.time.Clock().tick(10)
             breaker.record_success()
             pygame.mixer.quit()
@@ -258,35 +318,49 @@ def _audio_worker():
                     os.remove(path)
                 except OSError:
                     pass
+            _notify(_audio_level_callback, 0.0)
             end_cb(text)
-            _speech_queue.task_done()
+            active_queue.task_done()
 
 def start_speech_thread():
-    global _speech_thread
-    if _speech_thread is None or not _speech_thread.is_alive():
-        _speech_thread = threading.Thread(
-            target=_audio_worker,
-            daemon=True,
-            name="vave-speech-output",
-        )
-        _speech_thread.start()
-        try:
-            from assistant.reliability import lifecycle
+    global _speech_thread, _speech_stop_event
+    with _speech_lock:
+        if _speech_thread is None or not _speech_thread.is_alive():
+            stop_event = threading.Event()
+            worker_queue = _speech_queue
+            _speech_stop_event = stop_event
+            _speech_thread = threading.Thread(
+                target=_audio_worker,
+                args=(worker_queue, stop_event),
+                daemon=True,
+                name="vave-speech-output",
+            )
+            _speech_thread.start()
+            try:
+                from assistant.reliability import lifecycle
 
-            lifecycle.register_thread("speech_output", _speech_thread, stop_speech_thread)
-        except Exception:
-            pass
+                lifecycle.register_thread("speech_output", _speech_thread, stop_speech_thread)
+            except Exception:
+                pass
 
 
 def stop_speech_thread():
     """Interrupt, stop, and join speech worker."""
-    global _speech_thread
-    interrupt_speech()
-    thread, _speech_thread = _speech_thread, None
-    if thread is not None and thread.is_alive():
-        _speech_queue.put(None)
-        if thread is not threading.current_thread():
-            thread.join(timeout=5)
+    global _speech_thread, _speech_stop_event, _speech_queue
+    with _speech_lock:
+        interrupt_speech()
+        thread, _speech_thread = _speech_thread, None
+        stop_event, _speech_stop_event = _speech_stop_event, None
+        retired_queue = _speech_queue
+        # Swap in a clean queue so even if a timed-out old worker finishes
+        # later, a fresh start_speech_thread() never contends on its sentinel.
+        _speech_queue = queue.Queue()
+        if stop_event is not None:
+            stop_event.set()
+        if thread is not None and thread.is_alive():
+            retired_queue.put(None)
+    if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+        thread.join(timeout=5)
     try:
         from assistant.reliability import lifecycle
 
@@ -297,18 +371,20 @@ def stop_speech_thread():
 def interrupt_speech():
     """Instantly clears the speech queue and stops any currently playing audio."""
     # 1. Clear queued speech while keeping Queue.task_done accounting valid.
-    while True:
-        try:
-            queued = _speech_queue.get_nowait()
-        except queue.Empty:
-            break
-        if queued is not None:
+    with _speech_lock:
+        active_queue = _speech_queue
+        while True:
             try:
-                _, _, end_cb = queued
-                end_cb(queued[0])
-            except Exception:
-                pass
-        _speech_queue.task_done()
+                queued = active_queue.get_nowait()
+            except queue.Empty:
+                break
+            if queued is not None:
+                try:
+                    _, _, end_cb = queued
+                    end_cb(queued[0])
+                except Exception:
+                    pass
+            active_queue.task_done()
         
     # 2. Stop playing audio
     try:
@@ -358,15 +434,17 @@ def speak(text):
     if not _speech_enabled:
         return
 
-    start_speech_thread()
-    
+    with _speech_lock:
+        start_speech_thread()
+        target_queue = _speech_queue
+
     def start_cb(t):
         _notify(_speech_started_callback, t)
-        
+
     def end_cb(t):
         _notify(_speech_finished_callback, t)
-        
-    _speech_queue.put((text, start_cb, end_cb))
+
+    target_queue.put((text, start_cb, end_cb))
 
 def _stt_engine():
     return str(get_setting("stt_engine", "auto") or "auto").lower()
@@ -501,11 +579,26 @@ def listen(
 
             logger.info("\nListening...")
             _emit_listen_status("Listening", status_callback)
-            audio = recognizer.listen(
-                source,
-                timeout=timeout,
-                phrase_time_limit=max_phrase_time
+            raw_stream = getattr(source, "stream", None)
+            sample_width = getattr(source, "SAMPLE_WIDTH", 2)
+            metered = (
+                _audio_level_callback is not None
+                and raw_stream is not None
+                and callable(getattr(raw_stream, "read", None))
             )
+            if metered:
+                source.stream = _AudioMeterStream(
+                    raw_stream, sample_width, _audio_level_callback)
+            try:
+                audio = recognizer.listen(
+                    source,
+                    timeout=timeout,
+                    phrase_time_limit=max_phrase_time
+                )
+            finally:
+                if metered:
+                    source.stream = raw_stream
+                    _notify(_audio_level_callback, 0.0)
 
         logger.info("Recognizing...")
         engine = active_engine()

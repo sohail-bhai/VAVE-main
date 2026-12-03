@@ -35,6 +35,7 @@ from assistant.control.models import (
     TaskStep,
     now,
 )
+from assistant.control.secret_broker import SecretBroker
 from assistant.control.policy import PolicyEngine
 from assistant.control.secrets import SecretStore
 from assistant.control.store import ControlStore
@@ -59,6 +60,7 @@ class ControlPlane:
         self.store = store or ControlStore()
         self.policy = PolicyEngine(self.store)
         self.secrets = SecretStore(self.store)
+        self.secret_broker = SecretBroker(self)
         self.event_bus = event_bus
         self._lock = threading.RLock()
         self._subscribers = []
@@ -393,11 +395,27 @@ class ControlPlane:
                         EventType.PERMISSION_REVOKED, metadata={"agent_id": agent_id})
         return revoked
 
-    def find_helper_for(self, capability):
-        """Pick an available helper that advertises `capability`.
+    def _active_task_counts(self):
+        counts = {}
+        for task in self.store.list_tasks(limit=200, active_only=True):
+            if task.helper_id:
+                counts[task.helper_id] = counts.get(task.helper_id, 0) + 1
+        return counts
 
-        The user asks for an outcome; this is what turns that into a worker.
-        Quarantined and offline helpers are never selected.
+    @staticmethod
+    def _helper_cost_weight(helper):
+        meta = helper.metadata if isinstance(helper.metadata, dict) else {}
+        try:
+            if "cost_weight" in meta:
+                return float(meta["cost_weight"])
+        except (TypeError, ValueError):
+            pass
+        return 0.5 if helper.framework == "native" else 1.0
+
+    def find_helper_for(self, capability):
+        """Pick the best available helper for `capability` using load, cost, and health.
+
+        Quarantined, offline, and disabled helpers are never selected.
         """
         self.sweep()
         candidates = [
@@ -406,9 +424,22 @@ class ControlPlane:
         ]
         if not candidates:
             return None
-        # Prefer an idle helper, then the least recently used one.
-        candidates.sort(key=lambda h: (h.status != HelperStatus.IDLE, h.last_active))
+        active_counts = self._active_task_counts()
+        candidates.sort(
+            key=lambda h: (
+                h.status != HelperStatus.IDLE,
+                active_counts.get(h.id, 0),
+                self._helper_cost_weight(h),
+                h.error_rate,
+                h.p95_latency_ms or 0,
+                h.last_active,
+            )
+        )
         return candidates[0]
+
+    def select_agent(self, capability):
+        """Alias for load- and cost-aware capability selection."""
+        return self.find_helper_for(capability)
 
     def quarantine_helper(self, helper_id, reason=""):
         """Isolate a misbehaving helper while keeping it visible."""
@@ -500,12 +531,15 @@ class ControlPlane:
             return TaskStep(task_id=task_id, position=position, label=entry,
                             depends_on=[position - 1] if position else [])
 
+        fallback = entry.get("fallback_label") or entry.get("fallback_step") or ""
         return TaskStep(task_id=task_id, position=position,
                         label=entry.get("label", ""),
                         depends_on=[int(value) for value in
                                     entry.get("depends_on", []) or []],
                         agent_id=entry.get("agent_id", ""),
-                        capability=entry.get("capability", ""))
+                        capability=entry.get("capability", ""),
+                        fallback_label=str(fallback or ""),
+                        fallback_capability=str(entry.get("fallback_capability", "") or ""))
 
     def get_task(self, task_id):
         return self.store.get_task(task_id)
@@ -576,6 +610,19 @@ class ControlPlane:
 
         steps = self.store.list_steps(task_id)
         position = max((step.position for step in steps), default=-1) + 1
+
+        if agent_id and capability:
+            explicit = self.store.get_helper(agent_id)
+            if explicit is None or not explicit.is_available or not explicit.can(capability):
+                self.record(
+                    f"Agent is not authorised for '{capability}'.",
+                    EventType.CAPABILITY_DENIED,
+                    task_id=task_id,
+                    agent_id=agent_id,
+                    capability=capability,
+                    result="denied",
+                )
+                return None
 
         if not agent_id and capability:
             helper = self.find_helper_for(capability)
@@ -933,6 +980,12 @@ class ControlPlane:
                 # else: more approvals are still open, so the task stays
                 # waiting until the last one resolves. Resuming early would
                 # release steps whose own approval never came.
+
+        linked_grant = self.store.get_secret_grant_by_approval(approval.id)
+        if linked_grant is not None and linked_grant["status"] == "pending":
+            self.store.set_secret_grant_status(
+                linked_grant["id"], "pending", "approved" if approved else "denied"
+            )
 
         self.record(
             f"You approved: {approval.action}" if approved

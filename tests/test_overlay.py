@@ -1,0 +1,258 @@
+"""Unit tests for the Living 3D Knot Presence Orb (gui/overlay.py) and audio reactivity."""
+
+import importlib.util
+import inspect
+import struct
+import unittest
+from unittest import mock
+
+from assistant import events, speech
+from assistant.controller import AssistantController
+from gui.overlay import (
+    EXPANDED_WIDTH,
+    HOVER_WIDTH,
+    ORB_SIZE,
+    QUICK_ASK_WIDTH,
+    PresenceOverlay,
+    _find_frames_dir,
+)
+
+HAS_TKINTER = importlib.util.find_spec("tkinter") is not None
+
+
+class _FakeWindow:
+    def __init__(self, x=1824, y=928):
+        self.x = x
+        self.y = y
+        self.w = ORB_SIZE
+        self.h = 68
+
+    def winfo_x(self):
+        return self.x
+
+    def winfo_y(self):
+        return self.y
+
+    def geometry(self, spec):
+        if "+" in spec and "x" not in spec:
+            _, x, y = spec.split("+")
+            self.x, self.y = int(x), int(y)
+            return
+        size, x, y = spec.split("+")
+        w, h = size.split("x")
+        self.w, self.h = int(w), int(h)
+        self.x, self.y = int(x), int(y)
+
+    def deiconify(self):
+        pass
+
+    def withdraw(self):
+        pass
+
+    def attributes(self, *args, **kwargs):
+        pass
+
+    def lift(self):
+        pass
+
+    def destroy(self):
+        pass
+
+
+class _FakeCanvas:
+    def __init__(self):
+        self.items = {}
+        self.last_coords = {}
+
+    def itemconfigure(self, item_id, **kwargs):
+        self.items.setdefault(item_id, {}).update(kwargs)
+
+    def coords(self, item_id, *args):
+        self.last_coords[item_id] = args
+
+
+class _FakeMaster:
+    def winfo_screenwidth(self):
+        return 1920
+
+    def winfo_screenheight(self):
+        return 1080
+
+    def after(self, ms, cb):
+        return "job-1"
+
+    def after_cancel(self, job):
+        pass
+
+
+class OverlayOrbBehaviorTests(unittest.TestCase):
+    def _make_orb(self, x=1824, y=928, on_submit=None, reduced_motion=False):
+        with mock.patch("gui.overlay.get_setting", return_value=reduced_motion):
+            orb = PresenceOverlay(_FakeMaster(), on_submit=on_submit)
+        orb.window = _FakeWindow(x=x, y=y)
+        orb.canvas = _FakeCanvas()
+        orb._bubble_id = "bubble"
+        orb._title_id = "title"
+        orb._subtitle_id = "sub"
+        orb._rim_id = "rim"
+        orb._logo_id = "logo"
+        orb._visible = True
+        orb._frames = {
+            "idle": [f"idle_{i}" for i in range(36)],
+            "thinking": [f"think_{i}" for i in range(36)],
+            "listening": [f"listen_{i}" for i in range(36)],
+            "speaking": [f"speak_{i}" for i in range(36)],
+        }
+        return orb
+
+    def test_expanding_near_right_edge_restores_original_x_on_collapse(self):
+        orb = self._make_orb(x=1824, y=928)
+        with mock.patch("gui.overlay.update_setting"):
+            orb.set_message("Hello world", seconds=2.0)
+
+        self.assertLess(orb.window.x, 1824)
+        self.assertEqual(EXPANDED_WIDTH, orb.window.w)
+
+        orb._message = ""
+        orb._message_until = 0.0
+        orb._update_expansion()
+
+        self.assertEqual(ORB_SIZE, orb.window.w)
+        self.assertEqual(1824, orb.window.x)
+
+    def test_clicking_without_dragging_toggles_quick_ask_and_does_not_save_position(self):
+        submitted = []
+        orb = self._make_orb(x=500, y=500, on_submit=submitted.append)
+        press = mock.Mock(x_root=510, y_root=510)
+        release = mock.Mock(x_root=510, y_root=510)
+
+        with mock.patch("gui.overlay.update_setting") as save_setting:
+            orb._drag_start(press)
+            orb._drag_end(release)
+
+        save_setting.assert_not_called()
+        self.assertTrue(orb._quick_ask_open)
+        self.assertEqual(QUICK_ASK_WIDTH, orb.window.w)
+
+        orb._submit_quick_ask("what time is it")
+        self.assertEqual(["what time is it"], submitted)
+        self.assertFalse(orb._quick_ask_open)
+        self.assertEqual(ORB_SIZE, orb.window.w)
+
+    def test_stopped_and_reduced_motion_freeze_knot_animation(self):
+        for mode in ("stopped", "reduced"):
+            with self.subTest(mode=mode):
+                orb = self._make_orb(reduced_motion=(mode == "reduced"))
+                if mode == "stopped":
+                    orb.set_state("stopped")
+                else:
+                    orb.set_state("listening")
+                orb._frame_idx = 12
+                orb._frame_cursor = 12.0
+                phase_before = orb._phase
+                with mock.patch.object(orb, "_schedule_tick"):
+                    orb._tick()
+                    idx_after_first = orb._frame_idx
+                    orb._tick()
+                self.assertEqual(phase_before, orb._phase)
+                self.assertEqual(0, idx_after_first)
+                self.assertEqual(0, orb._frame_idx)
+
+    def test_reduced_motion_persistence(self):
+        orb = self._make_orb()
+        with mock.patch("gui.overlay.update_setting") as save_setting:
+            orb.set_reduced_motion(True, persist=True)
+        save_setting.assert_called_once_with("presence_reduced_motion", True)
+        self.assertTrue(orb._reduced_motion)
+
+    def test_frames_dir_has_no_hardcoded_personal_drive_paths(self):
+        src = inspect.getsource(_find_frames_dir)
+        self.assertNotIn("F drive Backup", src)
+        self.assertNotIn("F:\\sohail", src)
+
+    def test_dragging_does_save_new_position_and_does_not_open_quick_ask(self):
+        orb = self._make_orb(x=500, y=500)
+        press = mock.Mock(x_root=510, y_root=510)
+        move = mock.Mock(x_root=540, y_root=560)
+        release = mock.Mock(x_root=540, y_root=560)
+
+        with mock.patch("gui.overlay.update_setting") as save_setting:
+            orb._drag_start(press)
+            orb._drag_move(move)
+            orb._drag_end(release)
+
+        save_setting.assert_called_once_with("presence_position", [530, 550])
+        self.assertFalse(orb._quick_ask_open)
+
+    def test_hover_status_chip_expands_and_collapses_cleanly(self):
+        orb = self._make_orb(x=500, y=500)
+        orb._on_enter()
+        self.assertEqual(HOVER_WIDTH, orb.window.w)
+        self.assertIn("Click to ask", orb.canvas.items["sub"]["text"])
+        orb._on_leave()
+        self.assertEqual(ORB_SIZE, orb.window.w)
+
+    def test_snap_to_corner_moves_and_persists_all_four_corners(self):
+        orb = self._make_orb(x=500, y=500)
+        expected = {
+            "tl": [28, 28],
+            "tr": [1920 - ORB_SIZE - 28, 28],
+            "bl": [28, 1080 - 68 - 84],
+            "br": [1920 - ORB_SIZE - 28, 1080 - 68 - 84],
+        }
+        for corner, pos in expected.items():
+            with mock.patch("gui.overlay.update_setting") as save_setting:
+                result = orb.snap_to_corner(corner)
+            self.assertEqual(pos, result)
+            save_setting.assert_called_once_with("presence_position", pos)
+
+    def test_audio_level_clamps_and_accelerates_listening_frames(self):
+        orb_quiet = self._make_orb()
+        orb_loud = self._make_orb()
+        orb_quiet.set_state("listening")
+        orb_loud.set_state("listening")
+        orb_quiet.set_audio_level(-0.5)
+        orb_loud.set_audio_level(2.5)
+        self.assertEqual(0.0, orb_quiet._target_audio_level)
+        self.assertEqual(1.0, orb_loud._target_audio_level)
+
+        with mock.patch.object(orb_quiet, "_schedule_tick"), \
+                mock.patch.object(orb_loud, "_schedule_tick"):
+            for _ in range(5):
+                orb_quiet._tick()
+                orb_loud._tick()
+        self.assertGreater(orb_loud._frame_cursor, orb_quiet._frame_cursor)
+        self.assertEqual(2, orb_loud.canvas.items["rim"]["width"])
+
+    def test_processing_state_advances_frames_faster_than_idle(self):
+        orb_idle = self._make_orb()
+        orb_proc = self._make_orb()
+        orb_idle.set_state("idle")
+        orb_proc.set_state("processing")
+        with mock.patch.object(orb_idle, "_schedule_tick"), \
+                mock.patch.object(orb_proc, "_schedule_tick"):
+            for _ in range(10):
+                orb_idle._tick()
+                orb_proc._tick()
+        self.assertGreater(orb_proc._frame_cursor, orb_idle._frame_cursor)
+
+    def test_speech_pcm_rms_and_controller_audio_level_throttling(self):
+        silence = struct.pack("<8h", *([0] * 8))
+        tone = struct.pack("<8h", *([12000, -12000] * 4))
+        self.assertEqual(0.0, speech.compute_pcm_rms(silence))
+        self.assertGreater(speech.compute_pcm_rms(tone), 0.8)
+
+        bus = events.EventBus()
+        with mock.patch("assistant.wakeword.ensure_started"), \
+                mock.patch("assistant.wakeword.pause_wakeword"):
+            ctrl = AssistantController(event_bus=bus, configure_speech_hooks=False)
+
+        ctrl._on_audio_level(0.7)
+        ctrl._on_audio_level(0.8)  # throttled inside 45ms window
+        ctrl._on_audio_level(0.0)  # silence resets bypass throttle
+        drained = [e for e in bus.drain() if e.event_type == events.EVENT_AUDIO_LEVEL]
+        self.assertEqual([0.7, 0.0], [e.payload["level"] for e in drained])
+
+
+if __name__ == "__main__":
+    unittest.main()

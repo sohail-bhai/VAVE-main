@@ -7,18 +7,20 @@ tumbling serenely at rest, accelerating with amber waves when listening,
 spinning in dual-axis celestial orbit when thinking, and undulating with vocal
 cadence when speaking.
 
-When a message or answer arrives, a transient glass speech bubble unfolds
-beside the orb, and softly dissolves back into the pure 68x68 talisman once
-the message expires.
+Single-clicking the orb opens a quiet floating Quick-Ask input bar right beside
+the knot; pressing Enter sends the command without raising the main dashboard.
+Transient messages unfold in a glass speech bubble and fold back to the 68x68
+orb once expired.
 """
 from __future__ import annotations
 
 import logging
 import math
+import sys
 import time
 import tkinter as tk
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from assistant.config import get_setting, update_setting
 from gui import theme
@@ -26,25 +28,30 @@ from gui import theme
 logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
 def _find_frames_dir() -> Path:
-    candidates = [
-        PROJECT_ROOT / "assets" / "branding" / "knot_frames",
-        Path(r"D:\F drive Backup\sohail\jarvis\JarvisAssistant_V1_2_Config\assets\branding\knot_frames"),
-        Path(r"F:\sohail\jarvis\JarvisAssistant_V1_2_Config\assets\branding\knot_frames"),
-    ]
+    """Locate pre-rendered 3D knot frames across dev and packaged builds."""
+    candidates = [PROJECT_ROOT / "assets" / "branding" / "knot_frames"]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "assets" / "branding" / "knot_frames")
     for cand in candidates:
         try:
             if cand.exists() and any(cand.iterdir()):
                 return cand
-        except Exception:
+        except OSError:
             pass
     return candidates[0]
+
 
 FRAMES_DIR = _find_frames_dir()
 MARK_PATH = PROJECT_ROOT / "assets" / "branding" / "vave_mark.png"
 
 ORB_SIZE = 68
+HOVER_WIDTH = 220
 EXPANDED_WIDTH = 286
+QUICK_ASK_WIDTH = 310
 HEIGHT = 68
 TEXT_X = ORB_SIZE + 10
 TITLE_FONT = theme.font(11, "bold")
@@ -57,8 +64,16 @@ BUBBLE_BG = "#1C1611"
 TITLE_COLOUR = "#FDF1E3"
 SUBTITLE_COLOUR = "#C2AE9A"
 MUTED_RING = "#8A6A49"
+QUICK_ASK_PLACEHOLDER = "Ask VAVE\u2026"
 
 TICK_MS = 35  # ~28-30 FPS for fluid 3D kinetic motion
+_CORNER_LABELS: Tuple[Tuple[str, str], ...] = (
+    ("tl", "Top Left"),
+    ("tr", "Top Right"),
+    ("bl", "Bottom Left"),
+    ("br", "Bottom Right"),
+)
+_ALL_ANIM_STATES: Tuple[str, ...] = ("idle", "listening", "thinking", "speaking")
 
 _STATE_LOOK = {
     "idle": ("VAVE", "Standing by", MUTED_RING, 1.0),
@@ -72,10 +87,10 @@ _STATE_LOOK = {
 }
 
 
-def _round_rect(canvas: tk.Canvas, x1, y1, x2, y2, radius, **kwargs):
-    """A rounded rectangle polygon for glass bubbles."""
+def _round_rect_points(x1: float, y1: float, x2: float, y2: float, radius: float) -> List[float]:
+    """Compute smoothed polygon vertices for a rounded glass pill."""
     r = radius
-    points = [
+    return [
         x1 + r, y1, x2 - r, y1,
         x2, y1, x2, y1 + r,
         x2, y2 - r, x2, y2,
@@ -83,7 +98,13 @@ def _round_rect(canvas: tk.Canvas, x1, y1, x2, y2, radius, **kwargs):
         x1, y2, x1, y2 - r,
         x1, y1 + r, x1, y1,
     ]
-    return canvas.create_polygon(points, smooth=True, splinesteps=32, **kwargs)
+
+
+def _round_rect(canvas: tk.Canvas, x1, y1, x2, y2, radius, **kwargs):
+    """Draw a rounded rectangle polygon for glass bubbles."""
+    return canvas.create_polygon(
+        _round_rect_points(x1, y1, x2, y2, radius),
+        smooth=True, splinesteps=32, **kwargs)
 
 
 def _shorten(text: str, limit: int = 50) -> str:
@@ -98,37 +119,55 @@ class PresenceOverlay:
 
     def __init__(self, master: tk.Misc,
                  on_open: Optional[Callable[[], None]] = None,
-                 on_quit: Optional[Callable[[], None]] = None):
+                 on_quit: Optional[Callable[[], None]] = None,
+                 on_submit: Optional[Callable[[str], None]] = None):
         self.master = master
         self.on_open = on_open
         self.on_quit = on_quit
+        self.on_submit = on_submit
 
         self.window: Optional[tk.Toplevel] = None
         self.canvas: Optional[tk.Canvas] = None
 
         # 3D Knot animation frames
         self._frames: Dict[str, List[tk.PhotoImage]] = {}
+        self._loaded_states: Set[str] = set()
         self._frame_idx = 0
+        self._frame_cursor = 0.0
+        self._active_frame_state = ""
         self._fallback_logo = None
 
-        # Canvas element IDs
+        # Canvas element IDs & Quick-Ask widget
         self._lens_id = None
         self._rim_id = None
         self._logo_id = None
         self._bubble_id = None
         self._title_id = None
         self._subtitle_id = None
+        self._entry_window_id = None
+        self._ask_entry: Optional[tk.Entry] = None
         self._menu = None
+        self._reduced_motion_var = None
 
         self._state = "idle"
         self._message = ""
         self._message_until = 0.0
         self._phase = 0.0
+        self._audio_level = 0.0
+        self._target_audio_level = 0.0
         self._visible = False
         self._hidden_by_user = False
+        self._hovered = False
+        self._quick_ask_open = False
+        self._placeholder_active = False
+        self._reduced_motion = bool(get_setting("presence_reduced_motion", False))
         self._drag_offset = None
+        self._drag_start_pos = None
+        self._did_drag = False
         self._tick_job = None
+        self._preload_job = None
         self._is_expanded = False
+        self._anchor_x: Optional[int] = None
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -137,50 +176,93 @@ class PresenceOverlay:
             logger.info("[VAVE] Presence orb disabled in config.")
             return False
         try:
-            self._load_frames()
+            self._load_frames(states=("idle",))
             self._build()
         except Exception:
             logger.exception("Presence orb could not start")
             return False
         self._schedule_tick()
+        self._schedule_preload()
         return True
 
+    def _cancel_jobs(self) -> None:
+        for attr in ("_tick_job", "_preload_job"):
+            job = getattr(self, attr, None)
+            if job is not None:
+                try:
+                    self.master.after_cancel(job)
+                except Exception:
+                    pass
+                setattr(self, attr, None)
+
     def stop(self) -> None:
-        if self._tick_job is not None:
-            try:
-                self.master.after_cancel(self._tick_job)
-            except Exception:
-                pass
-            self._tick_job = None
+        self._cancel_jobs()
         if self.window is not None:
             try:
                 self.window.destroy()
             except Exception:
                 pass
             self.window = None
+        self._ask_entry = None
+        self._entry_window_id = None
         self._visible = False
 
     # -- frame loading -----------------------------------------------------
 
-    def _load_frames(self) -> None:
-        """Preload 3D knot frames for instant 0ms animation swapping."""
+    def _load_frames(self, states: Tuple[str, ...] = _ALL_ANIM_STATES) -> None:
+        """Load 3D knot frames for the given states without leaking PIL handles."""
         try:
             from PIL import Image, ImageTk
 
-            for st in ("idle", "listening", "thinking", "speaking"):
-                self._frames[st] = []
+            for st in states:
+                if st in self._loaded_states:
+                    continue
+                loaded = []
                 for i in range(36):
                     p = FRAMES_DIR / f"{st}_{i:02d}.png"
                     if p.exists():
-                        im = Image.open(p)
-                        self._frames[st].append(ImageTk.PhotoImage(im))
+                        with Image.open(p) as im:
+                            im.load()
+                            loaded.append(ImageTk.PhotoImage(im))
+                self._frames[st] = loaded
+                self._loaded_states.add(st)
 
-            # Fallback static mark
-            if MARK_PATH.exists():
-                raw = Image.open(MARK_PATH).convert("RGBA").resize((60, 60), Image.LANCZOS)
-                self._fallback_logo = ImageTk.PhotoImage(raw)
+            if self._fallback_logo is None and MARK_PATH.exists():
+                with Image.open(MARK_PATH) as src:
+                    raw = src.convert("RGBA").resize((60, 60), Image.LANCZOS)
+                    self._fallback_logo = ImageTk.PhotoImage(raw)
         except Exception:
             logger.debug("Could not preload 3D knot frames", exc_info=True)
+
+    def _ensure_state_frames(self, state_key: str) -> List[tk.PhotoImage]:
+        """Return frames for `state_key`, decoding lazily on first transition."""
+        existing = self._frames.get(state_key)
+        if existing:
+            return existing
+        if state_key not in self._loaded_states and self.window is not None:
+            self._load_frames(states=(state_key,))
+        return self._frames.get(state_key, [])
+
+    def _schedule_preload(self) -> None:
+        pending = [s for s in _ALL_ANIM_STATES if s not in self._loaded_states]
+        if not pending or self.window is None:
+            self._preload_job = None
+            return
+        try:
+            self._preload_job = self.master.after(150, self._preload_next)
+        except Exception:
+            self._preload_job = None
+
+    def _preload_next(self) -> None:
+        self._preload_job = None
+        if self.window is None:
+            return
+        for st in _ALL_ANIM_STATES:
+            if st not in self._loaded_states:
+                self._load_frames(states=(st,))
+                break
+        if any(st not in self._loaded_states for st in _ALL_ANIM_STATES):
+            self._schedule_preload()
 
     # -- public controls ---------------------------------------------------
 
@@ -193,6 +275,31 @@ class PresenceOverlay:
         self._state = state
         self._paint_static()
 
+    def set_audio_level(self, level: float) -> None:
+        """Update normalised [0.0, 1.0] vocal/mic energy for reactive knot motion."""
+        try:
+            clamped = min(1.0, max(0.0, float(level)))
+        except (TypeError, ValueError):
+            clamped = 0.0
+        self._target_audio_level = clamped
+        if clamped >= self._audio_level:
+            self._audio_level = clamped
+
+    def set_reduced_motion(self, enabled: bool, persist: bool = False) -> None:
+        """Toggle frozen frame mode for reduced motion preference."""
+        self._reduced_motion = bool(enabled)
+        if self._reduced_motion_var is not None:
+            try:
+                self._reduced_motion_var.set(self._reduced_motion)
+            except Exception:
+                pass
+        if persist:
+            try:
+                update_setting("presence_reduced_motion", self._reduced_motion)
+            except Exception:
+                logger.debug("Presence reduced motion setting not saved", exc_info=True)
+        self._paint_static()
+
     def set_message(self, text: str, seconds: Optional[float] = None) -> None:
         """Show a message in a transient glass bubble beside the orb."""
         self._message = _shorten(text)
@@ -203,6 +310,83 @@ class PresenceOverlay:
         self._paint_static()
         if not self._visible and not self._hidden_by_user:
             self.show()
+
+    def open_quick_ask(self) -> None:
+        """Expand the orb into the floating single-line Quick-Ask input bar."""
+        self._quick_ask_open = True
+        self._message = ""
+        self._message_until = 0.0
+        self._update_expansion()
+        self._paint_static()
+        if not self._visible and not self._hidden_by_user:
+            self.show()
+        if self._ask_entry is not None:
+            self._set_entry_placeholder(active=True)
+            try:
+                if self.window is not None:
+                    self.window.focus_force()
+                self._ask_entry.focus_set()
+            except Exception:
+                pass
+
+    def close_quick_ask(self) -> None:
+        """Collapse Quick-Ask back into the pure 68x68 orb (or hover chip)."""
+        if not self._quick_ask_open:
+            return
+        self._quick_ask_open = False
+        if self._ask_entry is not None:
+            try:
+                self._ask_entry.delete(0, tk.END)
+            except Exception:
+                pass
+        self._placeholder_active = False
+        self._update_expansion()
+        self._paint_static()
+
+    def toggle_quick_ask(self) -> bool:
+        if self._quick_ask_open:
+            self.close_quick_ask()
+        else:
+            self.open_quick_ask()
+        return self._quick_ask_open
+
+    def snap_to_corner(self, corner: str) -> Optional[List[int]]:
+        """Snap orb cleanly to a screen corner ('tl', 'tr', 'bl', 'br') and persist."""
+        if self.window is None:
+            return None
+        try:
+            screen_w = self.master.winfo_screenwidth()
+            screen_h = self.master.winfo_screenheight()
+        except Exception:
+            screen_w, screen_h = 1920, 1080
+        key = (corner or "br").lower()
+        margin_x = 28
+        top_y = 28
+        bottom_y = max(top_y, screen_h - HEIGHT - 84)
+        left_x = margin_x
+        right_x = max(left_x, screen_w - ORB_SIZE - margin_x)
+        targets = {
+            "tl": (left_x, top_y),
+            "tr": (right_x, top_y),
+            "bl": (left_x, bottom_y),
+            "br": (right_x, bottom_y),
+        }
+        x, y = targets.get(key, targets["br"])
+        self._anchor_x = None
+        w = self._current_width()
+        eff_x = max(10, min(x, screen_w - w - 10)) if w > ORB_SIZE else x
+        if w > ORB_SIZE and eff_x != x:
+            self._anchor_x = x
+        try:
+            self.window.geometry(f"{w}x{HEIGHT}+{eff_x}+{y}")
+        except Exception:
+            return None
+        pos = [x, y]
+        try:
+            update_setting("presence_position", pos)
+        except Exception:
+            logger.debug("Presence corner position not saved", exc_info=True)
+        return pos
 
     def show(self) -> None:
         if self.window is None:
@@ -218,6 +402,7 @@ class PresenceOverlay:
         self._hidden_by_user = False
 
     def hide(self, by_user: bool = True) -> None:
+        self.close_quick_ask()
         if self.window is None:
             return
         try:
@@ -254,12 +439,12 @@ class PresenceOverlay:
         x, y = self._initial_position()
         window.geometry(f"{ORB_SIZE}x{HEIGHT}+{x}+{y}")
 
-        canvas = tk.Canvas(window, width=EXPANDED_WIDTH, height=HEIGHT, bd=0,
+        canvas = tk.Canvas(window, width=QUICK_ASK_WIDTH, height=HEIGHT, bd=0,
                            highlightthickness=0, bg=KEY_COLOUR,
                            cursor="fleur")
         canvas.pack(fill="both", expand=True)
 
-        # 1. Transient speech bubble (hidden by default)
+        # 1. Transient speech / quick-ask glass pill (hidden by default)
         self._bubble_id = _round_rect(
             canvas, TEXT_X - 6, 8, EXPANDED_WIDTH - 6, HEIGHT - 8, 16,
             fill=BUBBLE_BG, outline=CARD_OUTER, width=1, state="hidden")
@@ -269,6 +454,31 @@ class PresenceOverlay:
         self._subtitle_id = canvas.create_text(
             TEXT_X + 6, 44, anchor="w", text="", fill=SUBTITLE_COLOUR,
             font=SUBTITLE_FONT, state="hidden")
+
+        # 1b. Quick-Ask compact single-line Entry inside glass pill
+        entry = tk.Entry(
+            window,
+            bg=BUBBLE_BG,
+            fg=SUBTITLE_COLOUR,
+            insertbackground=TITLE_COLOUR,
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            font=SUBTITLE_FONT,
+        )
+        entry.bind("<KeyPress>", self._on_entry_key)
+        entry.bind("<Return>", self._on_entry_submit)
+        entry.bind("<Escape>", lambda _e: self.close_quick_ask())
+        window.bind("<Escape>", lambda _e: self.close_quick_ask())
+        window.bind("<Destroy>", lambda _e: self._cancel_jobs())
+        self._ask_entry = entry
+        self._entry_window_id = canvas.create_window(
+            TEXT_X + 6, HEIGHT / 2, anchor="w",
+            width=QUICK_ASK_WIDTH - TEXT_X - 24,
+            height=24,
+            window=entry,
+            state="hidden",
+        )
 
         # 2. Dark glass orb lens
         self._lens_id = canvas.create_oval(
@@ -296,12 +506,34 @@ class PresenceOverlay:
         canvas.bind("<ButtonRelease-1>", self._drag_end)
         canvas.bind("<Double-Button-1>", lambda _e: self._open())
         canvas.bind("<Button-3>", self._popup_menu)
+        canvas.bind("<Enter>", self._on_enter)
+        canvas.bind("<Leave>", self._on_leave)
 
-        self._menu = tk.Menu(window, tearoff=0)
-        self._menu.add_command(label="Open VAVE", command=self._open)
-        self._menu.add_command(label="Hide Orb", command=self.hide)
-        self._menu.add_separator()
-        self._menu.add_command(label="Quit VAVE", command=self._quit_from_menu)
+        menu = tk.Menu(window, tearoff=0)
+        menu.add_command(label="Ask VAVE\u2026", command=self.open_quick_ask)
+
+        corner_menu = tk.Menu(menu, tearoff=0)
+        for corner_code, corner_label in _CORNER_LABELS:
+            corner_menu.add_command(
+                label=corner_label,
+                command=lambda c=corner_code: self.snap_to_corner(c),
+            )
+        menu.add_cascade(label="Snap to Corner", menu=corner_menu)
+
+        self._reduced_motion_var = tk.BooleanVar(
+            master=window, value=self._reduced_motion)
+        menu.add_checkbutton(
+            label="Reduced Motion",
+            variable=self._reduced_motion_var,
+            command=lambda: self.set_reduced_motion(
+                bool(self._reduced_motion_var.get()), persist=True),
+        )
+        menu.add_separator()
+        menu.add_command(label="Open VAVE", command=self._open)
+        menu.add_command(label="Hide Orb", command=self.hide)
+        menu.add_separator()
+        menu.add_command(label="Quit VAVE", command=self._quit_from_menu)
+        self._menu = menu
 
         self._paint_static()
         self.show()
@@ -318,47 +550,84 @@ class PresenceOverlay:
                 return int(saved[0]), int(saved[1])
             except (TypeError, ValueError):
                 pass
-        # Bottom right, tucked neatly near the corner
         return screen_w - ORB_SIZE - 28, screen_h - HEIGHT - 84
 
     # -- painting & state --------------------------------------------------
 
+    def _has_active_message(self) -> bool:
+        return bool(self._message and time.monotonic() < self._message_until)
+
+    def _expansion_mode(self) -> str:
+        if self._quick_ask_open:
+            return "quick_ask"
+        if self._has_active_message():
+            return "message"
+        if self._hovered:
+            return "hover"
+        return "orb"
+
+    def _current_width(self, mode: Optional[str] = None) -> int:
+        active = mode or self._expansion_mode()
+        return {
+            "quick_ask": QUICK_ASK_WIDTH,
+            "message": EXPANDED_WIDTH,
+            "hover": HOVER_WIDTH,
+            "orb": ORB_SIZE,
+        }[active]
+
     def _current_look(self):
         title, idle_subtitle, colour, speed = _STATE_LOOK.get(
             self._state, _STATE_LOOK["idle"])
-        if self._message and time.monotonic() < self._message_until:
+        if self._has_active_message():
             subtitle = self._message
+        elif self._hovered and self._state == "idle":
+            subtitle = "Standing by \u00b7 Click to ask"
         else:
             subtitle = idle_subtitle
         return title, subtitle, colour, speed
 
     def _update_expansion(self) -> None:
-        """Expand window when a message is active, shrink to pure orb when idle."""
+        """Expand window for Quick-Ask/bubble/hover chip, shrink to 68x68 when idle."""
         if self.window is None or self.canvas is None:
             return
-        has_msg = bool(self._message and time.monotonic() < self._message_until)
-        if has_msg == self._is_expanded:
-            return
+        mode = self._expansion_mode()
+        expanded = mode != "orb"
+        w = self._current_width(mode)
 
-        self._is_expanded = has_msg
-        state_mode = "normal" if has_msg else "hidden"
         try:
-            self.canvas.itemconfigure(self._bubble_id, state=state_mode)
-            self.canvas.itemconfigure(self._title_id, state=state_mode)
-            self.canvas.itemconfigure(self._subtitle_id, state=state_mode)
+            bubble_state = "normal" if expanded else "hidden"
+            text_state = "normal" if mode in ("message", "hover") else "hidden"
+            entry_state = "normal" if mode == "quick_ask" else "hidden"
 
-            w = EXPANDED_WIDTH if has_msg else ORB_SIZE
+            self.canvas.coords(
+                self._bubble_id,
+                *_round_rect_points(TEXT_X - 6, 8, max(TEXT_X + 20, w - 6), HEIGHT - 8, 16),
+            )
+            self.canvas.itemconfigure(self._bubble_id, state=bubble_state)
+            self.canvas.itemconfigure(self._title_id, state=text_state)
+            self.canvas.itemconfigure(self._subtitle_id, state=text_state)
+            if self._entry_window_id is not None:
+                self.canvas.itemconfigure(self._entry_window_id, state=entry_state)
+
             cur_x = self.window.winfo_x()
             cur_y = self.window.winfo_y()
 
-            # Ensure expanded bubble doesn't get pushed off the right edge
-            try:
-                screen_w = self.master.winfo_screenwidth()
-                if cur_x + w > screen_w:
-                    cur_x = max(10, screen_w - w - 10)
-            except Exception:
-                pass
+            if expanded:
+                # Preserve pre-expansion x once across hover/message/quick_ask transitions.
+                base_x = self._anchor_x if self._anchor_x is not None else cur_x
+                self._anchor_x = base_x
+                cur_x = base_x
+                try:
+                    screen_w = self.master.winfo_screenwidth()
+                    if cur_x + w > screen_w:
+                        cur_x = max(10, screen_w - w - 10)
+                except Exception:
+                    pass
+            elif self._anchor_x is not None:
+                cur_x = self._anchor_x
+                self._anchor_x = None
 
+            self._is_expanded = expanded
             self.window.geometry(f"{w}x{HEIGHT}+{cur_x}+{cur_y}")
         except Exception:
             pass
@@ -367,11 +636,12 @@ class PresenceOverlay:
         if self.canvas is None:
             return
         title, subtitle, colour, _speed = self._current_look()
+        w = self._current_width()
         try:
             self.canvas.itemconfigure(self._title_id, text=title)
             self.canvas.itemconfigure(
                 self._subtitle_id,
-                text=self._fit(subtitle, SUBTITLE_FONT, EXPANDED_WIDTH - TEXT_X - 24))
+                text=self._fit(subtitle, SUBTITLE_FONT, max(40, w - TEXT_X - 24)))
             self.canvas.itemconfigure(self._rim_id, outline=colour)
         except Exception:
             logger.debug("Presence orb could not be repainted")
@@ -397,63 +667,174 @@ class PresenceOverlay:
         except Exception:
             self._tick_job = None
 
+    def _state_anim_key(self) -> str:
+        if self._state in ("processing", "recognizing"):
+            return "thinking"
+        if self._state in ("listening", "calibrating"):
+            return "listening"
+        if self._state == "speaking":
+            return "speaking"
+        return "idle"
+
     def _tick(self) -> None:
         self._tick_job = None
         if self.window is None:
             return
 
-        # Check for message expiration
         if self._message and time.monotonic() >= self._message_until:
             self._message = ""
             self._update_expansion()
             self._paint_static()
 
+        # Smooth vocal envelope decay so audio-reactive pulses settle softly.
+        if self._target_audio_level > 0.0:
+            self._audio_level = max(self._target_audio_level, self._audio_level * 0.85)
+        else:
+            self._audio_level = self._audio_level * 0.80
+        if self._audio_level < 0.01:
+            self._audio_level = 0.0
+
         if self._visible and self.canvas is not None:
             _title, _subtitle, colour, speed = self._current_look()
-            self._phase += TICK_MS / 1000.0 * speed
+            cx, cy = ORB_SIZE / 2, HEIGHT / 2
+            state_key = self._state_anim_key()
+            frame_list = self._ensure_state_frames(state_key)
 
-            # Map state to knot frame category
-            if self._state in ("processing", "recognizing"):
-                state_key = "thinking"
-            elif self._state in ("listening", "calibrating"):
-                state_key = "listening"
-            elif self._state == "speaking":
-                state_key = "speaking"
-            else:
-                state_key = "idle"
-
-            frame_list = self._frames.get(state_key, [])
-            if frame_list:
-                self._frame_idx = (self._frame_idx + 1) % len(frame_list)
-                current_frame = frame_list[self._frame_idx]
+            if self._state == "stopped" or self._reduced_motion:
+                if frame_list and (self._frame_idx != 0 or state_key != self._active_frame_state):
+                    self._frame_idx = 0
+                    self._active_frame_state = state_key
+                    try:
+                        self.canvas.itemconfigure(self._logo_id, image=frame_list[0])
+                    except Exception:
+                        pass
                 try:
-                    self.canvas.itemconfigure(self._logo_id, image=current_frame)
+                    r = ORB_SIZE / 2 - 2
+                    self.canvas.coords(self._rim_id, cx - r, cy - r, cx + r, cy + r)
+                    self.canvas.itemconfigure(self._rim_id, outline=colour, width=1)
+                except Exception:
+                    pass
+            else:
+                reactive_boost = (
+                    1.0 + self._audio_level * 1.4
+                    if self._state in ("listening", "calibrating", "speaking")
+                    else 1.0
+                )
+                eff_speed = speed * reactive_boost
+                self._phase += TICK_MS / 1000.0 * eff_speed
+
+                if frame_list:
+                    self._frame_cursor = (
+                        self._frame_cursor + max(0.5, eff_speed * 0.7)
+                    ) % len(frame_list)
+                    next_idx = int(self._frame_cursor) % len(frame_list)
+                    if next_idx != self._frame_idx or state_key != self._active_frame_state:
+                        self._frame_idx = next_idx
+                        self._active_frame_state = state_key
+                        try:
+                            self.canvas.itemconfigure(
+                                self._logo_id, image=frame_list[self._frame_idx])
+                        except Exception:
+                            pass
+
+                try:
+                    if self._state == "error":
+                        swell = abs(math.sin(self._phase * 2.5)) * 1.4
+                    else:
+                        swell = math.sin(self._phase * 2.0) * 0.8 + self._audio_level * 2.2
+                    r = (ORB_SIZE / 2 - 2) + swell
+                    rim_w = 2 if self._audio_level > 0.25 else 1
+                    self.canvas.coords(self._rim_id, cx - r, cy - r, cx + r, cy + r)
+                    self.canvas.itemconfigure(self._rim_id, outline=colour, width=rim_w)
                 except Exception:
                     pass
 
-            # Subtle rim breathing pulse
-            try:
-                swell = math.sin(self._phase * 2.0) * 0.8
-                cx, cy = ORB_SIZE / 2, HEIGHT / 2
-                r = (ORB_SIZE / 2 - 2) + swell
-                self.canvas.coords(self._rim_id, cx - r, cy - r, cx + r, cy + r)
-                self.canvas.itemconfigure(self._rim_id, outline=colour)
-            except Exception:
-                pass
-
         self._schedule_tick()
 
+    # -- Quick-Ask helpers -------------------------------------------------
+
+    def _set_entry_placeholder(self, active: bool) -> None:
+        if self._ask_entry is None:
+            return
+        try:
+            self._ask_entry.delete(0, tk.END)
+            if active:
+                self._ask_entry.insert(0, QUICK_ASK_PLACEHOLDER)
+                self._ask_entry.configure(fg=SUBTITLE_COLOUR)
+            else:
+                self._ask_entry.configure(fg=TITLE_COLOUR)
+            self._placeholder_active = active
+        except Exception:
+            pass
+
+    def _on_entry_key(self, event=None) -> None:
+        if not self._placeholder_active:
+            return
+        if event is not None and not (getattr(event, "char", "") and event.char.isprintable()):
+            return
+        self._set_entry_placeholder(active=False)
+
+    def _on_entry_submit(self, _event=None) -> str:
+        text = ""
+        if self._ask_entry is not None and not self._placeholder_active:
+            try:
+                text = self._ask_entry.get()
+            except Exception:
+                text = ""
+        self._submit_quick_ask(text)
+        return "break"
+
+    def _submit_quick_ask(self, text: str) -> None:
+        cmd = (text or "").strip()
+        self.close_quick_ask()
+        if not cmd:
+            return
+        if self.on_submit:
+            try:
+                self.on_submit(cmd)
+            except Exception:
+                logger.debug("Presence orb Quick-Ask submit failed", exc_info=True)
+
     # -- interaction -------------------------------------------------------
+
+    def _on_enter(self, _event=None) -> None:
+        if self._hovered:
+            return
+        self._hovered = True
+        self._update_expansion()
+        self._paint_static()
+
+    def _on_leave(self, event=None) -> None:
+        if not self._hovered:
+            return
+        # Ignore pointer transitions moving into the child Quick-Ask Entry inside window.
+        if event is not None and hasattr(self.window, "winfo_containing"):
+            try:
+                target = self.window.winfo_containing(event.x_root, event.y_root)
+                if target is not None and (
+                    target is self.canvas or target is self._ask_entry or target is self.window
+                ):
+                    return
+            except Exception:
+                pass
+        self._hovered = False
+        self._update_expansion()
+        self._paint_static()
 
     def _drag_start(self, event) -> None:
         self._drag_offset = (event.x_root - self.window.winfo_x(),
                              event.y_root - self.window.winfo_y())
+        self._drag_start_pos = (event.x_root, event.y_root)
+        self._did_drag = False
 
     def _drag_move(self, event) -> None:
         if not self._drag_offset:
             return
+        if self._drag_start_pos and (event.x_root, event.y_root) != self._drag_start_pos:
+            self._did_drag = True
+            self._anchor_x = None
         dx, dy = self._drag_offset
-        w = EXPANDED_WIDTH if self._is_expanded else ORB_SIZE
+        w = self._current_width()
         try:
             self.window.geometry(f"{w}x{HEIGHT}+{event.x_root - dx}+{event.y_root - dy}")
         except Exception:
@@ -462,7 +843,13 @@ class PresenceOverlay:
     def _drag_end(self, _event) -> None:
         if not self._drag_offset or self.window is None:
             return
+        moved = self._did_drag
         self._drag_offset = None
+        self._drag_start_pos = None
+        self._did_drag = False
+        if not moved:
+            self.toggle_quick_ask()
+            return
         try:
             position = [self.window.winfo_x(), self.window.winfo_y()]
             update_setting("presence_position", position)
@@ -478,6 +865,7 @@ class PresenceOverlay:
             self._menu.grab_release()
 
     def _open(self) -> None:
+        self.close_quick_ask()
         if self.on_open:
             try:
                 self.on_open()

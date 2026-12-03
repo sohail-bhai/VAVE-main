@@ -122,6 +122,7 @@ def _telegram_lock_path():
     return get_default_db_path().with_name(".telegram.pid")
 
 
+
 def _acquire_lock():
     """Return True only if THIS process owns the singleton lock."""
     lock_path = str(_telegram_lock_path())

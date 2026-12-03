@@ -54,6 +54,15 @@ def _suite(fast: bool):
     return keep(discovered)
 
 
+def _default_out_path() -> Path:
+    try:
+        from assistant.memory import get_data_dir
+        return Path(get_data_dir()) / "coverage.json"
+    except Exception:
+        from scripts.run_tests import data_dir
+        return data_dir() / "coverage.json"
+
+
 def _executable_lines(path: Path):
     lines = set()
     try:
@@ -139,7 +148,7 @@ def report(fast=True, out=None):
         "files": files,
     }
 
-    target = Path(out) if out else ROOT / "data" / "coverage.json"
+    target = Path(out) if out else _default_out_path()
     if not target.is_absolute():
         target = ROOT / target
     target.parent.mkdir(parents=True, exist_ok=True)

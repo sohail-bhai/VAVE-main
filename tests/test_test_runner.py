@@ -232,6 +232,27 @@ class DataFolderReportTests(VaveTestCase):
         self.assertEqual(12, run_tests.tests_run(["...", "Ran 12 tests in 3.1s"]))
         self.assertEqual(0, run_tests.tests_run(["no summary"]))
 
+    def test_data_dir_and_coverage_default_follow_configured_data_dir(self):
+        import json as _json
+        import tempfile
+        from pathlib import Path as _Path
+        from scripts import coverage_report
+
+        with tempfile.TemporaryDirectory(prefix="vave-paths-") as tmp:
+            tmp_path = _Path(tmp)
+            cfg = tmp_path / "config.json"
+            custom = tmp_path / "custom-data"
+            cfg.write_text(_json.dumps({"vave_data_dir": str(custom)}),
+                           encoding="utf-8")
+            with mock.patch.dict(os.environ, {}, clear=False), \
+                    mock.patch.object(run_tests, "ROOT", tmp_path):
+                os.environ.pop("VAVE_DATA_DIR", None)
+                self.assertEqual(custom, run_tests.data_dir())
+
+            with mock.patch.dict(os.environ, {"VAVE_DATA_DIR": str(custom)}):
+                self.assertEqual(custom / "coverage.json",
+                                 coverage_report._default_out_path())
+
 
 if __name__ == "__main__":
     unittest.main()

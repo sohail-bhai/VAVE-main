@@ -19,7 +19,8 @@ from pathlib import Path
 
 KEEP = 25
 MAX_AGE_SECONDS = 24 * 3600
-_lock = threading.Lock()
+MAX_FILE_BYTES = 500_000
+_lock = threading.RLock()
 
 
 def _path(directory=None) -> Path:
@@ -69,20 +70,25 @@ def record_restore_file(path, description="", directory=None) -> None:
     """Remember a text file's contents before something changes it.
 
     Stored as text, not a hash: the point is to be able to put the file back.
-    A binary or a file too large to hold in the ledger is skipped, and the undo
-    then says so instead of writing rubbish.
+    A binary, non-regular path, or a file too large to hold in the ledger is
+    never given a `"before": None` receipt, because that marker means the file
+    did not exist beforehand and undo would delete it.
     """
     target = Path(path)
+    existed = target.exists()
     before = None
-    try:
-        if target.is_file() and target.stat().st_size <= 500_000:
+    if existed:
+        try:
+            if not target.is_file() or target.stat().st_size > MAX_FILE_BYTES:
+                return
             before = target.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return
+        except (OSError, UnicodeDecodeError):
+            return
     entry = {
         "kind": "restore_file",
         "path": str(target),
         "before": before,
+        "existed": existed,
         "description": str(description or f"the change to {target.name}"),
         "at": time.time(),
     }
@@ -97,8 +103,9 @@ def record_restore_file(path, description="", directory=None) -> None:
 def recent(directory=None) -> list:
     """Unexpired receipts, newest last."""
     cutoff = time.time() - MAX_AGE_SECONDS
-    return [row for row in _read(directory)
-            if float(row.get("at", 0) or 0) >= cutoff]
+    with _lock:
+        return [row for row in _read(directory)
+                if float(row.get("at", 0) or 0) >= cutoff]
 
 
 def latest(directory=None):
@@ -113,6 +120,8 @@ def _apply_restore_file(entry):
     before = entry.get("before")
     try:
         if before is None:
+            if entry.get("existed") is True:
+                return False, f"previous contents of {target.name} were not saved"
             if target.exists():
                 target.unlink()
             return True, f"removed {target.name}"
@@ -133,25 +142,25 @@ def undo_last(directory=None):
     failure keeps it, because the user may fix the cause (a locked file) and
     try again.
     """
-    entry = latest(directory)
-    if not entry:
-        return False, ""
-    handler = _KINDS.get(str(entry.get("kind")))
-    if handler is None:
-        return False, f"no undo is available for {entry.get('kind')}"
-    folder = directory if directory is not None else entry.get("directory")
-    ok, detail = handler(entry)
-    if ok:
-        with _lock:
+    with _lock:
+        entry = latest(directory)
+        if not entry:
+            return False, ""
+        handler = _KINDS.get(str(entry.get("kind")))
+        if handler is None:
+            return False, f"no undo is available for {entry.get('kind')}"
+        folder = directory if directory is not None else entry.get("directory")
+        ok, detail = handler(entry)
+        if ok:
             rows = [row for row in _read(folder)
                     if not (row.get("at") == entry.get("at")
                             and row.get("path") == entry.get("path"))]
             _write(rows, folder)
-    description = str(entry.get("description") or "the last change")
-    return ok, detail + f" ({description})"
+        description = str(entry.get("description") or "the last change")
+        return ok, detail + f" ({description})"
 
 
-def clear() -> None:
+def clear(directory=None) -> None:
     """Tests only."""
     with _lock:
-        _write([])
+        _write([], directory)

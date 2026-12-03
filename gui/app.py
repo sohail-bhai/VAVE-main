@@ -13,6 +13,7 @@ import customtkinter as ctk
 from assistant.controller import AssistantController
 from assistant.events import (
     EVENT_ASSISTANT_RESPONSE,
+    EVENT_AUDIO_LEVEL,
     EVENT_CONFIRM_REQUEST,
     EVENT_ERROR,
     EVENT_GUIDANCE_END,
@@ -35,13 +36,6 @@ from gui.widgets.notifications_modal import NotificationsModal
 from gui.widgets.approval_modal import ApprovalModal
 
 from gui.pages.home_page import HomePage
-from gui.pages.projects_page import ProjectsPage
-from gui.pages.devices_page import DevicesPage
-from gui.pages.files_page import FilesPage
-from gui.pages.google_page import GooglePage
-from gui.pages.web_page import WebPage
-from gui.pages.activity_page import ActivityPage
-from gui.pages.settings_page import SettingsPage
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +94,11 @@ class VaveDashboardApp(ctk.CTk):
         # hidden dashboard leaves it on screen, and the tray brings the
         # window back. Both are optional and config-gated.
         self.presence = PresenceOverlay(
-            self, on_open=self._show_dashboard, on_quit=self._quit)
+            self,
+            on_open=self._show_dashboard,
+            on_quit=self._quit,
+            on_submit=self.handle_user_command,
+        )
         self.presence.start()
         self.tray = None
         self._start_tray()
@@ -484,22 +482,22 @@ class VaveDashboardApp(ctk.CTk):
         self.page_container.grid_rowconfigure(0, weight=1)
         self.page_container.grid_columnconfigure(0, weight=1)
 
-        # Pages are built the first time they are opened. Building all seven
-        # up front made the window take noticeably longer to appear, and most
-        # sessions never open all of them.
+        # Non-initial pages defer both module import and widget creation to first visit,
+        # avoiding heavy startup chains (Google Drive index, secrets, settings cards).
         self.page_factories = {
             "home": lambda: HomePage(self.page_container,
                                      on_navigate=self.navigate_to,
                                      on_execute_command=self.handle_user_command,
                                      on_voice_toggle=self.toggle_voice_listening),
-            "projects": lambda: ProjectsPage(self.page_container),
-            "devices": lambda: DevicesPage(self.page_container),
-            "files": lambda: FilesPage(self.page_container),
-            "google": lambda: GooglePage(self.page_container),
-            "web": lambda: WebPage(self.page_container),
-            "activity": lambda: ActivityPage(self.page_container),
-            "settings": lambda: SettingsPage(
-                self.page_container, on_execute_command=self.handle_user_command),
+            "projects": lambda: self._lazy_page("gui.pages.projects_page", "ProjectsPage"),
+            "devices": lambda: self._lazy_page("gui.pages.devices_page", "DevicesPage"),
+            "files": lambda: self._lazy_page("gui.pages.files_page", "FilesPage"),
+            "google": lambda: self._lazy_page("gui.pages.google_page", "GooglePage"),
+            "web": lambda: self._lazy_page("gui.pages.web_page", "WebPage"),
+            "activity": lambda: self._lazy_page("gui.pages.activity_page", "ActivityPage"),
+            "settings": lambda: self._lazy_page(
+                "gui.pages.settings_page", "SettingsPage",
+                on_execute_command=self.handle_user_command),
         }
         self.pages = {}
 
@@ -527,6 +525,11 @@ class VaveDashboardApp(ctk.CTk):
             return
         self._content_pad = pad
         self.page_container.grid_configure(padx=pad)
+
+    def _lazy_page(self, module_name: str, class_name: str, **kwargs):
+        import importlib
+        cls = getattr(importlib.import_module(module_name), class_name)
+        return cls(self.page_container, **kwargs)
 
     def _page(self, page_id: str):
         """The page widget, built on first use and kept afterwards."""
@@ -701,7 +704,13 @@ class VaveDashboardApp(ctk.CTk):
                     break
 
                 if evt.event_type == EVENT_STATE_CHANGED:
-                    self.presence.set_state(evt.payload.get("state", "idle"))
+                    state_name = evt.payload.get("state", "idle")
+                    self.presence.set_state(state_name)
+                    if state_name in ("idle", "stopped", "error"):
+                        self.presence.set_audio_level(0.0)
+
+                elif evt.event_type == EVENT_AUDIO_LEVEL:
+                    self.presence.set_audio_level(evt.payload.get("level", 0.0))
 
                 if evt.event_type == EVENT_RECOGNIZED_TEXT:
                     text = evt.payload.get("text", "")

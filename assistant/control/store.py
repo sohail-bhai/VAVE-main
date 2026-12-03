@@ -291,6 +291,28 @@ MIGRATIONS = [
         CREATE INDEX IF NOT EXISTS idx_agent_tokens_agent
             ON agent_tokens (agent_id);
     """),
+    ("0023_step_fallback", [
+        ("task_steps", "fallback_label", "ALTER TABLE task_steps ADD COLUMN fallback_label TEXT DEFAULT ''"),
+        ("task_steps", "fallback_capability", "ALTER TABLE task_steps ADD COLUMN fallback_capability TEXT DEFAULT ''"),
+        ("task_steps", "used_fallback", "ALTER TABLE task_steps ADD COLUMN used_fallback INTEGER DEFAULT 0"),
+    ]),
+    ("0024_secret_grants", """
+        CREATE TABLE IF NOT EXISTS secret_grants (
+            id TEXT PRIMARY KEY,
+            task_id TEXT DEFAULT '',
+            agent_id TEXT NOT NULL,
+            secret_name TEXT NOT NULL,
+            token_hash TEXT NOT NULL,
+            status TEXT NOT NULL,
+            capability TEXT DEFAULT '',
+            approval_id TEXT DEFAULT '',
+            created_at REAL NOT NULL,
+            expires_at REAL NOT NULL,
+            redeemed_at REAL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_secret_grants_agent ON secret_grants (agent_id, status);
+        CREATE INDEX IF NOT EXISTS idx_secret_grants_approval ON secret_grants (approval_id);
+    """),
 ]
 
 from assistant import paths as _paths
@@ -484,11 +506,16 @@ class ControlStore:
 
     def add_agent_token(self, agent_id, name, token_hash, capabilities=""):
         """Store a hash for one agent. Re-issuing replaces the previous token."""
-        self._write(
-            "INSERT INTO agent_tokens (agent_id, name, token_hash, capabilities, "
-            "created_at) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(token_hash) DO UPDATE SET agent_id=excluded.agent_id",
-            (agent_id, name, token_hash, capabilities, time.time()))
+        now_ts = time.time()
+        with self._lock:
+            self._connection.execute(
+                "DELETE FROM agent_tokens WHERE agent_id = ?", (agent_id,))
+            self._connection.execute(
+                "INSERT INTO agent_tokens (agent_id, name, token_hash, capabilities, "
+                "created_at) VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(token_hash) DO UPDATE SET agent_id=excluded.agent_id",
+                (agent_id, name, token_hash, capabilities, now_ts))
+            self._connection.commit()
 
     def agent_for_token(self, token_hash):
         """The agent a presented token belongs to, or None. Marks it used."""
@@ -597,17 +624,21 @@ class ControlStore:
     def save_step(self, step):
         self._write(
             "INSERT INTO task_steps (id, task_id, position, label, status, detail, "
-            "depends_on, agent_id, capability, attempts, artifacts) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "depends_on, agent_id, capability, fallback_label, fallback_capability, "
+            "used_fallback, attempts, artifacts) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET label=excluded.label, "
             "status=excluded.status, detail=excluded.detail, "
             "depends_on=excluded.depends_on, agent_id=excluded.agent_id, "
-            "capability=excluded.capability, attempts=excluded.attempts, "
+            "capability=excluded.capability, fallback_label=excluded.fallback_label, "
+            "fallback_capability=excluded.fallback_capability, "
+            "used_fallback=excluded.used_fallback, attempts=excluded.attempts, "
             "artifacts=excluded.artifacts",
             (step.id, step.task_id, step.position, step.label,
              step.status.value, step.detail, dumps(step.depends_on),
-             step.agent_id, step.capability, step.attempts,
-             dumps(step.artifacts)),
+             step.agent_id, step.capability, step.fallback_label,
+             step.fallback_capability, int(bool(step.used_fallback)),
+             step.attempts, dumps(step.artifacts)),
         )
         return step
 
@@ -708,6 +739,60 @@ class ControlStore:
         if secret is not None:
             self._write("DELETE FROM secrets WHERE name = ?", (name,))
         return secret
+
+    # -- secret grants ------------------------------------------------------
+
+    def save_secret_grant(
+        self,
+        grant_id,
+        task_id,
+        agent_id,
+        secret_name,
+        token_hash,
+        status,
+        capability="",
+        approval_id="",
+        created_at=0.0,
+        expires_at=0.0,
+    ):
+        self._write(
+            "INSERT INTO secret_grants (id, task_id, agent_id, secret_name, "
+            "token_hash, status, capability, approval_id, created_at, expires_at, redeemed_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+            (grant_id, task_id, agent_id, secret_name, token_hash, status,
+             capability, approval_id, created_at, expires_at),
+        )
+        return self.get_secret_grant(grant_id)
+
+    def get_secret_grant(self, grant_id):
+        row = self._row("SELECT * FROM secret_grants WHERE id = ?", (grant_id,))
+        return dict(row) if row is not None else None
+
+    def get_secret_grant_by_approval(self, approval_id):
+        if not approval_id:
+            return None
+        row = self._row("SELECT * FROM secret_grants WHERE approval_id = ?", (approval_id,))
+        return dict(row) if row is not None else None
+
+    def set_secret_grant_status(self, grant_id, expected_status, new_status):
+        cursor = self._write(
+            "UPDATE secret_grants SET status = ? WHERE id = ? AND status = ?",
+            (new_status, grant_id, expected_status),
+        )
+        return cursor.rowcount == 1
+
+    def consume_secret_grant(self, grant_id, agent_id, token_hash, at):
+        with self._lock:
+            cursor = self._connection.execute(
+                "UPDATE secret_grants SET status = 'consumed', redeemed_at = ? "
+                "WHERE id = ? AND agent_id = ? AND token_hash = ? "
+                "AND status = 'approved' AND expires_at > ?",
+                (at, grant_id, agent_id, token_hash, at),
+            )
+            self._connection.commit()
+            if cursor.rowcount != 1:
+                return None
+            return self.get_secret_grant(grant_id)
 
     # -- notifications ------------------------------------------------------
 
@@ -1050,6 +1135,9 @@ def _to_step(row):
                     depends_on=loads(row["depends_on"] if "depends_on" in keys else None, []),
                     agent_id=(row["agent_id"] or "") if "agent_id" in keys else "",
                     capability=(row["capability"] or "") if "capability" in keys else "",
+                    fallback_label=(row["fallback_label"] or "") if "fallback_label" in keys else "",
+                    fallback_capability=(row["fallback_capability"] or "") if "fallback_capability" in keys else "",
+                    used_fallback=bool(row["used_fallback"]) if "used_fallback" in keys else False,
                     attempts=(row["attempts"] or 0) if "attempts" in keys else 0,
                     artifacts=loads(row["artifacts"] if "artifacts" in keys else None, []))
 

@@ -486,6 +486,14 @@ class TaskExecutor:
                                        artifacts=result.artifacts)
                 return True, result.output
 
+            fb_ok, fb_out = self._try_fallback_branch(
+                task_id, step, outcomes, agent, token,
+            )
+            if fb_ok is not None:
+                if fb_ok:
+                    return True, fb_out
+                last_error = fb_out
+
             self.plane.finish_step(task_id, step.position,
                                    detail=f"Couldn't do this: {last_error}", failed=True)
             return False, last_error
@@ -498,6 +506,58 @@ class TaskExecutor:
             # ask_ai/run_task_step, which also scope taint per request.)
             call_context.clear_taint()
             call_context.reset_origin(origin_token)
+
+    def _try_fallback_branch(self, task_id, step, outcomes, primary_agent, token):
+        """Execute an alternate step branch once when primary retries exhaust cleanly."""
+        fallback_label = str(getattr(step, "fallback_label", "") or "").strip()
+        if not fallback_label or token.cancelled:
+            return None, None
+
+        fb_cap = str(getattr(step, "fallback_capability", "") or "").strip()
+        fb_agent = primary_agent
+        if fb_cap and (fb_agent is None or not fb_agent.can(fb_cap)):
+            fb_agent = self.plane.find_helper_for(fb_cap) or fb_agent
+        fb_agent_id = fb_agent.id if fb_agent is not None else ""
+
+        if fb_cap and not self.plane.has_capability(fb_cap, task_id=task_id):
+            cap_res = self.plane.request_capability(
+                fb_cap, agent_id=fb_agent_id, task_id=task_id,
+                reason=f"Fallback step '{fallback_label}' requires {fb_cap}.")
+            status = cap_res.get("status")
+            if status == "waiting":
+                if not self._wait_for_approvals(task_id, token=token) or not self.plane.has_capability(fb_cap, task_id=task_id):
+                    return False, PermissionError(f"Fallback capability '{fb_cap}' was not approved.")
+            elif status != "granted":
+                reason = cap_res.get("judgement", {}).get("reason", "")
+                return False, PermissionError(f"Fallback capability '{fb_cap}' denied. {reason}".strip())
+
+        self.plane.record(
+            f"'{step.label}' failed; trying fallback branch '{fallback_label}'.",
+            task_id=task_id, agent_id=fb_agent_id, capability=fb_cap)
+        step.used_fallback = True
+        self.plane.store.save_step(step)
+
+        started = time.monotonic()
+        fb_effects = []
+        try:
+            token.check()
+            res = StepResult.of(self._call_runner(
+                fallback_label, self._context(outcomes), agent=fb_agent,
+                token=token, task_id=task_id, record=fb_effects))
+        except Cancelled as stopped:
+            return False, stopped
+        except Exception as err:
+            self._report_health(fb_agent, started, ok=False)
+            return False, err
+
+        if not res.ok:
+            self._report_health(fb_agent, started, ok=False)
+            return False, RuntimeError(res.error or "Fallback step failed.")
+
+        self._report_health(fb_agent, started, ok=True)
+        self.plane.finish_step(task_id, step.position, detail=res.output,
+                               artifacts=res.artifacts)
+        return True, res.output
 
     @staticmethod
     def _changes_things(capability):

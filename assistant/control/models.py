@@ -136,7 +136,9 @@ class Device:
     capabilities: list = field(default_factory=list)   # what this machine can do
 
     def can(self, capability):
-        return capability in self.capabilities
+        if not capability:
+            return False
+        return any(matches_pattern(cap, capability) for cap in (self.capabilities or []))
 
     def is_stale(self, seconds, at=None):
         """True when this device has not been heard from recently enough."""
@@ -184,7 +186,9 @@ class Helper:
     latencies: list = field(default_factory=list)      # milliseconds, most recent last
 
     def can(self, capability):
-        return capability in self.capabilities
+        if not capability:
+            return False
+        return any(matches_pattern(cap, capability) for cap in (self.capabilities or []))
 
     @property
     def is_available(self):
@@ -260,6 +264,9 @@ class TaskStep:
     depends_on: list = field(default_factory=list)   # positions, not ids
     agent_id: str = ""              # who should do it, when it matters
     capability: str = ""            # what access it needs, if any
+    fallback_label: str = ""        # optional alternative instruction when primary fails cleanly
+    fallback_capability: str = ""   # capability required by the fallback branch, if any
+    used_fallback: bool = False
     attempts: int = 0               # how many times this has been tried
     artifacts: list = field(default_factory=list)    # files or links it produced
 

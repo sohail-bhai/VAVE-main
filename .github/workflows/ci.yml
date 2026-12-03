@@ -37,11 +37,11 @@ jobs:
           # Fail only on undefined names and syntax errors. Unused imports
           # and redefinitions are tolerated (re-export surfaces, platform guards).
           python -m pyflakes assistant/ gui/ scripts/ > /tmp/pyflakes.out 2>&1 || true
-          if grep "undefined name" /tmp/pyflakes.out; then
-            echo "pyflakes: undefined names found"
+          if grep -E "undefined name|invalid syntax|SyntaxError" /tmp/pyflakes.out; then
+            echo "pyflakes: undefined names or syntax errors found"
             exit 1
           fi
-          echo "pyflakes: no undefined names"
+          echo "pyflakes: no undefined names or syntax errors"
 
       - name: Compile check
         run: python -m compileall -q main.py assistant gui vave_gui.py
@@ -95,5 +95,13 @@ jobs:
             tests.test_confirmation_words \
             tests.test_approvals \
             tests.test_capabilities \
+            tests.test_capability_sheet \
             tests.test_control_plane \
-            tests.test_instance_lock
+            tests.test_config \
+            tests.test_instance_lock \
+            tests.test_agent_tokens \
+            tests.test_mcp_server \
+            tests.test_model_ledger \
+            tests.test_overlay \
+            tests.test_receipts \
+            tests.test_speech_lifecycle

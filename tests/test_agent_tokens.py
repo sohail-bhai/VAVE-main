@@ -66,6 +66,77 @@ class AgentCredentialTests(unittest.TestCase):
         self.assertNotEqual(first, second)
         self.assertIsNotNone(self.plane.authenticate_agent(second))
 
+    def test_reissuing_replaces_previous_token(self):
+        first = self.plane.issue_agent_token(self.helper.id)
+        second = self.plane.issue_agent_token(self.helper.id)
+
+        self.assertIsNone(self.plane.authenticate_agent(first))
+        self.assertIsNotNone(self.plane.authenticate_agent(second))
+
+
+class AgentHttpAuthTests(unittest.TestCase):
+    def setUp(self):
+        from fastapi.testclient import TestClient
+        from assistant.api.app import create_app
+        from assistant.api.auth import ApiSecurity
+
+        self.root = Path(tempfile.mkdtemp(prefix="vave-agent-http-"))
+        patcher = mock.patch.dict("os.environ", {"VAVE_DATA_DIR": str(self.root)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.store = ControlStore(self.root / "control.db")
+        self.addCleanup(self.store.close)
+        self.plane = ControlPlane(store=self.store)
+        self.security = ApiSecurity(self.store, require_auth=True, trust_local=False)
+        self.client = TestClient(create_app(control=self.plane, security=self.security))
+        self.helper_a = self.plane.register_helper("scout-a", ["web.search"])
+        self.helper_b = self.plane.register_helper("scout-b", ["web.search"])
+        self.token_a = self.plane.issue_agent_token(self.helper_a.id)
+        self.headers_a = {"Authorization": f"Bearer {self.token_a}"}
+
+    def test_agent_token_reaches_allowed_http_endpoints(self):
+        cap = self.client.get("/api/capabilities", headers=self.headers_a)
+        self.assertEqual(200, cap.status_code, cap.text)
+
+        hb = self.client.post(
+            f"/api/agents/{self.helper_a.id}/heartbeat",
+            json={"ok": True, "latency_ms": 12},
+            headers=self.headers_a,
+        )
+        self.assertEqual(200, hb.status_code, hb.text)
+
+        req_cap = self.client.post(
+            "/api/capabilities/request",
+            json={"capability": "web.search", "agent_id": self.helper_b.id},
+            headers=self.headers_a,
+        )
+        self.assertEqual(200, req_cap.status_code, req_cap.text)
+
+        task = self.client.post(
+            "/api/tasks",
+            json={"goal": "Find release notes", "run": False},
+            headers=self.headers_a,
+        )
+        self.assertEqual(201, task.status_code, task.text)
+        self.assertEqual("agent:" + self.helper_a.id, task.json()["device_id"])
+
+    def test_agent_cannot_heartbeat_another_agent(self):
+        resp = self.client.post(
+            f"/api/agents/{self.helper_b.id}/heartbeat",
+            json={"ok": True},
+            headers=self.headers_a,
+        )
+        self.assertEqual(403, resp.status_code, resp.text)
+
+    def test_agent_cannot_reach_owner_http_endpoints(self):
+        for method, path in [
+            ("GET", "/api/tasks"),
+            ("GET", "/api/secrets"),
+            ("GET", "/api/devices"),
+        ]:
+            resp = self.client.request(method, path, headers=self.headers_a)
+            self.assertEqual(403, resp.status_code, f"{method} {path}: {resp.text}")
+
 
 class AgentPathAllowlistTests(unittest.TestCase):
     def setUp(self):

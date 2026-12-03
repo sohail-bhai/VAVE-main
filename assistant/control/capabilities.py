@@ -235,6 +235,10 @@ TOOL_CAPABILITIES = {
     "get_weather": "web.search",
     "wait": "system.action",
     "propose_new_feature": "filesystem.write",
+    "start_focus_mode": "system.notify",
+    "stop_focus_mode": "system.notify",
+    "recall_clipboard_history": "system.screen.read",
+    "daily_digest": "system.notify",
 }
 
 # Anything not in the catalog is treated as this risky, because an unknown

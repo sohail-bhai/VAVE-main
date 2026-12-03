@@ -80,6 +80,9 @@ REACHES_OUTWARD = frozenset({
 
 def tier_of(tool_name: str) -> str:
     """The risk tier of one tool. Unknown tools are not safe by default."""
+    if not any(_REGISTRY.values()):
+        from assistant.tool_tiers import ensure_registered
+        ensure_registered()
     for tier in ("destructive", "sensitive", "safe"):
         if tool_name in _REGISTRY[tier]:
             return tier
@@ -320,12 +323,13 @@ def coerce_args(func: Callable, kwargs: dict) -> dict:
     for name, param in sig.parameters.items():
         if name in kwargs:
             val = kwargs[name]
-            if param.annotation == int and isinstance(val, str):
+            ann = param.annotation
+            if ann in (int, "int") and isinstance(val, str):
                 try:
                     val = int(val)
                 except ValueError:
                     pass
-            elif param.annotation == bool and isinstance(val, str):
+            elif ann in (bool, "bool") and isinstance(val, str):
                 val = val.lower() in ("true", "1", "yes")
             coerced[name] = val
     return coerced

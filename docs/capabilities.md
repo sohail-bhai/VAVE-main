@@ -98,6 +98,7 @@ approval.
 | `create_google_doc` | `google.drive.write` | high |
 | `create_google_slides` | `google.drive.write` | high |
 | `create_spreadsheet` | `filesystem.write` | high |
+| `daily_digest` | `system.notify` | low |
 | `deep_test_project` | `system.shell.run` | critical |
 | `disable_speech_output` | `system.settings.write` | medium |
 | `disable_voice_input` | `system.settings.write` | medium |
@@ -153,6 +154,7 @@ approval.
 | `read_notes` | `filesystem.read` | medium |
 | `read_screen` | `system.screen.read` | medium |
 | `read_unread_emails` | `google.gmail.read` | medium |
+| `recall_clipboard_history` | `system.screen.read` | medium |
 | `recall_memories` | `memory.read` | low |
 | `record_capability_gap` | `memory.write` | medium |
 | `remember_about_site` | `memory.write` | medium |
@@ -183,7 +185,9 @@ approval.
 | `shutdown_laptop` | `system.power` | high |
 | `snap_window` | `system.window.manage` | low |
 | `spawn_parallel_agents` | `web.search` | low |
+| `start_focus_mode` | `system.notify` | low |
 | `start_overwatch` | `system.input.control` | high |
+| `stop_focus_mode` | `system.notify` | low |
 | `stop_overwatch` | `system.notify` | low |
 | `summarize_gmail_inbox` | `google.gmail.read` | medium |
 | `sync_google_drive` | `google.drive.sync` | medium |
@@ -201,4 +205,4 @@ approval.
 | `write_file` | `filesystem.write` | high |
 | `write_to_screen_line` | `system.input.control` | high |
 
-49 capabilities, 134 tools.
+49 capabilities, 138 tools.

@@ -1528,4 +1528,47 @@ LLM_TOOLS = WEB_TOOLS + [
             }
         }
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "start_focus_mode",
+            "description": "Enables timed Focus Mode (Do Not Disturb) for a number of minutes, holding non-security notices in digest.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "minutes": {"type": "number", "description": "Duration in minutes (default 25)."},
+                    "reason": {"type": "string", "description": "Optional reason for focus session."}
+                }
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "stop_focus_mode",
+            "description": "Turns off Focus Mode (Do Not Disturb) immediately.",
+            "parameters": {"type": "object", "properties": {}}
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "recall_clipboard_history",
+            "description": "Recalls recent non-secret clipboard items (up to 10) or searches them by keyword.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Optional search keyword to match past clipboard items."}
+                }
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "daily_digest",
+            "description": "Builds today's structured digest combining finished/failed tasks, held notifications, focus status, and undo count.",
+            "parameters": {"type": "object", "properties": {}}
+        }
+    },
 ]
