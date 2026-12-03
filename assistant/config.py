@@ -105,6 +105,22 @@ DEFAULT_CONFIG = {
     # user sets. Empty means off: VAVE never calls home unprompted and
     # never self-installs.
     "update_check_url": "",
+    # How long an agent's own credential lasts. 0 means no expiry, which is
+    # only right for a workstation that deliberately holds one. The API mints
+    # a fresh credential on request, so a month costs nothing to renew.
+    "agent_token_ttl_seconds": 30 * 86400,
+    # Settings this machine's own dashboard consults rather than the default
+    # file: where another VAVE runs, and the credential this dashboard paired
+    # with to reach it. The token is a SECRET_KEY - whoever holds it can drive
+    # that machine's control plane - so it lives in config.local.json. Both
+    # were written and read for a release while missing from here, which is
+    # what the doctor's config-drift check kept reporting.
+    "vave_server": "",
+    "vave_server_token": "",
+    # Move the data folder somewhere else (a drive with room, a synced folder).
+    # VAVE_DATA_DIR wins over it, and the notes, the control database and the
+    # backups all follow.
+    "vave_data_dir": "",
     # A delegated OpenClaw job can run for minutes. Tell the user when it ends.
     "openclaw_notify_background": True,
     # Choosing a tool is not a creative act. Ollama's own default of 0.8 made
@@ -449,6 +465,10 @@ SECRET_KEYS = frozenset({
     "whatsapp_access_token", "whatsapp_verify_token",
     "twilio_account_sid", "twilio_auth_token",
     "web_push_vapid_private",
+    # A paired remote dashboard's token: it drives another machine's control
+    # plane, so it is as sensitive as a device token. `remote.py` used to write
+    # it straight into the shared, committed config.json.
+    "vave_server_token",
 })
 
 _config_cache = None
@@ -481,6 +501,8 @@ _STRING_LIMITS = {
     "opencode_cli_path": 2048,
     "openclaw_cli_path": 2048,
     "coding_test_command": 4096,
+    "vave_server": 2048,
+    "vave_data_dir": 2048,
 }
 
 _NUMBER_RANGES = {
@@ -492,6 +514,7 @@ _NUMBER_RANGES = {
     "api_rate_limit_per_minute": (1, 100000),
     "api_port": (1, 65535),
     "device_token_ttl_seconds": (60, 31536000),
+    "agent_token_ttl_seconds": (0, 31536000),
     "agent_max_steps": (1, 100),
     "disk_warning_gb": (0.1, 10000.0),
     "coding_max_parallel_agents": (1, 32),
@@ -898,6 +921,24 @@ def repair_config():
                 raw = {}
 
         sanitized, issues = validate_config(raw)
+        # A repair also writes the defaults this version has and the file does
+        # not: load_config merges them in memory, but a file missing half the
+        # settings is what a hand-edited config looks like just before someone
+        # asks why a documented setting is not in it.
+        sanitized = deep_merge(copy.deepcopy(DEFAULT_CONFIG), sanitized)
+        # A credential belongs in the untracked config.local.json. An older
+        # build could leave one in the shared file (a paired dashboard's
+        # token was written there), so a repair moves it instead of dropping
+        # it - the value is kept, only the file it lives in changes.
+        moved = {key: sanitized.pop(key) for key in list(sanitized)
+                 if key in SECRET_KEYS and sanitized.get(key)}
+        if moved:
+            local_config, _ = _read_local_config()
+            local_config = {**moved, **local_config}
+            local_config, _ = validate_config(local_config)
+            _atomic_write_text(LOCAL_CONFIG_FILE,
+                               json.dumps(local_config, indent=4),
+                               ".config-local.")
         save_config(sanitized, create_backup=(source == "primary"))
         reset_config_cache()
         load_config()
@@ -906,6 +947,7 @@ def repair_config():
             "source": source,
             "backup": str(_config_backup_path()),
             "issues_repaired": len(issues),
+            "secrets_moved": sorted(moved),
         }
 
 def get_setting(key: str, default=None):
@@ -921,23 +963,42 @@ def get_int_setting(key: str, default: int = 0) -> int:
     listen loop, which turned a typo into a broken microphone instead of a
     default.
     """
+    value = get_setting(key, default)
+    # `int(True)` is 1: a boolean is not a number here, it is a config typo
+    # that would otherwise read as a valid count or timeout of one.
+    if isinstance(value, bool):
+        return int(default)
     try:
-        return int(get_setting(key, default))
+        return int(value)
     except (TypeError, ValueError):
         return int(default)
 
 
 def get_float_setting(key: str, default: float = 0.0) -> float:
     """The same tolerance for float settings such as pause thresholds."""
+    value = get_setting(key, default)
+    if isinstance(value, bool):
+        return float(default)
     try:
-        return float(get_setting(key, default))
+        return float(value)
     except (TypeError, ValueError):
         return float(default)
 
 def update_setting(key: str, value) -> None:
-    """Change one setting. Credentials go to the untracked local file."""
+    """Change one setting. Credentials go to the untracked local file.
+
+    A key this version never reads is refused instead of saved. A typo like
+    `use_name` used to be written happily, read by nobody, and the setting it
+    was meant to change stayed at its default with no explanation - the same
+    drift the doctor reports, created by the writer. `remote.py` writing
+    `vave_server` is why those settings are in DEFAULT_CONFIG at all.
+    """
     if key in SECRET_KEYS:
         return _update_local_setting(key, value)
+    if key not in DEFAULT_CONFIG:
+        raise ValueError(
+            f"{key!r} is not a setting this version reads; "
+            "add it to DEFAULT_CONFIG in assistant/config.py first")
 
     # The threading lock orders threads in one process; the file lock
     # orders processes. A GUI and a CLI run share config.json, and a

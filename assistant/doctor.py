@@ -685,6 +685,38 @@ def check_config_drift(path: Path | None = None) -> Dict[str, str]:
     return _result("config drift", OK, "matches this version's settings")
 
 
+def check_shared_config_secrets() -> Dict[str, str]:
+    """Credentials sitting in the shared, committed config.json.
+
+    config.local.json is the untracked home for a secret; the shared file is
+    the one that goes into a repository and a support bundle. An older build
+    wrote a paired dashboard's token into the shared file, so this looks for
+    any SECRET_KEY still there and points at the repair that moves it.
+    """
+    from assistant.config import CONFIG_FILE, SECRET_KEYS
+
+    path = Path(CONFIG_FILE)
+    if not path.exists():
+        return _result("Shared config secrets", OK, "no config.json yet")
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return _result("Shared config secrets", OK,
+                       "not checked; config.json is unreadable")
+    if not isinstance(raw, dict):
+        return _result("Shared config secrets", OK,
+                       "not checked; config.json is not an object")
+    found = sorted(key for key in SECRET_KEYS if raw.get(key))
+    if found:
+        return _result(
+            "Shared config secrets", WARN,
+            f"{len(found)} credential(s) in the shared config.json: "
+            + ", ".join(found[:4]),
+            "Run `vave doctor --repair-safe`: it moves them into the untracked "
+            "config.local.json and leaves the shared file without them.")
+    return _result("Shared config secrets", OK, "none in the shared config.json")
+
+
 def check_store_residue() -> Dict[str, str]:
     """JSON stores that were set aside because they could not be read.
 
@@ -928,6 +960,7 @@ CHECKS = [
     check_venv,
     check_config,
     check_config_drift,
+    check_shared_config_secrets,
     check_store_residue,
     check_startup_budget,
     check_data_dir,
