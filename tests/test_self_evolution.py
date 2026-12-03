@@ -3,8 +3,11 @@
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from assistant.self_evolution import (
@@ -191,8 +194,17 @@ class TestSelfEvolution(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual("approved", get_capability_gap(gap.id).status)
 
+    def _isolated_workspace(self, workspace=None):
+        """A stand-in for a worktree, so these tests stay off real git."""
+        return workspace if workspace is not None else MagicMock(
+            path="/tmp/vave-evo-worktree", branch="evo/gap",
+            integrate=MagicMock(return_value=True))
+
+    @patch("assistant.self_evolution.auto_implementer.run_test_gate")
+    @patch("assistant.self_evolution.auto_implementer.open_isolated_workspace")
     @patch("assistant.self_evolution.auto_implementer.ProjectManager")
-    def test_implement_capability_success(self, mock_pm_cls):
+    def test_implement_capability_success(self, mock_pm_cls, mock_workspace,
+                                          mock_gate):
         mock_instance = MagicMock()
         mock_instance.run_managed_project.return_value = {
             "ok": True,
@@ -200,6 +212,8 @@ class TestSelfEvolution(unittest.TestCase):
             "summary": "Built Feature B successfully.",
         }
         mock_pm_cls.return_value = mock_instance
+        mock_workspace.return_value = self._isolated_workspace()
+        mock_gate.return_value = {"ok": True, "command": "tests", "exit_code": 0}
 
         gap = record_capability_gap(
             task_description="Task B",
@@ -216,9 +230,17 @@ class TestSelfEvolution(unittest.TestCase):
         updated = get_capability_gap(gap.id)
         self.assertEqual(updated.status, "implemented")
         self.assertIn("Built Feature B", updated.implementation_log)
+        # The work went to the isolated workspace, not the live checkout.
+        self.assertEqual(
+            str(mock_workspace.return_value.path),
+            mock_instance.run_managed_project.call_args.kwargs["project_path"])
+        mock_workspace.return_value.integrate.assert_called_once()
 
+    @patch("assistant.self_evolution.auto_implementer.run_test_gate")
+    @patch("assistant.self_evolution.auto_implementer.open_isolated_workspace")
     @patch("assistant.self_evolution.auto_implementer.ProjectManager")
-    def test_implement_capability_failure(self, mock_pm_cls):
+    def test_implement_capability_failure(self, mock_pm_cls, mock_workspace,
+                                          mock_gate):
         mock_instance = MagicMock()
         mock_instance.run_managed_project.return_value = {
             "ok": False,
@@ -226,6 +248,8 @@ class TestSelfEvolution(unittest.TestCase):
             "summary": "Tests failed to pass.",
         }
         mock_pm_cls.return_value = mock_instance
+        mock_workspace.return_value = self._isolated_workspace()
+        mock_gate.return_value = {"ok": True, "command": "tests", "exit_code": 0}
 
         gap = record_capability_gap(
             task_description="Task C",
@@ -242,6 +266,87 @@ class TestSelfEvolution(unittest.TestCase):
         updated = get_capability_gap(gap.id)
         self.assertEqual(updated.status, "failed")
 
+    @patch("assistant.self_evolution.auto_implementer.ProjectManager")
+    def test_work_without_an_isolated_workspace_is_refused(self, mock_pm_cls):
+        gap = record_capability_gap(
+            task_description="Task E",
+            missing_capability="Feature E",
+            reason="Missing E",
+            proposed_solution="Build E",
+        )
+        approve_gap(gap.id)
+
+        # A directory that is not a git checkout cannot isolate anything, so
+        # the engine refuses instead of writing in it.
+        res = implement_capability(gap.id, project_path=self.test_dir)
+        self.assertFalse(res["ok"])
+        self.assertIn("isolated workspace", res["message"])
+        mock_pm_cls.assert_not_called()
+        self.assertEqual("failed", get_capability_gap(gap.id).status)
+
+    @patch("assistant.self_evolution.auto_implementer.run_test_gate")
+    @patch("assistant.self_evolution.auto_implementer.open_isolated_workspace")
+    @patch("assistant.self_evolution.auto_implementer.ProjectManager")
+    def test_a_failed_gate_leaves_the_live_checkout_alone(self, mock_pm_cls,
+                                                          mock_workspace,
+                                                          mock_gate):
+        mock_instance = MagicMock()
+        mock_instance.run_managed_project.return_value = {
+            "ok": True,
+            "cycles_run": 1,
+            "summary": "Built it.",
+        }
+        mock_pm_cls.return_value = mock_instance
+        mock_workspace.return_value = self._isolated_workspace()
+        mock_gate.return_value = {"ok": False, "command": "tests",
+                                  "exit_code": 1, "output": "boom"}
+
+        gap = record_capability_gap(
+            task_description="Task F",
+            missing_capability="Feature F",
+            reason="Missing F",
+            proposed_solution="Build F",
+        )
+        approve_gap(gap.id)
+
+        res = implement_capability(gap.id)
+        self.assertFalse(res["ok"])
+        self.assertIn("test gate", res["message"])
+        self.assertEqual("failed", get_capability_gap(gap.id).status)
+        mock_workspace.return_value.integrate.assert_not_called()
+
+    @patch("assistant.self_evolution.auto_implementer.run_test_gate")
+    @patch("assistant.self_evolution.auto_implementer.open_isolated_workspace")
+    @patch("assistant.self_evolution.auto_implementer.ProjectManager")
+    def test_the_live_checkout_is_merged_only_after_the_gate(self, mock_pm_cls,
+                                                             mock_workspace,
+                                                             mock_gate):
+        mock_instance = MagicMock()
+        mock_instance.run_managed_project.return_value = {
+            "ok": True,
+            "cycles_run": 1,
+            "summary": "Built it.",
+        }
+        mock_pm_cls.return_value = mock_instance
+        workspace = self._isolated_workspace()
+        mock_workspace.return_value = workspace
+        mock_gate.return_value = {"ok": True, "command": "tests",
+                                  "exit_code": 0, "output": ""}
+
+        gap = record_capability_gap(
+            task_description="Task G",
+            missing_capability="Feature G",
+            reason="Missing G",
+            proposed_solution="Build G",
+        )
+        approve_gap(gap.id)
+
+        res = implement_capability(gap.id)
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["merged"])
+        self.assertEqual("evo/gap", res["branch"])
+        workspace.integrate.assert_called_once()
+
     def test_tool_helpers(self):
         raw = record_capability_gap_tool(
             task_description="Deploy to AWS",
@@ -257,6 +362,107 @@ class TestSelfEvolution(unittest.TestCase):
         gaps_list = json.loads(list_raw)
         self.assertEqual(len(gaps_list), 1)
         self.assertEqual(gaps_list[0]["id"], gap_id)
+
+
+@unittest.skipUnless(shutil.which("git"), "worktree isolation needs git")
+class WorktreeIsolationTests(unittest.TestCase):
+    """Self-evolution works on a branch, somewhere other than the checkout."""
+
+    def setUp(self):
+        self.repo = Path(tempfile.mkdtemp(prefix="vave-evo-repo-"))
+        self.addCleanup(shutil.rmtree, self.repo, ignore_errors=True)
+        self._git("init")
+        self._git("config", "user.email", "vave-tests@example.com")
+        self._git("config", "user.name", "VAVE tests")
+        (self.repo / "feature.txt").write_text("v1", encoding="utf-8")
+        self._git("add", "feature.txt")
+        self._git("commit", "-m", "start")
+
+        from assistant.self_evolution import auto_implementer
+        self.ai = auto_implementer
+        self.root = Path(tempfile.mkdtemp(prefix="vave-evo-work-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        patcher = patch.object(auto_implementer, "_worktree_root",
+                               lambda: self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _git(self, *args, cwd=None):
+        proc = subprocess.run(["git", *args], cwd=str(cwd or self.repo),
+                              capture_output=True, text=True)
+        self.assertEqual(0, proc.returncode, proc.stderr)
+        return proc.stdout.strip()
+
+    def test_the_work_branch_is_away_from_the_live_checkout(self):
+        workspace = self.ai.open_isolated_workspace(self.repo, "gap_1")
+        self.addCleanup(workspace.close)
+
+        self.assertEqual("evo/gap_1", workspace.branch)
+        self.assertTrue((Path(workspace.path) / "feature.txt").is_file())
+        self.assertFalse(str(Path(workspace.path).resolve()).startswith(
+            str(self.repo.resolve())))
+        self.assertEqual("evo/gap_1", self._git("rev-parse", "--abbrev-ref",
+                                               "HEAD", cwd=workspace.path))
+        # The live checkout is exactly as it was.
+        self.assertEqual("", self._git("status", "--porcelain"))
+
+    def test_the_worktree_is_taken_away_again(self):
+        workspace = self.ai.open_isolated_workspace(self.repo, "gap_2")
+        workspace.close()
+
+        self.assertFalse(Path(workspace.path).exists())
+        self.assertEqual("", self._git("branch", "--list", "evo/gap_2"))
+
+    def test_work_in_the_worktree_stays_out_of_the_live_checkout(self):
+        workspace = self.ai.open_isolated_workspace(self.repo, "gap_3")
+        self.addCleanup(workspace.close)
+        (Path(workspace.path) / "new-thing.txt").write_text("x", encoding="utf-8")
+
+        self.assertFalse((self.repo / "new-thing.txt").exists())
+        self.assertEqual("", self._git("status", "--porcelain"))
+
+    def test_the_gate_runs_in_the_worktree_and_can_fail(self):
+        workspace = self.ai.open_isolated_workspace(self.repo, "gap_4")
+        self.addCleanup(workspace.close)
+
+        good = self.ai.run_test_gate(
+            workspace.path, [sys.executable, "-c", "import sys; sys.exit(0)"])
+        self.assertTrue(good["ok"])
+
+        bad = self.ai.run_test_gate(
+            workspace.path, [sys.executable, "-c", "import sys; sys.exit(3)"])
+        self.assertFalse(bad["ok"])
+        self.assertEqual(3, bad["exit_code"])
+
+    def test_a_gate_that_cannot_run_is_a_failed_gate(self):
+        empty = Path(tempfile.mkdtemp(prefix="vave-evo-empty-"))
+        self.addCleanup(shutil.rmtree, empty, ignore_errors=True)
+
+        self.assertFalse(self.ai.run_test_gate(empty)["ok"])
+
+    def test_integration_merges_the_tested_branch(self):
+        workspace = self.ai.open_isolated_workspace(self.repo, "gap_5")
+        self.addCleanup(workspace.close)
+        (Path(workspace.path) / "feature.txt").write_text("v2", encoding="utf-8")
+        self._git("add", "feature.txt", cwd=workspace.path)
+        self._git("commit", "-m", "v2", cwd=workspace.path)
+
+        self.assertTrue(workspace.integrate())
+        self.assertEqual("v2", (self.repo / "feature.txt").read_text(
+            encoding="utf-8"))
+
+    def test_a_checkout_holding_work_of_its_own_is_not_merged_into(self):
+        workspace = self.ai.open_isolated_workspace(self.repo, "gap_6")
+        self.addCleanup(workspace.close)
+        (Path(workspace.path) / "feature.txt").write_text("v2", encoding="utf-8")
+        self._git("add", "feature.txt", cwd=workspace.path)
+        self._git("commit", "-m", "v2", cwd=workspace.path)
+
+        # Somebody else's uncommitted work is never swept into a merge commit.
+        (self.repo / "uncommitted.txt").write_text("not mine", encoding="utf-8")
+        self.assertFalse(workspace.integrate())
+        self.assertEqual("v1", (self.repo / "feature.txt").read_text(
+            encoding="utf-8"))
 
 
 if __name__ == "__main__":

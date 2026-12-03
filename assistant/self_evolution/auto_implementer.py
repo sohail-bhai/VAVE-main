@@ -2,9 +2,21 @@
 
 Takes user-approved capability gaps, executes code synthesis and tests
 via the ProjectManager, and verifies clean deployment into VAVE.
+
+The engine never writes in the checkout a person is running. The work happens
+on its own branch in a separate worktree, the project's test gate runs there,
+and only a passing run may reach the live checkout. A gap whose workspace
+cannot be isolated fails rather than falling back to the live tree.
 """
 
 import logging
+import os
+import shlex
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Dict
 
 from assistant.config import PROJECT_ROOT
@@ -17,13 +29,179 @@ from assistant.self_evolution.gaps import (
 
 logger = logging.getLogger(__name__)
 
+# Every self-implementation gets its own branch, named after the gap it closes.
+BRANCH_PREFIX = "evo"
+
+# The gate a run must pass before its work may reach the live checkout is
+# scripts/run_tests.py --fast; see run_test_gate.
+GATE_TIMEOUT = 20 * 60
+
+# Where isolated worktrees are made. Under the data directory, so a stuck one
+# is visible and can be swept away, and never inside the live checkout.
+def _worktree_root() -> Path:
+    from assistant import paths
+    return paths.data_root() / "self_evolution" / "worktrees"
+
+
+class IsolationError(RuntimeError):
+    """The work could not be kept away from the live checkout."""
+
+
+def _git(cwd, *args) -> str:
+    """Run git in `cwd` and return what it printed."""
+    try:
+        proc = subprocess.run(
+            ["git", *args], cwd=str(cwd), capture_output=True, text=True,
+            timeout=120)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise IsolationError(f"git {' '.join(args)} could not run: {error}")
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        raise IsolationError(f"git {' '.join(args)} failed: {detail}")
+    return (proc.stdout or "").strip()
+
+
+@dataclass
+class IsolatedWorkspace:
+    """A branch of the project, checked out somewhere else entirely."""
+
+    live_path: Path
+    path: Path
+    branch: str
+    integrated: bool = False
+
+    def integrate(self) -> bool:
+        """Merge the tested branch into the live checkout. Only after the gate.
+
+        Refuses when the live checkout is holding work of its own: a merge
+        commit would carry changes nobody asked to commit. The branch is kept
+        either way, so nothing is lost - it is simply not merged yet.
+        """
+        if self.integrated:
+            return True
+        try:
+            if _git(self.live_path, "status", "--porcelain"):
+                logger.warning(
+                    "Not merging %s: the live checkout has uncommitted work.",
+                    self.branch)
+                return False
+            _git(self.live_path, "merge", "--no-ff", "--no-edit", self.branch)
+        except IsolationError as error:
+            logger.warning("Could not merge %s: %s", self.branch, error)
+            return False
+        self.integrated = True
+        return True
+
+    def close(self) -> None:
+        """Take the worktree away, and the branch with it unless it was merged."""
+        try:
+            _git(self.live_path, "worktree", "remove", "--force", str(self.path))
+        except IsolationError:
+            # A half-made worktree is not a reason to leave the rest behind.
+            import shutil
+            shutil.rmtree(self.path, ignore_errors=True)
+            try:
+                _git(self.live_path, "worktree", "prune")
+            except IsolationError:
+                pass
+        if self.integrated:
+            return
+        try:
+            _git(self.live_path, "branch", "-D", self.branch)
+        except IsolationError:
+            pass
+
+
+def open_isolated_workspace(live_path, name: str) -> IsolatedWorkspace:
+    """Branch the project and check that branch out elsewhere.
+
+    Raises IsolationError rather than ever running against `live_path` itself.
+    """
+    live = Path(live_path).expanduser().resolve()
+    if not live.is_dir():
+        raise IsolationError(f"{live} is not a project directory.")
+    if not (live / ".git").exists():
+        raise IsolationError(
+            f"{live} is not a git checkout, so work cannot be kept off it.")
+
+    slug = "".join(ch if ch.isalnum() or ch in "-_" else "-"
+                  for ch in str(name or "gap")).strip("-") or "gap"
+    slug = slug[:40]
+    branch = f"{BRANCH_PREFIX}/{slug}"
+    root = _worktree_root()
+    root.mkdir(parents=True, exist_ok=True)
+    target = root / f"{slug}-{os.getpid()}-{int(time.time())}"
+
+    # A branch left behind by an earlier attempt must not block this one.
+    try:
+        _git(live, "worktree", "remove", "--force", branch)
+    except IsolationError:
+        pass
+    try:
+        _git(live, "branch", "-D", branch)
+    except IsolationError:
+        pass
+
+    _git(live, "worktree", "add", "-b", branch, str(target), "HEAD")
+    return IsolatedWorkspace(live_path=live, path=target, branch=branch)
+
+
+def run_test_gate(worktree_path, command=None) -> Dict[str, Any]:
+    """Run the project's tests in the worktree. This is the gate, not a formality.
+
+    `command` is the gate to run: a list of arguments, or one command line.
+    With no command, the project's own fast suite runs. Returns
+    ``{"ok", "command", "exit_code", "output"}``. A gate that could not be run
+    at all is a failure: work that was never tested does not pass.
+    """
+    work = Path(worktree_path)
+    if isinstance(command, (list, tuple)):
+        args = [str(part) for part in command]
+    else:
+        text = str(command or "").strip()
+        if text:
+            args = [token.strip('"') for token in
+                    shlex.split(text, posix=False)]
+        elif (work / "scripts" / "run_tests.py").is_file():
+            args = [sys.executable, "scripts/run_tests.py", "--fast"]
+        elif (work / "tests").is_dir():
+            args = [sys.executable, "-m", "pytest", "tests", "-q"]
+        else:
+            return {"ok": False, "command": "", "exit_code": -1,
+                    "output": "No test gate could be found in the worktree."}
+    if not args:
+        return {"ok": False, "command": "", "exit_code": -1,
+                "output": "The test gate command was empty."}
+
+    try:
+        proc = subprocess.run(args, cwd=str(work), capture_output=True,
+                              text=True, timeout=GATE_TIMEOUT)
+    except (OSError, subprocess.SubprocessError) as error:
+        return {"ok": False, "command": " ".join(args), "exit_code": -1,
+                "output": f"The test gate could not run: {error}"}
+
+    output = ((proc.stdout or "") + (proc.stderr or "")).strip()
+    return {
+        "ok": proc.returncode == 0,
+        "command": " ".join(args),
+        "exit_code": proc.returncode,
+        "output": output[-4000:],
+    }
+
 
 def implement_capability(
     gap_id: str,
     project_path: str = None,
     max_loops: int = 3,
+    gate_command=None,
+    integrate: bool = True,
 ) -> Dict[str, Any]:
-    """Execute autonomous implementation and verification for an approved capability gap."""
+    """Execute autonomous implementation and verification for an approved capability gap.
+
+    The build runs on its own branch in a separate worktree. The test gate runs
+    there too, and only a passing run may reach the live checkout - which is
+    then a merge of a tested branch, never the engine writing in place.
+    """
     gap = get_capability_gap(gap_id)
     if not gap:
         return {"ok": False, "error": f"Capability gap '{gap_id}' not found."}
@@ -62,13 +240,35 @@ def implement_capability(
     )
 
     try:
+        workspace = open_isolated_workspace(project_path or PROJECT_ROOT,
+                                            gap_id)
+    except IsolationError as error:
+        log_msg = ("Self-implementation is kept off the live checkout, and no "
+                   f"isolated workspace could be made: {error}")
+        update_gap_status(
+            gap_id,
+            status="failed",
+            implementation_log=log_msg,
+            expected_statuses=["implementing"],
+        )
+        logger.warning("AutoImplementer: Gap %s has no isolated workspace",
+                       gap_id)
+        return {
+            "ok": False,
+            "gap_id": gap_id,
+            "status": "failed",
+            "message": log_msg,
+        }
+
+    try:
         manager = ProjectManager()
         result = manager.run_managed_project(
             goal=engineering_goal,
-            project_path=str(project_path or PROJECT_ROOT),
+            project_path=str(workspace.path),
             max_loops=max_loops,
         )
     except Exception as exc:
+        workspace.close()
         log_msg = f"Self-implementation raised an error: {exc}"
         update_gap_status(
             gap_id,
@@ -84,31 +284,15 @@ def implement_capability(
             "message": log_msg,
         }
 
-    if result.get("ok"):
-        log_msg = f"Successfully self-implemented in {result.get('cycles_run')} cycle(s). Summary: {result.get('summary')}"
-        saved = update_gap_status(
-            gap_id,
-            status="implemented",
-            implementation_log=log_msg,
-            expected_statuses=["implementing"],
-        )
-        if not saved:
-            return {
-                "ok": False,
-                "gap_id": gap_id,
-                "status": "implementing",
-                "message": "Implementation succeeded, but registry status could not be saved.",
-                "project_result": result,
-            }
-        logger.info("AutoImplementer: Gap %s successfully IMPLEMENTED.", gap_id)
-        return {
-            "ok": True,
-            "gap_id": gap_id,
-            "status": "implemented",
-            "message": log_msg,
-            "project_result": result,
-        }
-    else:
+    # The gate runs in the worktree, before anything is allowed into the live
+    # checkout. Work that did not pass it is not "implemented".
+    gate = run_test_gate(workspace.path, gate_command)
+    merged = False
+    if result.get("ok") and gate.get("ok") and integrate:
+        merged = workspace.integrate()
+    workspace.close()
+
+    if not result.get("ok"):
         log_msg = f"Self-implementation failed after {result.get('cycles_run')} cycle(s). Last issue: {result.get('summary')}"
         update_gap_status(
             gap_id,
@@ -123,10 +307,65 @@ def implement_capability(
             "status": "failed",
             "message": log_msg,
             "project_result": result,
+            "test_gate": gate,
         }
 
+    if not gate.get("ok"):
+        log_msg = (
+            f"Self-implementation finished but the test gate failed "
+            f"({gate.get('command')}). The work stays on its branch and the "
+            f"live checkout is untouched."
+        )
+        update_gap_status(
+            gap_id,
+            status="failed",
+            implementation_log=log_msg,
+            expected_statuses=["implementing"],
+        )
+        logger.warning("AutoImplementer: Gap %s failed the test gate.", gap_id)
+        return {
+            "ok": False,
+            "gap_id": gap_id,
+            "status": "failed",
+            "message": log_msg,
+            "project_result": result,
+            "test_gate": gate,
+        }
 
-def implement_all_approved_gaps(project_path: str = None, max_loops: int = 3) -> Dict[str, Any]:
+    log_msg = f"Successfully self-implemented in {result.get('cycles_run')} cycle(s). Summary: {result.get('summary')}"
+    if integrate and not merged:
+        log_msg += (f" Test gate passed; branch {workspace.branch} is ready, "
+                    "but the live checkout holds uncommitted work so it was "
+                    "not merged.")
+    saved = update_gap_status(
+        gap_id,
+        status="implemented",
+        implementation_log=log_msg,
+        expected_statuses=["implementing"],
+    )
+    if not saved:
+        return {
+            "ok": False,
+            "gap_id": gap_id,
+            "status": "implementing",
+            "message": "Implementation succeeded, but registry status could not be saved.",
+            "project_result": result,
+        }
+    logger.info("AutoImplementer: Gap %s successfully IMPLEMENTED.", gap_id)
+    return {
+        "ok": True,
+        "gap_id": gap_id,
+        "status": "implemented",
+        "message": log_msg,
+        "project_result": result,
+        "test_gate": gate,
+        "branch": workspace.branch,
+        "merged": bool(merged),
+    }
+
+def implement_all_approved_gaps(project_path: str = None, max_loops: int = 3,
+                                gate_command=None,
+                                integrate: bool = True) -> Dict[str, Any]:
     """Execute implementation across all currently approved gaps."""
     approved_gaps = list_capability_gaps(status="approved")
     if not approved_gaps:
@@ -136,7 +375,10 @@ def implement_all_approved_gaps(project_path: str = None, max_loops: int = 3) ->
     success_count = 0
 
     for gap in approved_gaps:
-        res = implement_capability(gap.id, project_path=project_path, max_loops=max_loops)
+        res = implement_capability(gap.id, project_path=project_path,
+                                   max_loops=max_loops,
+                                   gate_command=gate_command,
+                                   integrate=integrate)
         results.append(res)
         if res.get("ok"):
             success_count += 1
