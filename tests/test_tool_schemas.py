@@ -97,5 +97,32 @@ class SchemaContentTests(unittest.TestCase):
                 self.assertNotIn("secret://", text)
 
 
+class DomainSplitTests(unittest.TestCase):
+    """The schemas live in domain modules; the split may not lose or double one."""
+
+    @staticmethod
+    def _domains():
+        from assistant import tool_schemas
+        return [getattr(tool_schemas, name) for name in tool_schemas.__all__
+                if name.endswith("_TOOLS") and name != "LLM_TOOLS"]
+
+    def test_every_domain_module_contributes(self):
+        for tools in self._domains():
+            self.assertTrue(tools)
+            for tool in tools:
+                self.assertEqual("function", tool["type"])
+
+    def test_llm_tools_is_exactly_the_domains_joined(self):
+        joined = [tool for tools in self._domains() for tool in tools]
+        self.assertEqual(len(joined), len(LLM_TOOLS))
+        self.assertEqual(
+            sorted(tool["function"]["name"] for tool in joined),
+            sorted(tool["function"]["name"] for tool in LLM_TOOLS))
+
+    def test_no_tool_is_defined_twice(self):
+        names = [tool["function"]["name"] for tool in LLM_TOOLS]
+        self.assertEqual(len(names), len(set(names)))
+
+
 if __name__ == "__main__":
     unittest.main()

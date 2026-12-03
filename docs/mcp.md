@@ -31,8 +31,8 @@ global Python.
 ## What it exposes
 
 `tools/list` comes from the same schema the local brain sees
-(`assistant/tool_schemas.py`), so a tool added for voice is available over MCP
-with no second list to maintain.
+(`assistant/tool_schemas/`, one module per domain), so a tool added for voice is
+available over MCP with no second list to maintain.
 
 ## Safety
 
