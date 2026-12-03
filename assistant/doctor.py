@@ -119,9 +119,9 @@ def check_config(path: Path | None = None) -> Dict[str, str]:
 def check_data_dir() -> Dict[str, str]:
     """Read-only: an existing folder gets a probe write; a missing one is
     reported, not created. A checkup must not change the thing it inspects."""
-    from assistant.memory import get_data_dir
+    from assistant import paths
 
-    data_dir = get_data_dir()
+    data_dir = paths.data_dir()
     if not data_dir.exists():
         return _result("Data folder", OK,
                        f"{data_dir} not created yet (first run makes it)")
@@ -163,9 +163,9 @@ def check_control_db() -> Dict[str, str]:
 
 
 def check_secret_key() -> Dict[str, str]:
-    from assistant.memory import get_data_dir
+    from assistant import paths
 
-    key_path = get_data_dir() / "secret.key"
+    key_path = paths.data_dir() / "secret.key"
     if key_path.exists():
         return _result("Credential key", OK, str(key_path))
     return _result(
@@ -693,9 +693,9 @@ def check_store_residue() -> Dict[str, str]:
     evidence. Nothing used to look at those files again, so a store that had
     silently reset stayed invisible. This counts them.
     """
-    from assistant.memory import get_data_dir
+    from assistant import paths
 
-    data_dir = get_data_dir()
+    data_dir = paths.data_dir()
     if not data_dir.is_dir():
         return _result("Set-aside stores", OK, "none (data folder not made yet)")
     kept = sorted(
@@ -721,9 +721,9 @@ def check_test_history() -> Dict[str, str]:
     that failed before and passes now is called out - the gate is only worth
     trusting if it agrees with itself.
     """
-    from assistant.memory import get_data_dir
+    from assistant import paths
 
-    path = get_data_dir() / "test_history.json"
+    path = paths.data_dir() / "test_history.json"
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -776,9 +776,9 @@ def check_coverage() -> Dict[str, str]:
     that dropped four points since the last run is a regression with an
     address, and that is what this reports.
     """
-    from assistant.memory import get_data_dir
+    from assistant import paths
 
-    path = get_data_dir() / "coverage.json"
+    path = paths.data_dir() / "coverage.json"
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -829,9 +829,9 @@ def check_test_quarantine() -> Dict[str, str]:
     debt with a date on it, so the doctor reports entries that expired and ones
     whose test passes now (a stale excuse is worse than no exception).
     """
-    from assistant.memory import get_data_dir
+    from assistant import paths
 
-    path = get_data_dir() / "test_quarantine.json"
+    path = paths.data_dir() / "test_quarantine.json"
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -887,6 +887,42 @@ def check_startup_budget() -> Dict[str, str]:
     return _result("Startup time", status, summary.get("detail", ""), fix)
 
 
+def check_runtime() -> Dict[str, str]:
+    """The probes that need this process: storage, microphone, speech, lifecycle.
+
+    `assistant.reliability.diagnostics` owns the timed runtime probes, and its
+    CLI used to be a second, thinner doctor with its own verdict - a machine
+    with Ollama down read FAILED there and degraded here. Each side now reads
+    the other's checks, so both entry points answer the same question the same
+    way. Only the CLIs do this: the startup health bar asks for a cheap answer,
+    and a microphone probe is not cheap.
+    """
+    from assistant.reliability import diagnostics
+    from assistant.reliability.models import CheckStatus
+
+    report = diagnostics.run_runtime_diagnostics()
+    failed = [check for check in report.checks
+              if check.status == CheckStatus.FAILED]
+    warned = [check for check in report.checks
+              if check.status == CheckStatus.WARNING]
+    findings = [f"{check.name}: {check.summary}"
+                for check in failed + warned]
+    if failed:
+        return _result(
+            "Runtime checks", FAIL,
+            f"{len(failed)} failed, {len(warned)} warned "
+            f"({', '.join(check.name for check in failed)})",
+            "; ".join(findings[:4]))
+    if warned:
+        return _result(
+            "Runtime checks", WARN,
+            f"{len(warned)} warned "
+            f"({', '.join(check.name for check in warned)})",
+            "; ".join(findings[:4]))
+    return _result("Runtime checks", OK,
+                   f"{len(report.checks)} runtime probe(s) passed")
+
+
 CHECKS = [
     check_python,
     check_venv,
@@ -921,12 +957,15 @@ CHECKS = [
 
 
 def run_checks(include_packages: bool = True,
-               include_inference: bool = False) -> List[Dict[str, str]]:
+               include_inference: bool = False,
+               include_runtime: bool = False) -> List[Dict[str, str]]:
     """Run every check. A check that explodes becomes a failed result.
 
     include_inference adds a live one-token completion probe - slower and
     network-touching, so it is opt-in (CLI doctor, Settings button,
-    diagnostics), never the startup health path.
+    diagnostics), never the startup health path. include_runtime adds the
+    timed probes from `reliability.diagnostics` (microphone, disk, storage,
+    lifecycle) and is the CLI's job too, for the same reason.
     """
     results: List[Dict[str, str]] = []
     for check in CHECKS:
@@ -939,6 +978,12 @@ def run_checks(include_packages: bool = True,
             results.append(check_ollama_inference())
         except Exception as error:
             results.append(_result("Brain inference", FAIL,
+                                   f"check crashed: {error}"))
+    if include_runtime:
+        try:
+            results.append(check_runtime())
+        except Exception as error:
+            results.append(_result("Runtime checks", FAIL,
                                    f"check crashed: {error}"))
     if include_packages:
         try:
@@ -988,9 +1033,9 @@ def repair() -> List[str]:
     machine.
     """
     actions: List[str] = []
-    from assistant.memory import get_data_dir
+    from assistant import paths
 
-    data_dir = get_data_dir()
+    data_dir = paths.data_dir()
     if not data_dir.exists():
         try:
             data_dir.mkdir(parents=True, exist_ok=True)
@@ -1101,7 +1146,7 @@ def main(argv=None) -> int:
     # The CLI doctor is the full checkup: a person asked for it, so a few
     # seconds of live inference probe is the right price for catching a
     # brain that lists models but cannot run them.
-    results = run_checks(include_inference=True)
+    results = run_checks(include_inference=True, include_runtime=True)
     if args.json:
         print(json.dumps({"repairs": repairs, "results": results,
                           "summary": summarize(results)}, indent=2))

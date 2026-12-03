@@ -92,6 +92,11 @@ class HealthReport:
             lines.append(
                 f"[{symbols[check.status]}] {check.name}: {check.summary}{latency}"
             )
+            # A check that folded other findings into itself names them here;
+            # a count with no detail is not something a person can act on.
+            details = check.details if isinstance(check.details, dict) else {}
+            for finding in details.get("findings") or []:
+                lines.append(f"        - {finding}")
         if self.repairs:
             lines.append("")
             lines.append("Safe repairs:")

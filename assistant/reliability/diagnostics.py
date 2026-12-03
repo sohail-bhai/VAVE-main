@@ -29,14 +29,8 @@ def _data_dir():
     per-user profile, so reporting ``PROJECT_ROOT / "data"`` here made the
     installed doctor look inside the uninstaller's own tree (live QA).
     """
-    override = os.environ.get("VAVE_DATA_DIR", "").strip()
-    if override:
-        return Path(override)
-    configured = str(config.get_setting("vave_data_dir", "") or "").strip()
-    if configured:
-        return Path(configured)
     from assistant import paths
-    return paths.data_root()
+    return paths.data_dir()
 
 
 def _timed(name, critical, probe):
@@ -246,11 +240,15 @@ def check_ollama():
         with urllib.request.urlopen(request, timeout=timeout) as response:
             payload = json.loads(response.read().decode("utf-8", "replace"))
     except (OSError, ValueError, urllib.error.URLError) as error:
+        # Degraded, not failed. VAVE still answers exact desktop requests from
+        # the fast path and can use a cloud brain, so a machine with Ollama
+        # stopped is a warning - and the deep checkup calls it the same thing.
+        # Two doctors disagreeing about one fact is how a gate loses meaning.
         return HealthCheck(
             "ollama",
-            CheckStatus.FAILED,
-            "local AI service is unreachable",
-            critical=True,
+            CheckStatus.WARNING,
+            "local AI service is unreachable; voice-only commands still work",
+            critical=False,
             details={"url": base, "error": str(error)[:300]},
         )
     installed = {
@@ -437,6 +435,47 @@ def check_lifecycle():
     )
 
 
+def check_ecosystem():
+    """The deep checkup, folded into this report as one line.
+
+    `main.py --doctor` used to run ten probes while `python -m assistant.doctor`
+    ran thirty, so the same machine got two different verdicts - the release
+    gate read FAILED while the checkup a person runs said degraded. The deep
+    checks are cheap file and config reads (the Ollama probe is skipped here
+    because this report already asks it, with a timeout), so they run as one
+    result whose findings are listed in the text output.
+    """
+    from assistant import doctor
+
+    results = doctor.run_checks(include_packages=False,
+                                include_inference=False,
+                                include_runtime=False)
+    results = [item for item in results if item.get("name") != "Ollama"]
+    failed = [item for item in results if item.get("status") == doctor.FAIL]
+    warned = [item for item in results if item.get("status") == doctor.WARN]
+    findings = [f"{item['name']}: {item['detail']}"
+                for item in failed + warned]
+    details = {
+        "checks": len(results),
+        "failed": [item["name"] for item in failed],
+        "warnings": [item["name"] for item in warned],
+        "findings": findings[:12],
+    }
+    if failed:
+        return HealthCheck(
+            "ecosystem", CheckStatus.FAILED,
+            f"{len(failed)} deep check(s) failed, {len(warned)} warned",
+            critical=True, details=details)
+    if warned:
+        return HealthCheck(
+            "ecosystem", CheckStatus.WARNING,
+            f"{len(warned)} deep check(s) warned",
+            details=details)
+    return HealthCheck("ecosystem", CheckStatus.OK,
+                       f"all {len(results)} deep checks agree",
+                       details=details)
+
+
 RUNTIME_PROBES = (
     ("config", True, check_config),
     ("data_directory", True, check_data_directory),
@@ -452,6 +491,7 @@ DOCTOR_PROBES = RUNTIME_PROBES[:-1] + (
     ("speech_output", True, check_speech_output),
     ("browser", False, check_browser),
     ("remote_channels", False, check_remote_channels),
+    ("ecosystem", True, check_ecosystem),
     RUNTIME_PROBES[-1],
 )
 

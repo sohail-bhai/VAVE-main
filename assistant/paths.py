@@ -110,3 +110,26 @@ def data_root() -> Path:
 def log_root() -> Path:
     """Where logs and the audit ledger live."""
     return state_root() / "logs"
+
+
+def data_dir() -> Path:
+    """The one answer to "where does user state live".
+
+    Resolution is environment override, then the `vave_data_dir` setting, then
+    this module's default root. `diagnostics`, `data_backup` and `doctor` each
+    carried a copy of those three steps and had already drifted (the backup
+    ignored a configured profile), so every reader that only needs the folder
+    goes through here. Modules that build more on top (Chroma, the audit
+    ledger) keep their own resolver and call this first.
+    """
+    override = os.environ.get("VAVE_DATA_DIR", "").strip()
+    if override:
+        return Path(override)
+    try:
+        from assistant.config import get_setting
+        configured = str(get_setting("vave_data_dir", "") or "").strip()
+    except Exception:
+        # A half-imported config (a cycle during startup) must not turn a path
+        # lookup into a crash; the default root is still the right answer.
+        configured = ""
+    return Path(configured) if configured else data_root()

@@ -44,14 +44,8 @@ def data_dir() -> Path:
     """The profile VAVE keeps its state in - the same resolution the notes
     and eval paths use. It used to ignore the `vave_data_dir` setting, so a
     configured profile was backed up under the wrong root."""
-    override = os.environ.get("VAVE_DATA_DIR")
-    if not override:
-        from assistant.config import get_setting
-        override = str(get_setting("vave_data_dir", "") or "")
-    if override:
-        return Path(override)
     from assistant import paths
-    return paths.data_root()
+    return paths.data_dir()
 
 
 def _is_skippable(path: Path, root: Path) -> bool:
