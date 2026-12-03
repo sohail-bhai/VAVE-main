@@ -9,6 +9,7 @@ PostgreSQL later means rewriting this module and nothing else.
 """
 
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -323,6 +324,14 @@ MIGRATIONS = [
 ]
 
 from assistant import paths as _paths
+import logging
+
+logger = logging.getLogger(__name__)
+
+# A table or column name SQLite will accept, and nothing that could end the
+# statement or start another one. Identifiers cannot be bound as parameters,
+# so the shape is checked before the name is interpolated.
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 DEFAULT_DB_PATH = _paths.data_root() / "control.db"
 
 
@@ -362,7 +371,7 @@ class ControlStore:
                 try:
                     self._connection.close()
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
                 self._connection = None
 
     def __enter__(self):
@@ -406,6 +415,12 @@ class ControlStore:
         self._connection.commit()
 
     def _has_column(self, table, column):
+        # SQLite cannot bind an identifier, so it is interpolated. Migrations
+        # pass constants, but a name that is not one must never reach the
+        # query: this is the one place a bad name could become SQL.
+        for name in (table, column):
+            if not _IDENTIFIER.fullmatch(str(name or "")):
+                raise ValueError(f"Not a table or column name: {name!r}")
         rows = self._connection.execute(f"PRAGMA table_info({table})").fetchall()
         return any(row["name"] == column for row in rows)
 
