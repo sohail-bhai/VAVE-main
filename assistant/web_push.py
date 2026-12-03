@@ -16,13 +16,31 @@ import logging
 import os
 import threading
 import time
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
+# The legacy location, kept as a module attribute because callers (and tests)
+# pin it. `_path()` below is what actually decides where subscriptions live.
 DATA_PATH = os.path.join(os.path.dirname(__file__), "..", "data",
                          "push_subscriptions.json")
+_LEGACY_DATA_PATH = DATA_PATH
 SUBSCRIPTION_LIMIT = 10
 _lock = threading.Lock()
+
+
+def _path():
+    """The subscription file, in the data folder this machine really uses.
+
+    It used to be a fixed path relative to the package, so an installed copy
+    wrote into the program folder (read-only under Program Files) and any
+    profile set by VAVE_DATA_DIR or `vave_data_dir` disagreed with it. A
+    pinned DATA_PATH still wins, which is how the tests isolate it.
+    """
+    if DATA_PATH != _LEGACY_DATA_PATH:
+        return Path(DATA_PATH)
+    from assistant import paths
+    return paths.data_dir() / "push_subscriptions.json"
 
 
 def _setting(key, default=""):
@@ -170,7 +188,7 @@ class WebPushChannel:
 
 def _read():
     try:
-        with open(DATA_PATH, "r", encoding="utf-8") as handle:
+        with open(_path(), "r", encoding="utf-8") as handle:
             data = json.load(handle)
         return [e for e in data if isinstance(e, dict) and e.get("endpoint")]
     except Exception:
@@ -178,11 +196,12 @@ def _read():
 
 
 def _write(entries):
+    target = _path()
     try:
-        os.makedirs(os.path.dirname(os.path.abspath(DATA_PATH)), exist_ok=True)
-        tmp = f"{DATA_PATH}.{os.getpid()}.tmp"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f"{target}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as handle:
             json.dump(entries, handle, ensure_ascii=False)
-        os.replace(tmp, DATA_PATH)
+        os.replace(tmp, target)
     except Exception:
         logger.debug("Could not write push subscriptions", exc_info=True)

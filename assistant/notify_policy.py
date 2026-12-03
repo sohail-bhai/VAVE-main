@@ -39,9 +39,26 @@ SECURITY_URGENCIES = ("security",)
 BUFFER_LIMIT = 20
 
 _DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "data")
+# Legacy location; `_digest_path()` decides where the buffer really lives.
 DIGEST_PATH = os.path.join(_DATA_DIR, "notify_digest.json")
+_LEGACY_DIGEST_PATH = DIGEST_PATH
 
 _buffer_lock = threading.Lock()
+
+
+def _digest_path():
+    """The digest buffer, in the data folder this machine really uses.
+
+    A fixed path relative to the package meant an installed copy wrote into
+    the program folder, where a standard user cannot write - and every write
+    failure here is swallowed by design, so the buffer silently never held
+    anything and /digest answered "nothing waiting" forever. A pinned
+    DIGEST_PATH still wins (tests rely on that).
+    """
+    if DIGEST_PATH != _LEGACY_DIGEST_PATH:
+        return DIGEST_PATH
+    from assistant import paths
+    return str(paths.data_dir() / "notify_digest.json")
 
 
 def _setting(key, default=""):
@@ -171,7 +188,7 @@ def digest_peek(path=None):
 
 
 def _read(path):
-    path = path or DIGEST_PATH
+    path = path or _digest_path()
     try:
         with open(path, "r", encoding="utf-8") as handle:
             data = json.load(handle)
@@ -181,7 +198,7 @@ def _read(path):
 
 
 def _write(entries, path):
-    path = path or DIGEST_PATH
+    path = path or _digest_path()
     try:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         tmp = f"{path}.{os.getpid()}.tmp"
