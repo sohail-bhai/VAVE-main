@@ -70,22 +70,31 @@ class StreamTicketTests(VaveTestCase):
 
         self.assertEqual(401, response.status_code)
 
-    def test_the_old_query_token_is_off_by_default(self):
-        code = self.security.issue_pairing_code()["code"]
-        token = self.client.post("/api/pair",
-                                 json={"code": code, "name": "Phone"}).json()["token"]
+    def _remote_client(self):
+        """A caller with no loopback trust: the URL is its only credential.
 
-        response = self.client.get(f"/api/events/stream?token={token}")
+        With local trust on, an empty token authenticates anyway, and the
+        stream would open for a reason that has nothing to do with the query
+        token being tested.
+        """
+        strict = ApiSecurity(self.store, require_auth=True, trust_local=False,
+                             trusted_hosts=(), rate_limit_per_minute=10000)
+        client = TestClient(create_app(control=self.plane, security=strict))
+        _, token = strict.pair(strict.issue_pairing_code()["code"], "Phone")
+        return client, token
+
+    def test_the_old_query_token_is_off_by_default(self):
+        client, token = self._remote_client()
+
+        response = client.get(f"/api/events/stream?token={token}")
 
         self.assertEqual(401, response.status_code)
 
     def test_the_old_query_token_still_works_when_deliberately_enabled(self):
         config.update_setting("api_sse_query_token", True)
-        code = self.security.issue_pairing_code()["code"]
-        token = self.client.post("/api/pair",
-                                 json={"code": code, "name": "Phone"}).json()["token"]
+        client, token = self._remote_client()
 
-        response = self.client.get(
+        response = client.get(
             f"/api/events/stream?token={token}&limit=1")
 
         self.assertEqual(200, response.status_code)
