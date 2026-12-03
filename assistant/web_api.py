@@ -63,8 +63,12 @@ class _CheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
 
     _CREDENTIAL_HEADERS = ("authorization", "private-token", "x-api-key")
 
+    # Set on an instance when the caller has explicitly opted this one call
+    # into the local network. Metadata addresses stay refused either way.
+    allow_private = False
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        check_address(newurl)
+        check_address(newurl, allow_private=self.allow_private)
         new_request = super().redirect_request(req, fp, code, msg, headers,
                                                newurl)
         if new_request is None:
@@ -96,22 +100,42 @@ def _is_private(address):
             or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
 
 
-def check_address(url, resolver=None):
+def _is_metadata(address):
+    """Cloud metadata lives on link-local addresses; nothing may ever call them."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return ip.is_link_local or ip.is_unspecified
+
+def check_address(url, resolver=None, allow_private=False):
     """Refuse an address that is not out on the internet.
 
-    `resolver` exists for the tests; it stands in for DNS.
+    `resolver` exists for the tests; it stands in for DNS. `allow_private`
+    opts one known caller into this machine and the local network - an agent
+    the owner registered at a LAN address - and even then a metadata endpoint
+    is never allowed.
     """
     parsed = urllib.parse.urlparse(str(url))
+    if (parsed.scheme or "").lower() not in ("http", "https"):
+        raise WebApiError("Only http:// and https:// addresses can be called.")
     host = (parsed.hostname or "").lower()
     if not host:
         raise WebApiError("That address has no host in it.")
 
-    if host in BLOCKED_HOSTS or host.endswith(".local") or host == "localhost":
+    if host in BLOCKED_HOSTS or host.endswith(".local"):
+        raise BlockedAddress(
+            f"{host} is a metadata or local-network name, not the internet. "
+            "VAVE will not call it from a tool.")
+    if host == "localhost" and not allow_private:
         raise BlockedAddress(
             f"{host} is on this machine or this network, not the internet. "
             "VAVE will not call it from a tool.")
 
-    if _is_private(host):
+    if _is_metadata(host):
+        raise BlockedAddress(
+            f"{host} is a cloud metadata address. VAVE will never call it.")
+    if _is_private(host) and not allow_private:
         raise BlockedAddress(
             f"{host} is a private address, not a public API.")
 
@@ -125,7 +149,11 @@ def check_address(url, resolver=None):
         return
 
     for address in addresses:
-        if _is_private(address):
+        if _is_metadata(address):
+            raise BlockedAddress(
+                f"{host} resolves to {address}, which is a cloud metadata "
+                "address. VAVE will never call it.")
+        if _is_private(address) and not allow_private:
             raise BlockedAddress(
                 f"{host} resolves to {address}, which is on this machine or "
                 "this network. VAVE will not call it from a tool.")

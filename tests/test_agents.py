@@ -5,6 +5,10 @@ it has reported and then stopped, and stopping one must remove its access as
 well as its work.
 """
 
+import base64
+import hashlib
+import hmac
+import json
 import shutil
 import tempfile
 import unittest
@@ -277,7 +281,9 @@ class AdapterTests(unittest.TestCase):
 
         adapter = HttpAdapter(transport=transport)
         agent = Helper(name="Remote", framework="http",
-                       endpoint="http://localhost:9000/run")
+                       endpoint="http://localhost:9000/run",
+                       # The owner registered a machine on this network.
+                       metadata={"allow_private_endpoint": True})
 
         result = adapter.run_step("Search the web", context="none", agent=agent)
 
@@ -326,6 +332,148 @@ class AdapterTests(unittest.TestCase):
 
         self.assertEqual("local", adapter.run_step("x"))
 
+class EndpointGuardTests(unittest.TestCase):
+    """An agent's endpoint is a model-influenced URL, so it is checked."""
+
+    def _refusing(self, agent, resolve_secrets=None):
+        calls = []
+        adapter = HttpAdapter(
+            transport=lambda *args, **kwargs: calls.append(args) or {"output": "x"})
+        with self.assertRaises(AgentUnavailable):
+            adapter.run_step("Do it", agent=agent, resolve_secrets=resolve_secrets)
+        self.assertEqual([], calls)
+
+    def test_this_machine_and_the_local_network_are_refused(self):
+        for endpoint in ("http://localhost:9000/run",
+                         "http://127.0.0.1:9000/run",
+                         "http://192.168.1.10:9000/run",
+                         "http://10.0.0.5/run"):
+            with self.subTest(endpoint=endpoint):
+                self._refusing(Helper(name="Remote", framework="http",
+                                      endpoint=endpoint))
+
+    def test_metadata_endpoints_are_refused_even_for_a_lan_agent(self):
+        for endpoint in ("http://169.254.169.254/latest/meta-data/",
+                         "http://metadata.google.internal/computeMetadata"):
+            with self.subTest(endpoint=endpoint):
+                self._refusing(Helper(
+                    name="Remote", framework="http", endpoint=endpoint,
+                    metadata={"allow_private_endpoint": True}))
+
+    def test_only_http_and_https_are_called(self):
+        for endpoint in ("file:///etc/passwd",
+                         "ftp://files.example.com/x",
+                         "gopher://example.com/x"):
+            with self.subTest(endpoint=endpoint):
+                self._refusing(Helper(name="Remote", framework="http",
+                                      endpoint=endpoint))
+
+    def test_a_name_pointing_inwards_is_refused(self):
+        calls = []
+        adapter = HttpAdapter(
+            transport=lambda *args, **kwargs: calls.append(args) or {"output": "x"},
+            resolver=lambda host: ["127.0.0.1"])
+        agent = Helper(name="Remote", framework="http",
+                       endpoint="https://agent.example.com/run")
+
+        with self.assertRaises(AgentUnavailable):
+            adapter.run_step("Do it", agent=agent)
+        self.assertEqual([], calls)
+
+    def test_a_lan_agent_is_reachable_once_the_owner_opts_in(self):
+        sent = {}
+
+        def transport(url, payload, timeout, options=None):
+            sent["url"] = url
+            return {"output": "ok"}
+
+        adapter = HttpAdapter(transport=transport,
+                              resolver=lambda host: ["93.184.216.34"])
+        agent = Helper(name="Remote", framework="http",
+                       endpoint="http://192.168.1.10:9000/run",
+                       metadata={"allow_private_endpoint": True})
+
+        self.assertEqual("ok", adapter.run_step("Do it", agent=agent).output)
+        self.assertEqual("http://192.168.1.10:9000/run", sent["url"])
+
+class AgentHandoffTests(unittest.TestCase):
+    """What a remote agent is given: grants to redeem, never resolved secrets."""
+
+    def _run(self, agent, resolve_secrets=None):
+        sent = {}
+
+        def transport(url, payload, timeout, options=None):
+            sent["payload"] = payload
+            sent["options"] = options or {}
+            return {"output": "ok"}
+
+        # A public answer, so the test never touches real DNS.
+        adapter = HttpAdapter(transport=transport,
+                              resolver=lambda host: ["93.184.216.34"])
+        adapter.run_step("Do it", agent=agent, resolve_secrets=resolve_secrets)
+        return sent
+
+    def test_the_agent_id_and_broker_grants_are_passed_not_the_secrets(self):
+        agent = Helper(
+            name="Remote", framework="http",
+            endpoint="https://agent.example.com/run",
+            metadata={
+                "broker_url": "https://plane.example.com/api/secrets/redeem",
+                "secret_grants": [{"grant_id": "grant-1",
+                                   "grant_secret": "one-time",
+                                   "secret_name": "github_token"}],
+            })
+
+        sent = self._run(agent)
+        headers = sent["options"]["headers"]
+
+        self.assertEqual(agent.id, headers["X-VAVE-Agent-Id"])
+        self.assertEqual("https://plane.example.com/api/secrets/redeem",
+                         headers["X-VAVE-Broker-Url"])
+        grants = json.loads(base64.b64decode(headers["X-VAVE-Grants"]))
+        self.assertEqual([{"grant_id": "grant-1", "grant_secret": "one-time",
+                           "secret_name": "github_token"}], grants)
+        self.assertNotIn("github_token", json.dumps(sent["payload"]))
+        self.assertNotIn("one-time", json.dumps(sent["payload"]))
+
+    def test_a_signed_request_carries_a_signature_and_not_the_key(self):
+        agent = Helper(name="Remote", framework="http",
+                       endpoint="https://agent.example.com/run",
+                       metadata={"signing_secret": "secret://agent_key"})
+
+        sent = self._run(agent, resolve_secrets=lambda ref: "hunter2")
+        headers = sent["options"]["headers"]
+
+        self.assertNotIn("hunter2", json.dumps(headers))
+        timestamp = headers["X-VAVE-Timestamp"]
+        body = json.dumps(sent["payload"]).encode("utf-8")
+        expected = hmac.new(b"hunter2",
+                            timestamp.encode("ascii") + b"." + body,
+                            hashlib.sha256).hexdigest()
+        self.assertEqual(f"sha256={expected}", headers["X-VAVE-Signature"])
+
+    def test_a_signed_request_without_a_key_is_refused(self):
+        agent = Helper(name="Remote", framework="http",
+                       endpoint="https://agent.example.com/run",
+                       metadata={"signing_secret": "secret://agent_key"})
+
+        with self.assertRaises(AgentUnavailable):
+            self._run(agent)
+        with self.assertRaises(AgentUnavailable):
+            self._run(agent, resolve_secrets=lambda ref: ref)
+
+    def test_tls_verification_is_the_agent_owner_s_choice(self):
+        agent = Helper(name="Remote", framework="http",
+                       endpoint="https://agent.example.com/run",
+                       metadata={"tls": {"verify": False}})
+
+        sent = self._run(agent)
+        self.assertFalse(sent["options"]["tls"]["verify"])
+
+        agent = Helper(name="Remote", framework="http",
+                       endpoint="https://agent.example.com/run")
+        self.assertTrue(self._run(agent)["options"]["tls"]["verify"])
+
 
 class ExecutorHealthTests(AgentTestCase):
     def test_finishing_a_step_records_the_agent_as_healthy(self):
@@ -356,7 +504,8 @@ class ExecutorHealthTests(AgentTestCase):
     def test_a_remote_agent_is_driven_through_its_adapter(self):
         agent = self.plane.register_helper("Remote agent", ["research"],
                                            framework="http",
-                                           endpoint="http://localhost:9000/run")
+                                           endpoint="http://localhost:9000/run",
+                                           metadata={"allow_private_endpoint": True})
         task = self.plane.create_task("Look it up", steps=["Searching"],
                                       capability="research")
         registry = AdapterRegistry(default=NativeAdapter(runner=lambda i, c: "local"))

@@ -8,17 +8,35 @@ Keeping this seam narrow is what lets MCP, LangGraph or a Dockerised agent join
 later without the orchestrator learning anything about them.
 """
 
+import base64
+import hashlib
+import hmac
 import inspect
 import json
 import logging
+import ssl
+import time
 import urllib.error
 import urllib.request
 
 from assistant.control.models import StepResult
+from assistant.web_api import (
+    BlockedAddress,
+    WebApiError,
+    _CheckedRedirectHandler,
+    check_address,
+)
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT = 180
+
+# What a remote agent is told about who is calling and what it may redeem.
+AGENT_HEADER = "X-VAVE-Agent-Id"
+BROKER_HEADER = "X-VAVE-Broker-Url"
+GRANTS_HEADER = "X-VAVE-Grants"
+SIGNATURE_HEADER = "X-VAVE-Signature"
+TIMESTAMP_HEADER = "X-VAVE-Timestamp"
 
 
 class AgentUnavailable(Exception):
@@ -69,13 +87,34 @@ class HttpAdapter:
 
     The contract is deliberately small - `{"instruction", "context"}` in,
     `{"output"}` out - so an agent written in any framework can satisfy it.
+
+    The endpoint is someone else's code asking to be reached, so it is checked
+    like any other address a model can influence: http or https only, and
+    never this machine, the local network, or a cloud metadata service unless
+    the owner registered the agent with `allow_private_endpoint` in its
+    metadata (and even then metadata stays refused). Signing and TLS come from
+    the agent's metadata too, and its broker grants travel as handoff headers -
+    a remote agent is handed the means to redeem a secret once, never the
+    secret resolved into its prompt.
     """
 
     framework = "http"
 
-    def __init__(self, transport=None, timeout=DEFAULT_TIMEOUT):
+    def __init__(self, transport=None, timeout=DEFAULT_TIMEOUT, resolver=None):
         self._transport = transport or _post_json
         self.timeout = timeout
+        # For the tests: stands in for DNS the way web_api's resolver does.
+        self._resolver = resolver
+        # A transport may take (url, payload, timeout) only, in which case it
+        # is a stand-in for the network and gets no request options. Decided
+        # once, like the runner above - a TypeError fallback would be able to
+        # send a signed request twice.
+        self._rich_transport = False
+        if transport is not None:
+            try:
+                self._rich_transport = "options" in inspect.signature(transport).parameters
+            except (TypeError, ValueError):
+                self._rich_transport = False
 
     def run_step(self, instruction, context="", agent=None, token=None,
                  authorize=None, resolve_secrets=None):
@@ -84,14 +123,38 @@ class HttpAdapter:
         if token is not None and token.cancelled:
             raise AgentUnavailable("Stopped before the agent was called.")
 
-        endpoint = getattr(agent, "endpoint", "")
+        endpoint = str(getattr(agent, "endpoint", "") or "").strip()
         if not endpoint:
             raise AgentUnavailable("This agent has no endpoint to call.")
 
+        meta = dict(getattr(agent, "metadata", None) or {})
+        allow_private = bool(meta.get("allow_private_endpoint"))
         try:
-            response = self._transport(
-                endpoint, {"instruction": instruction, "context": context},
-                self.timeout)
+            check_address(endpoint, allow_private=allow_private,
+                          resolver=self._resolver)
+        except (BlockedAddress, WebApiError) as error:
+            raise AgentUnavailable(
+                f"Refusing to call {endpoint}: {error}") from error
+
+        body = json.dumps({"instruction": instruction,
+                           "context": context}).encode("utf-8")
+        options = {
+            "headers": _request_headers(agent, meta, body, resolve_secrets),
+            "tls": _tls_options(meta),
+            "allow_private": allow_private,
+        }
+
+        try:
+            if self._rich_transport:
+                response = self._transport(endpoint,
+                                           {"instruction": instruction,
+                                            "context": context},
+                                           self.timeout, options=options)
+            else:
+                response = self._transport(endpoint,
+                                           {"instruction": instruction,
+                                            "context": context},
+                                           self.timeout)
         except Exception as error:
             raise AgentUnavailable(f"Could not reach {endpoint}: {error}") from error
 
@@ -111,11 +174,110 @@ class HttpAdapter:
         })
 
 
-def _post_json(url, payload, timeout):
+def _request_headers(agent, meta, body, resolve_secrets):
+    """Who is calling, what may be redeemed, and proof the call is ours.
+
+    The grants here are the broker's one-time handoff: the remote agent redeems
+    them against the control plane for the value itself. Nothing resolved from
+    the vault is put on the wire, and nothing here is put in the payload where
+    it would end up in an agent's logs.
+    """
+    headers = {"Content-Type": "application/json"}
+
+    agent_id = str(getattr(agent, "id", "") or "")
+    if agent_id:
+        headers[AGENT_HEADER] = agent_id
+    broker_url = str(meta.get("broker_url") or "").strip()
+    if broker_url:
+        headers[BROKER_HEADER] = broker_url
+
+    grants = meta.get("secret_grants") or []
+    if isinstance(grants, dict):
+        grants = [grants]
+    clean = []
+    for grant in grants:
+        if not isinstance(grant, dict):
+            continue
+        entry = {
+            "grant_id": str(grant.get("grant_id") or ""),
+            "grant_secret": str(grant.get("grant_secret") or ""),
+        }
+        if not entry["grant_id"] or not entry["grant_secret"]:
+            continue
+        for key in ("secret_name", "task_id"):
+            if grant.get(key):
+                entry[key] = str(grant[key])
+        clean.append(entry)
+    if clean:
+        headers[GRANTS_HEADER] = base64.b64encode(
+            json.dumps(clean).encode("utf-8")).decode("ascii")
+
+    reference = str(meta.get("signing_secret") or "").strip()
+    if reference:
+        if resolve_secrets is None:
+            raise AgentUnavailable(
+                "This agent's requests must be signed, and no key is "
+                "available to sign them with.")
+        # The key is used here and never sent: the signature is what travels.
+        key = resolve_secrets(reference)
+        if not key or str(key).startswith("secret://"):
+            raise AgentUnavailable(
+                "The signing key for this agent is not stored.")
+        timestamp = str(int(time.time()))
+        digest = hmac.new(str(key).encode("utf-8"),
+                          timestamp.encode("ascii") + b"." + body,
+                          hashlib.sha256).hexdigest()
+        headers[TIMESTAMP_HEADER] = timestamp
+        headers[SIGNATURE_HEADER] = f"sha256={digest}"
+
+    return headers
+
+
+def _tls_options(meta):
+    """How strictly the agent's endpoint is verified."""
+    raw = meta.get("tls") or {}
+    if not isinstance(raw, dict):
+        raw = {}
+    ca_file = str(raw.get("ca_file") or "").strip()
+    return {
+        "verify": bool(raw.get("verify", True)),
+        "ca_file": ca_file or None,
+        "allow_private": bool(meta.get("allow_private_endpoint")),
+    }
+
+
+class _AgentRedirectHandler(_CheckedRedirectHandler):
+    """Same redirect rules as a web call, with the agent's own credentials."""
+
+    _CREDENTIAL_HEADERS = _CheckedRedirectHandler._CREDENTIAL_HEADERS + (
+        "x-vave-agent-id", "x-vave-broker-url", "x-vave-grants",
+        "x-vave-signature", "x-vave-timestamp",
+    )
+
+    def __init__(self, allow_private=False):
+        self.allow_private = allow_private
+
+
+def _post_json(url, payload, timeout, options=None):
+    options = options or {}
+    headers = dict(options.get("headers") or {})
+    headers.setdefault("Content-Type", "application/json")
+    tls = options.get("tls") or {}
+
     request = urllib.request.Request(
-        url, data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+        url, data=json.dumps(payload).encode("utf-8"), headers=headers)
+
+    handlers = [_AgentRedirectHandler(
+        allow_private=bool(options.get("allow_private")))]
+    if not tls.get("verify", True) or tls.get("ca_file"):
+        context = ssl.create_default_context(cafile=tls.get("ca_file"))
+        if not tls.get("verify", True):
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+        handlers.append(urllib.request.HTTPSHandler(context=context))
+
+    opener = urllib.request.build_opener(*handlers)
+    with opener.open(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
