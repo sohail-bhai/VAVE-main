@@ -8,6 +8,7 @@ from assistant.commands import execute_command
 from assistant.config import get_int_setting, get_setting
 from assistant.events import (
     EVENT_ASSISTANT_RESPONSE,
+    EVENT_AUDIO_LEVEL,
     EVENT_ERROR,
     EVENT_RECOGNIZED_TEXT,
     EVENT_STATE_CHANGED,
@@ -34,6 +35,7 @@ class AssistantController:
         self._running = False
         self._listening = False
         self._state_before_speaking = None
+        self._last_audio_emit_at = 0.0
         self._background_services_started = bool(start_background_services)
         
         # Override passed speech_enabled if it exists in config
@@ -46,6 +48,7 @@ class AssistantController:
                 error_callback=self._on_speech_error,
                 speech_started_callback=self._on_speech_started,
                 speech_finished_callback=self._on_speech_finished,
+                audio_level_callback=self._on_audio_level,
             )
             
         if self._background_services_started:
@@ -78,9 +81,13 @@ class AssistantController:
 
         # Pre-import control plane modules on the main thread to prevent thread import race conditions
         try:
-            import assistant.control.service
-            import assistant.control.secrets
-            import assistant.control.executor  # noqa: F401 - pre-import only
+            import importlib
+            for _mod in (
+                "assistant.control.service",
+                "assistant.control.secrets",
+                "assistant.control.executor",
+            ):
+                importlib.import_module(_mod)
         except Exception:
             pass
 
@@ -338,6 +345,7 @@ class AssistantController:
             self.set_state(AssistantState.SPEAKING)
 
     def _on_speech_finished(self, text):
+        self._on_audio_level(0.0)
         # One speak-stage latency sample; the doctor reads the percentiles.
         started = getattr(self, "_speak_started_at", None)
         if started is not None:
@@ -355,6 +363,18 @@ class AssistantController:
 
         if self._running and next_state != AssistantState.STOPPED:
             self.set_state(next_state)
+
+    def _on_audio_level(self, level):
+        try:
+            clamped = min(1.0, max(0.0, float(level)))
+        except (TypeError, ValueError):
+            return
+        now = time.monotonic()
+        # Keep silence reset immediate while capping active meter bursts near 20 Hz.
+        if clamped > 0.0 and (now - self._last_audio_emit_at) < 0.045:
+            return
+        self._last_audio_emit_at = now
+        self.events.emit(EVENT_AUDIO_LEVEL, "", level=clamped)
 
     def _on_speech_error(self, message, error=None):
         payload = {"error": str(error)} if error is not None else {}

@@ -9,6 +9,7 @@ EVENT_STATE_CHANGED = "state_changed"
 EVENT_STATUS = "status"
 EVENT_RECOGNIZED_TEXT = "recognized_text"
 EVENT_ASSISTANT_RESPONSE = "assistant_response"
+EVENT_AUDIO_LEVEL = "audio_level"
 EVENT_ERROR = "error"
 
 EVENT_OVERWATCH_STATE = "overwatch_state"

@@ -2,7 +2,9 @@ import logging
 logger = logging.getLogger(__name__)
 
 import io
+import math
 import os
+import struct
 import sys
 import tempfile
 import threading
@@ -24,6 +26,7 @@ _assistant_response_callback = None
 _speech_error_callback = None
 _speech_started_callback = None
 _speech_finished_callback = None
+_audio_level_callback = None
 
 
 def set_speech_event_hooks(
@@ -32,18 +35,59 @@ def set_speech_event_hooks(
     error_callback=None,
     speech_started_callback=None,
     speech_finished_callback=None,
+    audio_level_callback=None,
 ):
     global _listen_status_callback
     global _assistant_response_callback
     global _speech_error_callback
     global _speech_started_callback
     global _speech_finished_callback
+    global _audio_level_callback
 
     _listen_status_callback = status_callback
     _assistant_response_callback = response_callback
     _speech_error_callback = error_callback
     _speech_started_callback = speech_started_callback
     _speech_finished_callback = speech_finished_callback
+    _audio_level_callback = audio_level_callback
+
+
+def compute_pcm_rms(pcm_bytes, sample_width=2):
+    """Return normalized [0.0, 1.0] RMS amplitude for raw linear PCM audio."""
+    if not pcm_bytes or sample_width != 2:
+        return 0.0
+    total_samples = len(pcm_bytes) // 2
+    if total_samples <= 0:
+        return 0.0
+    step = max(1, total_samples // 256)
+    sum_sq = 0.0
+    count = 0
+    for idx in range(0, total_samples, step):
+        sample = struct.unpack_from("<h", pcm_bytes, idx * 2)[0]
+        sum_sq += sample * sample
+        count += 1
+    if count == 0:
+        return 0.0
+    rms = math.sqrt(sum_sq / count) / 32768.0
+    return min(1.0, max(0.0, rms * 3.5))
+
+
+class _AudioMeterStream:
+    """Wrap source.stream.read transiently to meter live microphone RMS."""
+
+    def __init__(self, inner, sample_width, on_level):
+        self._inner = inner
+        self._sample_width = sample_width
+        self._on_level = on_level
+
+    def read(self, size):
+        data = self._inner.read(size)
+        if data and self._on_level is not None:
+            _notify(self._on_level, compute_pcm_rms(data, self._sample_width))
+        return data
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
 
 
 def clear_speech_event_hooks():
@@ -131,8 +175,6 @@ def _get_piper_voice():
     if _piper_voice is None:
         try:
             from piper.voice import PiperVoice
-            from pathlib import Path
-            
             from assistant import paths as _paths
             voice_model_path = _paths.data_root() / "voices" / "en_US-ryan-medium.onnx"
             if voice_model_path.exists():
@@ -208,8 +250,14 @@ def _audio_worker(worker_queue=None, stop_event=None):
             pygame.mixer.init()
             pygame.mixer.music.load(temp_audio)
             pygame.mixer.music.play()
-            
+
+            tick_idx = 0
             while pygame.mixer.music.get_busy():
+                if _audio_level_callback is not None:
+                    # Synthetic vocal pulse when pygame is driving music playback.
+                    pulse = 0.45 + 0.35 * abs(math.sin(tick_idx * 0.7))
+                    _notify(_audio_level_callback, min(1.0, pulse))
+                tick_idx += 1
                 pygame.time.Clock().tick(10)
             breaker.record_success()
             pygame.mixer.quit()
@@ -265,6 +313,7 @@ def _audio_worker(worker_queue=None, stop_event=None):
                     os.remove(path)
                 except OSError:
                     pass
+            _notify(_audio_level_callback, 0.0)
             end_cb(text)
             active_queue.task_done()
 
@@ -525,11 +574,26 @@ def listen(
 
             logger.info("\nListening...")
             _emit_listen_status("Listening", status_callback)
-            audio = recognizer.listen(
-                source,
-                timeout=timeout,
-                phrase_time_limit=max_phrase_time
+            raw_stream = getattr(source, "stream", None)
+            sample_width = getattr(source, "SAMPLE_WIDTH", 2)
+            metered = (
+                _audio_level_callback is not None
+                and raw_stream is not None
+                and callable(getattr(raw_stream, "read", None))
             )
+            if metered:
+                source.stream = _AudioMeterStream(
+                    raw_stream, sample_width, _audio_level_callback)
+            try:
+                audio = recognizer.listen(
+                    source,
+                    timeout=timeout,
+                    phrase_time_limit=max_phrase_time
+                )
+            finally:
+                if metered:
+                    source.stream = raw_stream
+                    _notify(_audio_level_callback, 0.0)
 
         logger.info("Recognizing...")
         engine = active_engine()

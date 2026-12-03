@@ -13,6 +13,7 @@ import customtkinter as ctk
 from assistant.controller import AssistantController
 from assistant.events import (
     EVENT_ASSISTANT_RESPONSE,
+    EVENT_AUDIO_LEVEL,
     EVENT_CONFIRM_REQUEST,
     EVENT_ERROR,
     EVENT_GUIDANCE_END,
@@ -100,7 +101,11 @@ class VaveDashboardApp(ctk.CTk):
         # hidden dashboard leaves it on screen, and the tray brings the
         # window back. Both are optional and config-gated.
         self.presence = PresenceOverlay(
-            self, on_open=self._show_dashboard, on_quit=self._quit)
+            self,
+            on_open=self._show_dashboard,
+            on_quit=self._quit,
+            on_submit=self.handle_user_command,
+        )
         self.presence.start()
         self.tray = None
         self._start_tray()
@@ -701,7 +706,13 @@ class VaveDashboardApp(ctk.CTk):
                     break
 
                 if evt.event_type == EVENT_STATE_CHANGED:
-                    self.presence.set_state(evt.payload.get("state", "idle"))
+                    state_name = evt.payload.get("state", "idle")
+                    self.presence.set_state(state_name)
+                    if state_name in ("idle", "stopped", "error"):
+                        self.presence.set_audio_level(0.0)
+
+                elif evt.event_type == EVENT_AUDIO_LEVEL:
+                    self.presence.set_audio_level(evt.payload.get("level", 0.0))
 
                 if evt.event_type == EVENT_RECOGNIZED_TEXT:
                     text = evt.payload.get("text", "")
