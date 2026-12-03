@@ -91,7 +91,7 @@ Never be locked into a single AI agent ecosystem. VAVE abstracts agent framework
 ### 2. 🛡️ Zero-Trust Safety & Human-in-the-Loop
 Autonomous agents should never have blanket access to your life or filesystem.
 - **Task-Scoped Micro-Permissions**: Temporary grants (e.g., Read + Write limited to `project/` for 30 minutes).
-- **Interactive Approval Modals**: Destructive or consequential actions (file modifications, code commits, database operations, emails, terminal execution) pause execution until approved via GUI card or Telegram prompt.
+- **Interactive Approval Modals**: Destructive or consequential actions (file modifications, code commits, database operations, emails, terminal execution) pause execution until approved via GUI card or Telegram prompt. A run with nobody at the keyboard stores the question and announces it as a Windows toast with **Approve** and **Deny** buttons (`assistant/uri_actions.py` registers the `vave://` link they open, which is exactly `main.py --approve`/`--deny` for that one question). Focus Mode silences the notice, never the question - except for a destructive or sensitive one, which breaks through.
 - **Hardware Emergency Kill-Switch**: Instantly freeze all active tasks and revoke all temporary credentials at any moment with **`Ctrl+Alt+Shift+K`**.
 - **Tamper-Evident Audit Stream**: Every action is redacted of secrets and logged in real-time to an append-only audit ledger (`logs/audit.jsonl`).
 
@@ -149,7 +149,9 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - **Always-on-top pill**: a small always-on-top window (`gui/overlay.py`) shows what VAVE is doing - standing by, listening, thinking, speaking, or needing attention - while the dashboard is behind other windows.
 - **Tray residency**: the window's X hides the dashboard to the system tray (`gui/tray.py`) instead of ending the session; the tray menu brings it back, toggles the pill, or quits.
 - **Shortcuts**: `Ctrl+Shift+H` shows or hides the pill; the pill itself is draggable (its position is remembered) with a right-click menu for open, hide and quit.
-- **Settings**: `presence_enabled`, `presence_position`, `presence_hold_seconds`, `close_to_tray` in `config.json`. Set `presence_enabled` to `false` for the old close-and-exit behaviour.
+- **Controls where you are**: the Quick-Ask pill carries three buttons - **Mic** (one press = one listen-and-answer, same as push-to-talk), **25m** (25 minutes of Focus Mode, or back to normal), and **Snap** (move the orb to a corner). The tray menu has the same three, so the orb can be behind everything and still be reachable.
+- **Speak over a reply to stop it**: acoustic barge-in watches the microphone while VAVE is talking and interrupts on a sustained voice-level (`assistant/barge_in.py`). It recognises nothing and never feeds the orb's level meter; `Ctrl+Shift+Space` still does the same thing by hand. It stands aside while the voice loop is listening - one microphone, one owner.
+- **Settings**: `presence_enabled`, `presence_position`, `presence_hold_seconds`, `close_to_tray`, and for barge-in `barge_in_enabled`, `barge_in_threshold`, `barge_in_confirm_chunks`, `barge_in_cooldown` in `config.json`. Set `presence_enabled` to `false` for the old close-and-exit behaviour.
 
 ### 11. 🎯 Point and Ask
 - **Drag, don't describe**: press `Ctrl+Shift+T`, drag a box around anything on screen (an error, a form, a chart, a paragraph) and VAVE answers about that box only.
@@ -185,7 +187,7 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - **Coverage baseline.** `python scripts/coverage_report.py --fast` runs the quick suite under the standard-library `trace` module and writes per-module line coverage to `data/coverage.json`, printing the ten files with the most unrun lines. Named modules (`FLOORS` in the script: notes, the audit ledger, the task journal, receipts, files, the control service) have a per-module floor; falling under one makes the script exit non-zero, and the doctor warns, because one tree-wide percentage hides the module that stopped being tested. A floor whose file was renamed is reported too.
 - **Project Manager proof.** `python scripts/pm_proof.py` runs one small coding workflow in a disposable repository and shows cancellation, failed checks, and a blocked approval; `--live` uses the local model directly (fast, no framework overhead) and `--live --openclaw` delegates to the optional OpenClaw worker for harder jobs.
 - **Startup budget.** The safety bootstrap is timed on every long-lived start and the doctor reports it against a 3-second budget, so a slow import becomes a number rather than a feeling.
-- **Both approval queues in one list.** `python main.py --approvals` now shows stored headless questions and control-plane task approvals together; only the headless ones can be answered from the terminal, and the task ones say to use Settings → Security or the phone.
+- **Both approval queues in one list.** `python main.py --approvals` now shows stored headless questions and control-plane task approvals together; only the headless ones can be answered from the terminal (or from their toast buttons), and the task ones say to use Settings → Security or the phone.
 - **Windows packaging.** `build.bat --installer` builds the bundle used by Inno Setup. [Release runbook](docs/release.md)
 
 ---
