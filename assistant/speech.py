@@ -112,6 +112,18 @@ def _notify(callback, *args):
     except Exception as error:
         logger.info("Speech callback error: %s", error)
 
+def _barge_in(event):
+    """Tell the acoustic barge-in monitor what the speaker is doing.
+
+    A lazy import in both directions: the monitor lives beside this module
+    and neither should have to import the other to be usable.
+    """
+    try:
+        from assistant import barge_in
+        getattr(barge_in, event)()
+    except Exception:
+        logger.debug("Barge-in monitor is not available", exc_info=True)
+
 
 def _emit_listen_status(message, status_callback=None):
     _notify(status_callback, message)
@@ -232,6 +244,8 @@ def _audio_worker(worker_queue=None, stop_event=None):
         temp_wav = os.path.join(tempfile.gettempdir(),
                                 f"vave_speech_{file_id}.wav")
 
+        # From here on VAVE is making noise, so a person may talk over it.
+        _barge_in("note_speech_started")
         try:
             from assistant.reliability.circuit_breaker import CircuitOpen
 
@@ -320,6 +334,7 @@ def _audio_worker(worker_queue=None, stop_event=None):
                     pass
             _notify(_audio_level_callback, 0.0)
             end_cb(text)
+            _barge_in("note_speech_finished")
             active_queue.task_done()
 
 def start_speech_thread():
@@ -336,6 +351,7 @@ def start_speech_thread():
                 name="vave-speech-output",
             )
             _speech_thread.start()
+            _barge_in("start")
             try:
                 from assistant.reliability import lifecycle
 
@@ -349,6 +365,7 @@ def stop_speech_thread():
     global _speech_thread, _speech_stop_event, _speech_queue
     with _speech_lock:
         interrupt_speech()
+        _barge_in("stop")
         thread, _speech_thread = _speech_thread, None
         stop_event, _speech_stop_event = _speech_stop_event, None
         retired_queue = _speech_queue
@@ -567,6 +584,10 @@ def listen(
     old_pause_threshold = recognizer.pause_threshold
     recognizer.pause_threshold = pause_seconds
 
+    # The recogniser owns the microphone from here to the transcript; the
+    # barge-in monitor stands aside rather than fight it for the device.
+    _barge_in("suspend")
+
     try:
         with sr.Microphone() as source:
             if not MIC_CALIBRATED:
@@ -661,3 +682,4 @@ def listen(
 
     finally:
         recognizer.pause_threshold = old_pause_threshold
+        _barge_in("resume")

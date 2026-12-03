@@ -98,6 +98,8 @@ class VaveDashboardApp(ctk.CTk):
             on_open=self._show_dashboard,
             on_quit=self._quit,
             on_submit=self.handle_user_command,
+            on_mic_trigger=self._on_push_to_talk,
+            on_toggle_focus=self._toggle_focus_mode,
         )
         self.presence.start()
         self.tray = None
@@ -207,7 +209,25 @@ class VaveDashboardApp(ctk.CTk):
             on_show=lambda: ui_queue.post(self._show_dashboard),
             on_toggle_presence=lambda: ui_queue.post(self._toggle_presence),
             on_quit=lambda: ui_queue.post(self._quit),
+            on_mic_trigger=lambda: ui_queue.post(self._on_push_to_talk),
+            on_snap_corner=lambda corner: ui_queue.post(
+                lambda: self.presence.snap_to_corner(corner)),
+            on_toggle_focus=lambda: ui_queue.post(self._toggle_focus_mode),
         )
+
+    def _toggle_focus_mode(self):
+        """25 minutes of quiet, or back to normal when it is already running."""
+        try:
+            from assistant import focus_mode
+            if focus_mode.is_focus_active():
+                message = focus_mode.stop_focus_mode()
+            else:
+                message = focus_mode.start_focus_mode(
+                    minutes=25.0, reason="Asked from the orb or the tray")
+            store.add_system_log(message, "info")
+            self.presence.set_message(message)
+        except Exception:
+            logger.exception("Focus Mode could not be switched")
 
     def _register_point_at_hotkey(self):
         if not get_setting("point_at_enabled", True):

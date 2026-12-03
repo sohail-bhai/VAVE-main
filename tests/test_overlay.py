@@ -86,9 +86,12 @@ class _FakeMaster:
 
 
 class OverlayOrbBehaviorTests(unittest.TestCase):
-    def _make_orb(self, x=1824, y=928, on_submit=None, reduced_motion=False):
+    def _make_orb(self, x=1824, y=928, on_submit=None, reduced_motion=False,
+                  on_mic_trigger=None, on_toggle_focus=None):
         with mock.patch("gui.overlay.get_setting", return_value=reduced_motion):
-            orb = PresenceOverlay(_FakeMaster(), on_submit=on_submit)
+            orb = PresenceOverlay(_FakeMaster(), on_submit=on_submit,
+                                  on_mic_trigger=on_mic_trigger,
+                                  on_toggle_focus=on_toggle_focus)
         orb.window = _FakeWindow(x=x, y=y)
         orb.canvas = _FakeCanvas()
         orb._bubble_id = "bubble"
@@ -252,6 +255,125 @@ class OverlayOrbBehaviorTests(unittest.TestCase):
         ctrl._on_audio_level(0.0)  # silence resets bypass throttle
         drained = [e for e in bus.drain() if e.event_type == events.EVENT_AUDIO_LEVEL]
         self.assertEqual([0.7, 0.0], [e.payload["level"] for e in drained])
+
+
+class PillControlsTests(unittest.TestCase):
+    """The Quick-Ask pill can be answered by voice, quieted, or moved."""
+
+    def _orb(self, **kwargs):
+        return OverlayOrbBehaviorTests()._make_orb(**kwargs)
+
+    def test_the_pill_buttons_call_their_callbacks(self):
+        mic, focus = [], []
+        orb = self._orb(on_mic_trigger=lambda: mic.append(True),
+                        on_toggle_focus=lambda: focus.append(True))
+
+        orb._on_pill_action("mic")
+        orb._on_pill_action("focus")
+
+        self.assertEqual([True], mic)
+        self.assertEqual([True], focus)
+        with mock.patch.object(orb, "_show_corner_menu") as corner:
+            orb._on_pill_action("snap")
+            corner.assert_called_once()
+
+    def test_a_pill_button_with_no_callback_does_nothing(self):
+        orb = self._orb()
+        orb._on_pill_action("mic")
+        orb._on_pill_action("focus")
+
+    def test_the_pill_buttons_appear_with_the_quick_ask(self):
+        orb = self._orb()
+        orb._pill_button_ids = ["mic", "focus", "snap"]
+
+        with mock.patch("gui.overlay.update_setting"):
+            orb.open_quick_ask()
+        self.assertEqual(["normal"] * 3,
+                         [orb.canvas.items[key].get("state")
+                          for key in orb._pill_button_ids])
+
+        orb.close_quick_ask()
+        self.assertEqual(["hidden"] * 3,
+                         [orb.canvas.items[key].get("state")
+                          for key in orb._pill_button_ids])
+
+class TrayMenuTests(unittest.TestCase):
+    """The tray carries the same controls, for when the orb is out of sight."""
+
+    def _start(self, **callbacks):
+        import sys
+        import types
+        from gui import tray
+
+        class FakeMenu:
+            SEPARATOR = "separator"
+
+            def __init__(self, *items):
+                self.items = list(items)
+
+        class FakeMenuItem:
+            def __init__(self, text, action=None, default=False):
+                self.text = text
+                self.action = action
+                self.default = default
+
+        class FakeIcon:
+            last = None
+
+            def __init__(self, name, image, tooltip, menu):
+                self.menu = menu
+                FakeIcon.last = self
+
+            def run(self):
+                pass
+
+            def stop(self):
+                pass
+
+        fake = types.SimpleNamespace(Menu=FakeMenu, MenuItem=FakeMenuItem,
+                                     Icon=FakeIcon)
+        with mock.patch.dict(sys.modules, {"pystray": fake}), \
+                mock.patch("gui.tray._load_image", return_value=None):
+            icon = tray.start_tray(
+                on_show=lambda: None,
+                on_toggle_presence=lambda: None,
+                on_quit=lambda: None,
+                **callbacks)
+        self.assertIsNotNone(icon)
+        return FakeIcon.last.menu
+
+    def test_the_tray_offers_mic_corners_and_focus_when_the_app_can(self):
+        calls = []
+        menu = self._start(
+            on_mic_trigger=lambda: calls.append("mic"),
+            on_snap_corner=lambda corner: calls.append(corner),
+            on_toggle_focus=lambda: calls.append("focus"))
+
+        labels = [item if isinstance(item, str) else getattr(item, "text", "")
+                  for item in menu.items]
+        self.assertIn("Talk to VAVE (mic)", labels)
+        self.assertIn("Snap to Corner", labels)
+        self.assertIn("Focus Mode (25 min)", labels)
+
+        snap = next(item for item in menu.items
+                    if getattr(item, "text", "") == "Snap to Corner")
+        self.assertEqual(["Top Left", "Top Right", "Bottom Left",
+                          "Bottom Right"],
+                         [item.text for item in snap.action.items])
+
+        next(item for item in menu.items
+             if getattr(item, "text", "") == "Talk to VAVE (mic)").action()
+        next(item for item in menu.items
+             if getattr(item, "text", "") == "Focus Mode (25 min)").action()
+        snap.action.items[0].action()
+        self.assertEqual(["mic", "focus", "tl"], calls)
+
+    def test_an_app_with_no_callbacks_keeps_the_old_menu(self):
+        menu = self._start()
+        labels = [item if isinstance(item, str) else getattr(item, "text", "")
+                  for item in menu.items]
+        self.assertEqual(["Open VAVE", "Show or hide the pill", "separator",
+                          "Quit VAVE"], labels)
 
 
 if __name__ == "__main__":

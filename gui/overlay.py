@@ -51,9 +51,17 @@ MARK_PATH = PROJECT_ROOT / "assets" / "branding" / "vave_mark.png"
 ORB_SIZE = 68
 HOVER_WIDTH = 220
 EXPANDED_WIDTH = 286
-QUICK_ASK_WIDTH = 310
+QUICK_ASK_WIDTH = 396
 HEIGHT = 68
 TEXT_X = ORB_SIZE + 10
+# The pill's own controls: ask by voice, Focus Mode, snap the orb away.
+PILL_ACTIONS: Tuple[Tuple[str, str], ...] = (
+    ("mic", "Mic"),
+    ("focus", "25m"),
+    ("snap", "Snap"),
+)
+PILL_ACTION_WIDTH = 34
+PILL_ACTION_GAP = 4
 TITLE_FONT = theme.font(11, "bold")
 SUBTITLE_FONT = theme.font(9)
 
@@ -73,6 +81,8 @@ _CORNER_LABELS: Tuple[Tuple[str, str], ...] = (
     ("bl", "Bottom Left"),
     ("br", "Bottom Right"),
 )
+# The same four corners under a public name, so the tray can offer them too.
+CORNER_LABELS = _CORNER_LABELS
 _ALL_ANIM_STATES: Tuple[str, ...] = ("idle", "listening", "thinking", "speaking")
 
 _STATE_LOOK = {
@@ -120,11 +130,15 @@ class PresenceOverlay:
     def __init__(self, master: tk.Misc,
                  on_open: Optional[Callable[[], None]] = None,
                  on_quit: Optional[Callable[[], None]] = None,
-                 on_submit: Optional[Callable[[str], None]] = None):
+                 on_submit: Optional[Callable[[str], None]] = None,
+                 on_mic_trigger: Optional[Callable[[], None]] = None,
+                 on_toggle_focus: Optional[Callable[[], None]] = None):
         self.master = master
         self.on_open = on_open
         self.on_quit = on_quit
         self.on_submit = on_submit
+        self.on_mic_trigger = on_mic_trigger
+        self.on_toggle_focus = on_toggle_focus
 
         self.window: Optional[tk.Toplevel] = None
         self.canvas: Optional[tk.Canvas] = None
@@ -146,6 +160,8 @@ class PresenceOverlay:
         self._subtitle_id = None
         self._entry_window_id = None
         self._ask_entry: Optional[tk.Entry] = None
+        self._pill_button_ids: List[int] = []
+        self._corner_menu = None
         self._menu = None
         self._reduced_motion_var = None
 
@@ -204,6 +220,8 @@ class PresenceOverlay:
                 logger.debug("Best-effort step failed; continuing.", exc_info=True)
             self.window = None
         self._ask_entry = None
+        self._pill_button_ids = []
+        self._corner_menu = None
         self._entry_window_id = None
         self._visible = False
 
@@ -350,6 +368,30 @@ class PresenceOverlay:
             self.open_quick_ask()
         return self._quick_ask_open
 
+    def _on_pill_action(self, key: str) -> None:
+        """One of the pill's controls: mic, Focus Mode, or snap to a corner."""
+        if key == "mic":
+            if self.on_mic_trigger is not None:
+                self.on_mic_trigger()
+            return
+        if key == "focus":
+            if self.on_toggle_focus is not None:
+                self.on_toggle_focus()
+            return
+        if key == "snap":
+            self._show_corner_menu()
+
+    def _show_corner_menu(self) -> None:
+        """Open the corner choices where the pointer is."""
+        menu = self._corner_menu or self._menu
+        if menu is None or self.window is None:
+            return
+        try:
+            menu.tk_popup(self.window.winfo_pointerx(),
+                          self.window.winfo_pointery())
+        except Exception:
+            logger.debug("Corner menu could not be opened", exc_info=True)
+
     def snap_to_corner(self, corner: str) -> Optional[List[int]]:
         """Snap orb cleanly to a screen corner ('tl', 'tr', 'bl', 'br') and persist."""
         if self.window is None:
@@ -472,13 +514,34 @@ class PresenceOverlay:
         window.bind("<Escape>", lambda _e: self.close_quick_ask())
         window.bind("<Destroy>", lambda _e: self._cancel_jobs())
         self._ask_entry = entry
+        buttons_width = len(PILL_ACTIONS) * (PILL_ACTION_WIDTH + PILL_ACTION_GAP)
+        entry_width = QUICK_ASK_WIDTH - TEXT_X - 24 - buttons_width
         self._entry_window_id = canvas.create_window(
             TEXT_X + 6, HEIGHT / 2, anchor="w",
-            width=QUICK_ASK_WIDTH - TEXT_X - 24,
+            width=entry_width,
             height=24,
             window=entry,
             state="hidden",
         )
+
+        # 1c. The pill's own controls: ask by voice, Focus Mode for 25
+        # minutes, and snapping the orb out of the way. They live inside the
+        # pill and appear and vanish with it.
+        self._pill_button_ids = []
+        button_x = TEXT_X + 6 + entry_width + PILL_ACTION_GAP
+        for key, label in PILL_ACTIONS:
+            button = tk.Button(
+                window, text=label,
+                command=lambda k=key: self._on_pill_action(k),
+                bg=BUBBLE_BG, fg=SUBTITLE_COLOUR,
+                activebackground=CARD_OUTER, activeforeground=TITLE_COLOUR,
+                relief="flat", bd=0, highlightthickness=0,
+                font=SUBTITLE_FONT, cursor="hand2", takefocus=0)
+            self._pill_button_ids.append(canvas.create_window(
+                button_x, HEIGHT / 2, anchor="w",
+                width=PILL_ACTION_WIDTH, height=24,
+                window=button, state="hidden"))
+            button_x += PILL_ACTION_WIDTH + PILL_ACTION_GAP
 
         # 2. Dark glass orb lens
         self._lens_id = canvas.create_oval(
@@ -511,6 +574,9 @@ class PresenceOverlay:
 
         menu = tk.Menu(window, tearoff=0)
         menu.add_command(label="Ask VAVE\u2026", command=self.open_quick_ask)
+        if self.on_mic_trigger is not None:
+            menu.add_command(label="Talk to VAVE (mic)",
+                             command=self.on_mic_trigger)
 
         corner_menu = tk.Menu(menu, tearoff=0)
         for corner_code, corner_label in _CORNER_LABELS:
@@ -519,6 +585,7 @@ class PresenceOverlay:
                 command=lambda c=corner_code: self.snap_to_corner(c),
             )
         menu.add_cascade(label="Snap to Corner", menu=corner_menu)
+        self._corner_menu = corner_menu
 
         self._reduced_motion_var = tk.BooleanVar(
             master=window, value=self._reduced_motion)
@@ -528,6 +595,9 @@ class PresenceOverlay:
             command=lambda: self.set_reduced_motion(
                 bool(self._reduced_motion_var.get()), persist=True),
         )
+        if self.on_toggle_focus is not None:
+            menu.add_command(label="Focus Mode (25 min)",
+                             command=self.on_toggle_focus)
         menu.add_separator()
         menu.add_command(label="Open VAVE", command=self._open)
         menu.add_command(label="Hide Orb", command=self.hide)
@@ -608,6 +678,8 @@ class PresenceOverlay:
             self.canvas.itemconfigure(self._subtitle_id, state=text_state)
             if self._entry_window_id is not None:
                 self.canvas.itemconfigure(self._entry_window_id, state=entry_state)
+            for button_id in self._pill_button_ids:
+                self.canvas.itemconfigure(button_id, state=entry_state)
 
             cur_x = self.window.winfo_x()
             cur_y = self.window.winfo_y()
