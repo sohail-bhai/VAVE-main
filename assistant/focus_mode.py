@@ -32,7 +32,7 @@ def _state_path(path: Optional[Path] = None) -> Path:
         if cfg_dir:
             return Path(cfg_dir) / "focus_mode.json"
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     from assistant import paths
     return paths.data_root() / "focus_mode.json"
 

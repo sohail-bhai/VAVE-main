@@ -79,7 +79,7 @@ class ControlPlane:
                 try:
                     self.store.close()
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def __enter__(self):
         return self

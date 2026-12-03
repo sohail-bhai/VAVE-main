@@ -24,6 +24,9 @@ import time
 from pathlib import Path
 
 from assistant import store_recovery
+import logging
+
+logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 _MAX_SAMPLES = 400
@@ -88,7 +91,7 @@ def _record(stage: str, seconds: float, command_class: str) -> None:
         try:
             _store_path().write_text(json.dumps(document), encoding="utf-8")
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 
 def _percentiles(samples: list) -> dict:

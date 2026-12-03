@@ -29,7 +29,7 @@ def app_version() -> str:
         from importlib.metadata import version
         return version("vave")
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     try:
         import tomllib
         from pathlib import Path

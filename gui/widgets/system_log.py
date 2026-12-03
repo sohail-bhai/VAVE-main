@@ -8,6 +8,9 @@ import customtkinter as ctk
 
 from gui import icons, scrolling, theme
 from gui.store import store
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class SystemLogPanel(ctk.CTkFrame):
@@ -131,7 +134,7 @@ class SystemLogPanel(ctk.CTkFrame):
         try:
             self.scroll_area._parent_canvas.yview_moveto(1.0)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _append_row(self, item):
         row = ctk.CTkFrame(self.scroll_area, fg_color="transparent")

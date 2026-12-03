@@ -749,7 +749,7 @@ def _post(candidate, payload, timeout=None):
         try:
             detail = error.read().decode("utf-8", "replace").strip()[:300]
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         raise _Refused(error.code, detail) from None
 
 
@@ -796,7 +796,7 @@ def _call(candidate, messages, offered, timeout, model=None):
                     model_stats.record(str(model or candidate["model"]),
                                        time.monotonic() - started, ok=True)
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
                 return message
     except AttributeError:
         logger.info("[VAVE] %s sent an unexpected body: %s", label, str(body)[:200])

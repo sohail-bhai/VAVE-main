@@ -1138,7 +1138,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         if s.started and s.looks_like_login():
             login_required = True
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     if login_required:
         out_msg = "I have opened the page, but signing in is required to continue. Please log in directly in the browser window."

@@ -10,6 +10,9 @@ import customtkinter as ctk
 from assistant.config import get_setting, update_setting
 from gui import a11y, theme, ui_queue
 from gui.store import store
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def _cfg_get(key, default=None):
@@ -168,7 +171,7 @@ class SettingsGeneralMixin:
             if presence is not None:
                 presence.set_reduced_motion(nxt, persist=False)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _render_focus_row(self, card):
         row = ctk.CTkFrame(card, fg_color="transparent")
@@ -668,4 +671,4 @@ class SettingsGeneralMixin:
         try:
             self._pull_note.configure(text=message, text_color=colour)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)

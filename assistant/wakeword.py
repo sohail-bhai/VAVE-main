@@ -170,7 +170,7 @@ def _wakeword_worker():
                             mic_stream.stop_stream()
                         mic_stream.close()
                     except Exception:
-                        pass
+                        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     except ImportError:
         logger.info("[VAVE] openwakeword not installed. Hands-free mode disabled.")
@@ -181,7 +181,7 @@ def _wakeword_worker():
             try:
                 audio.terminate()
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 def set_callback(callback):
     """Remember what to call on detection without starting the engine."""
@@ -342,7 +342,7 @@ def start_wakeword_engine(callback):
 
             lifecycle.register_thread("wakeword", _wakeword_thread, stop_wakeword_engine)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 def pause_wakeword():
     global _wakeword_active
@@ -370,4 +370,4 @@ def stop_wakeword_engine():
 
         lifecycle.unregister("wakeword")
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)

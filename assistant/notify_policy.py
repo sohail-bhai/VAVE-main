@@ -140,7 +140,7 @@ def decide(urgency, now=None, policy=None, quiet_hours=None, respect_focus=True)
             if focus_mode.is_focus_active():
                 return "buffer"
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     if policy == "urgent" and urgency not in URGENT_URGENCIES:
         return "buffer"

@@ -36,7 +36,7 @@ def _redacted_text(value: Any, limit: int) -> str:
 
         text = str(audit._redact_value(text))
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     return text[:limit]
 
 
@@ -131,7 +131,7 @@ def _save_gaps(gaps: List[CapabilityGap]) -> bool:
                 try:
                     tmp_file.unlink()
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
             return False
 
 

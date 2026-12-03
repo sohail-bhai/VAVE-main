@@ -70,4 +70,4 @@ def reset_hard_stop():
         if _control_plane is not None:
             _control_plane.resume()
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)

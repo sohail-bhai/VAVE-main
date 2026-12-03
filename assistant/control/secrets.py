@@ -365,4 +365,4 @@ def reset_shared_store():
             try:
                 closer()
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)

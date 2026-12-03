@@ -129,7 +129,7 @@ class RemoteControlPlane:
             message = envelope.get("message", message)
             kind = envelope.get("kind", kind)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         return RemoteError(message, status=status, kind=kind)
 

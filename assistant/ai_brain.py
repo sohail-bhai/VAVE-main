@@ -284,12 +284,12 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
                 from assistant import model_stats
                 model_stats.record(model, time.monotonic() - _started, ok=True)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
             try:
                 from assistant import idle_unload
                 idle_unload.record_activity(model)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
             return result.get("message", {})
         except urllib.error.HTTPError as e:
             last_error = e
@@ -318,7 +318,7 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
         try:
             detail = e.read().decode("utf-8", "replace").strip()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         logger.info(f"[AI Brain Error] {model} returned {e.code}: {detail or e}")
         lowered = detail.lower()
         if any(marker in lowered for marker in _SERVER_FAULT_MARKERS):
@@ -330,7 +330,7 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
             from assistant import model_stats
             model_stats.record(model, time.monotonic() - _started, ok=False)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         if _looks_like_a_load_failure(detail):
             _write_off_model(model, f"{model} cannot be loaded on this machine "
                                     f"right now (out of memory)")
@@ -339,7 +339,7 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
         from assistant import model_stats
         model_stats.record(model, time.monotonic() - _started, ok=False)
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     if isinstance(last_error, TimeoutError) and deadline is not None:
         reason = "Ollama did not respond before the configured inference timeout."
         logger.info("[AI Brain] %s %s", model, reason)
@@ -591,7 +591,7 @@ def ask_ai(command, auto_confirm=False):
                 used_tools=bool(isinstance(reply, dict)
                                 and reply.get("tools")))
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     if reply is None:
         speak("I'm sorry, I couldn't reach my local brain. Please ensure Ollama is running.")
@@ -627,7 +627,7 @@ def ask_ai(command, auto_confirm=False):
             reply=str(output or ""),
         )
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     if output:
         speak(output)
@@ -700,7 +700,7 @@ def run_task_step(instruction, context="", auto_confirm=True,
                 reason=reason,
             )
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         if outcome == "out_of_steps":
             _record_runtime_capability_gap(instruction, reason, tools)

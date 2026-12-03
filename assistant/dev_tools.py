@@ -4,6 +4,9 @@ import time
 import webbrowser
 from assistant.speech import speak
 from assistant.config import get_setting, update_setting
+import logging
+
+logger = logging.getLogger(__name__)
 
 def _run_shell(command, timeout=60):
     """Run an argv list without a shell, or a string under the guard.
@@ -212,7 +215,7 @@ def deep_test_project(start_command="npm run dev", url="http://localhost:3000"):
                 child.terminate()
             parent.terminate()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
             
         try:
             logs, _ = process.communicate(timeout=3)
@@ -244,5 +247,5 @@ def deep_test_project(start_command="npm run dev", url="http://localhost:3000"):
                 try:
                     process.kill()
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
         update_setting("llm_model", original_model)

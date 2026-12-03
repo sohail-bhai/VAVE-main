@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import customtkinter as ctk
 from gui import icons, theme
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class Sidebar(ctk.CTkFrame):
@@ -193,7 +196,7 @@ class Sidebar(ctk.CTkFrame):
             else:
                 self.waiting_label.pack_forget()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def update_voice_state(self, is_listening: bool):
         if is_listening:

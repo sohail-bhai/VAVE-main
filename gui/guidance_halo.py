@@ -133,7 +133,7 @@ class GuidanceHalo:
             try:
                 self.window.destroy()
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
             self.window = None
             self.canvas = None
 

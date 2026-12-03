@@ -49,7 +49,7 @@ def _audit_project(goal: str, project_path: str, **fields: Any) -> None:
         }
         audit.append(audit._redact_value(record))
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 SPEC_SYNTHESIZER_PROMPT = """You are an Elite AI Project Manager and Chief Architect.
 Analyze the project goal and generate an exacting Vision Specification.
@@ -627,7 +627,7 @@ class ProjectManager:
         try:
             return json.loads(text)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         # Match ```json ... ``` blocks
         match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", text)
@@ -635,7 +635,7 @@ class ProjectManager:
             try:
                 return json.loads(match.group(1).strip())
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         # Match { ... }
         match = re.search(r"(\{[\s\S]*\})", text)
@@ -643,7 +643,7 @@ class ProjectManager:
             try:
                 return json.loads(match.group(1).strip())
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         return None
 

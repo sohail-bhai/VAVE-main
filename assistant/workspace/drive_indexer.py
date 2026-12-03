@@ -233,7 +233,7 @@ class DriveSemanticIndexer:
                         try:
                             collection.delete(ids=upserted_chunk_ids)
                         except Exception:
-                            pass
+                            logger.debug("Best-effort step failed; continuing.", exc_info=True)
                 logger.error("Failed saving drive sync state for %s; rolled back ChromaDB chunks: %s", file_id, e)
                 raise
 
@@ -386,7 +386,7 @@ class DriveSemanticIndexer:
                     try:
                         collection.delete(ids=upserted_chunk_ids)
                     except Exception:
-                        pass
+                        logger.debug("Best-effort step failed; continuing.", exc_info=True)
             logger.error("Failed saving exported file record in store: %s", e)
             raise
 

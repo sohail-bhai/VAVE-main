@@ -7,6 +7,9 @@ from __future__ import annotations
 import customtkinter as ctk
 from gui import icons, theme
 from gui.store import store
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class ApprovalModal(ctk.CTkToplevel):
@@ -32,7 +35,7 @@ class ApprovalModal(ctk.CTkToplevel):
             y = parent_y + (parent_h // 2) - 150
             self.geometry(f"+{max(10, x)}+{max(10, y)}")
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         container = ctk.CTkFrame(self, fg_color=theme.CARD_BG, corner_radius=theme.RADIUS)
         container.pack(fill="both", expand=True, padx=20, pady=20)
@@ -115,13 +118,13 @@ class ApprovalModal(ctk.CTkToplevel):
                 from assistant import confirm
                 confirm.resolve(req_id, True)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         on_resolve = self.approval_data.get("on_resolve")
         if callable(on_resolve):
             try:
                 on_resolve(True)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         store.resolve_approval(True)
 
     def _reject(self):
@@ -132,11 +135,11 @@ class ApprovalModal(ctk.CTkToplevel):
                 from assistant import confirm
                 confirm.resolve(req_id, False)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         on_resolve = self.approval_data.get("on_resolve")
         if callable(on_resolve):
             try:
                 on_resolve(False)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         store.resolve_approval(False)

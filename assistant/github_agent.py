@@ -34,7 +34,7 @@ def _token():
         if plane.secrets.has("github_token"):
             return plane.secrets.reveal("github_token")
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     configured = get_setting("github_token", "")
     if configured and not str(configured).startswith("secret://"):
@@ -78,7 +78,7 @@ def _request(method, path, payload=None, params=None, transport=None):
             parsed = json.loads(detail)
             detail = parsed.get("message", detail)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         raise GitHubError(f"GitHub {error.code}: {detail}")
     except urllib.error.URLError as error:
         raise GitHubError(f"Cannot reach GitHub: {error.reason}")
@@ -120,7 +120,7 @@ class GitHubClient:
             try:
                 return base64.b64decode(content_b64).decode("utf-8", errors="replace")
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         return str(item.get("content", ""))
 
     def create_branch(self, repo, new_branch, base_branch):
@@ -136,7 +136,7 @@ class GitHubClient:
             existing = self._call("GET", f"repos/{repo}/contents/{path.lstrip('/')}", params={"ref": branch})
             sha = existing.get("sha")
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         encoded = base64.b64encode(content.encode("utf-8")).decode("utf-8")
         payload = {
@@ -249,7 +249,7 @@ def github_propose_fix(repo, issue_number, path, new_content, summary="", _clien
             if diff_lines:
                 diff_text = "\n\n```diff\n" + "".join(diff_lines[:100]) + "\n```"
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         client.commit_file(
             repo, branch, path, new_content,

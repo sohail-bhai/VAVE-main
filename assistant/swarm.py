@@ -58,14 +58,14 @@ def _parse_swarm_args(raw_args):
             if isinstance(val, dict):
                 return val
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         try:
             import ast
             val = ast.literal_eval(cleaned)
             if isinstance(val, dict):
                 return val
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
     return {}
 
 def _allowed_tool_names(tools):
@@ -94,7 +94,7 @@ def run_sub_agent(role_prompt, task, max_steps=15, event_bus=None,
             event_bus.emit(events.EVENT_STATUS, f"Sub-agent started: {name}",
                            scope="swarm", agent=agent_id, task=str(task)[:200])
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
     history = [
         {"role": "system", "content": role_prompt},
         {"role": "user", "content": f"YOUR TASK: {task}\nExecute it using your tools. Once finished, return your final answer in plain text."}
@@ -151,7 +151,7 @@ def run_sub_agent(role_prompt, task, max_steps=15, event_bus=None,
                            scope="swarm", agent=agent_id,
                            ok=not _swarm_failed(outcome))
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
     return outcome
 
 def _swarm_failed(output):
@@ -229,7 +229,7 @@ def run_swarm_dag(nodes, max_steps: int = 15, event_bus=None):
                 import ast
                 nodes = ast.literal_eval(cleaned)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
     if not isinstance(nodes, list):
         return {"ok": False, "results": {},
                 "report": "Error: nodes must be a list of node dicts."}
@@ -317,7 +317,7 @@ def run_actor_critic(goal, actor_role="Coder", critic_role="Verifier",
                            f"Actor-critic started: {str(goal)[:120]}",
                            scope="swarm")
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
     draft = run_sub_agent(actor_role, f"Produce a first attempt at this goal:\n{goal}",
                           max_steps=max_steps, event_bus=event_bus,
                           agent_id="actor")
@@ -345,7 +345,7 @@ def run_actor_critic(goal, actor_role="Coder", critic_role="Verifier",
                            f"Actor-critic finished: {'approved' if approved else 'not approved'}",
                            scope="swarm", approved=approved)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
     return {"approved": approved, "output": draft,
             "iterations": len(verdicts), "verdicts": verdicts}
 
@@ -364,7 +364,7 @@ def spawn_parallel_agents(task_list):
             try:
                 parsed = ast.literal_eval(cleaned)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         if isinstance(parsed, list):
             task_list = parsed
         else:

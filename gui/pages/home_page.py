@@ -9,6 +9,9 @@ import customtkinter as ctk
 from typing import Callable
 from gui import a11y, icons, theme
 from gui.store import store
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class HomePage(ctk.CTkScrollableFrame):
@@ -285,7 +288,7 @@ class HomePage(ctk.CTkScrollableFrame):
                     idx.sync_drive_index()
                     idx.close()
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
                 from gui import ui_queue
                 ui_queue.post_to(self, self._render_system_health_bar)
             threading.Thread(target=_bg_sync, daemon=True).start()

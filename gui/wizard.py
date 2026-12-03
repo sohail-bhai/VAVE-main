@@ -20,6 +20,9 @@ import customtkinter as ctk
 
 from assistant.config import get_setting, update_setting
 from gui import theme, ui_queue
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def needs_setup() -> bool:
@@ -433,7 +436,7 @@ class SetupWizard(ctk.CTkToplevel):
             if self.winfo_exists():
                 self._pull_status.configure(text=str(text)[:80])
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _pull_done(self, ok):
         try:
@@ -500,7 +503,7 @@ class SetupWizard(ctk.CTkToplevel):
             if self.winfo_exists():
                 self._speech_status.configure(text=f"Installing... {text}")
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _speech_installed(self, ok):
         try:

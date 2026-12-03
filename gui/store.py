@@ -107,7 +107,7 @@ class AppStore:
                 ui_queue.post(lambda: self._deliver(event, data))
             except Exception:
                 # Headless use (tests, scripts) has no UI queue to post to.
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
             return
         self._deliver(event, data)
 
@@ -116,7 +116,7 @@ class AppStore:
             try:
                 cb(event, data)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def set_page(self, page_name: str):
         self.current_page = page_name
@@ -514,7 +514,7 @@ class AppStore:
                 from assistant import undo
                 undo.register(f"forgetting \"{removed['fact'][:60]}\"", _restore)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         self.memories = [m for m in self.memories if m["id"] != memory_id]
         self._notify("memory_updated", self.memories)
 

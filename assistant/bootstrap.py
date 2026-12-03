@@ -16,6 +16,9 @@ from assistant import audit
 from assistant import guard
 from assistant import confirm
 from assistant import overwatch
+import logging
+
+logger = logging.getLogger(__name__)
 
 _bootstrapped = False
 _shutdown_registered = False
@@ -65,7 +68,7 @@ def bootstrap_safety(event_bus: Optional[events.EventBus] = None,
             from assistant import health_sweep
             health_sweep.start()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     # Runtime supervisor is intentionally lightweight and sleeps before its
     # first check. Full microphone/network probes run only via `vave doctor`.
@@ -75,7 +78,7 @@ def bootstrap_safety(event_bus: Optional[events.EventBus] = None,
 
             supervisor.start()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     if not _shutdown_registered:
         atexit.register(shutdown_runtime)
@@ -89,7 +92,7 @@ def bootstrap_safety(event_bus: Optional[events.EventBus] = None,
         from assistant import startup_budget
         startup_budget.record(time.monotonic() - started)
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     return bus
 
@@ -146,13 +149,13 @@ def reset_bootstrap() -> None:
 
         supervisor.reset_for_tests()
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     try:
         from assistant import health_sweep
 
         health_sweep.stop()
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     _bootstrapped = False
 
 
@@ -163,4 +166,4 @@ def shutdown_runtime() -> None:
 
         lifecycle.shutdown_all(join_timeout=5)
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)

@@ -88,7 +88,7 @@ def _kill_tree(pid):
         else:
             os.kill(pid, 9)
     except Exception:  # noqa: BLE001 - the kill is a courtesy, not the result
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 
 def _env():

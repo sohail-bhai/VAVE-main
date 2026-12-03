@@ -81,7 +81,7 @@ class RegionSelector:
             window.lift()
             window.focus_force()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     # -- drawing -----------------------------------------------------------
 
@@ -127,7 +127,7 @@ class RegionSelector:
             try:
                 self.window.destroy()
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
             self.window = None
 
     def _finish(self, bbox: tuple) -> None:

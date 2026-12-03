@@ -11,6 +11,9 @@ from __future__ import annotations
 import threading
 import time
 from typing import Callable, Dict, List
+import logging
+
+logger = logging.getLogger(__name__)
 
 MAX_ENTRIES = 20
 _lock = threading.Lock()
@@ -59,7 +62,7 @@ def undo_last() -> str:
                 ok, detail = receipts.undo_last(
                     directory=notes._notes_path().parent)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         if detail:
             return (f"Undid {detail}." if ok
                     else f"I could not undo {detail}.")

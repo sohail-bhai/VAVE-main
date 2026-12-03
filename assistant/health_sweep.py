@@ -56,7 +56,7 @@ def start(interval_seconds=None):
 
             lifecycle.register_thread("health_sweep", _thread, stop)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         return True
 
 
@@ -73,7 +73,7 @@ def stop():
 
         lifecycle.unregister("health_sweep")
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 
 def running():

@@ -76,7 +76,7 @@ def _telegram_status_text():
             if battery.power_plugged:
                 battery_text += " (charging)"
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     model = str(
         get_setting("llm_model_smart", "")
         or get_setting("llm_model", "")
@@ -168,7 +168,7 @@ def _release_lock():
         if existing_pid == os.getpid():
             os.remove(lock_path)
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 def _post_with_retry(url, params, timeout=10, attempts=3):
     """POST form data to the Telegram API, honoring 429 back-off."""
@@ -185,7 +185,7 @@ def _post_with_retry(url, params, timeout=10, attempts=3):
                     body = json.loads(error.read().decode('utf-8'))
                     retry_after = max(1, min(int(body.get("parameters", {}).get("retry_after", 5)), 60))
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
                 logger.info(f"[Telegram] Rate limited (429); retrying in {retry_after}s.")
                 time.sleep(retry_after)
                 continue
@@ -657,7 +657,7 @@ def _telegram_worker():
     try:
         urllib.request.urlopen(f"https://api.telegram.org/bot{token}/deleteWebhook", timeout=5)
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
         
     offset = 0
     
@@ -1427,7 +1427,7 @@ def start_telegram_sync():
                 stop_telegram_sync,
             )
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     global _reminder_thread
     if _reminder_thread is None or not _reminder_thread.is_alive():
@@ -1451,7 +1451,7 @@ def start_telegram_sync():
                 stop_telegram_sync,
             )
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 def stop_telegram_sync():
     global _telegram_active, _telegram_thread, _worker_thread
@@ -1470,4 +1470,4 @@ def stop_telegram_sync():
         lifecycle.unregister("telegram_commands")
         lifecycle.unregister("telegram_poller")
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)

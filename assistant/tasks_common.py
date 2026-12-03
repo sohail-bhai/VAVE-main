@@ -96,11 +96,11 @@ def _ensure_com():
             if hdesk:
                 user32.SetThreadDesktop(hdesk)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     try:
         import pythoncom
         pythoncom.CoInitialize()
     except Exception:
         # Not fatal on its own: uiautomation may already hold the apartment.
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)

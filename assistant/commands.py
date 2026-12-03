@@ -87,7 +87,7 @@ def _record_usage(pattern_name: str, category: str = "general"):
         if hasattr(plane, "store") and hasattr(plane.store, "record_command_usage"):
             plane.store.record_command_usage(pattern_name, category)
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 
 def extract_number(command):
@@ -764,7 +764,7 @@ def _shortcut_store():
         if plane is not None and hasattr(plane.store, "save_command_shortcut"):
             return plane.store
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     return None
 
 
@@ -1147,7 +1147,7 @@ def execute_single_command(command, auto_confirm=False):
             from assistant.stuck import note_unhandled
             note_unhandled(command)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         ask_ai(command, auto_confirm=auto_confirm)
 
     return True

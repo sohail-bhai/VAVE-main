@@ -89,7 +89,7 @@ class AssistantController:
             ):
                 importlib.import_module(_mod)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         if self._background_services_started:
             # Register Telegram Remote Sync
@@ -107,7 +107,7 @@ class AssistantController:
                 from assistant import idle_unload
                 idle_unload.start_idle_watcher()
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
             if get_setting("clipboard_history_enabled", True):
                 try:
@@ -206,25 +206,25 @@ class AssistantController:
 
                 stop_wakeword_engine()
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
             try:
                 from assistant.telegram_sync import stop_telegram_sync
 
                 stop_telegram_sync()
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
             try:
                 from assistant import idle_unload
 
                 idle_unload.stop_idle_watcher()
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
             watcher = getattr(self, "_clipboard_watcher", None)
             if watcher is not None:
                 try:
                     watcher.stop()
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
                 self._clipboard_watcher = None
         self.set_state(AssistantState.STOPPED)
 
@@ -260,7 +260,7 @@ class AssistantController:
                     latency.record_stt(time.time() - _stt_started,
                                        got_text=bool(command))
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
                 if not command:
                     self.set_state(AssistantState.IDLE)
                     return True
@@ -283,7 +283,7 @@ class AssistantController:
             try:
                 hook(command)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         self.events.emit(EVENT_RECOGNIZED_TEXT, command, text=command)
         self.set_state(AssistantState.PROCESSING)
@@ -319,7 +319,7 @@ class AssistantController:
             from assistant import latency
             latency.record_act(_time.time() - _act_started)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         return should_continue
 
@@ -396,7 +396,7 @@ class AssistantController:
                 from assistant import latency
                 latency.record_speak(time.time() - started)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
             self._speak_started_at = None
         if self.state != AssistantState.SPEAKING:
             return

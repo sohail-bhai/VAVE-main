@@ -8,6 +8,9 @@ import customtkinter as ctk
 
 from gui import theme, ui_queue
 from gui.store import store
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class SettingsCloudMixin:
@@ -321,7 +324,7 @@ class SettingsCloudMixin:
                 try:
                     label.configure(wraplength=max(220, width - pad))
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         card.bind("<Configure>", resize)
 
@@ -372,14 +375,14 @@ class SettingsCloudMixin:
         try:
             label.configure(text=text, text_color=colour)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _test_button(self, provider, text, state):
         button = getattr(self, "_cloud_test_buttons", {}).get(provider)
         try:
             button.configure(text=text, state=state)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _save_cloud_key(self, provider):
         from assistant import cloud_brain
@@ -450,7 +453,7 @@ class SettingsCloudMixin:
         try:
             self._cloud_test_all_button.configure(state="disabled", text="Testing")
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         for name in names:
             self._test_button(name, "Testing", "disabled")
 
@@ -474,7 +477,7 @@ class SettingsCloudMixin:
         try:
             self._cloud_test_all_button.configure(state="normal", text="Test all")
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         store.add_system_log(
             f"Key check: {passed}/{total} connected",
             "completed" if passed == total else "failed")
@@ -515,7 +518,7 @@ class SettingsCloudMixin:
                 button.configure(text="Confirm")
                 self.after(6000, lambda p=provider: self._reset_remove(p))
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
             return
 
         self._confirm_remove.pop(provider, None)
@@ -538,4 +541,4 @@ class SettingsCloudMixin:
         try:
             button.configure(text="Remove")
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)

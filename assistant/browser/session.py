@@ -84,7 +84,7 @@ class _BrowserThread:
                     try:
                         future.set_exception(error)
                     except Exception:
-                        pass
+                        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _ensure(self):
         with self._lock:
@@ -237,7 +237,7 @@ class BrowserSession:
                 try:
                     self._playwright.stop()
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
             self._playwright = None
             self._context = None
@@ -268,7 +268,7 @@ class BrowserSession:
         try:
             self._page.wait_for_load_state("networkidle", timeout=5000)
         except Exception:
-            pass        # a busy page is still a readable page
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     # -- looking ------------------------------------------------------------
 
@@ -608,7 +608,7 @@ def _label_for(handle):
             if referenced and referenced.strip():
                 return " ".join(referenced.split())
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     # HTML labels can be associated via "for" or by wrapping the field.
     try:

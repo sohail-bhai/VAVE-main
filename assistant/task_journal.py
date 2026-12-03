@@ -10,6 +10,9 @@ from pathlib import Path
 from typing import List, Dict, Any, Optional
 
 from assistant import audit
+import logging
+
+logger = logging.getLogger(__name__)
 
 def record_task_attempt(
     request: str,
@@ -90,7 +93,7 @@ def get_weekly_failure_summary(days: int = 7) -> Dict[str, Any]:
                         failing_tool = tools[-1] if tools else "none"
                         failures_by_tool[failing_tool] = failures_by_tool.get(failing_tool, 0) + 1
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     return {
         "total_tasks": total_tasks,

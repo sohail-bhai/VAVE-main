@@ -11,6 +11,9 @@ import os
 import threading
 import time
 from pathlib import Path
+import logging
+
+logger = logging.getLogger(__name__)
 
 _MAX_ENTRIES = 12
 _MAX_LISTED = 6
@@ -90,7 +93,7 @@ def _load() -> list:
         if isinstance(raw, list):
             return [e for e in raw if isinstance(e, dict) and e.get("text")]
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     return []
 
 
@@ -101,4 +104,4 @@ def _save(entries: list) -> None:
         tmp.write_text(json.dumps(entries, indent=2), encoding="utf-8")
         tmp.replace(path)
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)

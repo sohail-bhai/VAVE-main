@@ -16,6 +16,9 @@ from gui.pages.settings_general import SettingsGeneralMixin
 from gui.pages.settings_security import SettingsSecurityMixin
 from gui.pages.settings_cloud import SettingsCloudMixin
 from assistant.config import get_setting, update_setting
+import logging
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "SettingsPage",
@@ -201,7 +204,7 @@ class SettingsPage(
                 anchor="w",
             ).pack(anchor="w", pady=(1, 0))
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         # 2. Section Navigation Tabs
         nav_row = ctk.CTkFrame(self, fg_color="transparent")
@@ -301,7 +304,7 @@ class SettingsPage(
                     canvas.update_idletasks()
                     canvas.yview_moveto(keep)
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
             canvas.after_idle(restore)
             canvas.after(60, restore)
@@ -594,7 +597,7 @@ class SettingsPage(
                                                   text="Export diagnostics")
                 self._doctor_hint.configure(text=message)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _run_doctor(self):
         self.doctor_button.configure(state="disabled", text="Checking...")

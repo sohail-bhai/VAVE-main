@@ -415,16 +415,16 @@ class VaveDashboardApp(ctk.CTk):
             if self.tray:
                 self.tray.stop()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         try:
             self.presence.stop()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         try:
             if self._guide_halo:
                 self._guide_halo.stop()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         self.destroy()
 
     def destroy(self):
@@ -434,7 +434,7 @@ class VaveDashboardApp(ctk.CTk):
         try:
             icons.reset_cache()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         super().destroy()
 
     def _build_layout(self):
@@ -814,14 +814,14 @@ class VaveDashboardApp(ctk.CTk):
                           fg_color=theme.CARD_BG,
                           command=dialog.destroy).pack(side="right")
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _copy_crash(self, report_text: str):
         try:
             self.clipboard_clear()
             self.clipboard_append(report_text)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _on_close(self):
         # Closing the window is not quitting while a tray icon is alive: the
@@ -836,11 +836,11 @@ class VaveDashboardApp(ctk.CTk):
         try:
             self.controller.stop()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         try:
             from assistant.bootstrap import shutdown_runtime
 
             shutdown_runtime()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         self._quit()

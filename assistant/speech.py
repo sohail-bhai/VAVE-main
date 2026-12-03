@@ -312,7 +312,7 @@ def _audio_worker(worker_queue=None, stop_event=None):
                 if pygame.mixer.get_init():
                     pygame.mixer.quit()
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
             for path in (temp_audio, temp_wav):
                 try:
                     os.remove(path)
@@ -341,7 +341,7 @@ def start_speech_thread():
 
                 lifecycle.register_thread("speech_output", _speech_thread, stop_speech_thread)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 
 def stop_speech_thread():
@@ -366,7 +366,7 @@ def stop_speech_thread():
 
         lifecycle.unregister("speech_output")
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 def interrupt_speech():
     """Instantly clears the speech queue and stops any currently playing audio."""
@@ -383,7 +383,7 @@ def interrupt_speech():
                     _, _, end_cb = queued
                     end_cb(queued[0])
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
             active_queue.task_done()
         
     # 2. Stop playing audio
@@ -393,7 +393,7 @@ def interrupt_speech():
         if pygame.mixer.get_init():
             pygame.mixer.music.stop()
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     
     logger.info("\n[VAVE] Audio Interrupted!\n")
 

@@ -244,7 +244,7 @@ def gitlab_propose_fix(project, issue_iid, path, new_content, summary="",
             if diff_lines:
                 diff_text = "\n\n```diff\n" + "".join(diff_lines[:100]) + "\n```"
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         client.commit(project, branch,
                       f"Fix #{issue_iid}: {summary or 'address the reported issue'}",

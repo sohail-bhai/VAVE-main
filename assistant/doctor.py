@@ -20,6 +20,9 @@ import sys
 import time
 from pathlib import Path
 from typing import Dict, List
+import logging
+
+logger = logging.getLogger(__name__)
 
 OK = "ok"
 WARN = "warn"
@@ -243,7 +246,7 @@ def check_ollama_inference(timeout: float = 20.0) -> Dict[str, str]:
         try:
             detail = error.read().decode("utf-8", "replace").strip()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         if "llama-server" in detail or "error starting" in detail:
             return _result(
                 "Brain inference", FAIL,

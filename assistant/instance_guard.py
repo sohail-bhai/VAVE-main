@@ -58,7 +58,7 @@ def _alive(pid: int) -> bool:
         import psutil
         return psutil.pid_exists(pid)
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     if os.name == "nt":
         # Unlike POSIX, os.kill(pid, 0) uses TerminateProcess on Windows.
         return True

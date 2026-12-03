@@ -301,7 +301,7 @@ class WebPage(ctk.CTkScrollableFrame):
         try:
             self.progress_card.destroy()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         self._build_browser_progress()
 
     def _build_browser_progress(self):

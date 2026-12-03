@@ -9,6 +9,9 @@ creation order already gives a sane Tab path.
 from __future__ import annotations
 
 import customtkinter as ctk
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def name_button(widget, label: str) -> None:
@@ -23,7 +26,7 @@ def name_button(widget, label: str) -> None:
     try:
         widget.configure(cursor="hand2")
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     # Enter and Space must work like a click, the way a focused button is
     # expected to behave everywhere else.
@@ -31,14 +34,14 @@ def name_button(widget, label: str) -> None:
         try:
             widget.invoke()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         return "break"
 
     for sequence in ("<Return>", "<space>"):
         try:
             widget.bind(sequence, _activate)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     # Join the Tab order: the internal canvas normally refuses focus.
     try:
@@ -48,7 +51,7 @@ def name_button(widget, label: str) -> None:
             canvas.bind("<Return>", _activate)
             canvas.bind("<space>", _activate)
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     widget.bind("<Enter>", lambda _e: _show_tooltip(widget))
     widget.bind("<Leave>", lambda _e: _hide_tooltip())
@@ -90,5 +93,5 @@ def _hide_tooltip(_event=None):
         try:
             tip.destroy()
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         _show_tooltip.current = None

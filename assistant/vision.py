@@ -44,7 +44,7 @@ def _box_center(box):
             x0, y0, x1, y1 = (float(v) for v in pts)
             return ((x0 + x1) / 2, (y0 + y1) / 2)
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     return None
 
 
@@ -87,7 +87,7 @@ def _find_tesseract():
         if config_path and os.path.isfile(config_path):
             return config_path
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     candidate_paths = [
         r'E:\programs\Tesseract-OCR\tesseract.exe',
@@ -242,7 +242,7 @@ def read_screen_text():
                 _nudge_accessibility(fg_win)
                 _t.sleep(0.4)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         # Priority 1: Check known document/editor windows directly (Notepad, etc.)
         for target_class in ("Notepad", "Notepad_Desktop_Old"):
@@ -272,14 +272,14 @@ def read_screen_text():
                         if tp:
                             doc_text = tp.DocumentRange.GetText(-1)
                     except Exception:
-                        pass
+                        logger.debug("Best-effort step failed; continuing.", exc_info=True)
                     if doc_text is None:
                         try:
                             vp = ctrl.GetValuePattern()
                             if vp:
                                 doc_text = vp.Value
                         except Exception:
-                            pass
+                            logger.debug("Best-effort step failed; continuing.", exc_info=True)
                     if doc_text is not None:
                         normalized = doc_text.replace("\r\n", "\n").replace("\r", "\n").strip()
                         return normalized
@@ -297,7 +297,7 @@ def read_screen_text():
                         if t and not (len(t) == 1 and ord(t) >= 0xE000):
                             val = t
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
                 if not val and ctrl.Name:
                     name_str = ctrl.Name.strip()
                     if len(name_str) > 1 and not (len(name_str) == 1 and ord(name_str) >= 0xE000):
@@ -373,7 +373,7 @@ def analyze_screen(prompt="Describe what is on the screen in detail.", image_pat
                 if hdesk:
                     user32.SetThreadDesktop(hdesk)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
             # 1. Take screenshot and compress it
             screenshot = ImageGrab.grab()
             

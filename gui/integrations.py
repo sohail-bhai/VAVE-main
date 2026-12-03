@@ -15,6 +15,8 @@ from pathlib import Path
 
 from assistant.config import get_setting
 
+logger = logging.getLogger(__name__)
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -96,7 +98,7 @@ def local_ai_status():
             return {"connected": True, "label": "Ready",
                     "detail": f"Thinking locally with {model}."}
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     return {"connected": False, "label": "Not running",
             "detail": "Start Ollama to let VAVE think locally."}
 

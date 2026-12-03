@@ -11,6 +11,9 @@ from typing import Dict, Any, Callable
 from gui import a11y, icons, scrolling, theme, ui_queue
 from gui.store import store
 from assistant.explain import why_text
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def failure_why_row(data: Dict[str, Any]) -> str:
@@ -351,7 +354,7 @@ class DetailDrawer(ctk.CTkFrame):
             try:
                 button.configure(state="disabled", text="Exporting...")
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         def work():
             from assistant import diagnostics
@@ -372,7 +375,7 @@ class DetailDrawer(ctk.CTkFrame):
                 if note.winfo_exists():
                     note.configure(text=message)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _render_approval(self, data: Dict[str, Any]):
         self.title_lbl.configure(text="Approval Required")

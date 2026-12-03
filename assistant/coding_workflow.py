@@ -483,7 +483,7 @@ def detect_test_command(project_path="."):
             pytest_configured = pytest_configured or "[tool.pytest" in (
                 pyproject.read_text(encoding="utf-8", errors="replace"))
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
     if pytest_configured:
         return f"{_quote_exe()} -m pytest -q"
     tests_dir = root / "tests"
@@ -846,7 +846,7 @@ def _emit(event_bus, message, **kwargs):
     try:
         event_bus.emit(events.EVENT_STATUS, message, scope="coding", **kwargs)
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 
 def _build_report(goal, project_path, plan, cycles, ok, artifacts):

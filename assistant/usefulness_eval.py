@@ -20,6 +20,9 @@ import datetime
 import json
 import time
 from pathlib import Path
+import logging
+
+logger = logging.getLogger(__name__)
 
 RESULTS_PATH = None  # resolved lazily so tests can redirect it
 
@@ -372,7 +375,7 @@ def run_eval(limit: int | None = None, model: str | None = None,
     try:
         path.write_text(json.dumps(document, indent=2), encoding="utf-8")
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     return document
 
 
@@ -429,7 +432,7 @@ def compare_models(models, cases_per_run: int | None = None) -> dict:
         _results_path().with_name("eval_ab.json").write_text(
             json.dumps(result, indent=2), encoding="utf-8")
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     return result
 
 

@@ -24,7 +24,7 @@ def default_tls_dir() -> Path:
         if cfg_dir:
             return Path(cfg_dir) / "tls"
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
     from assistant import paths
     return paths.data_root() / "tls"
 

@@ -10,6 +10,9 @@ from __future__ import annotations
 import customtkinter as ctk
 
 from gui import theme
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def tool_catalogue() -> list:
@@ -88,7 +91,7 @@ class HelpSheet(ctk.CTkToplevel):
             try:
                 row.destroy()
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         self._rows.clear()
         try:
             if not self._scroll.winfo_exists():

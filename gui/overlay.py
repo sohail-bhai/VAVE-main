@@ -192,7 +192,7 @@ class PresenceOverlay:
                 try:
                     self.master.after_cancel(job)
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
                 setattr(self, attr, None)
 
     def stop(self) -> None:
@@ -201,7 +201,7 @@ class PresenceOverlay:
             try:
                 self.window.destroy()
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
             self.window = None
         self._ask_entry = None
         self._entry_window_id = None
@@ -292,7 +292,7 @@ class PresenceOverlay:
             try:
                 self._reduced_motion_var.set(self._reduced_motion)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         if persist:
             try:
                 update_setting("presence_reduced_motion", self._reduced_motion)
@@ -327,7 +327,7 @@ class PresenceOverlay:
                     self.window.focus_force()
                 self._ask_entry.focus_set()
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def close_quick_ask(self) -> None:
         """Collapse Quick-Ask back into the pure 68x68 orb (or hover chip)."""
@@ -338,7 +338,7 @@ class PresenceOverlay:
             try:
                 self._ask_entry.delete(0, tk.END)
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         self._placeholder_active = False
         self._update_expansion()
         self._paint_static()
@@ -622,7 +622,7 @@ class PresenceOverlay:
                     if cur_x + w > screen_w:
                         cur_x = max(10, screen_w - w - 10)
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
             elif self._anchor_x is not None:
                 cur_x = self._anchor_x
                 self._anchor_x = None
@@ -630,7 +630,7 @@ class PresenceOverlay:
             self._is_expanded = expanded
             self.window.geometry(f"{w}x{HEIGHT}+{cur_x}+{cur_y}")
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _paint_static(self) -> None:
         if self.canvas is None:
@@ -707,13 +707,13 @@ class PresenceOverlay:
                     try:
                         self.canvas.itemconfigure(self._logo_id, image=frame_list[0])
                     except Exception:
-                        pass
+                        logger.debug("Best-effort step failed; continuing.", exc_info=True)
                 try:
                     r = ORB_SIZE / 2 - 2
                     self.canvas.coords(self._rim_id, cx - r, cy - r, cx + r, cy + r)
                     self.canvas.itemconfigure(self._rim_id, outline=colour, width=1)
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
             else:
                 reactive_boost = (
                     1.0 + self._audio_level * 1.4
@@ -735,7 +735,7 @@ class PresenceOverlay:
                             self.canvas.itemconfigure(
                                 self._logo_id, image=frame_list[self._frame_idx])
                         except Exception:
-                            pass
+                            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
                 try:
                     if self._state == "error":
@@ -747,7 +747,7 @@ class PresenceOverlay:
                     self.canvas.coords(self._rim_id, cx - r, cy - r, cx + r, cy + r)
                     self.canvas.itemconfigure(self._rim_id, outline=colour, width=rim_w)
                 except Exception:
-                    pass
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         self._schedule_tick()
 
@@ -765,7 +765,7 @@ class PresenceOverlay:
                 self._ask_entry.configure(fg=TITLE_COLOUR)
             self._placeholder_active = active
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _on_entry_key(self, event=None) -> None:
         if not self._placeholder_active:
@@ -816,7 +816,7 @@ class PresenceOverlay:
                 ):
                     return
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         self._hovered = False
         self._update_expansion()
         self._paint_static()
@@ -838,7 +838,7 @@ class PresenceOverlay:
         try:
             self.window.geometry(f"{w}x{HEIGHT}+{event.x_root - dx}+{event.y_root - dy}")
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _drag_end(self, _event) -> None:
         if not self._drag_offset or self.window is None:

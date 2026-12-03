@@ -7,6 +7,9 @@ from __future__ import annotations
 import customtkinter as ctk
 from typing import Callable
 from gui import a11y, icons, theme
+import logging
+
+logger = logging.getLogger(__name__)
 
 # Fixed examples, shown when there is no history yet.
 _SUGGESTIONS = [
@@ -151,7 +154,7 @@ class CommandPalette(ctk.CTkToplevel):
             try:
                 btn.destroy()
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         self._suggestion_buttons.clear()
         try:
             if not self.winfo_exists():
@@ -165,7 +168,7 @@ class CommandPalette(ctk.CTkToplevel):
                     text="Your recent commands:" if typed
                     else "Try something like:")
             except Exception:
-                pass
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
         for text in self._suggestions():
             icon_name = next((n for s, n in _SUGGESTIONS if s == text), "sparkle")
             glyph = icons.image(icon_name, theme.ICON_SM, theme.TEXT_MUTED)

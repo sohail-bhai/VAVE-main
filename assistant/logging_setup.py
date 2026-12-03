@@ -6,6 +6,8 @@ from pathlib import Path
 from assistant import events
 from assistant import paths as _paths
 
+logger = logging.getLogger(__name__)
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # Writable by a standard user on an installed copy (see assistant/paths).
 LOG_DIR = _paths.log_root()
@@ -25,7 +27,7 @@ class EventBusHandler(logging.Handler):
             exc = self.format_exc(record) if getattr(record, 'exc_info', None) else None
             self._bus.emit(events.EVENT_LOG, msg, level=record.levelname, logger=record.name, exc=exc)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         finally:
             self._local.busy = False
 

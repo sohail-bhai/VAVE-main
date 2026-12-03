@@ -54,7 +54,7 @@ def _token(capability):
     except HomeAssistantError:
         raise
     except Exception:
-        pass
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     configured = get_setting("homeassistant_token", "")
     if configured and not str(configured).startswith("secret://"):
@@ -89,7 +89,7 @@ def _request(method, path, base_url, token, payload=None, transport=None):
             parsed = json.loads(detail)
             detail = parsed.get("message", detail)
         except Exception:
-            pass
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         raise HomeAssistantError(f"Home Assistant {error.code}: {detail}")
     except urllib.error.URLError as error:
         raise HomeAssistantError(f"Cannot reach Home Assistant: {error.reason}")
