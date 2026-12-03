@@ -123,7 +123,7 @@ def main(argv=None):
                 print("after approval:", result["status"])
                 log = subprocess.run(["git", "log", "--oneline", "-1"],
                                      cwd=str(repo), capture_output=True,
-                                     text=True).stdout.strip()
+                                     text=True, timeout=30).stdout.strip()
                 print("commit      :", log or "(no git)")
             elif result["status"] == "applied":
                 # An existing live grant can short-circuit the approval; the

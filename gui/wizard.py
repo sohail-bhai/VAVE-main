@@ -181,10 +181,20 @@ def install_local_speech(progress=None) -> bool:
         process = subprocess.Popen(
             [sys.executable, "-m", "pip", "install", "faster-whisper"],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        # A pip that waits on a network prompt would otherwise keep this
+        # window (and the caller's thread) busy forever. The line loop also
+        # blocks, so the deadline is checked there, not only in wait().
+        import time
+        deadline = time.monotonic() + 900
         for line in process.stdout or []:
             line = line.strip()
             if line and progress:
                 progress(line[:120])
+            if time.monotonic() > deadline:
+                process.kill()
+                if progress:
+                    progress("Install ran longer than 15 minutes; stopped it.")
+                return False
         return process.wait() == 0
     except Exception as error:
         if progress:

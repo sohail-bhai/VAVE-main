@@ -5,15 +5,19 @@ import webbrowser
 from assistant.speech import speak
 from assistant.config import get_setting, update_setting
 
-def _run_shell(command):
-    """Run an argv list (no shell). A string is split safely."""
-    import shlex
-    if isinstance(command, str):
-        command = shlex.split(command, posix=(os.name != "nt"))
+def _run_shell(command, timeout=60):
+    """Run an argv list without a shell, or a string under the guard.
+
+    A list is the normal form: no shell parses it, so a quoted Windows path
+    stays one argument. A string is what a caller (or a model) hands over;
+    it runs through `shell_timeout`, so it gets the guard and a deadline.
+    """
+    from assistant.shell_timeout import run as _guarded_run
     try:
-        result = subprocess.run(command, capture_output=True, text=True,
-                                stdin=subprocess.DEVNULL)
+        result = _guarded_run(command, timeout=timeout)
         return result.stdout.strip(), result.stderr.strip(), result.returncode
+    except subprocess.TimeoutExpired:
+        return "", f"Command timed out after {timeout:g} seconds.", 1
     except Exception as e:
         return "", str(e), 1
 

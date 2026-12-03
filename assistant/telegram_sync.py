@@ -611,8 +611,12 @@ def _transcribe_telegram_voice(token, file_id):
 
         wav_path = oga_path.rsplit(".", 1)[0] + ".wav"
         try:
+            # A wedged ffmpeg must not hold the Telegram worker (and its
+            # singleton lock) forever: the transcode has a deadline.
+            from assistant.shell_timeout import run as _run
             cmd = ["ffmpeg", "-y", "-i", oga_path, "-ac", "1", "-ar", "16000", wav_path]
-            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+            _run(cmd, timeout=60, stdout=subprocess.DEVNULL,
+                 stderr=subprocess.DEVNULL, check=True)
 
             r = sr.Recognizer()
             with sr.AudioFile(wav_path) as source:

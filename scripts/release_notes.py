@@ -39,8 +39,10 @@ def group_commits(subjects):
 
 
 def _git(*args):
+    # A read-only report must not hang on a held index.lock.
     return subprocess.run(["git", *args], cwd=ROOT, capture_output=True,
-                          text=True, encoding="utf-8", check=False)
+                          text=True, encoding="utf-8", check=False,
+                          timeout=30)
 
 
 def latest_tag():
