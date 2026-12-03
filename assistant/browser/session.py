@@ -37,7 +37,9 @@ MAX_ELEMENTS = 60
 # What counts as something a person could interact with.
 INTERACTIVE_SELECTOR = (
     "a[href], button, input:not([type=hidden]), textarea, select, "
-    "[role=button], [role=link], [role=tab], [role=menuitem], [contenteditable=true]"
+    "[role=button], [role=link], [role=tab], [role=menuitem], "
+    "[role=combobox], [role=listbox], [role=option], [role=switch], "
+    "[role=checkbox], [role=searchbox], [role=textbox], [contenteditable=true]"
 )
 
 
@@ -320,6 +322,10 @@ class BrowserSession:
             try:
                 if not handle.is_visible():
                     continue
+                if handle.get_attribute("disabled") is not None or (
+                    handle.get_attribute("aria-disabled") or ""
+                ).lower() == "true":
+                    continue
                 label = _label_for(handle)
                 if not label:
                     continue
@@ -587,6 +593,22 @@ def _label_for(handle):
     aria_label = handle.get_attribute("aria-label")
     if aria_label and aria_label.strip():
         return " ".join(aria_label.split())
+
+    labelled_by = handle.get_attribute("aria-labelledby")
+    if labelled_by and labelled_by.strip():
+        try:
+            referenced = handle.evaluate(
+                """node => (node.getAttribute('aria-labelledby') || '')
+                    .split(/\\s+/)
+                    .map(id => document.getElementById(id))
+                    .filter(Boolean)
+                    .map(el => el.innerText || el.textContent || '')
+                    .join(' ')"""
+            )
+            if referenced and referenced.strip():
+                return " ".join(referenced.split())
+        except Exception:
+            pass
 
     # HTML labels can be associated via "for" or by wrapping the field.
     try:
