@@ -39,21 +39,42 @@ class SubscriptionStoreTests(unittest.TestCase):
             os.unlink(self.path)
 
     def test_subscribe_dedupes_by_endpoint(self):
-        web_push.subscribe({"endpoint": "https://e/1", "keys": {"p256dh": "a"}})
-        web_push.subscribe({"endpoint": "https://e/1", "keys": {}})
-        web_push.subscribe({"endpoint": "https://e/2", "keys": {}})
+        web_push.subscribe({"endpoint": "https://push.example/1",
+                            "keys": {"p256dh": "a"}})
+        web_push.subscribe({"endpoint": "https://push.example/1", "keys": {}})
+        web_push.subscribe({"endpoint": "https://push.example/2", "keys": {}})
         self.assertEqual(2, web_push.subscriptions_count())
 
     def test_unsubscribe_removes_only_the_matching_endpoint(self):
-        web_push.subscribe({"endpoint": "https://e/1"})
-        web_push.subscribe({"endpoint": "https://e/2"})
-        self.assertTrue(web_push.unsubscribe("https://e/1"))
-        self.assertFalse(web_push.unsubscribe("https://e/1"))
+        web_push.subscribe({"endpoint": "https://push.example/1"})
+        web_push.subscribe({"endpoint": "https://push.example/2"})
+        self.assertTrue(web_push.unsubscribe("https://push.example/1"))
+        self.assertFalse(web_push.unsubscribe("https://push.example/1"))
         self.assertEqual(1, web_push.subscriptions_count())
 
     def test_an_empty_endpoint_is_not_stored(self):
         web_push.subscribe({"keys": {}})
         self.assertEqual(0, web_push.subscriptions_count())
+
+    def test_a_plain_http_endpoint_is_refused(self):
+        # The server makes this request, so a transport that can be read or
+        # rewritten on the way is not one it may use.
+        with self.assertRaises(ValueError):
+            web_push.subscribe({"endpoint": "http://push.example/1"})
+        self.assertEqual(0, web_push.subscriptions_count())
+
+    def test_a_loopback_endpoint_is_refused(self):
+        with self.assertRaises(ValueError):
+            web_push.subscribe({"endpoint": "https://127.0.0.1:8080/x"})
+        with self.assertRaises(ValueError):
+            web_push.subscribe({"endpoint": "https://localhost/x"})
+        self.assertEqual(0, web_push.subscriptions_count())
+
+    def test_a_bare_hostname_is_refused(self):
+        with self.assertRaises(ValueError):
+            web_push.subscribe({"endpoint": "https://intranet/x"})
+        with self.assertRaises(ValueError):
+            web_push.subscribe({"endpoint": "https://push.example@10.0.0.1/x"})
 
 
 class NotifyTests(unittest.TestCase):
@@ -65,6 +86,11 @@ class NotifyTests(unittest.TestCase):
         patcher = mock.patch.object(web_push, "DATA_PATH", self.path)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # example.com never resolves here, and a test must not need DNS.
+        checker = mock.patch.object(web_push, "_check_address",
+                                    lambda url: None)
+        checker.start()
+        self.addCleanup(checker.stop)
 
     def tearDown(self):
         if os.path.exists(self.path):
@@ -89,12 +115,12 @@ class NotifyTests(unittest.TestCase):
     def test_disabled_sends_nothing(self):
         with mock.patch("assistant.config.get_setting",
                         _settings(web_push_enabled=False)):
-            web_push.subscribe({"endpoint": "https://e/1"})
+            web_push.subscribe({"endpoint": "https://push.example/1"})
             self.assertEqual(0, web_push.notify("hello"))
 
     def test_notify_pushes_to_every_subscription(self):
-        web_push.subscribe({"endpoint": "https://e/1"})
-        web_push.subscribe({"endpoint": "https://e/2"})
+        web_push.subscribe({"endpoint": "https://push.example/1"})
+        web_push.subscribe({"endpoint": "https://push.example/2"})
         fake, calls = self._fake_pywebpush([True, True])
         with mock.patch("assistant.config.get_setting", _settings()), \
                 mock.patch.dict("sys.modules", {"pywebpush": fake}):
@@ -103,11 +129,25 @@ class NotifyTests(unittest.TestCase):
         self.assertIn("hello", calls[0]["data"])
 
     def test_a_dead_subscription_is_dropped(self):
-        web_push.subscribe({"endpoint": "https://e/1"})
+        web_push.subscribe({"endpoint": "https://push.example/1"})
         fake, _ = self._fake_pywebpush(["dead"])
         with mock.patch("assistant.config.get_setting", _settings()), \
                 mock.patch.dict("sys.modules", {"pywebpush": fake}):
             self.assertEqual(0, web_push.notify("hello"))
+        self.assertEqual(0, web_push.subscriptions_count())
+
+    def test_an_endpoint_resolving_to_this_machine_is_dropped_unrequested(self):
+        web_push.subscribe({"endpoint": "https://push.example/1"})
+        fake, calls = self._fake_pywebpush([True])
+        with mock.patch("assistant.config.get_setting", _settings()), \
+                mock.patch.object(web_push, "_check_address",
+                                  side_effect=PermissionError("private")), \
+                mock.patch.dict("sys.modules", {"pywebpush": fake}):
+            self.assertEqual(0, web_push.notify("hello"))
+
+        # Nothing was posted, and the subscription is gone rather than tried
+        # again on every notification.
+        self.assertEqual(0, len(calls))
         self.assertEqual(0, web_push.subscriptions_count())
 
 

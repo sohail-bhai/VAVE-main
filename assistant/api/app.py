@@ -580,7 +580,12 @@ def create_app(control=None, executor=None, security=None, notifier=None):
             raise HTTPException(status_code=400, detail="Expected JSON.")
         if not isinstance(payload, dict) or not payload.get("endpoint"):
             raise HTTPException(status_code=400, detail="No endpoint.")
-        count = web_push.subscribe(payload)
+        try:
+            count = web_push.subscribe(payload)
+        except ValueError as error:
+            # The server is the one making the request, so the endpoint is
+            # refused here rather than at the first notification.
+            raise HTTPException(status_code=400, detail=str(error))
         return {"ok": True, "subscriptions": count}
 
     @app.post("/api/push/unsubscribe", tags=["push"])

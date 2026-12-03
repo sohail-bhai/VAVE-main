@@ -100,12 +100,59 @@ def ensure_vapid_keys():
     return public_b64, private_pem
 
 
+# Hosts a browser never uses for push, and never a destination this machine
+# may POST to on a client's behalf.
+_LOCAL_HOST_SUFFIXES = (".local", ".localhost", ".internal", ".home", ".lan",
+                        ".intranet", ".corp")
+
+
+def _endpoint_error(endpoint):
+    """Why this subscription endpoint is not one we may POST to, or "".
+
+    A subscription is a URL the *server* calls, not the browser. Accepting
+    any string let a paired client aim a notification at an internal service
+    and have this machine make the request. Push endpoints are always public
+    HTTPS URLs, so anything else is refused when it arrives.
+    """
+    try:
+        from urllib.parse import urlparse
+        parsed = urlparse(str(endpoint or "").strip())
+    except ValueError:
+        return "That push endpoint is not a URL."
+    if parsed.scheme != "https" or not parsed.hostname:
+        return "A push endpoint must be an https URL."
+    if parsed.username or parsed.password:
+        return "A push endpoint must not carry credentials."
+    host = parsed.hostname.lower()
+    if host == "localhost" or host.endswith(_LOCAL_HOST_SUFFIXES):
+        return "That push endpoint is on this machine or this network."
+    if "." not in host:
+        return "That push endpoint is not on the internet."
+    try:
+        import ipaddress
+        ipaddress.ip_address(host)
+    except ValueError:
+        return ""
+    # Push services are named, never addressed: a literal is a way to reach a
+    # host this machine knows that the name rules above cannot see.
+    return "That push endpoint is an IP address, not a public name."
+
+
+def _check_address(url):
+    """The DNS-level check, a seam so tests need no network."""
+    from assistant import web_api
+    web_api.check_address(url)
+
+
 def subscribe(subscription):
     """Store one push subscription (deduped by endpoint). Returns the count."""
     subscription = subscription if isinstance(subscription, dict) else {}
     endpoint = str(subscription.get("endpoint", "")).strip()
     if not endpoint:
         return subscriptions_count()
+    problem = _endpoint_error(endpoint)
+    if problem:
+        raise ValueError(problem)
     entry = {"endpoint": endpoint, "keys": subscription.get("keys") or {},
              "added_at": time.time()}
     with _lock:
@@ -152,10 +199,24 @@ def notify(text, title="VAVE"):
 
 def _push_one(entry, data, private_pem, subject):
     """One delivery: True sent, "dead" the subscription is gone, False retryable."""
+    endpoint = str(entry.get("endpoint", ""))
+    if _endpoint_error(endpoint):
+        logger.warning("Dropping a push subscription: %s",
+                       _endpoint_error(endpoint))
+        return "dead"
+    try:
+        # The name can resolve to a private address even when it looks public.
+        _check_address(endpoint)
+    except PermissionError:
+        logger.warning("Dropping a push subscription: it resolves to this "
+                       "machine or network.")
+        return "dead"
+    except Exception:
+        return False                      # DNS is down; try again later
     try:
         import pywebpush
         pywebpush.webpush(
-            subscription_info={"endpoint": entry.get("endpoint", ""),
+            subscription_info={"endpoint": endpoint,
                                "keys": entry.get("keys") or {}},
             data=json.dumps(data),
             vapid_private_key=private_pem,
