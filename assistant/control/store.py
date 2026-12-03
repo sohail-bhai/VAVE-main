@@ -313,6 +313,13 @@ MIGRATIONS = [
         CREATE INDEX IF NOT EXISTS idx_secret_grants_agent ON secret_grants (agent_id, status);
         CREATE INDEX IF NOT EXISTS idx_secret_grants_approval ON secret_grants (approval_id);
     """),
+    # A credential with no end date is the same as a lost one: it keeps working
+    # after the agent was retired or the machine changed hands. Expiry is
+    # checked on use, and 0 still means "no expiry" for a deliberate setup.
+    ("0025_agent_token_expiry", [
+        ("agent_tokens", "expires_at",
+         "ALTER TABLE agent_tokens ADD COLUMN expires_at REAL DEFAULT 0"),
+    ]),
 ]
 
 from assistant import paths as _paths
@@ -504,7 +511,8 @@ class ControlStore:
 
     # -- agent credentials --------------------------------------------------
 
-    def add_agent_token(self, agent_id, name, token_hash, capabilities=""):
+    def add_agent_token(self, agent_id, name, token_hash, capabilities="",
+                        expires_at=0.0):
         """Store a hash for one agent. Re-issuing replaces the previous token."""
         now_ts = time.time()
         with self._lock:
@@ -512,24 +520,54 @@ class ControlStore:
                 "DELETE FROM agent_tokens WHERE agent_id = ?", (agent_id,))
             self._connection.execute(
                 "INSERT INTO agent_tokens (agent_id, name, token_hash, capabilities, "
-                "created_at) VALUES (?, ?, ?, ?, ?) "
+                "created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(token_hash) DO UPDATE SET agent_id=excluded.agent_id",
-                (agent_id, name, token_hash, capabilities, now_ts))
+                (agent_id, name, token_hash, capabilities, now_ts,
+                 float(expires_at or 0.0)))
             self._connection.commit()
 
     def agent_for_token(self, token_hash):
-        """The agent a presented token belongs to, or None. Marks it used."""
+        """The agent a presented token belongs to, or None. Marks it used.
+
+        An expired row is reported with ``expired`` set rather than deleted
+        here: deciding what to do about it - revoke and record an event - is
+        the control plane's job, and this layer has no ledger.
+        """
         row = self._row(
-            "SELECT agent_id, name, capabilities FROM agent_tokens "
-            "WHERE token_hash = ?", (token_hash,))
+            "SELECT agent_id, name, capabilities, created_at, expires_at "
+            "FROM agent_tokens WHERE token_hash = ?", (token_hash,))
         if row is None:
             return None
-        self._write("UPDATE agent_tokens SET last_used = ? WHERE token_hash = ?",
-                    (time.time(), token_hash))
+        expires_at = float(row["expires_at"] or 0.0)
+        expired = bool(expires_at) and time.time() >= expires_at
+        if not expired:
+            self._write(
+                "UPDATE agent_tokens SET last_used = ? WHERE token_hash = ?",
+                (time.time(), token_hash))
         capabilities = [name for name in str(row["capabilities"] or "").split(",")
                         if name]
         return {"agent_id": row["agent_id"], "name": row["name"],
-                "capabilities": capabilities}
+                "capabilities": capabilities, "created_at": row["created_at"],
+                "expires_at": expires_at, "expired": expired}
+
+    def agent_token_status(self, agent_id):
+        """What the owner should be able to see about an agent's credential."""
+        row = self._row(
+            "SELECT agent_id, name, capabilities, created_at, last_used, "
+            "expires_at FROM agent_tokens WHERE agent_id = ?", (agent_id,))
+        if row is None:
+            return None
+        expires_at = float(row["expires_at"] or 0.0)
+        return {
+            "agent_id": row["agent_id"],
+            "name": row["name"],
+            "capabilities": [name for name in
+                             str(row["capabilities"] or "").split(",") if name],
+            "created_at": row["created_at"],
+            "last_used": row["last_used"],
+            "expires_at": expires_at,
+            "expired": bool(expires_at) and time.time() >= expires_at,
+        }
 
     def revoke_agent_tokens(self, agent_id):
         self._write("DELETE FROM agent_tokens WHERE agent_id = ?", (agent_id,))

@@ -189,8 +189,18 @@ def register_agent_routes(app, plane):
         token = plane.issue_agent_token(agent_id)
         if token is None:
             raise HTTPException(status_code=404, detail="No such agent.")
+        status = plane.agent_token_status(agent_id) or {}
         return {"agent_id": agent_id, "token": token,
+                "expires_at": status.get("expires_at", 0.0),
                 "note": "Store this where the agent runs; it is not shown again."}
+
+    @app.get("/api/agents/{agent_id}/token", tags=["security"])
+    def agent_token_status(agent_id: str):
+        """What the owner can audit about a credential, without its value."""
+        status = plane.agent_token_status(agent_id)
+        if status is None:
+            raise HTTPException(status_code=404, detail="No credential for that agent.")
+        return status
 
     @app.delete("/api/agents/{agent_id}/token", tags=["security"])
     def revoke_agent_token(agent_id: str):

@@ -35,6 +35,7 @@ ROUTE_INVENTORY = {
     ("POST", "/api/agents/{agent_id}/heartbeat"),
     ("POST", "/api/agents/{agent_id}/kill"),
     ("DELETE", "/api/agents/{agent_id}/token"),
+    ("GET", "/api/agents/{agent_id}/token"),
     ("POST", "/api/agents/{agent_id}/token"),
     ("GET", "/api/approvals"),
     ("POST", "/api/approvals/{approval_id}"),
