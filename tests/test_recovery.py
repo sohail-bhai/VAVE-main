@@ -342,6 +342,23 @@ class DelegationTests(RecoveryTestCase):
         self.assertIn("Asked Document agent to extracting the date.", messages)
 
     def test_a_delegated_step_runs_through_its_agents_adapter(self):
+        # An agent on this machine is refused unless the owner registered it
+        # that way; this is the declared form.
+        agent = self.plane.register_helper("Remote agent", ["documents"],
+                                           framework="http",
+                                           endpoint="http://localhost:9000/run",
+                                           metadata={"allow_private_endpoint": True})
+        task = self.plane.create_task("One part", steps=["First"])
+        self.plane.delegate(task.id, "Extracting the date", agent_id=agent.id)
+
+        registry = AdapterRegistry(default=NativeAdapter(runner=lambda i, c: "local"))
+        registry.register(HttpAdapter(transport=lambda *args: {"output": "remote"}))
+        TaskExecutor(plane=self.plane, adapters=registry, backoff=0).run(task.id)
+
+        details = [step.detail for step in self.store.list_steps(task.id)]
+        self.assertEqual(["local", "remote"], details)
+
+    def test_a_local_endpoint_is_refused_without_the_owners_flag(self):
         agent = self.plane.register_helper("Remote agent", ["documents"],
                                            framework="http",
                                            endpoint="http://localhost:9000/run")
@@ -353,7 +370,7 @@ class DelegationTests(RecoveryTestCase):
         TaskExecutor(plane=self.plane, adapters=registry, backoff=0).run(task.id)
 
         details = [step.detail for step in self.store.list_steps(task.id)]
-        self.assertEqual(["local", "remote"], details)
+        self.assertIn("Refusing to call", details[1])
 
 
 class DraftRecoveryTests(RecoveryTestCase):
