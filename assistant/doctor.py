@@ -843,6 +843,25 @@ def check_coverage() -> Dict[str, str]:
             detail + f", measured with {document['failures']} failing test(s)",
             "A percentage taken over a red suite understates what is tested; "
             "fix the run first.")
+    # Per-module floors: one total percentage cannot see the module that
+    # stopped being tested, which is how the safety layer can quietly go to
+    # nothing while the average rises.
+    floors = document.get("module_floors") or {}
+    under = floors.get("below") or []
+    stale = floors.get("stale") or []
+    if under:
+        names = ", ".join(f"{item['module']} {item['percent']}%" for item in under[:4])
+        return _result(
+            "Coverage", WARN,
+            detail + f"; under floor: {names}",
+            "A module with a coverage floor lost tests. Fix or add them; "
+            "scripts/coverage_report.py lists every module under its floor.")
+    if stale:
+        return _result(
+            "Coverage", WARN,
+            detail + f"; {len(stale)} floor names no file: " + ", ".join(stale[:3]),
+            "A renamed or deleted module leaves its floor applying to nothing; "
+            "update FLOORS in scripts/coverage_report.py.")
     if previous:
         best = max(previous)
         if percent < best - 1.0:

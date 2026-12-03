@@ -31,6 +31,45 @@ sys.path.insert(0, str(ROOT))
 # keeping a second copy.
 from scripts.run_tests import SLOW_PREFIXES  # noqa: E402
 
+# One number for a whole tree hides the module that stopped being tested: ten
+# new untested modules could raise the total slightly and still leave the
+# safety layer at nothing. A floor names the files whose coverage is a promise,
+# set below today's number so ordinary editing does not trip it, and the report
+# and the doctor both name a module that fell under.
+#
+# Measured on the --fast set, so a full run can only be higher. A floor that
+# names no file is reported too: a renamed module must not leave a promise
+# applying to nothing.
+FLOORS = {
+    "assistant/notes.py": 70.0,
+    "assistant/audit.py": 48.0,
+    "assistant/task_journal.py": 50.0,
+    "assistant/receipts.py": 48.0,
+    "assistant/latency.py": 55.0,
+    "assistant/files.py": 54.0,
+    "assistant/secrets_backup.py": 60.0,
+    "assistant/file_handoff.py": 65.0,
+    "assistant/control/service.py": 55.0,
+}
+
+
+def evaluate_floors(files, floors=None):
+    """Which promised modules fell under, and which promises name nothing."""
+    floors = FLOORS if floors is None else floors
+    below = []
+    stale = []
+    for module, floor in sorted(floors.items()):
+        numbers = files.get(module) or {}
+        executable = int(numbers.get("executable") or 0)
+        if not executable:
+            stale.append(module)
+            continue
+        percent = round(100.0 * int(numbers.get("covered") or 0) / executable, 1)
+        if percent < float(floor):
+            below.append({"module": module, "percent": percent,
+                          "floor": float(floor)})
+    return {"below": below, "stale": stale}
+
 
 def _suite(fast: bool):
     loader = unittest.TestLoader()
@@ -146,6 +185,7 @@ def report(fast=True, out=None):
         "lines": {"executable": total, "covered": covered,
                   "percent": round(100.0 * covered / total, 1) if total else 0.0},
         "files": files,
+        "module_floors": evaluate_floors(files),
     }
 
     target = Path(out) if out else _default_out_path()
@@ -174,6 +214,13 @@ def report(fast=True, out=None):
         gap = numbers["executable"] - numbers["covered"]
         if gap:
             print(f"  {gap:5d} unrun  {name}")
+
+    floors = payload["module_floors"]
+    for miss in floors["below"]:
+        print(f"[coverage] UNDER FLOOR: {miss['module']} at {miss['percent']}% "
+              f"(floor {miss['floor']}%)")
+    for module in floors["stale"]:
+        print(f"[coverage] STALE FLOOR: {module} has no lines in this report")
     return payload
 
 
@@ -183,8 +230,10 @@ def main(argv=None) -> int:
                         help="skip GUI, API, browser and model modules")
     parser.add_argument("--out", help="where to write the JSON report")
     args = parser.parse_args(argv)
-    report(fast=args.fast, out=args.out)
-    return 0
+    payload = report(fast=args.fast, out=args.out)
+    # A floor that can be missed without a failure is a comment, not a gate.
+    floors = payload.get("module_floors") or {}
+    return 1 if (floors.get("below") or floors.get("stale")) else 0
 
 
 if __name__ == "__main__":
