@@ -21,13 +21,28 @@ logger = logging.getLogger(__name__)
 class LocalServer:
     """The API, running in a background thread of the desktop app."""
 
-    def __init__(self, host="0.0.0.0", port=8765):
+    def __init__(self, host="0.0.0.0", port=8765, tls_enabled=None):
         self.host = host
         self.port = port
+        if tls_enabled is None:
+            try:
+                from assistant.config import get_setting
+                tls_enabled = bool(get_setting("api_tls_enabled", False))
+            except Exception:
+                tls_enabled = False
+        self.tls_enabled = bool(tls_enabled)
         self._server = None
         self._thread = None
         self._security = None
         self._error = ""
+
+    @property
+    def scheme(self):
+        return "https" if self.tls_enabled else "http"
+
+    def urls(self):
+        """Printable scheme-qualified URLs for LAN or localhost clients."""
+        return [f"{self.scheme}://{addr}" for addr in self.addresses()]
 
     # -- state -------------------------------------------------------------
 
@@ -86,8 +101,23 @@ class LocalServer:
         self._security = ApiSecurity(plane.store)
         app = create_app(control=plane, security=self._security)
 
+        ssl_kwargs = {}
+        if self.tls_enabled:
+            try:
+                from assistant.api.tls import ensure_local_tls_cert
+                cert_path, key_path = ensure_local_tls_cert()
+                ssl_kwargs = {
+                    "ssl_certfile": str(cert_path),
+                    "ssl_keyfile": str(key_path),
+                }
+            except Exception as err:
+                self._error = f"Could not prepare local TLS certificate: {err}"
+                logger.warning("Cannot start HTTPS listener: %s", self._error)
+                return False
+
         config = uvicorn.Config(app, host=self.host, port=self.port,
-                                log_level="warning", lifespan="off")
+                                log_level="warning", lifespan="off",
+                                **ssl_kwargs)
         self._server = uvicorn.Server(config)
         # Uvicorn installs signal handlers by default, which only the main
         # thread may do.
