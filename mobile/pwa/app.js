@@ -468,10 +468,24 @@ function stopStream() {
   if (eventSource) { eventSource.close(); eventSource = null; }
 }
 
-function startStream() {
+async function startStream() {
   stopStream();
   if (!store.host || !store.token) return;
-  const url = store.host + "/api/events/stream?token=" + encodeURIComponent(store.token);
+  // EventSource cannot send an Authorization header, and a device token in a
+  // URL ends up in browser history, proxy logs and Referer headers. Ask for a
+  // single-use ticket instead: 30 seconds, one connection. A reconnect mints
+  // a fresh one, so a ticket never has to survive a retry.
+  let ticket;
+  try {
+    const minted = await api("/api/events/ticket", { method: "POST" });
+    ticket = minted.ticket;
+  } catch (e) {
+    setConn(false, "Reconnecting…");
+    streamFails += 1;
+    setTimeout(startStream, Math.min(30000, 2000 * Math.pow(2, Math.min(streamFails, 4))));
+    return;
+  }
+  const url = store.host + "/api/events/stream?ticket=" + encodeURIComponent(ticket);
   eventSource = new EventSource(url);
   eventSource.onopen = () => { streamFails = 0; setConn(true); };
   eventSource.onerror = () => {

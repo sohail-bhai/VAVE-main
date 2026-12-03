@@ -25,6 +25,7 @@ import re
 from pathlib import Path
 import threading
 import time
+import uuid
 from typing import Optional
 
 from fastapi import (
@@ -236,6 +237,29 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     app.state.security = guard
     app.state.notifier = alerts
 
+    # -- stream tickets ------------------------------------------------------
+    # A ticket is the narrow credential for one EventSource connection: minted
+    # by an authenticated request, valid for 30 seconds, spent on first use,
+    # and only accepted on the event stream.
+    SSE_TICKET_TTL = 30
+    _tickets = {}
+    _ticket_lock = threading.Lock()
+
+    def _mint_ticket():
+        ticket = uuid.uuid4().hex
+        current = time.time()
+        with _ticket_lock:
+            for key in [k for k, expiry in _tickets.items() if expiry <= current]:
+                _tickets.pop(key, None)
+            _tickets[ticket] = current + SSE_TICKET_TTL
+        return ticket
+
+    def _redeem_ticket(ticket):
+        """Spend a ticket. Returns False for an unknown, used or stale one."""
+        with _ticket_lock:
+            expiry = _tickets.pop(str(ticket or ""), 0.0)
+        return bool(expiry) and expiry > time.time()
+
     install_error_handlers(app)
 
     @app.middleware("http")
@@ -264,10 +288,27 @@ def create_app(control=None, executor=None, security=None, notifier=None):
                     return JSONResponse(status_code=403,
                                         content=error_body(403, str(error)))
 
-        # A token in a URL reaches browser history, proxy logs and Referer
-        # headers, so only the event stream takes one: EventSource cannot set
-        # headers. Everywhere else the bearer header is the only way in.
-        url_token = request.query_params.get("token", "") if path == "/api/events/stream" else ""
+        # EventSource cannot set headers, so the stream needs a credential in
+        # the URL. A device token there reaches browser history, proxy logs and
+        # Referer headers, so the browser is given a single-use ticket instead
+        # (POST /api/events/ticket): 30 seconds, one connection, and useless on
+        # any other path. `api_sse_query_token` keeps the old `?token=` form
+        # working for a client that cannot be updated yet.
+        if path == "/api/events/stream" and request.query_params.get("ticket"):
+            if not _redeem_ticket(request.query_params["ticket"]):
+                return JSONResponse(
+                    status_code=401,
+                    content=error_body(
+                        401, "That stream ticket is not valid or was already "
+                             "used. Ask for a new one."))
+            request.state.device = None
+            request.state.agent = None
+            return await call_next(request)
+
+        url_token = ""
+        if (path == "/api/events/stream"
+                and get_setting("api_sse_query_token", False)):
+            url_token = request.query_params.get("token", "")
         token = bearer_token(request.headers.get("authorization")) or url_token
         agent = None
         if (path in OPEN_PATHS or path.startswith("/docs") or path.startswith("/static")
@@ -831,16 +872,24 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
     # -- live activity stream ----------------------------------------------
 
-    @app.get("/api/events/stream", tags=["activity"])
-    async def sse_activity_stream(request: Request, token: str = "", limit: int = 0):
-        """Stream real-time control plane activity events using Server-Sent Events (SSE)."""
-        auth_token = token or bearer_token(request.headers.get("authorization", ""))
-        client_host = request.client.host if request.client else ""
-        try:
-            guard.authenticate(auth_token, client_host)
-        except PermissionError as error:
-            raise HTTPException(status_code=401, detail=str(error))
+    @app.post("/api/events/ticket", tags=["activity"])
+    def mint_stream_ticket():
+        """A short-lived, single-use credential for the event stream.
 
+        The caller must already be authenticated (the middleware decides).
+        EventSource cannot set an Authorization header, so this replaces a
+        device token in the URL rather than opening the stream to anyone.
+        """
+        return {"ticket": _mint_ticket(), "expires_in": SSE_TICKET_TTL}
+
+    @app.get("/api/events/stream", tags=["activity"])
+    async def sse_activity_stream(request: Request, limit: int = 0):
+        """Stream real-time control plane activity events using Server-Sent Events (SSE).
+
+        The middleware already proved who is asking: a bearer token, a caller
+        on this machine, or a single-use stream ticket. Nothing is checked a
+        second time here, so a ticket cannot be spent twice by this route.
+        """
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue(maxsize=200)
 
@@ -874,12 +923,17 @@ def create_app(control=None, executor=None, security=None, notifier=None):
                         break
                     if await request.is_disconnected():
                         break
+                    # A caller that asked for N events wants them now, not
+                    # one every fifteen seconds: a keepalive counts toward the
+                    # limit and the wait is short when a limit is set.
                     try:
-                        data = await asyncio.wait_for(queue.get(), timeout=15.0)
+                        data = await asyncio.wait_for(
+                            queue.get(), timeout=1.0 if limit else 15.0)
                         yield f"event: activity\ndata: {json.dumps(data)}\n\n"
                         sent += 1
                     except asyncio.TimeoutError:
                         yield f"event: ping\ndata: {json.dumps({'time': time.time()})}\n\n"
+                        sent += 1
             except asyncio.CancelledError:
                 pass
             finally:

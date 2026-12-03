@@ -158,6 +158,11 @@ DEFAULT_CONFIG = {
     "api_host": "127.0.0.1",
     "api_port": 8765,
     "api_rate_limit_per_minute": 120,
+    # EventSource cannot set an Authorization header. The browser gets a
+    # single-use ticket for the event stream; this only keeps `?token=`
+    # working for a client that cannot be updated, at the cost of a device
+    # token in browser history, proxy logs and Referer headers.
+    "api_sse_query_token": False,
     # Extra origins allowed to READ cross-origin API responses (same-origin
     # callers like the served PWA need nothing). Empty = same-origin only.
     # Pairing endpoints additionally reject any cross-origin browser request.

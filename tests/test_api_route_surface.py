@@ -56,6 +56,7 @@ ROUTE_INVENTORY = {
     ("POST", "/api/emergency-stop"),
     ("GET", "/api/event-types"),
     ("GET", "/api/events/stream"),
+    ("POST", "/api/events/ticket"),
     ("DELETE", "/api/files"),
     ("GET", "/api/files"),
     ("GET", "/api/files/download"),

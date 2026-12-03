@@ -1,0 +1,102 @@
+"""The event stream's credential: a ticket, not the device token.
+
+EventSource cannot set an Authorization header, so the token went in the URL -
+into browser history, proxy logs and any Referer the page sends. A ticket is
+minted by an authenticated call, lasts 30 seconds, is spent by the first
+connection and is refused on every other path.
+"""
+
+import unittest
+
+from fastapi.testclient import TestClient
+
+from assistant import config
+from assistant.api import create_app
+from assistant.api.auth import ApiSecurity
+from assistant.control.service import ControlPlane
+from assistant.control.store import ControlStore
+from tests.support import VaveTestCase
+
+
+class StreamTicketTests(VaveTestCase):
+    def setUp(self):
+        super().setUp()
+        self.store = ControlStore(self.temp_dir + "/control.db")
+        self.addCleanup(self.store.close)
+        self.plane = ControlPlane(store=self.store)
+        self.security = ApiSecurity(self.store, require_auth=True,
+                                    trust_local=True,
+                                    trusted_hosts=("testclient",),
+                                    rate_limit_per_minute=10000)
+        self.client = TestClient(create_app(control=self.plane,
+                                            security=self.security))
+
+    def _ticket(self):
+        response = self.client.post("/api/events/ticket")
+        self.assertEqual(200, response.status_code)
+        return response.json()["ticket"]
+
+    def test_a_ticket_opens_the_stream(self):
+        ticket = self._ticket()
+
+        response = self.client.get(
+            f"/api/events/stream?ticket={ticket}&limit=1")
+
+        self.assertEqual(200, response.status_code)
+        self.assertIn("event: connected", response.text)
+
+    def test_a_ticket_works_exactly_once(self):
+        ticket = self._ticket()
+        self.client.get(f"/api/events/stream?ticket={ticket}&limit=1")
+
+        second = self.client.get(f"/api/events/stream?ticket={ticket}&limit=1")
+
+        self.assertEqual(401, second.status_code)
+
+    def test_an_invented_ticket_is_refused(self):
+        response = self.client.get("/api/events/stream?ticket=not-a-ticket")
+
+        self.assertEqual(401, response.status_code)
+
+    def test_a_ticket_opens_nothing_else(self):
+        # A remote caller with a ticket and nothing else: the ticket is only
+        # read on the stream path, so it is no credential anywhere else.
+        ticket = self._ticket()
+        strict = ApiSecurity(self.store, require_auth=True, trust_local=False,
+                             trusted_hosts=(), rate_limit_per_minute=10000)
+        client = TestClient(create_app(control=self.plane, security=strict))
+
+        response = client.get(f"/api/status?ticket={ticket}")
+
+        self.assertEqual(401, response.status_code)
+
+    def test_the_old_query_token_is_off_by_default(self):
+        code = self.security.issue_pairing_code()["code"]
+        token = self.client.post("/api/pair",
+                                 json={"code": code, "name": "Phone"}).json()["token"]
+
+        response = self.client.get(f"/api/events/stream?token={token}")
+
+        self.assertEqual(401, response.status_code)
+
+    def test_the_old_query_token_still_works_when_deliberately_enabled(self):
+        config.update_setting("api_sse_query_token", True)
+        code = self.security.issue_pairing_code()["code"]
+        token = self.client.post("/api/pair",
+                                 json={"code": code, "name": "Phone"}).json()["token"]
+
+        response = self.client.get(
+            f"/api/events/stream?token={token}&limit=1")
+
+        self.assertEqual(200, response.status_code)
+
+    def test_minting_needs_a_credential(self):
+        strict = ApiSecurity(self.store, require_auth=True, trust_local=False,
+                             trusted_hosts=(), rate_limit_per_minute=10000)
+        client = TestClient(create_app(control=self.plane, security=strict))
+
+        self.assertEqual(401, client.post("/api/events/ticket").status_code)
+
+
+if __name__ == "__main__":
+    unittest.main()
