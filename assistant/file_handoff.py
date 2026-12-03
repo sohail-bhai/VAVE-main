@@ -5,7 +5,11 @@ This copies the chosen file into ``data/handoff`` under an unguessable token
 and returns a link the phone can open while the local server is running. The
 link expires, and the copied file is removed when it does.
 
-The token is the secret: it is long, random, single-file and time-limited.
+The token is the secret: it is long, random, single-file and time-limited,
+and it burns on download. Serving spends the token - ``take`` is what the
+route calls, and once the downloads it allows are used up the link is dead
+even though the TTL has not elapsed. ``resolve`` only looks; it never spends.
+
 Nothing outside the handoff folder can be served, whatever token is asked for.
 """
 
@@ -16,12 +20,21 @@ import os
 import re
 import secrets
 import shutil
+import threading
 import time
 from pathlib import Path
 from typing import Dict, Optional
 
 DEFAULT_TTL_SECONDS = 24 * 3600
 MAX_BYTES = 512 * 1024 * 1024
+
+# How many times a link may be opened before it is spent. One by default:
+# a handoff is a transfer, not a file host.
+DEFAULT_MAX_DOWNLOADS = 1
+
+# Read-modify-write of a token's metadata happens under this lock, so two
+# requests arriving together cannot both spend the last download.
+_meta_lock = threading.Lock()
 
 
 def _data_dir() -> Path:
@@ -48,8 +61,36 @@ def _safe_name(name: str) -> str:
     return cleaned.strip()[:120] or "file"
 
 
+def _read_meta(token: str) -> Optional[Dict[str, object]]:
+    try:
+        data = json.loads(_meta_path(token).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _write_meta(token: str, meta: Dict[str, object]) -> bool:
+    try:
+        _meta_path(token).write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        return True
+    except OSError:
+        return False
+
+
+def _stored_path(token: str, meta: Dict[str, object]) -> Optional[Path]:
+    """The copied file for this metadata, refusing anything outside the folder."""
+    folder = handoff_dir().resolve()
+    candidate = (folder / str(meta.get("stored") or "")).resolve()
+    try:
+        candidate.relative_to(folder)
+    except ValueError:
+        return None
+    return candidate
+
+
 def create(path: str | Path, base_url: str,
-           ttl_seconds: int = DEFAULT_TTL_SECONDS) -> Dict[str, object]:
+           ttl_seconds: int = DEFAULT_TTL_SECONDS,
+           max_downloads: int = DEFAULT_MAX_DOWNLOADS) -> Dict[str, object]:
     """Copy one file and return its expiring link.
 
     Raises FileNotFoundError, IsADirectoryError or ValueError for anything
@@ -85,6 +126,11 @@ def create(path: str | Path, base_url: str,
     except (TypeError, ValueError):
         ttl = DEFAULT_TTL_SECONDS
 
+    try:
+        downloads = max(1, int(max_downloads))
+    except (TypeError, ValueError):
+        downloads = DEFAULT_MAX_DOWNLOADS
+
     token = secrets.token_urlsafe(24)
     folder = handoff_dir()
     folder.mkdir(parents=True, exist_ok=True)
@@ -93,49 +139,124 @@ def create(path: str | Path, base_url: str,
     shutil.copy2(source, target)
 
     expires_at = time.time() + ttl
-    _meta_path(token).write_text(json.dumps({
-        "token": token,
-        "name": source.name,
-        "stored": stored_name,
-        "size": size,
-        "created_at": time.time(),
-        "expires_at": expires_at,
-    }, indent=2), encoding="utf-8")
+    with _meta_lock:
+        if not _write_meta(token, {
+            "token": token,
+            "name": source.name,
+            "stored": stored_name,
+            "size": size,
+            "created_at": time.time(),
+            "expires_at": expires_at,
+            "max_downloads": downloads,
+            "downloads": 0,
+        }):
+            try:
+                target.unlink()
+            except OSError:
+                pass
+            raise OSError("Could not record the handoff.")
 
     return {
         "url": f"{base}/handoff/{token}",
         "name": source.name,
         "size": size,
         "expires_at": expires_at,
+        "max_downloads": downloads,
     }
 
 
 def resolve(token: str) -> Optional[Path]:
-    """The stored file for a live token, or None. Purges it when expired."""
+    """The stored file for a live token, or None. Never spends the token.
+
+    Purges it when expired. A spent token - one whose downloads are used up -
+    resolves to nothing, so a second open of a one-time link finds a dead one.
+    """
     token = str(token or "").strip()
     if not token or not all(ch.isalnum() or ch in "-_" for ch in token):
         return None
-    meta_path = _meta_path(token)
-    try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        expires_at = float(meta.get("expires_at") or 0)
-        stored = str(meta.get("stored") or "")
-    except (OSError, ValueError):
-        return None
+    with _meta_lock:
+        meta = _read_meta(token)
+        if meta is None or _is_spent(meta):
+            return None
+        candidate = _stored_path(token, meta)
 
-    folder = handoff_dir().resolve()
-    candidate = (folder / stored).resolve()
-    try:
-        candidate.relative_to(folder)
-    except ValueError:
-        return None
-
-    if expires_at and time.time() > expires_at:
+    if float(meta.get("expires_at") or 0) and time.time() > float(meta["expires_at"]):
         purge_token(token)
         return None
-    if not candidate.is_file():
+    if candidate is None or not candidate.is_file():
         return None
     return candidate
+
+
+def _is_spent(meta: Dict[str, object]) -> bool:
+    """Whether every download this link allows has been used."""
+    try:
+        limit = int(meta.get("max_downloads") or DEFAULT_MAX_DOWNLOADS)
+    except (TypeError, ValueError):
+        limit = DEFAULT_MAX_DOWNLOADS
+    try:
+        used = int(meta.get("downloads") or 0)
+    except (TypeError, ValueError):
+        used = 0
+    return used >= max(1, limit)
+
+
+def take(token: str) -> Optional[Dict[str, object]]:
+    """Spend one download of a live token and return what to serve.
+
+    This is what the serving route calls. The count moves under a lock, so two
+    requests racing for the last download cannot both win. The caller serves
+    the returned file and then calls ``after_send`` to clear it away.
+    """
+    token = str(token or "").strip()
+    if not token or not all(ch.isalnum() or ch in "-_" for ch in token):
+        return None
+    expired = False
+    candidate = None
+    with _meta_lock:
+        meta = _read_meta(token)
+        if meta is None or _is_spent(meta):
+            return None
+        if float(meta.get("expires_at") or 0) and time.time() > float(meta["expires_at"]):
+            expired = True
+        else:
+            candidate = _stored_path(token, meta)
+            if candidate is None or not candidate.is_file():
+                return None
+            try:
+                meta["downloads"] = int(meta.get("downloads") or 0) + 1
+            except (TypeError, ValueError):
+                meta["downloads"] = 1
+            meta["last_download_at"] = time.time()
+            _write_meta(token, meta)
+    if expired:
+        purge_token(token)
+        return None
+    return {
+        "token": token,
+        "path": candidate,
+        "name": resolve_name(token),
+        "remaining": max(0, int(meta.get("max_downloads") or 1)
+                         - int(meta.get("downloads") or 0)),
+    }
+
+
+def after_send(token: str) -> bool:
+    """Clear a handoff away once its downloads are used up. For after a send.
+
+    Returns True when something was removed. A token that still has downloads
+    left is kept until they are spent or it expires.
+    """
+    token = str(token or "").strip()
+    with _meta_lock:
+        meta = _read_meta(token)
+    if meta is None:
+        return False
+    if _is_spent(meta) or (float(meta.get("expires_at") or 0)
+                           and time.time() > float(meta["expires_at"])):
+        purge_token(token)
+        return True
+    return False
 
 
 def resolve_name(token: str) -> str:
@@ -143,12 +264,12 @@ def resolve_name(token: str) -> str:
     token = str(token or "").strip()
     if not token or not all(ch.isalnum() or ch in "-_" for ch in token):
         return "download"
-    try:
-        meta = json.loads(_meta_path(token).read_text(encoding="utf-8"))
-        name = _safe_name(str(meta.get("name") or ""))
-        return name if name and name != "file" else "download"
-    except (OSError, ValueError):
+    with _meta_lock:
+        meta = _read_meta(token)
+    if meta is None:
         return "download"
+    name = _safe_name(str(meta.get("name") or ""))
+    return name if name and name != "file" else "download"
 
 
 def purge_token(token: str) -> None:

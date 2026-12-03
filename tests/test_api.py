@@ -829,5 +829,58 @@ class FileApiTests(ApiTestCase):
         self.assertFalse((self.share / "invoice.pdf").exists())
 
 
+class HandoffApiTests(ApiTestCase):
+    """A handoff link serves one download and then is dead."""
+
+    def setUp(self):
+        super().setUp()
+        import os
+
+        self._real_data_dir = os.environ.get("VAVE_DATA_DIR")
+        os.environ["VAVE_DATA_DIR"] = self.tempdir
+        self.addCleanup(self._restore_data_dir)
+
+    def _restore_data_dir(self):
+        import os
+
+        if self._real_data_dir is None:
+            os.environ.pop("VAVE_DATA_DIR", None)
+        else:
+            os.environ["VAVE_DATA_DIR"] = self._real_data_dir
+
+    def _handoff(self, max_downloads=1):
+        from assistant import file_handoff
+
+        source = Path(self.tempdir) / "report.txt"
+        source.write_text("hand me over", encoding="utf-8")
+        result = file_handoff.create(source, "http://127.0.0.1:8765",
+                                     max_downloads=max_downloads)
+        return result["url"].rsplit("/", 1)[-1]
+
+    def test_one_download_is_served_and_the_link_burns(self):
+        token = self._handoff()
+
+        first = self.client.get(f"/handoff/{token}")
+        self.assertEqual(200, first.status_code)
+        self.assertEqual(b"hand me over", first.content)
+        self.assertEqual("nosniff", first.headers["X-Content-Type-Options"])
+        self.assertIn("frame-ancestors 'none'",
+                      first.headers["Content-Security-Policy"])
+        self.assertEqual("no-store", first.headers["Cache-Control"])
+
+        second = self.client.get(f"/handoff/{token}")
+        self.assertEqual(404, second.status_code)
+
+    def test_a_second_download_is_allowed_only_when_asked_for(self):
+        token = self._handoff(max_downloads=2)
+
+        self.assertEqual(200, self.client.get(f"/handoff/{token}").status_code)
+        self.assertEqual(200, self.client.get(f"/handoff/{token}").status_code)
+        self.assertEqual(404, self.client.get(f"/handoff/{token}").status_code)
+
+    def test_an_unknown_token_is_refused(self):
+        self.assertEqual(404, self.client.get("/handoff/not-a-real-token").status_code)
+
+
 if __name__ == "__main__":
     unittest.main()

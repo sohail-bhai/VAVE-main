@@ -314,6 +314,50 @@ class HandoffTests(VaveTestCase):
         with self.assertRaises(FileNotFoundError):
             file_handoff.create(Path(self.temp_dir) / "absent.txt", "http://x")
 
+    def test_a_link_burns_on_the_first_download(self):
+        from assistant import file_handoff
+
+        source = Path(self.temp_dir) / "report.txt"
+        source.write_text("hello", encoding="utf-8")
+        result = file_handoff.create(source, "http://x")
+        token = result["url"].rsplit("/", 1)[-1]
+
+        first = file_handoff.take(token)
+        self.assertIsNotNone(first)
+        self.assertEqual(first["path"].read_text(encoding="utf-8"), "hello")
+
+        # The second open of the same link finds a dead one.
+        self.assertIsNone(file_handoff.take(token))
+        self.assertIsNone(file_handoff.resolve(token))
+
+    def test_a_spent_link_is_cleared_away_after_the_send(self):
+        from assistant import file_handoff
+
+        source = Path(self.temp_dir) / "report.txt"
+        source.write_text("hello", encoding="utf-8")
+        result = file_handoff.create(source, "http://x")
+        token = result["url"].rsplit("/", 1)[-1]
+
+        taken = file_handoff.take(token)
+        self.assertTrue(file_handoff.after_send(token))
+        self.assertFalse(Path(taken["path"]).exists())
+        self.assertFalse((file_handoff.handoff_dir() / f"{token}.json").exists())
+
+    def test_a_link_keeps_serving_until_its_downloads_are_used_up(self):
+        from assistant import file_handoff
+
+        source = Path(self.temp_dir) / "report.txt"
+        source.write_text("hello", encoding="utf-8")
+        result = file_handoff.create(source, "http://x", max_downloads=2)
+        token = result["url"].rsplit("/", 1)[-1]
+
+        self.assertEqual(1, file_handoff.take(token)["remaining"])
+        self.assertFalse(file_handoff.after_send(token))
+        self.assertIsNotNone(file_handoff.resolve(token))
+        self.assertEqual(0, file_handoff.take(token)["remaining"])
+        self.assertIsNone(file_handoff.take(token))
+        self.assertTrue(file_handoff.after_send(token))
+
 
 class FileSearchTests(VaveTestCase):
     def _patch_roots(self, folders):

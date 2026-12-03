@@ -2,11 +2,22 @@
 import asyncio
 from pathlib import Path
 
-from fastapi import File, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from assistant import files as shared_files
+
+# A handoff response is a download, not a page: it must never be sniffed into
+# one, framed, or asked to load anything. The token in the URL is the whole
+# credential, so nothing about it leaks through a referrer either.
+HANDOFF_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
 
 class MoveFileRequest(BaseModel):
     source: str = Field(..., description="What to move, as it was listed.")
@@ -62,22 +73,30 @@ def register_file_routes(app, plane, get_setting_fn):
         return FileResponse(target, media_type=media_type, filename=target.name)
 
     @app.get("/handoff/{token}", tags=["files"])
-    def handoff_file(token: str):
-        """One expiring link for one file, created by the desktop app.
+    def handoff_file(token: str, background: BackgroundTasks):
+        """One link for one download, created by the desktop app.
 
-        The token is the secret: it is long, random and time-limited, and
-        only files registered in the handoff folder can be served. Nothing
-        outside that folder is reachable through here.
+        The token is the secret: it is long, random and time-limited, and it
+        burns as it is served - spending the download is what makes this a
+        handoff rather than a file host. Only files registered in the handoff
+        folder can be served, and nothing outside that folder is reachable
+        through here. The copied file is cleared away once the response has
+        been sent.
         """
         from assistant import file_handoff
 
-        target = file_handoff.resolve(token)
-        if target is None:
+        taken = file_handoff.take(token)
+        if taken is None:
             raise HTTPException(
                 status_code=404,
-                detail="This link has expired or does not exist.")
+                detail="This link has expired, was already used, or does not "
+                       "exist.")
+        # Clear the stored copy away after the body is out, not before: the
+        # response streams from that file.
+        background.add_task(file_handoff.after_send, token)
         # Name the download for the person, not for the token.
-        return FileResponse(target, filename=file_handoff.resolve_name(token))
+        return FileResponse(taken["path"], filename=taken["name"],
+                            headers=HANDOFF_HEADERS)
 
     @app.post("/api/files/upload", status_code=201, tags=["files"])
     async def upload_file(request: Request, file: UploadFile = File(...),
