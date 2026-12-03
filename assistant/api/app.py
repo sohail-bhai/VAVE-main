@@ -71,6 +71,8 @@ class PlannedStep(BaseModel):
                                   description="Positions that must finish first.")
     agent_id: str = Field("", description="Which agent should do it.")
     capability: str = Field("", description="Access this step needs.")
+    fallback_label: str = Field("", description="Optional fallback step if primary fails cleanly.")
+    fallback_capability: str = Field("", description="Capability needed by the fallback step.")
 
 
 class CreateTaskRequest(BaseModel):
@@ -184,6 +186,19 @@ class SecretRequest(BaseModel):
     allowed_capabilities: str = Field("", description="Allowed capability patterns (e.g. 'google.*,email.*').")
 
 
+class SecretGrantRequest(BaseModel):
+    secret_name: str = Field(..., min_length=1, description="Name of stored secret.")
+    task_id: str = Field("", description="Active task ID bound to this request.")
+    agent_id: str = Field("", description="Target agent ID when created by owner.")
+    ttl_seconds: float = Field(60.0, ge=10.0, le=300.0)
+    reason: str = Field("", description="Why the remote agent needs this secret.")
+
+
+class SecretRedeemRequest(BaseModel):
+    grant_id: str = Field(..., min_length=1)
+    grant_secret: str = Field(..., min_length=1)
+
+
 class DraftEmailRequest(BaseModel):
     to: str = Field(..., min_length=3, description="Who it goes to.")
     subject: str = Field("", description="Subject line.")
@@ -246,6 +261,8 @@ def _agent_path_allowed(path: str, method: str) -> bool:
     if path == "/api/capabilities/request":
         return method == "POST"
     if path == "/api/tasks":
+        return method == "POST"
+    if path in ("/api/secrets/grants", "/api/secrets/redeem"):
         return method == "POST"
     if path.startswith("/api/agents/") and path.endswith("/heartbeat"):
         return method == "POST"
@@ -642,6 +659,25 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         try:
             caller = getattr(getattr(request, "state", None), "device", None)
             authenticated_agent = getattr(getattr(request, "state", None), "agent", None)
+            if authenticated_agent is not None:
+                from assistant.control.models import matches_pattern
+
+                agent_caps = list(authenticated_agent.get("capabilities") or [])
+                requested_caps = []
+                if body.capability.strip():
+                    requested_caps.append(body.capability.strip())
+                for step in steps or []:
+                    if isinstance(step, dict):
+                        for key in ("capability", "fallback_capability"):
+                            cap = str(step.get(key) or "").strip()
+                            if cap:
+                                requested_caps.append(cap)
+                for cap in requested_caps:
+                    if not any(matches_pattern(pat, cap) for pat in agent_caps):
+                        raise HTTPException(
+                            status_code=403,
+                            detail=f"Agent credential does not authorize capability '{cap}'.",
+                        )
             caller_id = (
                 getattr(caller, "id", "")
                 or (f"agent:{authenticated_agent['agent_id']}" if authenticated_agent else "")
@@ -1205,6 +1241,58 @@ def create_app(control=None, executor=None, security=None, notifier=None):
             plane.record(f"Moved {len(moved)} credential"
                          f"{'s' if len(moved) != 1 else ''} into the secret store.")
         return {"moved": moved}
+
+    @app.post("/api/secrets/grants", status_code=202, tags=["security"])
+    def request_secret_grant(body: SecretGrantRequest, request: Request):
+        """Request an approval-gated, single-use secret grant for an agent."""
+        authenticated_agent = getattr(getattr(request, "state", None), "agent", None)
+        agent_id = (authenticated_agent or {}).get("agent_id") or body.agent_id
+        try:
+            return plane.secret_broker.request_grant(
+                agent_id=agent_id,
+                secret_name=body.secret_name,
+                task_id=body.task_id,
+                ttl_seconds=body.ttl_seconds,
+                reason=body.reason,
+            )
+        except PermissionError as error:
+            raise HTTPException(status_code=403, detail=str(error))
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error))
+
+    @app.post("/api/secrets/grants/{grant_id}/approve", tags=["security"])
+    def approve_secret_grant(grant_id: str):
+        """Approve a pending secret grant (owner credential only)."""
+        grant = plane.secret_broker.approve_grant(grant_id)
+        if grant is None:
+            raise HTTPException(status_code=404, detail="Pending secret grant not found.")
+        return grant
+
+    @app.post("/api/secrets/grants/{grant_id}/deny", tags=["security"])
+    def deny_secret_grant(grant_id: str):
+        """Deny a pending secret grant (owner credential only)."""
+        grant = plane.secret_broker.deny_grant(grant_id)
+        if grant is None:
+            raise HTTPException(status_code=404, detail="Pending secret grant not found.")
+        return grant
+
+    @app.post("/api/secrets/redeem", tags=["security"])
+    def redeem_secret_grant(body: SecretRedeemRequest, request: Request):
+        """Exchange an approved single-use grant token for the secret value (authenticated agent only)."""
+        authenticated_agent = getattr(getattr(request, "state", None), "agent", None)
+        if authenticated_agent is None:
+            raise HTTPException(
+                status_code=403,
+                detail="Only an authenticated agent credential may redeem a secret grant.",
+            )
+        try:
+            return plane.secret_broker.redeem_grant(
+                grant_id=body.grant_id,
+                grant_secret=body.grant_secret,
+                agent_id=authenticated_agent["agent_id"],
+            )
+        except PermissionError as error:
+            raise HTTPException(status_code=403, detail=str(error))
 
     # -- devices and helpers ----------------------------------------------
 
@@ -1802,17 +1890,17 @@ def request_pairing_code(port):
     return 0
 
 
-def _print_welcome(host, port):
+def _print_welcome(host, port, scheme="http"):
     """Tell the user what to type on the phone, since only they can see this."""
     print()
     print("  VAVE is listening.")
     print()
     if host in ("127.0.0.1", "localhost"):
-        print(f"  This computer only:      http://127.0.0.1:{port}")
+        print(f"  This computer only:      {scheme}://127.0.0.1:{port}")
         print("  To let a phone connect, start it with --host 0.0.0.0")
     else:
         for address in local_addresses() or [host]:
-            print(f"  Enter on your phone:     {address}:{port}")
+            print(f"  Enter on your phone:     {scheme}://{address}:{port}")
     print(f"  To connect a phone:      python -m assistant.api --pair --port {port}")
     print()
 
@@ -1870,6 +1958,8 @@ def main(argv=None):
     parser.add_argument("--pair", action="store_true",
                         help="Show a code for a new phone, then exit. "
                              "VAVE must already be running.")
+    parser.add_argument("--tls", action="store_true",
+                        help="Enable self-signed local HTTPS (or use api_tls_enabled).")
     args = parser.parse_args(argv)
 
     if args.pair:
@@ -1898,11 +1988,18 @@ def main(argv=None):
             )
             return 1
 
+        use_tls = bool(args.tls or get_setting("api_tls_enabled", False))
+        ssl_kwargs = {}
+        if use_tls:
+            from assistant.api.tls import ensure_local_tls_cert
+            cert_path, key_path = ensure_local_tls_cert()
+            ssl_kwargs = {"ssl_certfile": str(cert_path), "ssl_keyfile": str(key_path)}
+
         app = create_app()
         warm_start()
-        _print_welcome(args.host, args.port)
+        _print_welcome(args.host, args.port, scheme="https" if use_tls else "http")
         uvicorn.run(app, host=args.host, port=args.port, log_level="info",
-                    log_config=access_log_config())
+                    log_config=access_log_config(), **ssl_kwargs)
     return 0
 
 

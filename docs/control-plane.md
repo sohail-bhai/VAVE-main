@@ -556,26 +556,37 @@ These are known gaps, not oversights:
   recent notifications, or through Telegram if that is switched on.
 - **Notification history is persistent.** Events and alerts are stored in
   SQLite and survive a restart, like the timeline.
-- **A remote agent cannot resolve a secret.** References are resolved for
-  in-process tools only; an HTTP agent that needs a credential has no way to
-  ask for one yet.
+- **Remote agent secrets use approval-gated single-use grants.**
+  `POST /api/secrets/grants` creates a short-lived pending grant for an agent
+  whose advertised capabilities match the secret's `allowed_capabilities`; once
+  the owner approves it, `POST /api/secrets/redeem` delivers the secret once to
+  that same agent ID before expiry without persisting plaintext tokens or
+  secret values in the store.
 - **Secrets are capability-scoped.** Each secret carries
   `allowed_capabilities` patterns (for example `google.*`), and resolution is
   refused when the calling tool's capability does not match.
 - **Enforcement covers the tools VAVE knows.** A tool missing from
   `TOOL_CAPABILITIES` is treated as needing no capability, so new tools must be
   added there as they are written.
-- **Agent selection is a first match, not a scheduler.** It prefers idle then
-  least-recently-used. There is no load balancing or cost awareness.
+- **Agent selection is load- and cost-aware.** `find_helper_for` ranks eligible
+  helpers by idle status, active assigned tasks, declared/framework cost
+  weight, error rate, p95 latency, and least-recently-active time; agent
+  credentials are also checked against task capabilities on `POST /api/tasks`.
 - **Health is swept on read, not by a timer.** An agent flips to `offline` the
   next time agents, devices or status are listed, not the moment it goes quiet.
-- **Agents are not authenticated separately.** An agent calls through a paired
-  device's token; there is no per-agent credential yet.
+- **Agents authenticate with scoped agent tokens.** `POST /api/agents/{id}/token`
+  mints per-agent bearer hashes enforced on agent endpoints, alongside paired
+  device tokens.
 - **A running step is interrupted between tool calls, not inside one.** A tool
   that has already started - a long shell command - finishes before the step
   notices it was stopped.
-- **A failed step fails the task once its retries are used up.** There is no
-  alternative branch and no replanning around the failure.
+- **Failed non-destructive steps can run a fallback branch.** Steps declaring a
+  `fallback_label` (and optional `fallback_capability`) attempt their fallback
+  branch once under the same guard/approval rules when primary retries exhaust
+  cleanly with no ambiguous side effects.
+- **Optional local HTTPS/TLS (`--tls` / `api_tls_enabled`).** `LocalServer` and
+  `assistant.api` can serve traffic over a locally generated self-signed
+  certificate stored under the writable profile (`tls/`).
 - **Interrupted tasks resume on startup** when `auto_resume_tasks` is on
   (the default); the unfinished steps restart with their own agent rather than
   moving to a different one.
