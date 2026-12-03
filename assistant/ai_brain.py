@@ -285,6 +285,11 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
                 model_stats.record(model, time.monotonic() - _started, ok=True)
             except Exception:
                 pass
+            try:
+                from assistant import idle_unload
+                idle_unload.record_activity(model)
+            except Exception:
+                pass
             return result.get("message", {})
         except urllib.error.HTTPError as e:
             last_error = e

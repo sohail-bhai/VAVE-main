@@ -97,7 +97,7 @@ def current_policy():
     return policy if policy in POLICIES else DEFAULT_POLICY
 
 
-def decide(urgency, now=None, policy=None, quiet_hours=None):
+def decide(urgency, now=None, policy=None, quiet_hours=None, respect_focus=True):
     """Return "send", "buffer", or "drop" for one automatic notification.
 
     "buffer" keeps the text for a later /digest pull; "drop" is reserved for
@@ -116,6 +116,14 @@ def decide(urgency, now=None, policy=None, quiet_hours=None):
 
     if urgency in SECURITY_URGENCIES:
         return "send"
+
+    if respect_focus:
+        try:
+            from assistant import focus_mode
+            if focus_mode.is_focus_active():
+                return "buffer"
+        except Exception:
+            pass
 
     if policy == "urgent" and urgency not in URGENT_URGENCIES:
         return "buffer"
@@ -154,6 +162,12 @@ def digest_take(path=None):
 def digest_count(path=None):
     with _buffer_lock:
         return len(_read(path))
+
+
+def digest_peek(path=None):
+    """Read buffered notifications without clearing them."""
+    with _buffer_lock:
+        return list(_read(path))
 
 
 def _read(path):

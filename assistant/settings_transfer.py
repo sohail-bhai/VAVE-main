@@ -1,0 +1,190 @@
+"""Non-secret settings export and validated import (R2.1).
+
+Lets the user back up or move preferences, websites, routines, and safety rules
+without ever exporting API keys, bot tokens, email passwords, or private machine
+paths, and refuses bundles that attempt to smuggle secret keys.
+"""
+from __future__ import annotations
+
+import copy
+import datetime
+import json
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+BUNDLE_VERSION = 1
+
+_SECRET_EXACT_KEYS = frozenset({
+    "featherless_api_key",
+    "cloud_api_key",
+    "cloud_api_keys",
+    "telegram_bot_token",
+    "telegram_chat_id",
+    "telegram_peers",
+    "email_address",
+    "email_app_password",
+    "whatsapp_access_token",
+    "whatsapp_phone_number_id",
+    "whatsapp_verify_token",
+    "twilio_account_sid",
+    "twilio_auth_token",
+    "twilio_from_number",
+    "channel_peers",
+    "web_push_vapid_public",
+    "web_push_vapid_private",
+    "web_push_vapid_subject",
+    "vave_data_dir",
+    "browser_profile_dir",
+    "custom_wakeword_model",
+    "antigravity_cli_path",
+    "opencode_cli_path",
+    "openclaw_cli_path",
+})
+
+_SECRET_SUBSTRINGS = (
+    "api_key",
+    "secret",
+    "token",
+    "password",
+    "passwd",
+    "private",
+    "encrypted",
+    "credential",
+    "vapid",
+    "chat_id",
+)
+
+
+def is_secret_key(key: str) -> bool:
+    """True if a config key holds credentials, PII, or private machine paths."""
+    from assistant.config import SECRET_KEYS
+
+    lowered = str(key or "").strip().lower()
+    if not lowered:
+        return True
+    if lowered in SECRET_KEYS or lowered in _SECRET_EXACT_KEYS:
+        return True
+    return any(marker in lowered for marker in _SECRET_SUBSTRINGS)
+
+
+def _strip_secrets(settings: Dict[str, Any]) -> Dict[str, Any]:
+    clean: Dict[str, Any] = {}
+    for key, val in settings.items():
+        if not is_secret_key(key):
+            clean[key] = copy.deepcopy(val)
+    return clean
+
+
+def export_non_secret_settings(out_path: Union[str, Path, None] = None) -> Dict[str, Any]:
+    """Return (and optionally write atomically) a portable non-secret settings bundle."""
+    from assistant.config import load_config
+
+    current = load_config()
+    bundle = {
+        "version": BUNDLE_VERSION,
+        "app": "VAVE",
+        "exported_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "settings": _strip_secrets(current),
+    }
+    if out_path is not None:
+        dest = Path(out_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(f"{dest.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(bundle, indent=2), encoding="utf-8")
+        os.replace(tmp, dest)
+    return bundle
+
+
+def _compatible_type(default_val: Any, candidate: Any) -> bool:
+    if default_val is None:
+        return candidate is None or isinstance(candidate, (int, float, str))
+    if isinstance(default_val, bool):
+        return isinstance(candidate, bool)
+    if isinstance(default_val, int):
+        return isinstance(candidate, int) and not isinstance(candidate, bool)
+    if isinstance(default_val, float):
+        return isinstance(candidate, (int, float)) and not isinstance(candidate, bool)
+    return isinstance(candidate, type(default_val))
+
+
+def validate_settings_bundle(payload: Any) -> Tuple[bool, List[str]]:
+    """Validate structure, secret exclusion, and type/range compatibility of a bundle."""
+    from assistant.config import DEFAULT_CONFIG, validate_config
+
+    errors: List[str] = []
+    if not isinstance(payload, dict):
+        return False, ["Bundle must be a JSON object."]
+    if payload.get("version") != BUNDLE_VERSION:
+        errors.append(f"Unsupported settings bundle version: {payload.get('version')!r}.")
+    raw_settings = payload.get("settings")
+    if not isinstance(raw_settings, dict):
+        errors.append("Bundle 'settings' must be a JSON object.")
+        return False, errors
+
+    candidate_clean: Dict[str, Any] = {}
+    for key, val in raw_settings.items():
+        if is_secret_key(key):
+            errors.append(f"Secret or private key rejected: {key}")
+            continue
+        if key not in DEFAULT_CONFIG:
+            errors.append(f"Unknown setting key rejected: {key}")
+            continue
+        if not _compatible_type(DEFAULT_CONFIG[key], val):
+            errors.append(
+                f"Invalid type for '{key}': expected {type(DEFAULT_CONFIG[key]).__name__}, "
+                f"got {type(val).__name__}."
+            )
+            continue
+        candidate_clean[key] = val
+
+    if candidate_clean:
+        sanitized, issues = validate_config(candidate_clean)
+        for item in issues:
+            path_key = str(item.get("path") or "").split(".")[0]
+            if path_key in candidate_clean and sanitized.get(path_key) != candidate_clean[path_key]:
+                errors.append(f"Validation failed for '{path_key}': {item.get('message')}")
+    return len(errors) == 0, errors
+
+
+def _load_bundle_source(source: Union[str, Path, Dict[str, Any]]) -> Dict[str, Any]:
+    if isinstance(source, dict):
+        return source
+    path = Path(source)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Settings file did not contain a JSON object.")
+    return data
+
+
+def _backup_active_config() -> Optional[str]:
+    from assistant import config as cfg_mod
+
+    cfg_path = Path(cfg_mod.CONFIG_FILE)
+    if not cfg_path.exists():
+        return None
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    backup_path = cfg_path.with_name(f"config.pre-import.{stamp}.bak")
+    backup_path.write_text(cfg_path.read_text(encoding="utf-8"), encoding="utf-8")
+    return str(backup_path)
+
+
+def import_non_secret_settings(
+    source: Union[str, Path, Dict[str, Any]],
+    backup: bool = True,
+) -> Dict[str, Any]:
+    """Validate and apply non-secret settings while keeping local secrets intact."""
+    from assistant.config import update_setting
+
+    payload = _load_bundle_source(source)
+    ok, errors = validate_settings_bundle(payload)
+    if not ok:
+        raise ValueError("Invalid settings bundle: " + "; ".join(errors))
+
+    backup_path = _backup_active_config() if backup else None
+    applied: List[str] = []
+    for key, val in sorted(payload["settings"].items()):
+        update_setting(key, copy.deepcopy(val))
+        applied.append(key)
+
+    return {"applied": applied, "backup_path": backup_path}
