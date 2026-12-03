@@ -201,10 +201,14 @@ TOOL_CAPABILITIES = {
     "enable_speech_output": "system.settings.write",
     "provide_morning_briefing": "google.calendar.read",
     "scrape_project_ideas": "web.search",
-    "spawn_parallel_agents": "web.search",
-    "run_actor_critic_research": "web.search",
-    "run_swarm_dag": "web.search",
-    "run_actor_critic": "web.search",
+    # These four run sub-agents that call tools themselves (assistant/swarm.py
+    # goes through guard.call for every inner step). They were filed under
+    # web.search, so the approval screen offered "Search the web" for something
+    # that can drive a shell or a browser; they are delegation, not reading.
+    "spawn_parallel_agents": "agent.delegate",
+    "run_actor_critic_research": "agent.delegate",
+    "run_swarm_dag": "agent.delegate",
+    "run_actor_critic": "agent.delegate",
     "run_coding_workflow": "coding.write",
     "manage_coding_project": "coding.write",
     "list_coding_agents": "coding.read",
@@ -235,8 +239,10 @@ TOOL_CAPABILITIES = {
     "get_weather": "web.search",
     "wait": "system.action",
     "propose_new_feature": "filesystem.write",
-    "start_focus_mode": "system.notify",
-    "stop_focus_mode": "system.notify",
+    # Focus mode holds notifications and changes how the machine behaves, so
+    # it is a settings change rather than one message being sent.
+    "start_focus_mode": "system.settings.write",
+    "stop_focus_mode": "system.settings.write",
     "recall_clipboard_history": "system.screen.read",
     "daily_digest": "system.notify",
 }
