@@ -18,6 +18,7 @@ files is exactly the case this server must not silently allow.
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import sys
 from typing import Dict
@@ -28,6 +29,48 @@ ensure_registered()
 
 PROTOCOL_VERSION = "2024-11-05"
 RISKY = {"high", "critical"}
+
+# A served session may make this many tool calls before it has to be restarted.
+# An external model in a loop is not a failure mode anyone watches: it is an
+# unattended process spending real time on a real machine. 0 disables the cap.
+DEFAULT_MAX_CALLS = 100
+
+
+class SessionLimits:
+    """What one MCP session is allowed: which tools, and how many calls.
+
+    `--allow-risky` already answers "how dangerous". This answers "how much and
+    which", which is the other half of handing a client the tool surface: a
+    research client has no business calling `write_file`, and no session should
+    be able to call anything ten thousand times.
+    """
+
+    def __init__(self, allow_tools=None, max_calls=DEFAULT_MAX_CALLS):
+        self.allow_tools = [str(pattern).strip()
+                            for pattern in (allow_tools or [])
+                            if str(pattern).strip()]
+        try:
+            self.max_calls = int(max_calls or 0)
+        except (TypeError, ValueError):
+            self.max_calls = DEFAULT_MAX_CALLS
+        self.calls = 0
+
+    def permits(self, name):
+        if not self.allow_tools:
+            return True
+        return any(fnmatch.fnmatchcase(name, pattern)
+                   for pattern in self.allow_tools)
+
+    def take(self, name):
+        """Count one call. Returns a refusal message, or '' when allowed."""
+        if not self.permits(name):
+            return (f"Refused: {name} is not on this server's tool allowlist "
+                    f"({', '.join(self.allow_tools)}).")
+        if self.max_calls and self.calls >= self.max_calls:
+            return (f"Refused: this session's budget of {self.max_calls} tool "
+                    "call(s) is spent. Restart the server for a new one.")
+        self.calls += 1
+        return ""
 
 
 def _tool_functions() -> Dict[str, dict]:
@@ -65,7 +108,8 @@ def _capability_note(name: str) -> str:
             f"{capabilities.describe(capability)}.")
 
 
-def call_tool(name: str, arguments=None, allow_risky: bool = False) -> dict:
+def call_tool(name: str, arguments=None, allow_risky: bool = False,
+              limits: "SessionLimits | None" = None) -> dict:
     """Run one VAVE tool and answer in MCP's content shape."""
     from assistant import call_context, guard
     from assistant.control import capabilities
@@ -76,6 +120,12 @@ def call_tool(name: str, arguments=None, allow_risky: bool = False) -> dict:
     arguments = arguments if isinstance(arguments, dict) else {}
     if name not in _tool_functions():
         return _error(f"Unknown tool: {name}")
+    # The allowlist and the budget are checked before anything runs, so a
+    # refused call costs no work and is not counted against the budget.
+    if limits is not None:
+        refusal = limits.take(name)
+        if refusal:
+            return _error(refusal)
 
     capability = capabilities.capability_for_tool(name)
     if not allow_risky and (
@@ -131,7 +181,7 @@ def _error(message: str) -> dict:
     return {"content": [{"type": "text", "text": message}], "isError": True}
 
 
-def handle(request, allow_risky: bool = False):
+def handle(request, allow_risky: bool = False, limits=None):
     """One JSON-RPC request in, one response out (None for notifications)."""
     if not isinstance(request, dict):
         return _failure(None, -32600, "Invalid Request")
@@ -154,7 +204,7 @@ def handle(request, allow_risky: bool = False):
     if method == "tools/call":
         return _success(request_id, call_tool(
             str(params.get("name") or ""), params.get("arguments"),
-            allow_risky=allow_risky))
+            allow_risky=allow_risky, limits=limits))
     if request_id is None:
         return None  # a notification such as notifications/initialized
     return _failure(request_id, -32601, f"Method not found: {method}")
@@ -169,7 +219,7 @@ def _failure(request_id, code, message):
             "error": {"code": code, "message": message}}
 
 
-def serve(stdin=None, stdout=None, allow_risky: bool = False) -> int:
+def serve(stdin=None, stdout=None, allow_risky: bool = False, limits=None) -> int:
     """Read newline-delimited JSON-RPC until stdin closes."""
     stdin = stdin or sys.stdin
     stdout = stdout or sys.stdout
@@ -183,10 +233,10 @@ def serve(stdin=None, stdout=None, allow_risky: bool = False) -> int:
             response = _failure(None, -32700, "Parse error")
         else:
             if isinstance(request, list):  # batch
-                answers = [handle(item, allow_risky) for item in request]
+                answers = [handle(item, allow_risky, limits) for item in request]
                 response = [answer for answer in answers if answer is not None]
             else:
-                response = handle(request, allow_risky)
+                response = handle(request, allow_risky, limits)
         if response is None or response == []:
             continue
         stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
@@ -194,12 +244,31 @@ def serve(stdin=None, stdout=None, allow_risky: bool = False) -> int:
     return 0
 
 
+def _option(arguments, flag, default=None):
+    """The value after `flag`, for the small hand-rolled CLI here."""
+    if flag not in arguments:
+        return default
+    index = arguments.index(flag)
+    if index + 1 >= len(arguments):
+        return default
+    return arguments[index + 1]
+
+
+def limits_from_arguments(arguments):
+    """`--allow-tools a,b` and `--max-calls N`, in one place for tests."""
+    allow = _option(arguments, "--allow-tools", "") or ""
+    patterns = [part.strip() for part in str(allow).split(",") if part.strip()]
+    max_calls = _option(arguments, "--max-calls", DEFAULT_MAX_CALLS)
+    return SessionLimits(allow_tools=patterns, max_calls=max_calls)
+
+
 def main(argv=None) -> int:
     arguments = sys.argv[1:] if argv is None else list(argv)
     if "--list" in arguments:
         print(json.dumps({"tools": tool_list()}, indent=2, ensure_ascii=False))
         return 0
-    return serve(allow_risky="--allow-risky" in arguments)
+    limits = limits_from_arguments(arguments)
+    return serve(allow_risky="--allow-risky" in arguments, limits=limits)
 
 
 if __name__ == "__main__":
