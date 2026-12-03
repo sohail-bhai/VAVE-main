@@ -1,4 +1,4 @@
-﻿"""
+"""
 Progressive Autonomous Task Progression Benchmark (Levels 1, 2, and 3).
 Validates true desktop autonomy:
 Level 1: Native App Launch, Deep UIA Inspection & Click Verification.

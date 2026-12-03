@@ -300,9 +300,10 @@ Known limits in Version 1.2:
   starts everywhere.
 - The API authenticates remote clients with paired device tokens that expire
   (30-day default) and rotate through an audited endpoint; rate limits are
-  persisted in SQLite. Remaining API gaps: notifications need a connected
-  client or Telegram (no push service), and agents have no credential of their
-  own. See `docs/control-plane.md` for the full list of known gaps.
+  persisted in SQLite. Agents mint their own expiring credential
+  (`POST /api/agents/{id}/token`, `agent_token_ttl_seconds`), and notifications
+  reach a connected client, Telegram or the opt-in Web Push channel. See
+  `docs/control-plane.md` for the full list of known gaps.
 - Control plane steps run through `ai_brain.run_task_step()` and can be
   interrupted between tool calls by a cancel token.
 - A running step is interrupted between tool calls, not inside one. A shell
@@ -327,16 +328,19 @@ Known limits in Version 1.2:
   `assistant/bootstrap.resume_interrupted_tasks()`, which wraps
   `executor.resume_interrupted()`. `POST /api/tasks/resume` still exists for
   resuming on demand.
-- Notifications need a connected client or Telegram; there is no push service,
-  and notification history is in memory only.
+- Notifications reach a connected client, Telegram or the opt-in Web Push
+  channel (`web_push_enabled`, obeying the same quiet policy); notification
+  history is in memory only.
 - Never put a credential in a tool argument, a log or an event message. Store
   it with `plane.secrets.put()` and pass `secret://<name>`; the control plane
   resolves it when the tool runs. `data/secret.key` is not in the database and
   is not recoverable if lost.
 - Agent and device health is swept on read, and also by the background
   `assistant/health_sweep.py` daemon (started from `bootstrap_safety()` on the
-  `health_sweep_seconds` cadence; 0 disables it). Agents still have no
-  credential of their own - they call through a paired device.
+  `health_sweep_seconds` cadence; 0 disables it). An agent can hold its own
+  credential (`POST /api/agents/{id}/token`), which expires after
+  `agent_token_ttl_seconds` and can be inspected with
+  `GET /api/agents/{id}/token`; without one it calls through a paired device.
 
 Likely future work:
 
