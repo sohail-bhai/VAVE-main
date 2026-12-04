@@ -12,6 +12,7 @@ import json
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from assistant.control.adapters import (
@@ -515,6 +516,78 @@ class ExecutorHealthTests(AgentTestCase):
 
         self.assertEqual("remote", self.store.list_steps(task.id)[0].detail)
 
+
+
+class AgentAuthTests(unittest.TestCase):
+    """The signature a request carries is checked on the other side."""
+
+    def test_a_signed_request_verifies(self):
+        from assistant.control import agent_auth
+
+        body = b'{"instruction": "one step"}'
+        signature = agent_auth.sign("shared-key", "1700000000", body)
+        self.assertTrue(signature.startswith("sha256="))
+        agent_auth.verify("shared-key", "1700000000", body, signature,
+                          now=1700000030)
+
+    def test_the_wrong_key_the_wrong_body_and_no_signature_are_refused(self):
+        from assistant.control import agent_auth
+
+        body = b'{"instruction": "one step"}'
+        signature = agent_auth.sign("shared-key", "1700000000", body)
+        for secret, stamp, wire in (("other-key", "1700000000", signature),
+                                    ("shared-key", "1700000000", b"{}"),
+                                    ("shared-key", "1700000001", signature),
+                                    ("shared-key", "1700000000", "")):
+            with self.subTest(secret=secret, stamp=stamp, wire=wire):
+                with self.assertRaises(agent_auth.AgentAuthError):
+                    agent_auth.verify(secret, stamp, body, wire,
+                                      now=1700000030)
+
+    def test_a_captured_request_is_refused_after_its_window(self):
+        from assistant.control import agent_auth
+
+        body = b'{"instruction": "one step"}'
+        signature = agent_auth.sign("shared-key", "1700000000", body)
+        with self.assertRaises(agent_auth.AgentAuthError):
+            agent_auth.verify("shared-key", "1700000000", body, signature,
+                              now=1700000000 + 3600)
+        # And one stamped into the future is not believed either.
+        later = agent_auth.sign("shared-key", "1700003600", body)
+        with self.assertRaises(agent_auth.AgentAuthError):
+            agent_auth.verify("shared-key", "1700003600", body, later,
+                              now=1700000000)
+
+    def test_the_grants_travel_and_are_spent(self):
+        from assistant.control import agent_auth
+
+        grants = [{"grant_id": "g1", "grant_secret": "s1"}]
+        header = agent_auth.encode_grants(grants)
+        self.assertEqual(grants, agent_auth.decode_grants(header))
+        self.assertEqual([], agent_auth.decode_grants("not grants"))
+        self.assertEqual([], agent_auth.decode_grants(
+            agent_auth.encode_grants([{"grant_id": "", "grant_secret": ""}])))
+
+        calls = []
+
+        def http(url, payload):
+            calls.append((url, payload))
+            if payload["grant_id"] == "bad":
+                raise RuntimeError("refused")
+            return {"secret_name": "mail_password", "value": "hunter2"}
+
+        with mock.patch("assistant.web_api.check_address"):
+            revealed = agent_auth.redeem_grants(
+                "http://broker.example:8765",
+                [{"grant_id": "g1", "grant_secret": "s1"},
+                 {"grant_id": "bad", "grant_secret": "s2"}],
+                agent_id="agent-1", http=http)
+
+        self.assertEqual({"mail_password": "hunter2"}, revealed)
+        self.assertEqual(2, len(calls))
+        self.assertEqual("http://broker.example:8765/api/secrets/redeem",
+                         calls[0][0])
+        self.assertEqual("agent-1", calls[0][1]["agent_id"])
 
 if __name__ == "__main__":
     unittest.main()

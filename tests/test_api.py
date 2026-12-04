@@ -6,6 +6,7 @@ exercised end to end without touching the real one.
 
 import shutil
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -881,6 +882,65 @@ class HandoffApiTests(ApiTestCase):
     def test_an_unknown_token_is_refused(self):
         self.assertEqual(404, self.client.get("/handoff/not-a-real-token").status_code)
 
+
+
+class AgentHandshakeTests(ApiTestCase):
+    """A signed agent request is believed only when it verifies."""
+
+    @staticmethod
+    def _headers(agent_id, secret, body=b""):
+        from assistant.control import agent_auth
+
+        stamp = str(int(time.time()))
+        return {"X-VAVE-Agent-Id": agent_id,
+                "X-VAVE-Timestamp": stamp,
+                "X-VAVE-Signature": agent_auth.sign(secret, stamp, body)}
+
+    def test_a_bad_signature_is_refused_before_anything_else(self):
+        response = self.client.get(
+            "/api/tasks",
+            headers={"X-VAVE-Agent-Id": "a1",
+                     "X-VAVE-Timestamp": str(int(time.time())),
+                     "X-VAVE-Signature": "sha256=deadbeef"})
+        self.assertEqual(401, response.status_code)
+
+    def test_a_request_signed_with_the_agents_key_is_believed(self):
+        agent = self.plane.register_helper(
+            "Remote agent", ["tasks"], framework="http",
+            metadata={"signing_secret": "shared-key"})
+
+        response = self.client.get("/api/tasks",
+                                   headers=self._headers(agent.id, "shared-key"))
+
+        self.assertEqual(200, response.status_code)
+
+    def test_an_unknown_signer_has_no_key_to_check_against(self):
+        response = self.client.get(
+            "/api/tasks", headers=self._headers("no-such-agent", "shared-key"))
+        self.assertEqual(401, response.status_code)
+
+    def test_a_grant_pair_redeems_without_an_agent_credential(self):
+        # The pair is the credential: it was approved for exactly this and it
+        # is spent on use.
+        agent = self.plane.register_helper("Remote agent", ["vault"])
+        self.plane.secrets.put("mail_password", "hunter2")
+        grant = self.plane.secret_broker.request_grant(agent.id, "mail_password")
+        self.plane.secret_broker.approve_grant(grant["grant_id"])
+
+        response = self.client.post("/api/secrets/redeem", json={
+            "grant_id": grant["grant_id"],
+            "grant_secret": grant["grant_secret"],
+            "agent_id": agent.id,
+        })
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("hunter2", response.json()["value"])
+
+        again = self.client.post("/api/secrets/redeem", json={
+            "grant_id": grant["grant_id"],
+            "grant_secret": grant["grant_secret"],
+            "agent_id": agent.id,
+        })
+        self.assertEqual(403, again.status_code)
 
 if __name__ == "__main__":
     unittest.main()

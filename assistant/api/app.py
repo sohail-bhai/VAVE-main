@@ -262,11 +262,68 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
     install_error_handlers(app)
 
+    async def _check_signature(request):
+        """``(error, agent_id)`` for a signed request; ``(None, None)`` when none.
+
+        A signature proves which agent sent the request: it covers the
+        timestamp and the body, and both are inside a replay window. It says
+        who asked, never what they may do - the bearer token still decides
+        that, as it always has. An unsigned request is not refused here;
+        `require_agent_signature` makes signing mandatory for anything that
+        names an agent.
+        """
+        signature = request.headers.get("x-vave-signature", "")
+        agent_id = request.headers.get("x-vave-agent-id", "")
+        if not signature:
+            if agent_id and get_setting("require_agent_signature", False):
+                return ("This server requires signed agent requests.", None)
+            return None, None
+
+        from assistant.control import agent_auth
+        helper = plane.get_helper(agent_id) if agent_id else None
+        metadata = getattr(helper, "metadata", None) or {}
+        reference = str(metadata.get("signing_secret") or "")
+        secret = reference
+        if reference.startswith("secret://"):
+            try:
+                secret = str(plane.secrets.reveal(
+                    reference[len("secret://"):], capability="*") or "")
+            except Exception:
+                secret = ""
+        if not secret:
+            return (f"There is no key on this server to verify "
+                    f"'{agent_id or 'an unnamed agent'}' with.", None)
+
+        body = await request.body()
+        try:
+            agent_auth.verify(secret, request.headers.get("x-vave-timestamp", ""),
+                              body, signature)
+        except agent_auth.AgentAuthError as error:
+            return (str(error), None)
+        if agent_id:
+            try:
+                from assistant.control.models import EventType
+                plane.record(
+                    f"Verified a signed request from agent {agent_id}.",
+                    EventType.NOTE, agent_id=agent_id, result="verified")
+            except Exception:
+                logger.debug("Could not record the verified agent request",
+                             exc_info=True)
+        return None, agent_id
+
     @app.middleware("http")
     async def authenticate_and_limit(request: Request, call_next):
         """Every call names a device, and no device may flood the API."""
         path = request.url.path
         client_host = request.client.host if request.client else ""
+
+        # Who says they are asking, proved by signature if they claim an
+        # agent identity. Checked before anything else believes the request.
+        signature_error, signed_agent = await _check_signature(request)
+        if signature_error is not None:
+            return JSONResponse(status_code=401,
+                                content=error_body(401, signature_error))
+        request.state.signed_agent = signed_agent
 
         # Pairing endpoints mint trust: a cross-origin web page must not reach
         # them even blind (CORS blocks the read, this blocks the side effect).

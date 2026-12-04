@@ -67,6 +67,7 @@ class SecretGrantRequest(BaseModel):
 class SecretRedeemRequest(BaseModel):
     grant_id: str = Field(..., min_length=1)
     grant_secret: str = Field(..., min_length=1)
+    agent_id: str = Field("", description="Who is spending the grant, when not an authenticated agent.")
 
 
 def register_agent_routes(app, plane):
@@ -137,18 +138,27 @@ def register_agent_routes(app, plane):
 
     @app.post("/api/secrets/redeem", tags=["security"])
     def redeem_secret_grant(body: SecretRedeemRequest, request: Request):
-        """Exchange an approved single-use grant token for the secret value (authenticated agent only)."""
+        """Exchange an approved single-use grant token for the secret value.
+
+        The grant pair is the credential: it was approved for exactly this
+        and it is spent on use. An authenticated agent redeems the same way
+        and then the ledger records which agent did it; an agent that was
+        handed the grants in a request says who it is in `agent_id`.
+        """
         authenticated_agent = getattr(getattr(request, "state", None), "agent", None)
-        if authenticated_agent is None:
+        agent_id = ((authenticated_agent or {}).get("agent_id", "")
+                    or str(body.agent_id or ""))
+        if not agent_id:
             raise HTTPException(
                 status_code=403,
-                detail="Only an authenticated agent credential may redeem a secret grant.",
+                detail="Say who is spending this grant: an authenticated "
+                       "agent credential, or an agent_id in the request.",
             )
         try:
             return plane.secret_broker.redeem_grant(
                 grant_id=body.grant_id,
                 grant_secret=body.grant_secret,
-                agent_id=authenticated_agent["agent_id"],
+                agent_id=agent_id,
             )
         except PermissionError as error:
             raise HTTPException(status_code=403, detail=str(error))

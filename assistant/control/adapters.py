@@ -219,16 +219,16 @@ def _request_headers(agent, meta, body, resolve_secrets):
                 "This agent's requests must be signed, and no key is "
                 "available to sign them with.")
         # The key is used here and never sent: the signature is what travels.
+        # It is computed by the module the receiving side checks it with, so
+        # the two cannot drift apart.
         key = resolve_secrets(reference)
         if not key or str(key).startswith("secret://"):
             raise AgentUnavailable(
                 "The signing key for this agent is not stored.")
+        from assistant.control import agent_auth
         timestamp = str(int(time.time()))
-        digest = hmac.new(str(key).encode("utf-8"),
-                          timestamp.encode("ascii") + b"." + body,
-                          hashlib.sha256).hexdigest()
         headers[TIMESTAMP_HEADER] = timestamp
-        headers[SIGNATURE_HEADER] = f"sha256={digest}"
+        headers[SIGNATURE_HEADER] = agent_auth.sign(key, timestamp, body)
 
     return headers
 
