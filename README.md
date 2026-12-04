@@ -1,5 +1,19 @@
 # ⚡ VAVE: The Personal AI Control Plane
 
+> **Built by Builders, For Builders.**
+
+**Project showcase:** [Explore VAVE](https://sohail-bhai.github.io/VAVE-main/).
+Responsive overview, features/workflow, and Windows setup pages live in the
+repository's [`showcase/`](showcase/README.md) folder. Preview a repository checkout with
+`python build_release.py --output-dir showcase/downloads`, then
+`python -m http.server 4173 --bind 127.0.0.1 --directory showcase`.
+Open `http://127.0.0.1:4173`. The site includes an explicitly illustrative
+walkthrough and a clean source download; Python, Ollama, and models install
+separately. GitHub Pages publishing is prepared in
+`.github/workflows/showcase.yml`. Create an app source release with
+`python build_release.py` (output: `dist/releases/`). The source ZIP contains
+the desktop app and PWA; website sources remain in the repository.
+
 <div align="center">
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
@@ -14,11 +28,11 @@
 
 > *"The user thinks in goals. VAVE handles agents, devices, tools, permissions, services, and execution."*
 
-[Official Docs](docs/PROJECT_SUMMARY.md) • [Explore Architecture](#-system-architecture) • [Key Capabilities](#-core-capabilities) • [Live Demo Workflow](#-the-3-minute-demo-workflow) • [Zero-Trust Security](#-zero-trust-safety--human-in-the-loop) • [Quickstart](#-quickstart-guide)
+[Official Docs](docs/PROJECT_SUMMARY.md) • [Jarvis Autonomy Roadmap](docs/jarvis-autonomy-roadmap.md) • [Explore Architecture](#-system-architecture) • [Key Capabilities](#-core-capabilities) • [Live Demo Workflow](#-the-3-minute-demo-workflow) • [Zero-Trust Security](#-zero-trust-safety--human-in-the-loop) • [Quickstart](#-quickstart-guide)
 
 ---
 
-![VAVE AI Control Plane Dashboard](assets/vave_dashboard_mockup.jpg)    
+![VAVE dashboard design concept](assets/jarvis_dashboard_mockup.jpg)
 
 </div>
 
@@ -62,7 +76,7 @@ VAVE is architected as a modular, resilient, and framework-agnostic control fabr
 
 <div align="center">
 
-![VAVE Technical Architecture Diagram](assets/vave_architecture_diagram.jpg)
+![VAVE technical architecture concept](assets/jarvis_architecture_diagram.jpg)
 
 </div>
 
@@ -97,7 +111,7 @@ Autonomous agents should never have blanket access to your life or filesystem.
 
 <div align="center">
 
-![Zero-Trust Human Approval Modal](assets/vave_approval_flow.jpg)
+![Human approval design concept](assets/jarvis_approval_flow.jpg)
 
 </div>
 
@@ -240,7 +254,7 @@ sequenceDiagram
 ### Prerequisites
 - **OS**: Windows 10/11 (or macOS / Linux with core feature set)
 - **Python**: 3.10 to 3.12 recommended
-- **Local AI Engine**: [Ollama](https://ollama.ai) installed with `ollama run qwen2.5:3b`
+- **Local AI Engine**: [Ollama](https://ollama.ai) with at least one configured model, e.g. `ollama pull qwen2.5:7b`
 
 ### 1. Installation
 
@@ -332,7 +346,10 @@ opens the dashboard.
 {
   "user_name": "Sohail",
   "assistant_name": "Vave",
-  "llm_model": "qwen2.5:3b",
+  "llm_model": "qwen2.5:7b",
+  "llm_model_fast": "qwen2.5:7b",
+  "llm_model_smart": "qwen2.5:14b",
+  "llm_model_deep": "deepseek-r1:14b",
   "wake_word_enabled": true,
   "safety": {
     "voice": { "confirm_destructive": true },
@@ -348,6 +365,13 @@ opens the dashboard.
   }
 }
 ```
+
+Model storage is machine-specific. In **Settings → AI Helpers → Local Ollama
+Model Directory**, choose an existing folder and click **Save & Apply**. VAVE
+stores this override in ignored `config.local.json`, applies `OLLAMA_MODELS` to
+its process and Windows user environment, and asks you to restart Ollama. This
+lets a desktop use `F:\ollama\models` while a laptop uses a different drive
+without creating Git conflicts or moving model data automatically.
 
 ### 3. Launching VAVE
 
@@ -561,6 +585,9 @@ credentials. Back it up separately.
 # Read-only subsystem diagnostics (JSON is available with --json)
 python main.py --doctor
 
+# Rehearse one goal: safe reads may run, consequential actions are simulated
+python main.py --text "send the weekly report email" --dry-run --no-speech
+
 # Run isolated smoke test (stubs desktop side effects)
 python main.py --smoke-test
 
@@ -575,6 +602,40 @@ missing runtime directories, and stale Telegram locks, and drops settings this
 version never reads (it keeps `config.json.bak`). Review diagnostics before
 using repair mode. `--auto-approve-safe` never approves a sensitive or
 destructive action: those still wait in the approvals queue.
+
+#### 🧪 Dry Run / Rehearsal Mode
+
+Use a one-request prefix:
+
+```text
+rehearse send the weekly report email
+dry run implement login and run tests
+rehearse that
+```
+
+Or toggle persistent mode by voice/text:
+
+```text
+enable dry run mode
+is dry run mode enabled
+disable dry run mode
+```
+
+Persistent config key is `"dry_run_enabled": false`. While active:
+
+- Safe read-only tools may execute so VAVE can inspect and plan.
+- Sensitive, destructive, unknown, and outward-reaching tools return redacted
+  `DRY RUN` results without calling underlying action.
+- Hard-denied operations remain blocked; rehearsal never weakens invariants.
+- Control-plane policy approvals and secret resolution are skipped.
+- Coding workflows and Manager Mode may synthesize plans, but do not launch
+  coding engines, write files, execute tests, or create commits.
+- Self-evolution previews do not change gap status. Google Workspace writes,
+  Home Assistant controls, and remote file upload/move/delete are simulated.
+- Audit/timeline bookkeeping still records simulation so review remains
+  possible. Emergency Stop remains real and always available.
+
+Natural-language planning still needs a configured local Ollama model.
 
 ---
 

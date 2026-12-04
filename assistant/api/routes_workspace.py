@@ -69,6 +69,14 @@ def register_workspace_routes(app, plane):
         body.update(extra)
         return body
 
+    def _dry_result(value):
+        return isinstance(value, dict) and bool(value.get("dry_run"))
+
+    def _google_live_for(value):
+        # A rehearsal must not load or refresh OAuth credentials merely to
+        # decorate its response.
+        return False if _dry_result(value) else _google_live()
+
     def _fingerprint(action, arguments):
         """Bind an approval to one specific action.
 
@@ -91,6 +99,10 @@ def register_workspace_routes(app, plane):
         way out, so one approval is one action. Otherwise returns the pending
         approval for the client to show.
         """
+        from assistant import guard
+        if guard.dry_run_active():
+            return None
+
         resource = _fingerprint(action, arguments)
 
         for permission in plane.list_permissions(active_only=True):
@@ -120,6 +132,15 @@ def register_workspace_routes(app, plane):
         returns immediately and the status endpoint reports the outcome.
         """
         from assistant.workspace import auth as workspace_auth
+        from assistant import guard
+
+        if guard.dry_run_active():
+            return {
+                "state": workspace_auth.NEEDS_AUTHORIZATION,
+                "detail": "DRY RUN: would open Google authorization; no browser or token changed.",
+                "connected": False,
+                "dry_run": True,
+            }
 
         state = workspace_auth.connection_state()
         if state["state"] == workspace_auth.LIVE:
@@ -145,6 +166,16 @@ def register_workspace_routes(app, plane):
     def google_disconnect():
         """Forget this computer's Google token. The account is untouched."""
         from assistant.workspace import auth as workspace_auth
+        from assistant import guard
+
+        if guard.dry_run_active():
+            has_token = workspace_auth.has_token()
+            return {
+                "connected": has_token,
+                "state": workspace_auth.LIVE if has_token else workspace_auth.NEEDS_AUTHORIZATION,
+                "detail": "DRY RUN: would disconnect Google; token remains unchanged.",
+                "dry_run": True,
+            }
 
         state = workspace_auth.disconnect()
         plane.record("Disconnected your Google account from this computer.")
@@ -178,8 +209,12 @@ def register_workspace_routes(app, plane):
         try:
             result = _google().execute_capability(
                 "google.gmail.draft", to=body.to, subject=body.subject, body=body.body)
-            plane.record(f"Drafted an email to {body.to}.")
-            return {"live": _google_live(), "draft": result}
+            plane.record(
+                f"Rehearsed drafting an email to {body.to}."
+                if _dry_result(result)
+                else f"Drafted an email to {body.to}."
+            )
+            return {"live": _google_live_for(result), "draft": result}
         except ValueError as err:
             raise HTTPException(status_code=400, detail=str(err))
 
@@ -201,8 +236,13 @@ def register_workspace_routes(app, plane):
 
         try:
             result = _google().execute_capability("google.gmail.send", **arguments)
-            plane.record(f"Sent an email to {body.to}.", result="sent")
-            return {"live": _google_live(), "status": "sent", "message": result}
+            dry = _dry_result(result)
+            plane.record(
+                f"Rehearsed sending an email to {body.to}."
+                if dry else f"Sent an email to {body.to}.",
+                result="dry_run" if dry else "sent",
+            )
+            return {"live": _google_live_for(result), "status": "dry_run" if dry else "sent", "message": result}
         except ValueError as err:
             raise HTTPException(status_code=400, detail=str(err))
 
@@ -223,29 +263,43 @@ def register_workspace_routes(app, plane):
                 "approval": approval.to_dict(),
                 "detail": "Approve this, then create it again."})
 
+        from assistant import guard
         conflicts = _google().execute_capability(
             "google.calendar.conflicts",
             start_iso=body.start_time_iso or "",
-            end_iso=body.start_time_iso or "") if body.start_time_iso else []
+            end_iso=body.start_time_iso or "") if body.start_time_iso and not guard.dry_run_active() else []
         result = _google().execute_capability("google.calendar.write", **arguments)
-        plane.record(f"Added \"{body.summary}\" to your calendar.", result="created")
-        return {"live": _google_live(), "event": result, "conflicts": conflicts}
+        dry = _dry_result(result)
+        plane.record(
+            f"Rehearsed adding \"{body.summary}\" to your calendar."
+            if dry else f"Added \"{body.summary}\" to your calendar.",
+            result="dry_run" if dry else "created",
+        )
+        return {"live": _google_live_for(result), "event": result, "conflicts": conflicts}
 
     @app.post("/api/google/docs", status_code=201, tags=["google"])
     def google_create_doc(body: NewDocRequest):
         """A new document in your own Drive. Nothing is shared by creating it."""
         result = _google().execute_capability(
             "google.docs.create", title=body.title, content=body.content)
-        plane.record(f"Created the document \"{body.title}\".")
-        return {"live": _google_live(), "document": result}
+        plane.record(
+            f"Rehearsed creating the document \"{body.title}\"."
+            if _dry_result(result)
+            else f"Created the document \"{body.title}\"."
+        )
+        return {"live": _google_live_for(result), "document": result}
 
     @app.post("/api/google/slides", status_code=201, tags=["google"])
     def google_create_slides(body: NewDeckRequest):
         """Turn an outline into a presentation."""
         result = _google().execute_capability(
             "google.slides.create", title=body.title, slides=body.slides)
-        plane.record(f"Created the presentation \"{body.title}\".")
-        return {"live": _google_live(), "presentation": result}
+        plane.record(
+            f"Rehearsed creating the presentation \"{body.title}\"."
+            if _dry_result(result)
+            else f"Created the presentation \"{body.title}\"."
+        )
+        return {"live": _google_live_for(result), "presentation": result}
 
     @app.post("/api/google/drive/upload", status_code=201, tags=["google"])
     def google_upload(body: DriveUploadRequest, request: Request):
@@ -264,8 +318,12 @@ def register_workspace_routes(app, plane):
                 "detail": "Approve this, then upload it again."})
 
         result = _google().execute_capability("google.drive.write", **arguments)
-        plane.record(f"Uploaded \"{body.name}\" to your Google Drive.")
-        return {"live": _google_live(), "file": result}
+        plane.record(
+            f"Rehearsed uploading \"{body.name}\" to your Google Drive."
+            if _dry_result(result)
+            else f"Uploaded \"{body.name}\" to your Google Drive."
+        )
+        return {"live": _google_live_for(result), "file": result}
 
     @app.post("/api/google/drive/sync", tags=["google"])
     def google_drive_sync(request: Request, full_reindex: bool = False, limit: int = 50):
@@ -288,8 +346,12 @@ def register_workspace_routes(app, plane):
 
         res = _google().execute_capability(
             "google.drive.sync", full_reindex=full_reindex, limit=limit)
-        plane.record("Synchronized Google Drive files into semantic index.")
-        return {"live": _google_live(), "sync": res}
+        plane.record(
+            "Rehearsed synchronizing Google Drive files."
+            if _dry_result(res)
+            else "Synchronized Google Drive files into semantic index."
+        )
+        return {"live": _google_live_for(res), "sync": res}
 
     @app.get("/api/google/drive/semantic-search", tags=["google"])
     def google_drive_semantic_search(query: str, limit: int = 5, mime_type: str = None):
@@ -314,8 +376,11 @@ def register_workspace_routes(app, plane):
                 "detail": "Approve this, then export it again."})
 
         res = _google().execute_capability("google.drive.export", **arguments)
-        plane.record(f"Exported and indexed \"{body.name}\" to Google Drive.")
-        return {"live": _google_live(), "export": res}
+        plane.record(
+            f"Rehearsed exporting \"{body.name}\" to Google Drive."
+            if _dry_result(res) else f"Exported and indexed \"{body.name}\" to Google Drive."
+        )
+        return {"live": _google_live_for(res), "export": res}
 
 
     @app.get("/api/home/devices", tags=["home"])
@@ -366,6 +431,11 @@ def register_workspace_routes(app, plane):
 
         result = home_module.control_device(
             arguments["entity_id"], arguments["action"], arguments["value"])
-        plane.record(f"Controlled home device {arguments['entity_id']}.", result=result)
-        return {"live": True, "status": "done", "result": result}
+        dry = result.startswith("DRY RUN:") if isinstance(result, str) else False
+        plane.record(
+            f"Rehearsed controlling home device {arguments['entity_id']}."
+            if dry else f"Controlled home device {arguments['entity_id']}.",
+            result="dry_run" if dry else result,
+        )
+        return {"live": not dry, "status": "dry_run" if dry else "done", "result": result}
 

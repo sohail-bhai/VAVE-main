@@ -89,3 +89,8 @@ data/reminders.json
 data/quality_log.json
 data/push_subscriptions.json
 data/inbox/
+
+# Generated showcase output and Vercel project state
+showcase/downloads/*.zip
+showcase/downloads/release.json
+.vercel/

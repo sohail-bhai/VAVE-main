@@ -188,7 +188,8 @@ def check_model_storage():
             "model-storage policy applies on Windows",
         )
     system_drive = os.environ.get("SystemDrive", "C:").rstrip(":\\/").casefold()
-    configured = os.environ.get("OLLAMA_MODELS", "").strip()
+    local_override = config.get_setting("ollama_models_dir", "")
+    configured = local_override or os.environ.get("OLLAMA_MODELS", "").strip()
     if not configured:
         return HealthCheck(
             "model_storage",
@@ -201,7 +202,7 @@ def check_model_storage():
     # Drive letter these files land on. abspath+expanduser is lexical (no
     # filesystem walk), so a relative OLLAMA_MODELS resolves against the
     # working directory and a ~ path lands on the system drive, both correct.
-    actual = Path(os.path.abspath(os.path.expanduser(configured)))
+    actual = Path(os.path.abspath(os.path.expandvars(os.path.expanduser(configured))))
     drive = (actual.drive or "").rstrip(":\\/").casefold()
     if not drive or drive == system_drive:
         return HealthCheck(
@@ -214,18 +215,20 @@ def check_model_storage():
     if not actual.is_dir():
         return HealthCheck(
             "model_storage",
-            CheckStatus.WARNING,
+            CheckStatus.FAILED if local_override else CheckStatus.WARNING,
             "configured model directory does not exist yet",
             critical=True,
             repairable=True,
             details={"path": str(actual)},
         )
+    manifests = actual / "manifests"
+    manifest_count = sum(1 for item in manifests.rglob("*") if item.is_file()) if manifests.is_dir() else 0
     return HealthCheck(
         "model_storage",
         CheckStatus.OK,
         f"Ollama models are off the system drive ({drive}:)",
         critical=True,
-        details={"path": str(actual), "drive": drive},
+        details={"path": str(actual), "drive": drive, "manifest_count": manifest_count},
     )
 
 

@@ -16,6 +16,8 @@ import logging
 logger = logging.getLogger("assistant.telegram_sync")
 
 import json
+
+from assistant import guard
 import os
 import re
 import time
@@ -99,7 +101,8 @@ def _telegram_worker():
                                     parts = cb_lower.split(" ")
                                     if len(parts) >= 2:
                                         approved = cb_lower.startswith("/yes")
-                                        confirm.resolve(parts[1], approved)
+                                        if not guard.dry_run_active():
+                                            confirm.resolve(parts[1], approved)
                                         telegram_sync._answer_callback_query(token, cb_id, f"{'Approved' if approved else 'Denied'}")
                                         telegram_sync.send_telegram_message(
                                             token, chat_id,
@@ -312,7 +315,11 @@ def _telegram_worker():
                                         pm = ProjectManager()
                                         res = pm.run_managed_project(g_text)
                                         cycles = res.get("cycles_run", 0)
-                                        if res.get("ok"):
+                                        if res.get("dry_run"):
+                                            telegram_sync.send_telegram_message(
+                                                token, chat_id, res.get("summary", "DRY RUN")
+                                            )
+                                        elif res.get("ok"):
                                             telegram_sync.send_telegram_message(
                                                 token,
                                                 chat_id,
@@ -350,6 +357,15 @@ def _telegram_worker():
                             if text_lower in ["/gaps", "gaps"]:
                                 from assistant.self_evolution import generate_eod_summary
                                 telegram_sync.send_telegram_message(token, chat_id, generate_eod_summary())
+                                continue
+
+                            if guard.dry_run_active() and (
+                                text_lower.startswith(("/approve_gap ", "/reject_gap ", "/yes ", "/no "))
+                                or text_lower in ("/approve_all_gaps", "approve all gaps")
+                            ):
+                                telegram_sync.send_telegram_message(
+                                    token, chat_id, "DRY RUN: no approval or gap state changed."
+                                )
                                 continue
 
                             if text_lower.startswith("/approve_gap "):

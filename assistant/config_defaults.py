@@ -122,6 +122,8 @@ DEFAULT_CONFIG = {
     # Where Ollama is listening. Point this elsewhere for a second instance
     # (a CPU-only one, say) or for Ollama on another machine.
     "ollama_url": "http://localhost:11434",
+    "ollama_models_dir": "",  # Machine-local override for OLLAMA_MODELS.
+    "dry_run_enabled": False,
     # Passed through to Ollama as num_gpu; null leaves the server default.
     "ollama_num_gpu": None,
     # A model running on the CPU needs longer to read a long prompt than one

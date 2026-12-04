@@ -8,7 +8,7 @@ from __future__ import annotations
 
 DESTRUCTIVE_TOOLS = [
     "run_terminal_command", "shutdown_laptop", "restart_laptop", "clear_notes",
-    "write_file", "disable_voice_input", "disable_speech_output",
+    "write_file", "scaffold_code", "deep_test_project", "disable_voice_input", "disable_speech_output",
     "gitlab_merge", "gitlab_propose_fix", "github_propose_fix",
     # Coding orchestrators can rewrite many files or delegate to CLIs with
     # auto-approved filesystem access. Voice/model invocation must confirm.
@@ -66,9 +66,9 @@ SAFE_TOOLS = [
     "read_unread_emails", "summarize_gmail_inbox", "search_google_drive",
     "sync_google_drive", "semantic_search_google_drive",
     "read_google_drive_file", "ask_document", "propose_new_feature",
-    "scrape_project_ideas", "deep_test_project", "provide_morning_briefing",
+    "scrape_project_ideas", "provide_morning_briefing",
     "gitlab_list_issues", "gitlab_read_issue", "gitlab_find_file",
-    "gitlab_read_file", "remember_about_site", "scaffold_code",
+    "gitlab_read_file", "remember_about_site",
     "github_list_issues", "github_read_issue", "github_find_file",
     "github_read_file",
     "list_home_devices", "get_device_state",

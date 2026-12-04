@@ -40,6 +40,13 @@ def bootstrap_safety(event_bus: Optional[events.EventBus] = None,
 
     logging_setup.configure_logging(event_bus=bus)
 
+    from assistant.config import apply_ollama_models_dir, get_setting
+    if get_setting("ollama_models_dir"):
+        try:
+            apply_ollama_models_dir()
+        except (OSError, ValueError):
+            logger.debug("Could not apply Ollama model directory.", exc_info=True)
+
     if audit_path is not None:
         log_path = Path(audit_path)
     else:

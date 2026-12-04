@@ -103,6 +103,22 @@ def register_file_routes(app, plane, get_setting_fn):
                           folder: str = Form(""), overwrite: bool = Form(False)):
         """Take a file from the phone and put it in a shared folder."""
         _writing_allowed()
+        from assistant import guard
+        if guard.dry_run_active():
+            device = getattr(request.state, "device", None)
+            plane.record(
+                f"Rehearsed receiving {file.filename} from "
+                f"{device.name if device else 'this computer'}.",
+                result="dry_run",
+            )
+            return {
+                "ok": True,
+                "dry_run": True,
+                "name": file.filename,
+                "folder": folder,
+                "overwrite": overwrite,
+                "summary": "DRY RUN: upload bytes were not written.",
+            }
         saved = _files_or_404(shared_files.save_upload, folder, file.filename,
                               file.file, overwrite)
 
@@ -115,11 +131,28 @@ def register_file_routes(app, plane, get_setting_fn):
     @app.post("/api/files/folder", status_code=201, tags=["files"])
     def create_folder(request_body: NewFolderRequest):
         _writing_allowed()
+        from assistant import guard
+        if guard.dry_run_active():
+            return {
+                "ok": True,
+                "dry_run": True,
+                "path": request_body.path,
+                "summary": "DRY RUN: folder was not created.",
+            }
         return _files_or_404(shared_files.make_folder, request_body.path)
 
     @app.post("/api/files/move", tags=["files"])
     def move_file(request_body: MoveFileRequest):
         _writing_allowed()
+        from assistant import guard
+        if guard.dry_run_active():
+            return {
+                "ok": True,
+                "dry_run": True,
+                "source": request_body.source,
+                "destination": request_body.destination,
+                "summary": "DRY RUN: file was not moved.",
+            }
         return _files_or_404(shared_files.move, request_body.source,
                              request_body.destination)
 
@@ -131,6 +164,21 @@ def register_file_routes(app, plane, get_setting_fn):
                 status_code=403,
                 detail="Deleting from a phone is switched off. "
                        "Set files_allow_delete in config.json.")
+
+        from assistant import guard
+        if guard.dry_run_active():
+            device = getattr(request.state, "device", None)
+            plane.record(
+                f"Rehearsed deleting {Path(path).name} at the request of "
+                f"{device.name if device else 'this computer'}.",
+                result="dry_run",
+            )
+            return {
+                "ok": True,
+                "dry_run": True,
+                "path": path,
+                "summary": "DRY RUN: file was not deleted.",
+            }
 
         result = _files_or_404(shared_files.delete, path)
         device = getattr(request.state, "device", None)

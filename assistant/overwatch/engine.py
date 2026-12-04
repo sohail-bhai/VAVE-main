@@ -1,4 +1,5 @@
 import time
+from contextlib import nullcontext
 import threading
 try:
     import uiautomation as auto
@@ -77,31 +78,30 @@ class OverwatchEngine:
             self._bus.emit(events.EVENT_OVERWATCH_STATE, "Overwatch stopped.")
             
     def _run_loop(self):
-        if auto:
-            auto.UIAutomationInitializerInThread()
-        
-        while self._active:
-            try:
-                elements = scan_windows(max_z_order=get_setting("overwatch", {}).get("max_z_order", 3))
+        # Keep COM initialized for the whole worker lifetime, including cleanup
+        # when the scan or its shutdown path raises.
+        context = auto.UIAutomationInitializerInThread() if auto else nullcontext()
+        with context:
+            while self._active:
+                try:
+                    elements = scan_windows(max_z_order=get_setting("overwatch", {}).get("max_z_order", 3))
 
-                for el in elements:
-                    if not self._active:
-                        break
+                    for el in elements:
+                        if not self._active:
+                            break
 
-                    for rule in self.rules:
-                        if rule.matches(el["name"]):
-                            self._handle_match(el, rule)
+                        for rule in self.rules:
+                            if rule.matches(el["name"]):
+                                self._handle_match(el, rule)
 
-            except Exception as e:
-                logger.error(f"Overwatch engine error: {e}")
+                except Exception as e:
+                    logger.error(f"Overwatch engine error: {e}")
 
-            # Event, not sleep: stop() wakes this immediately instead of
-            # waiting out a scan interval, and shutdown is not a sleep away.
-            self._stop_event.wait(get_setting("overwatch", {}).get("scan_interval", 1.0))
-            
-        if auto:
-            auto.UIAutomationUninitializerInThread()
-        
+                # Event, not sleep: stop() wakes this immediately instead of
+                # waiting out a scan interval, and shutdown is not a sleep away.
+                self._stop_event.wait(get_setting("overwatch", {}).get("scan_interval", 1.0))
+
+
     def _handle_match(self, element, rule):
         rid = tuple(element["runtime_id"])
         

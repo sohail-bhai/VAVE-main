@@ -129,6 +129,16 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
     # to this request only, and short-term memory should not carry it into the
     # next one.
     injected = list(extra_messages or [])
+    rehearsing = guard.dry_run_active()
+    if rehearsing:
+        injected.append({
+            "role": "system",
+            "content": (
+                "REHEARSAL MODE IS ACTIVE. Plan with available local reads, and treat "
+                "dry_run=true results as simulated. Call each relevant tool at most "
+                "once and summarize the proposed actions under 'DRY RUN'."
+            ),
+        })
     if tools is not False:
         site_hint = _site_hint(latest_request)
         if site_hint:
@@ -282,7 +292,9 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
 
                 _keep_going()
 
-                if authorize is not None:
+                if authorize is not None and (
+                    not rehearsing or guard.dry_run_executes_read(func_name, args_dict)
+                ):
                     allowed, refusal = authorize(func_name)
                     if not allowed:
                         logger.info(f"Tool {func_name} not authorised: {refusal}")
@@ -295,7 +307,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
 
                 if func_name in _available_functions():
                     func_to_call = _available_functions()[func_name]
-                    logger.info(f"[VAVE tool requested] {func_name}({args_dict})")
+                    logger.info("[VAVE tool requested] %s", func_name)
 
                     args_dict = _repair_named_path(
                         func_name, args_dict,
@@ -334,7 +346,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                         continue
 
                     try:
-                        if resolve_secrets is not None:
+                        if resolve_secrets is not None and not rehearsing:
                             try:
                                 from assistant.control.capabilities import capability_for_tool
                                 tool_cap = capability_for_tool(func_name)

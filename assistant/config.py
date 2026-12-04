@@ -51,7 +51,10 @@ _config_lock = threading.RLock()
 # Last validation result is exposed to `vave doctor` without leaking values.
 _config_validation_issues = []
 
+LOCAL_SETTING_KEYS = SECRET_KEYS | {"ollama_models_dir"}
+
 _STRING_LIMITS = {
+    "ollama_models_dir": 2048,
     "user_name": 80,
     "assistant_name": 80,
     "llm_model": 200,
@@ -499,13 +502,13 @@ def repair_config():
         # token was written there), so a repair moves it instead of dropping
         # it - the value is kept, only the file it lives in changes.
         moved = {key: sanitized.pop(key) for key in list(sanitized)
-                 if key in SECRET_KEYS and sanitized.get(key)}
+                 if key in LOCAL_SETTING_KEYS and sanitized.get(key)}
         # An empty secret key belongs in the shared file no more than a full
         # one: `"cloud_api_keys": {}` is not a credential, but it is the same
         # key a real one would use, and every check that reads this committed
         # file would have to tell the two apart forever. Defaults merge them
         # in; drop them again before writing.
-        for key in [k for k in list(sanitized) if k in SECRET_KEYS]:
+        for key in [k for k in list(sanitized) if k in LOCAL_SETTING_KEYS]:
             sanitized.pop(key)
         if moved:
             local_config, _ = _read_local_config()
@@ -529,6 +532,72 @@ def get_setting(key: str, default=None):
     config = load_config()
     return config.get(key, default)
 
+
+def normalize_ollama_models_dir(value=None):
+    """Return configured model directory as an absolute expanded path."""
+    if value is None:
+        value = get_setting("ollama_models_dir") or os.environ.get("OLLAMA_MODELS")
+    text = os.path.expandvars(os.path.expanduser(str(value or "").strip()))
+    if not text:
+        return ""
+    return str(Path(text).resolve())
+
+
+def apply_ollama_models_dir(value=None, persist_user=False):
+    """Apply model path to this process and optionally Windows user env.
+
+    Existing Ollama processes cannot inherit a changed environment. Callers
+    surface ``restart_required`` rather than killing or restarting Ollama.
+    """
+    path = normalize_ollama_models_dir(value)
+    if not path:
+        raise ValueError("Ollama model directory cannot be empty.")
+
+    previous = os.environ.get("OLLAMA_MODELS", "")
+    persisted = False
+    if persist_user and os.name == "nt":
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            "Environment",
+            0,
+            winreg.KEY_SET_VALUE,
+        ) as key:
+            winreg.SetValueEx(
+                key,
+                "OLLAMA_MODELS",
+                0,
+                winreg.REG_SZ,
+                path,
+            )
+        persisted = True
+        try:
+            import ctypes
+
+            result = ctypes.c_ulong()
+            ctypes.windll.user32.SendMessageTimeoutW(
+                0xFFFF,
+                0x001A,
+                0,
+                "Environment",
+                0x0002,
+                5000,
+                ctypes.byref(result),
+            )
+        except Exception:
+            logger.debug("Could not broadcast Ollama environment change.", exc_info=True)
+
+    os.environ["OLLAMA_MODELS"] = path
+    return {
+        "path": path,
+        "exists": Path(path).is_dir(),
+        "persisted": persisted,
+        "restart_required": bool(
+            persist_user
+            or os.path.normcase(previous) != os.path.normcase(path)
+        ),
+    }
 
 def get_int_setting(key: str, default: int = 0) -> int:
     """A numeric setting, tolerating what a hand-edited config can hold.
@@ -568,7 +637,7 @@ def update_setting(key: str, value) -> None:
     drift the doctor reports, created by the writer. `remote.py` writing
     `vave_server` is why those settings are in DEFAULT_CONFIG at all.
     """
-    if key in SECRET_KEYS:
+    if key in LOCAL_SETTING_KEYS:
         return _update_local_setting(key, value)
     if key not in DEFAULT_CONFIG:
         raise ValueError(
@@ -587,8 +656,8 @@ def update_setting(key: str, value) -> None:
         config[key] = value
         # The cache holds values merged from config.local.json; writing it back
         # wholesale would copy a credential into the shared file.
-        for secret in SECRET_KEYS:
-            config.pop(secret, None)
+        for local_key in LOCAL_SETTING_KEYS:
+            config.pop(local_key, None)
         config, issues = validate_config(config)
         rejected = [item for item in issues if item.get("path") == key]
         if rejected and config.get(key) != value:

@@ -2,6 +2,7 @@ import logging
 import threading
 logger = logging.getLogger(__name__)
 
+import ipaddress
 import json
 import time
 import urllib.parse
@@ -191,6 +192,9 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
     timeouts with OllamaInferenceTimeout. Standalone queries return None on
     transport failure.
     """
+    rehearsing = guard.dry_run_active()
+    if rehearsing and cloud_brain.is_cloud_model(model):
+        return None
     if cloud_brain.is_cloud_model(model):
         # A hosted call must never take the agent loop down with it: any failure
         # here is a missing reply, which the caller already falls back from.
@@ -202,6 +206,13 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
 
     # Fallback to Local Ollama
     url = str(get_setting("ollama_url", "http://localhost:11434")).rstrip("/") + "/api/chat"
+    if rehearsing:
+        try:
+            host = urllib.parse.urlsplit(url).hostname
+            if host != "localhost" and not ipaddress.ip_address(host).is_loopback:
+                return None
+        except ValueError:
+            return None
 
     offering_tools = tools is not False
 
@@ -391,6 +402,17 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
     fast = str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
     smart = str(get_setting("llm_model_smart", "") or "")
     deep = str(get_setting("llm_model_deep", "") or "")
+    rehearsing = guard.dry_run_active()
+    if rehearsing and cloud_brain.is_cloud_model(chosen):
+        chosen, reason = fast, "rehearsal:local"
+    if rehearsing:
+        fast, smart, deep = (
+            candidate if not cloud_brain.is_cloud_model(candidate) else ""
+            for candidate in (fast, smart, deep)
+        )
+        chosen = chosen if not cloud_brain.is_cloud_model(chosen) else (fast or smart or deep)
+        if not chosen:
+            return None
 
     # Already known not to load. Asking again costs a full timeout per step.
     if _is_unserviceable(chosen):
@@ -469,7 +491,7 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
                 return None
 
     # The fast model is still the last resort when it was not tried above.
-    return ask(fast, "last_resort") if fast not in tried else None
+    return ask(fast, "last_resort") if fast and fast not in tried else None
 
 # The task-execution loop tells the model it is working a single control plane
 # step, so it finishes the step instead of chatting about it.
@@ -531,7 +553,7 @@ def ask_ai(command, auto_confirm=False):
     # Request-level guard: block destructive natural-language requests
     # before they reach the model.
     dangerous, reason = guard.is_destructive_request(clean_command)
-    if dangerous:
+    if dangerous and not guard.dry_run_active():
         speak(reason)
         audit.append({"event": "destructive_request_blocked", "request": clean_command[:120]})
         return None
@@ -652,7 +674,7 @@ def run_task_step(instruction, context="", auto_confirm=True,
 
     # Request-level guard: block destructive natural-language requests
     dangerous, reason = guard.is_destructive_request(instruction)
-    if dangerous:
+    if dangerous and not guard.dry_run_active():
         audit.append({"event": "destructive_request_blocked", "request": instruction[:120]})
         raise RuntimeError(reason)
 
