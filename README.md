@@ -91,7 +91,7 @@ Never be locked into a single AI agent ecosystem. VAVE abstracts agent framework
 ### 2. 🛡️ Zero-Trust Safety & Human-in-the-Loop
 Autonomous agents should never have blanket access to your life or filesystem.
 - **Task-Scoped Micro-Permissions**: Temporary grants (e.g., Read + Write limited to `project/` for 30 minutes).
-- **Interactive Approval Modals**: Destructive or consequential actions (file modifications, code commits, database operations, emails, terminal execution) pause execution until approved via GUI card or Telegram prompt. A run with nobody at the keyboard stores the question and announces it as a Windows toast with **Approve** and **Deny** buttons (`assistant/uri_actions.py` registers the `vave://` link they open, which is exactly `main.py --approve`/`--deny` for that one question). Focus Mode silences the notice, never the question - except for a destructive or sensitive one, which breaks through.
+- **Interactive Approval Modals**: Destructive or consequential actions (file modifications, code commits, database operations, emails, terminal execution) pause execution until approved via GUI card or Telegram prompt. A run with nobody at the keyboard stores the question and announces it as a Windows toast with **Approve** and **Deny** buttons (`assistant/uri_actions.py` registers the `vave://` link they open, which is exactly `main.py --approve`/`--deny` for that one question). The link carries that question's one-time nonce, so an id guessed - or read out of a screenshot - answers nothing, and every answer is written to the audit ledger with where it came from. Focus Mode silences the notice, never the question - except for a destructive or sensitive one, which breaks through.
 - **Hardware Emergency Kill-Switch**: Instantly freeze all active tasks and revoke all temporary credentials at any moment with **`Ctrl+Alt+Shift+K`**.
 - **Tamper-Evident Audit Stream**: Every action is redacted of secrets and logged in real-time to an append-only audit ledger (`logs/audit.jsonl`).
 
@@ -413,6 +413,16 @@ After pairing, the phone command box posts goals to `/api/tasks` with
 `TaskExecutor` and `assistant.ai_brain.run_task_step()`, while the phone follows
 progress through `/ws/events` and answers approvals through `/api/approvals`.
 
+A remote agent is trusted the way a device is. Register it with
+`allow_private_endpoint` only when it is on your own network, and give it a
+`signing_secret` in its metadata: every call it sends is then signed
+(`X-VAVE-Signature` over the timestamp and the body, inside a five-minute
+replay window) and the receiving side checks it through
+`assistant.control.agent_auth` - the `require_agent_signature` setting makes
+signed calls mandatory instead of optional. What a delegated agent needs from
+the vault travels as one-time grants (`X-VAVE-Grants`) that it redeems at
+`POST /api/secrets/redeem`; the values themselves never go on the wire.
+
 #### 📱 Mobile PWA (No Install Toolchain)
 The API also serves a lightweight phone client at `/m` — open
 `http://<computer>:8765/m` on the same Wi-Fi, sign in with a token or a
@@ -435,6 +445,12 @@ curl -H "Authorization: Bearer $TOKEN" \
 Only the folders you list are reachable, every path is resolved before it is
 checked, and each transfer is written to the timeline with the device that
 asked. See [`docs/remote-files.md`](docs/remote-files.md).
+
+A file can also go out as a handoff link: one unguessable token, one copy, one
+download by default (`max_downloads` raises that when the link is made), and a
+day to use it. Serving the file spends the token - the link dies with its
+first download. `python main.py --revoke-handoff <token-or-link>` kills one
+before its time, for the link that went to the wrong chat.
 
 #### 🗣️ Personal Voice Shortcuts
 Teach VAVE your own shorthand once, and it survives restarts:
@@ -506,6 +522,15 @@ approve pending gap first. Registry uses atomic state transition
 `approved -> implementing -> implemented|failed`, preventing duplicate builds.
 Agent step exhaustion records redacted, de-duplicated gap automatically. Review
 resulting Git changes before committing.
+
+Implementation runs on its own `evo/<gap>` branch in a worktree under
+`data/self_evolution/worktrees` (branch prefix: `EVO_BRANCH_PREFIX`), never on
+the checkout you are working in. The project's test gate runs there, and only
+a run that passed it is merged in - as a fast-forward, so what lands is
+exactly what was tested. A checkout that moved under the build is not merged
+into. Crashed worktrees are swept after 48 hours (`sweep_stale_workspaces`)
+and at most a handful may exist at once; their branches are kept, because the
+work lives on the branch.
 
 Optional CLI overrides:
 ```json
