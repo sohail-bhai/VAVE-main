@@ -173,10 +173,11 @@ class AddressTests(unittest.TestCase):
     """An API tool must not be a way into this machine or this network."""
 
     @staticmethod
-    def _check(url, resolves_to="140.82.114.6"):
+    def _check(url, resolves_to="140.82.114.6", allow_private=False):
         from assistant.web_api import check_address
 
-        return check_address(url, resolver=lambda host: [resolves_to])
+        return check_address(url, resolver=lambda host: [resolves_to],
+                             allow_private=allow_private)
 
     def test_a_public_api_is_allowed(self):
         self._check("https://api.github.com/repos")
@@ -211,6 +212,41 @@ class AddressTests(unittest.TestCase):
             self._check("http://totally-normal.example.com/",
                         resolves_to="127.0.0.1")
 
+    def test_the_shared_address_space_is_refused(self):
+        # 100.64/10 answers "not private" and "not global"; it is still not
+        # the internet, and some clouds keep metadata-like services there.
+        from assistant.web_api import BlockedAddress
+
+        for address in ("100.64.0.1", "100.127.255.254"):
+            with self.subTest(address=address):
+                with self.assertRaises(BlockedAddress):
+                    self._check("http://totally-normal.example.com/",
+                                resolves_to=address)
+
+    def test_a_metadata_address_is_refused_even_where_the_lan_is_allowed(self):
+        # The owner's LAN flag opens this machine and this network - never a
+        # cloud metadata endpoint, whichever cloud keeps it.
+        from assistant.web_api import BlockedAddress
+
+        for address in ("100.100.100.200",   # Alibaba
+                        "fd00:ec2::254",     # AWS, IPv6
+                        "169.254.169.254",  # the one they all share
+                        "169.254.169.230"): # Oracle
+            with self.subTest(address=address):
+                with self.assertRaises(BlockedAddress):
+                    self._check("http://totally-normal.example.com/",
+                                resolves_to=address, allow_private=True)
+
+    def test_a_named_metadata_service_is_refused(self):
+        from assistant.web_api import BlockedAddress
+
+        for url in ("http://metadata.tencentyun.com/latest/meta-data",
+                    "http://instance-data/latest/meta-data",
+                    "http://metadata/"):
+            with self.subTest(url=url):
+                with self.assertRaises(BlockedAddress):
+                    self._check(url)
+
 
 class SecretStorageTests(unittest.TestCase):
     """Credentials belong on the machine, not in the committed config."""
@@ -226,11 +262,17 @@ class SecretStorageTests(unittest.TestCase):
                 "config.json").read_text(encoding="utf-8"))
 
         for key in SECRET_KEYS:
-            value = str(config.get(key, ""))
+            value = config.get(key, "")
             with self.subTest(key=key):
+                # An empty value carries no credential: "", null, {} and []
+                # are all "nothing is here". Anything else has to look like a
+                # placeholder - and a populated mapping or list fails, because
+                # its string form starts with no placeholder prefix.
+                if value in ("", None, {}, []):
+                    continue
+                text = str(value)
                 self.assertTrue(
-                    value == ""
-                    or value.startswith(("REPLACE_", "DEMO_", "secret://")),
+                    text.startswith(("REPLACE_", "DEMO_", "secret://")),
                     f"{key} looks like a real credential in config.json")
 
     def test_a_secret_is_written_to_the_local_file(self):
@@ -279,6 +321,37 @@ class SecretStorageTests(unittest.TestCase):
 
         save.assert_called_once()
         self.assertEqual(save.call_args[0][0]["voice_rate"], 180)
+
+    def test_a_repair_leaves_no_secret_key_in_the_shared_file(self):
+        # Not even an empty one: `cloud_api_keys: {}` is the same key a real
+        # credential would use, and the shared file carries neither.
+        import json
+        import pathlib
+        import tempfile
+
+        import assistant.config as config
+
+        with tempfile.TemporaryDirectory() as folder:
+            shared = pathlib.Path(folder) / "config.json"
+            local = pathlib.Path(folder) / "config.local.json"
+            shared.write_text(json.dumps({
+                "telegram_bot_token": "12345:secret",
+                "cloud_api_keys": {},
+                "voice_rate": 170,
+            }), encoding="utf-8")
+            with mock.patch.object(config, "CONFIG_FILE", shared), \
+                 mock.patch.object(config, "LOCAL_CONFIG_FILE", local), \
+                 mock.patch.object(config, "_config_backup_path",
+                                   return_value=pathlib.Path(folder) / "config.backup.json"):
+                result = config.repair_config()
+            written = json.loads(shared.read_text(encoding="utf-8"))
+            stored = json.loads(local.read_text(encoding="utf-8"))
+
+        self.assertTrue(result["ok"])
+        self.assertNotIn("telegram_bot_token", written)
+        self.assertNotIn("cloud_api_keys", written)
+        self.assertEqual(170, written["voice_rate"])
+        self.assertEqual("12345:secret", stored["telegram_bot_token"])
 
 
 if __name__ == "__main__":

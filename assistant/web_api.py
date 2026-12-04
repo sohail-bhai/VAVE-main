@@ -45,7 +45,20 @@ class WebApiError(Exception):
 # the router, a NAS on the LAN, or a cloud metadata endpoint - none of which
 # the user meant by "an API on the internet". Names are resolved first, because
 # a hostname can point anywhere.
-BLOCKED_HOSTS = {"metadata.google.internal", "metadata.goog"}
+BLOCKED_HOSTS = {
+    # GCP names its metadata service; so do Tencent Cloud and the older AWS
+    # AMIs. A name that only resolves inside someone's cloud is still worth
+    # naming here: this machine could be running in that cloud.
+    "metadata.google.internal", "metadata.goog",
+    "metadata.tencentyun.com",
+    "instance-data", "metadata",
+}
+
+# The metadata addresses that are not link-local, so `is_link_local` alone
+# would wave them through: Alibaba serves its metadata on 100.100.100.200 and
+# AWS also answers on fd00:ec2::254. Nothing may ever call these - not a tool,
+# not a redirect, not an owner-registered LAN agent.
+METADATA_ADDRESSES = {"100.100.100.200", "fd00:ec2::254"}
 
 
 class BlockedAddress(WebApiError):
@@ -92,21 +105,30 @@ def _open(request):
 
 
 def _is_private(address):
+    """Anything that is not out on the public internet.
+
+    `is_global` is the honest question, not `is_private`: the shared address
+    space (100.64/10) and the benchmarking range answer False to
+    `is_private` while still being nowhere a web request means to go - and
+    100.64/10 is where some clouds keep services that answer like metadata.
+    """
     try:
         ip = ipaddress.ip_address(address)
     except ValueError:
         return False
-    return (ip.is_private or ip.is_loopback or ip.is_link_local
+    return (not ip.is_global
+            or ip.is_private or ip.is_loopback or ip.is_link_local
             or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
 
 
 def _is_metadata(address):
-    """Cloud metadata lives on link-local addresses; nothing may ever call them."""
+    """Cloud metadata addresses; refused even where the LAN is allowed."""
     try:
         ip = ipaddress.ip_address(address)
     except ValueError:
         return False
-    return ip.is_link_local or ip.is_unspecified
+    return (ip.is_link_local or ip.is_unspecified
+            or ip.compressed in METADATA_ADDRESSES)
 
 def check_address(url, resolver=None, allow_private=False):
     """Refuse an address that is not out on the internet.
