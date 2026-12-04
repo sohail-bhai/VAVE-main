@@ -49,7 +49,18 @@ FLOORS = {
     "assistant/files.py": 60.0,
     "assistant/secrets_backup.py": 66.0,
     "assistant/file_handoff.py": 69.0,
-    "assistant/control/service.py": 62.0,
+    # The control plane's behaviour moved into its domain halves; the promise
+    # moved with it, and service.py keeps its own (the lifecycle, the event
+    # trail and the emergency stop it still holds).
+    "assistant/control/service.py": 45.0,
+    "assistant/control/plane_helpers.py": 58.0,
+    "assistant/control/plane_tasks.py": 62.0,
+    "assistant/control/plane_access.py": 60.0,
+    "assistant/control/agent_auth.py": 60.0,
+    "assistant/uri_actions.py": 48.0,
+    "assistant/tasks_files.py": 60.0,
+    "assistant/approvals.py": 53.0,
+    "assistant/web_api.py": 44.0,
 }
 
 

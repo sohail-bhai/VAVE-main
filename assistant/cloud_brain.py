@@ -403,184 +403,31 @@ def look(image_b64, prompt="Describe what is on this screen."):
 
 # --- per-provider daily budget ------------------------------------------------
 
-def _path():
-    override = os.environ.get("VAVE_DATA_DIR")
-    if override:
-        base = Path(override)
-    else:
-        from assistant import paths
-        base = paths.data_root()
-    return base / "cloud_usage.json"
-
-
-def _today():
-    return time.strftime("%Y-%m-%d")
-
-
-def _load_usage():
-    data = store_recovery.read_json(_path(), {})
-    return data if isinstance(data, dict) else {}
-
-
-def _save_usage(data):
-    path = _path()
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
-    except OSError:
-        # A budget that cannot be written is a log line, never a broken reply.
-        pass
-
-
-def _count(value):
-    try:
-        return max(0, int(value or 0))
-    except (TypeError, ValueError):
-        return 0
-
-
-def _seconds(value):
-    try:
-        return float(value or 0)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _empty_budget():
-    return {"date": _today(), "requests": 0, "paused_until": 0.0}
-
-
-def _budget(provider=None):
-    """One provider's count and pause for today.
-
-    Usage is per provider, so a spent Groq day only removes Groq from the
-    chain. An older single-provider file counts as the picked provider's usage
-    and is rewritten in the new shape on the next request.
-    """
-    name = str(provider or provider_name()).strip().lower()
-    raw = _load_usage()
-    if raw.get("date") != _today():
-        return _empty_budget()
-
-    entry = None
-    if isinstance(raw.get("providers"), dict):
-        entry = raw["providers"].get(name)
-    elif raw.get("requests") is not None and name == _primary_name():
-        entry = raw
-    if not isinstance(entry, dict):
-        return _empty_budget()
-    return {"date": _today(), "requests": _count(entry.get("requests")),
-            "paused_until": _seconds(entry.get("paused_until"))}
-
-
-def _save_budget(provider, state):
-    """Write one provider's row, keeping the rest of today's rows."""
-    name = str(provider or provider_name()).strip().lower()
-    raw = _load_usage()
-    rows = raw.get("providers") if isinstance(raw.get("providers"), dict) else {}
-    if raw.get("date") != _today():
-        rows = {}
-    rows = dict(rows)
-    rows[name] = {"requests": int(state["requests"]),
-                  "paused_until": float(state["paused_until"])}
-    data = {"date": _today(), "providers": rows}
-    # Rejections and check results are not daily, so they survive the rollover
-    # that empties the counters.
-    for key in ("rejected", "checks"):
-        if isinstance(raw.get(key), dict) and raw[key]:
-            data[key] = raw[key]
-    _save_usage(data)
-
-
-def usage(provider=None):
-    return _budget(provider)
-
-
-def daily_limit(provider=None):
-    """0 means the preset's published free cap; -1 means no local cap."""
-    try:
-        configured = int(_setting("cloud_daily_limit", 0) or 0)
-    except (TypeError, ValueError):
-        configured = 0
-    if configured < 0:
-        return 0
-    entry = preset(provider)
-    return configured or int(entry.get("daily_limit") or 0)
-
-
-def remaining(provider=None):
-    """Requests left today for one provider, None when uncapped."""
-    limit = daily_limit(provider)
-    if limit <= 0:
-        return None
-    return max(0, limit - _budget(provider)["requests"])
-
-
-def record_request(provider=None):
-    name = provider or provider_name()
-    with _lock:
-        state = _budget(name)
-        state["requests"] += 1
-        _save_budget(name, state)
-
-
-def pause(seconds=60, provider=None):
-    """Back off after a 429: the provider, not the local budget, said stop."""
-    name = provider or provider_name()
-    with _lock:
-        state = _budget(name)
-        state["paused_until"] = time.time() + max(5, int(seconds))
-        _save_budget(name, state)
-
-
-def paused(provider=None):
-    return _budget(provider)["paused_until"] > time.time()
-
-
-def _next_midnight():
-    """When the local day, and with it every counter, rolls over."""
-    now = time.localtime()
-    return time.mktime((now.tm_year, now.tm_mon, now.tm_mday + 1,
-                        0, 0, 0, 0, 0, -1))
-
-
-def rejections():
-    """Providers whose key the provider itself refused (401/403)."""
-    rows = _load_usage().get("rejected")
-    return dict(rows) if isinstance(rows, dict) else {}
-
-
-def rejection(provider=None):
-    """That provider's refusal, or None. A refused key is skipped by the chain."""
-    row = rejections().get(str(provider or provider_name()).strip().lower())
-    return dict(row) if isinstance(row, dict) else None
-
-
-def _reject(provider, code):
-    """Remember that this key is dead, so no turn pays for the same refusal."""
-    name = str(provider or provider_name()).strip().lower()
-    rows = rejections()
-    rows[name] = {"at": time.time(), "code": int(code)}
-    raw = _load_usage()
-    raw["rejected"] = rows
-    _save_usage(raw)
-
-
-def _clear_rejection(provider):
-    name = str(provider or provider_name()).strip().lower()
-    rows = rejections()
-    if name not in rows:
-        return
-    rows.pop(name, None)
-    raw = _load_usage()
-    if rows:
-        raw["rejected"] = rows
-    else:
-        raw.pop("rejected", None)
-    _save_usage(raw)
-
+# The budget bookkeeping and the terminal CLI are their own modules; both
+# are re-exported here so callers and tests keep importing what they did.
+from assistant.cloud_usage import (  # noqa: F401
+    _budget,
+    _clear_rejection,
+    _count,
+    _empty_budget,
+    _load_usage,
+    _next_midnight,
+    _path,
+    _reject,
+    _save_budget,
+    _save_usage,
+    _seconds,
+    _today,
+    daily_limit,
+    pause,
+    paused,
+    record_request,
+    remaining,
+    rejection,
+    rejections,
+    usage,
+)
+from assistant.cloud_brain_cli import main  # noqa: F401
 
 def checks():
     """The last key check per provider, kept across restarts."""
@@ -1128,127 +975,6 @@ def describe():
     lines.append("  python -m assistant.cloud_brain --test-vision groq  # check its vision model")
     lines.append(f"chain: {chain_summary() or 'none - no keys stored'}")
     return "\n".join(lines)
-
-
-def _cli_test(name=None, vision=False):
-    """`--test` on its own walks the chain; `--test <provider>` checks one key."""
-    if name:
-        result = test_vision(name) if vision else test_provider(name)
-        kind = "vision " if vision else ""
-        if not result["ok"]:
-            print(f"{result['provider']} {kind}check: FAILED - {result['detail']}")
-            return 1
-        print(f"{result['provider']} ({result['model']}) {kind}check: OK in "
-              f"{result['seconds']}s - {result['detail']}")
-        return 0
-    reply = complete([{"role": "user", "content": CHECK_PROMPT}], tools=False)
-    if not reply:
-        print(f"no reply - {status()['detail']}")
-        return 1
-    print(f"{model_name()}: {str(reply.get('content', '')).strip()[:200]}")
-    return 0
-
-
-def _cli_set_key(args):
-    """Store one provider's key from a terminal, optionally checking it.
-
-    The key can be an argument or typed at a hidden prompt. An argument ends
-    up in the shell's history, so the prompt is what this suggests.
-    """
-    known = [n for n in PRESETS if n != "custom"]
-    remove = "--remove" in args
-    verify = "--verify" in args or "--test" in args
-    rest = [a for a in args if a not in ("--remove", "--verify", "--test")]
-    if not rest:
-        print("usage: python -m assistant.cloud_brain --set-key <provider> "
-              "[key] [--verify] [--remove]")
-        print("providers: " + ", ".join(known))
-        return 2
-
-    name = rest[0].strip().lower()
-    if name not in known:
-        print(f"unknown provider: {rest[0]}")
-        print("providers: " + ", ".join(known))
-        return 2
-    label = PRESETS[name]["label"]
-
-    if remove:
-        set_key(name, "")
-        print(f"removed the {label} key")
-        return 0
-
-    key = rest[1].strip() if len(rest) > 1 else ""
-    if not key:
-        import getpass
-        try:
-            key = getpass.getpass(f"{label} key (typing is hidden): ").strip()
-        except (EOFError, KeyboardInterrupt):
-            key = ""
-    if not key:
-        print("no key given; nothing saved")
-        return 2
-
-    other = duplicate_of(name, key)
-    if other:
-        print(f"that key is already saved for {PRESETS[other]['label']}; "
-              f"one key per provider")
-        return 1
-
-    if not set_key(name, key):
-        print(f"could not save the {label} key")
-        return 1
-    print(f"saved the {label} key ({len(key)} characters) in config.local.json")
-    if verify:
-        return _cli_test(name)
-    print(f"check it with: python -m assistant.cloud_brain --test {name}")
-    return 0
-
-
-def main(argv=None):
-    import sys
-
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in ("--set-key", "-k"):
-        return _cli_set_key(argv[1:])
-    if "--test-vision" in argv:
-        index = argv.index("--test-vision")
-        after = argv[index + 1] if index + 1 < len(argv) else ""
-        if after and not after.startswith("-"):
-            # `--test-vision groq` checks one provider's vision model only.
-            return _cli_test(after, vision=True)
-        # The vision path is the one that had never made a real call. This is
-        # the smallest honest exercise of it: a generated picture, a real
-        # request, and the provider's answer or the reason there was none.
-        try:
-            picture = _test_picture()
-        except Exception as error:
-            print(f"could not build a test picture: {error}")
-            return 1
-        answer = look(picture, "Describe this image in one short sentence.")
-        if not answer:
-            print(f"no answer - {status()['detail']}")
-            print("Vision needs cloud_vision_enabled, a key, and a provider "
-                  "whose preset has a vision_model.")
-            return 1
-        print(f"{model_name()}: {answer[:200]}")
-        return 0
-    wanted = None
-    for index, item in enumerate(argv):
-        if item == "--test":
-            after = argv[index + 1] if index + 1 < len(argv) else ""
-            if after and not after.startswith("-"):
-                wanted = after
-            break
-        if item.startswith("--test="):
-            wanted = item.split("=", 1)[1]
-            break
-    if wanted is not None or "--test" in argv:
-        return _cli_test(wanted)
-    print(describe())
-    print("")
-    state = status()
-    print(f"status: {state['label']} - {state['detail']}")
-    return 0
 
 
 if __name__ == "__main__":
