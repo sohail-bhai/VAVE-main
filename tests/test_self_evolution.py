@@ -465,5 +465,46 @@ class WorktreeIsolationTests(unittest.TestCase):
             encoding="utf-8"))
 
 
+    def test_a_checkout_that_moved_is_not_merged_into(self):
+        # The branch and the checkout are two lines that were never tested
+        # together; the merge that combines them does not happen. The branch
+        # stays, for a rebase or a rebuild.
+        workspace = self.ai.open_isolated_workspace(self.repo, "gap_7")
+        self.addCleanup(workspace.close)
+        (Path(workspace.path) / "feature.txt").write_text("v2", encoding="utf-8")
+        self._git("add", "feature.txt", cwd=workspace.path)
+        self._git("commit", "-m", "v2", cwd=workspace.path)
+
+        (self.repo / "other.txt").write_text("someone else", encoding="utf-8")
+        self._git("add", "other.txt")
+        self._git("commit", "-m", "someone else")
+
+        self.assertFalse(workspace.integrate())
+        self.assertEqual("v1", (self.repo / "feature.txt").read_text(
+            encoding="utf-8"))
+        self.assertIn("evo/gap_7", self._git("branch", "--list", "evo/gap_7"))
+
+    def test_a_stale_workspace_is_swept_and_its_branch_kept(self):
+        workspace = self.ai.open_isolated_workspace(self.repo, "gap_8")
+        (Path(workspace.path) / "feature.txt").write_text("v2", encoding="utf-8")
+        self._git("add", "feature.txt", cwd=workspace.path)
+        self._git("commit", "-m", "v2", cwd=workspace.path)
+        # No close(): this is what a crash leaves behind.
+
+        self.assertEqual(1, self.ai.sweep_stale_workspaces(
+            self.repo, max_age_hours=0))
+        self.assertFalse(Path(workspace.path).exists())
+        # The work is on the branch, and the branch is not swept.
+        self.assertIn("evo/gap_8", self._git("branch", "--list", "evo/gap_8"))
+
+    def test_the_number_of_worktrees_is_capped(self):
+        for index in range(self.ai.MAX_LIVE_WORKTREES):
+            workspace = self.ai.open_isolated_workspace(
+                self.repo, f"gap_cap{index}")
+            self.addCleanup(workspace.close)
+
+        with self.assertRaises(self.ai.IsolationError):
+            self.ai.open_isolated_workspace(self.repo, "gap_cap_extra")
+
 if __name__ == "__main__":
     unittest.main()

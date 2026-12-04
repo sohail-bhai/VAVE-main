@@ -32,6 +32,14 @@ logger = logging.getLogger(__name__)
 # Every self-implementation gets its own branch, named after the gap it closes.
 BRANCH_PREFIX = "evo"
 
+# How long an untouched workspace may sit on disk before it is swept. A build
+# runs for minutes; a day-old one is what a crash left behind.
+STALE_WORKSPACE_HOURS = 48
+
+# How many isolated worktrees may exist at once. Each is a full checkout; past
+# a handful, what is on disk is leftovers rather than work in progress.
+MAX_LIVE_WORKTREES = 4
+
 # The gate a run must pass before its work may reach the live checkout is
 # scripts/run_tests.py --fast; see run_test_gate.
 GATE_TIMEOUT = 20 * 60
@@ -60,6 +68,16 @@ def _git(cwd, *args) -> str:
         raise IsolationError(f"git {' '.join(args)} failed: {detail}")
     return (proc.stdout or "").strip()
 
+def _git_ok(cwd, *args) -> bool:
+    """Whether git in `cwd` exits zero: for questions, not errors."""
+    try:
+        proc = subprocess.run(
+            ["git", *args], cwd=str(cwd), capture_output=True, text=True,
+            timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0
+
 
 @dataclass
 class IsolatedWorkspace:
@@ -73,9 +91,12 @@ class IsolatedWorkspace:
     def integrate(self) -> bool:
         """Merge the tested branch into the live checkout. Only after the gate.
 
-        Refuses when the live checkout is holding work of its own: a merge
-        commit would carry changes nobody asked to commit. The branch is kept
-        either way, so nothing is lost - it is simply not merged yet.
+        Refuses when the live checkout is holding work of its own, and
+        refuses when the checkout moved since this build started: then the
+        branch and the checkout are two lines that were never tested
+        together. What lands is a fast-forward, so the tree after the merge
+        is exactly the tree the gate ran against - which is why the gate is
+        not run again here.
         """
         if self.integrated:
             return True
@@ -85,7 +106,17 @@ class IsolatedWorkspace:
                     "Not merging %s: the live checkout has uncommitted work.",
                     self.branch)
                 return False
-            _git(self.live_path, "merge", "--no-ff", "--no-edit", self.branch)
+            # HEAD must be an ancestor of the branch: the branch is what HEAD
+            # was plus the build. `merge-base --is-ancestor` answers with its
+            # exit code, so it is asked rather than read.
+            if not _git_ok(self.live_path, "merge-base", "--is-ancestor",
+                           "HEAD", self.branch):
+                logger.warning(
+                    "Not merging %s: the checkout moved since this build "
+                    "started, so the two were never tested together.",
+                    self.branch)
+                return False
+            _git(self.live_path, "merge", "--ff-only", "--no-edit", self.branch)
         except IsolationError as error:
             logger.warning("Could not merge %s: %s", self.branch, error)
             return False
@@ -112,6 +143,55 @@ class IsolatedWorkspace:
             pass
 
 
+def _workspace_created(entry: Path) -> float:
+    """When an isolated worktree was made, from its name or the folder.
+
+    The name ends in "-<pid>-<unix seconds>": the making time, which does not
+    move when something inside is touched.
+    """
+    parts = entry.name.rsplit("-", 2)
+    if len(parts) == 3:
+        try:
+            return float(int(parts[2]))
+        except ValueError:
+            pass
+    try:
+        return entry.stat().st_mtime
+    except OSError:
+        return time.time()
+
+def sweep_stale_workspaces(live_path,
+                           max_age_hours: float = STALE_WORKSPACE_HOURS) -> int:
+    """Take away isolated worktrees nobody came back for. Their branches stay.
+
+    A crash leaves the worktree and its branch behind. The work lives on the
+    branch - that is what the branch is for - so the sweep takes only the
+    worktree, and only one that has been sitting untouched past the window.
+    Returns how many it swept.
+    """
+    live = Path(live_path).expanduser().resolve()
+    root = _worktree_root()
+    if not live.is_dir() or not root.is_dir():
+        return 0
+    cutoff = time.time() - max(0.0, float(max_age_hours)) * 3600
+    try:
+        _git(live, "worktree", "prune")
+    except IsolationError:
+        pass
+    swept = 0
+    for entry in sorted(root.iterdir()):
+        if not entry.is_dir() or _workspace_created(entry) > cutoff:
+            continue
+        try:
+            _git(live, "worktree", "remove", "--force", str(entry))
+        except IsolationError:
+            import shutil
+            shutil.rmtree(entry, ignore_errors=True)
+        swept += 1
+        logger.info("Swept the stale isolated workspace %s; its branch stays.",
+                    entry.name)
+    return swept
+
 def open_isolated_workspace(live_path, name: str) -> IsolatedWorkspace:
     """Branch the project and check that branch out elsewhere.
 
@@ -130,6 +210,14 @@ def open_isolated_workspace(live_path, name: str) -> IsolatedWorkspace:
     branch = f"{BRANCH_PREFIX}/{slug}"
     root = _worktree_root()
     root.mkdir(parents=True, exist_ok=True)
+    # A crash can leave worktrees behind; they must not block new work.
+    sweep_stale_workspaces(live)
+    on_disk = [entry for entry in root.iterdir() if entry.is_dir()]
+    if len(on_disk) >= MAX_LIVE_WORKTREES:
+        raise IsolationError(
+            f"{len(on_disk)} isolated worktrees are already on disk under "
+            f"{root}: a run is using them, or a crash left them. "
+            "Close them, or sweep_stale_workspaces() the old ones.")
     target = root / f"{slug}-{os.getpid()}-{int(time.time())}"
 
     # A branch left behind by an earlier attempt must not block this one.
