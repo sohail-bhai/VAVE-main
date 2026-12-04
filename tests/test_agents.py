@@ -589,5 +589,24 @@ class AgentAuthTests(unittest.TestCase):
                          calls[0][0])
         self.assertEqual("agent-1", calls[0][1]["agent_id"])
 
+class GrantEncodingTests(unittest.TestCase):
+    """What is encoded must be exactly what decodes."""
+
+    def test_one_incomplete_grant_does_not_take_the_others_down(self):
+        from assistant.control import agent_auth
+
+        enc = agent_auth.encode_grants([
+            {"grant_id": "g1", "grant_secret": "s1"},
+            {"grant_id": "", "grant_secret": "incomplete"},
+            {"grant_secret": "no id at all"},
+        ])
+        self.assertEqual([{"grant_id": "g1", "grant_secret": "s1"}],
+                         agent_auth.decode_grants(enc))
+        # A header with no complete pair in it is refused whole, not
+        # half-understood.
+        self.assertEqual([], agent_auth.decode_grants(
+            agent_auth.encode_grants([{"grant_id": "", "grant_secret": "x"}])))
+
+
 if __name__ == "__main__":
     unittest.main()

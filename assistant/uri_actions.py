@@ -23,14 +23,20 @@ KINDS = ("approve", "deny")
 
 
 def build_uri(kind: str, approval_id: str, nonce: str = "") -> str:
-    """The link a toast button carries, for one approval and one answer."""
+    """The link a toast button carries, for one approval and one answer.
+
+    The id and the nonce are written exactly as given: both are
+    case-sensitive values (a nonce compared later with hmac.compare_digest
+    must survive the round trip byte for byte). Only the answer kind is
+    normalised to lower case.
+    """
     clean_kind = str(kind or "").strip().lower()
     if clean_kind not in KINDS:
         raise ValueError("An answer is either approve or deny.")
-    clean_id = str(approval_id or "").strip().lower()
+    clean_id = str(approval_id or "").strip()
     if not clean_id or not all(ch.isalnum() or ch in "-_" for ch in clean_id):
         raise ValueError("That is not an approval id.")
-    clean_nonce = str(nonce or "").strip().lower()
+    clean_nonce = str(nonce or "").strip()
     if clean_nonce and (len(clean_nonce) > 64
                         or not all(ch.isalnum() or ch in "-_"
                                    for ch in clean_nonce)):
@@ -45,15 +51,21 @@ def parse_uri(uri: str):
 
     The nonce is "" when the link was made without one. Anything that is not
     exactly one approval answered one way is refused.
+
+    The scheme and the answer kind are matched without regard to case; the
+    id and the nonce are taken exactly as written, because both are
+    case-sensitive (build_uri writes them that way and the nonce is compared
+    with hmac.compare_digest). Lowercasing the whole link here - which is
+    what this did - silently changed both.
     """
-    raw = str(uri or "").strip().lower()
+    raw = str(uri or "").strip()
     prefix = f"{SCHEME}://"
-    if not raw.startswith(prefix):
+    if raw[:len(prefix)].lower() != prefix:
         return None
     parts = [part for part in raw[len(prefix):].split("/") if part]
-    if len(parts) not in (3, 4) or parts[0] != "approval":
+    if len(parts) not in (3, 4) or parts[0].lower() != "approval":
         return None
-    kind, approval_id = parts[1], parts[2]
+    kind, approval_id = parts[1].lower(), parts[2]
     nonce = parts[3] if len(parts) == 4 else ""
     if kind not in KINDS:
         return None

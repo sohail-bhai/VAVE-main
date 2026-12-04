@@ -64,12 +64,23 @@ def verify(secret, timestamp, body, signature,
         raise AgentAuthError("The request signature does not match.")
 
 def encode_grants(grants) -> str:
-    """What X-VAVE-Grants carries: a compact list of one-time grants."""
+    """What X-VAVE-Grants carries: a compact list of one-time grants.
+
+    A pair with no id or no secret is left out rather than written: what is
+    encoded here is exactly what decode_grants will read back. (It used to
+    write incomplete pairs as they came, and decode_grants - rightly strict -
+    refused the whole header for one bad item, silently taking every valid
+    grant down with it.)
+    """
     items = []
     for grant in list(grants or []):
+        grant_id = str(grant.get("grant_id") or "")
+        grant_secret = str(grant.get("grant_secret") or "")
+        if not grant_id or not grant_secret:
+            continue
         items.append({
-            "grant_id": str(grant.get("grant_id") or ""),
-            "grant_secret": str(grant.get("grant_secret") or ""),
+            "grant_id": grant_id,
+            "grant_secret": grant_secret,
         })
     raw = json.dumps(items, separators=(",", ":")).encode("utf-8")
     return base64.urlsafe_b64encode(raw).decode("ascii")

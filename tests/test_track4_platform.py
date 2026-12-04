@@ -238,12 +238,15 @@ class UriActionTests(unittest.TestCase):
 
     def test_an_action_link_round_trips(self):
         from assistant import uri_actions
-        self.assertEqual("vave://approval/approve/3f9a1c/9f2c41aa06b7",
+        # The id and the nonce are written exactly as given: the lookup that
+        # finds the entry is case-insensitive, but a nonce is compared byte
+        # for byte later. (This used to expect the link lowercased both.)
+        self.assertEqual("vave://approval/approve/3f9A1C/9F2C41AA06B7",
                          uri_actions.build_uri("approve", "3f9A1C",
                                                "9F2C41AA06B7"))
-        self.assertEqual(("approve", "3f9a1c", "9f2c41aa06b7"),
+        self.assertEqual(("approve", "3f9A1C", "9F2C41AA06B7"),
                          uri_actions.parse_uri(
-                             "vave://approval/approve/3f9a1c/9f2c41aa06b7"))
+                             "vave://approval/approve/3f9A1C/9F2C41AA06B7"))
         self.assertEqual(("deny", "3f9a1c", ""),
                          uri_actions.parse_uri("VAVE://approval/deny/3f9a1c"))
 
@@ -291,6 +294,27 @@ class UriActionTests(unittest.TestCase):
         from assistant import uri_actions
         with mock.patch.object(uri_actions.sys, "platform", "linux"):
             self.assertFalse(uri_actions.ensure_registered())
+
+
+class UriCaseTests(unittest.TestCase):
+    """The id and the nonce are case-sensitive; the words around them are not."""
+
+    def test_the_id_and_nonce_keep_their_case(self):
+        # The nonce is compared with hmac.compare_digest against the value
+        # the entry stores, so the link must carry it byte for byte. The
+        # parser used to lowercase the whole URI: a mixed-case nonce quietly
+        # stopped matching and the link stopped answering its question.
+        from assistant import uri_actions
+
+        nonce = "NnZz" * 8
+        uri = uri_actions.build_uri("approve", "AbC123", nonce=nonce)
+        self.assertEqual(("approve", "AbC123", nonce),
+                         uri_actions.parse_uri(uri))
+        self.assertEqual(("deny", "AbC123", ""),
+                         uri_actions.parse_uri(
+                             uri_actions.build_uri("deny", "AbC123")))
+        self.assertEqual(("deny", "AbC123", ""),
+                         uri_actions.parse_uri("VAVE://Approval/DENY/AbC123"))
 
 
 if __name__ == "__main__":
