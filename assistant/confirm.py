@@ -196,7 +196,9 @@ class ConfirmationBroker:
                 except TypeError:
                     send_telegram_message(token, chat_id, text)
         except Exception as e:
-            logger.debug(f"Could not forward confirmation to Telegram: {e}")
+            # Not debug: the owner must be able to see in the log why the
+            # phone never rang.
+            logger.info(f"Could not forward confirmation to Telegram: {e}")
                 
     def resolve(self, req_id: str, approved: bool) -> bool:
         with self._lock:
@@ -207,7 +209,11 @@ class ConfirmationBroker:
                 q.put_nowait(approved)
                 return True
             except queue.Full:
-                pass
+                # The answer is lost here, so say so: a dropped approval
+                # must not leave the owner wondering why nothing happened.
+                logger.warning(
+                    "Approval answer for %s could not be delivered: "
+                    "its waiter queue is full.", req_id)
         return False
 
     def list_pending(self) -> list:

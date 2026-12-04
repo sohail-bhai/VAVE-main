@@ -10,7 +10,7 @@ class PowerShellRecursiveDeleteTests(unittest.TestCase):
         return check(command)
 
     def test_drive_root_recurse_is_refused(self):
-        ok, reason = self._check("Remove-Item C:\ -Recurse -Force")
+        ok, reason = self._check(r"Remove-Item C:\ -Recurse -Force")
         self.assertFalse(ok)
 
     def test_absolute_recurse_is_refused(self):
@@ -26,7 +26,7 @@ class PowerShellRecursiveDeleteTests(unittest.TestCase):
                 self.assertFalse(ok)
 
     def test_relative_recurse_is_still_allowed(self):
-        ok, _ = self._check("Remove-Item .\cache -Recurse")
+        ok, _ = self._check(r"Remove-Item .\cache -Recurse")
         self.assertTrue(ok)
 
     def test_single_file_removal_is_allowed(self):

@@ -80,6 +80,17 @@ class WizardStepTests(unittest.TestCase):
 
         dialog._show_brain_result(dict(_READY))
         dialog._show_cloud_test(True, "Groq answered: ready")
+
+        # The drop is the point: a result that arrives after its step must
+        # touch not one widget. A spy that looks destroyed is exactly what
+        # the guard skips - and what a missing guard would configure.
+        gone = mock.MagicMock()
+        gone.winfo_exists.return_value = False
+        dialog._brain_status = gone
+        with mock.patch.object(dialog, "_pull_row", mock.MagicMock()) as row:
+            dialog._show_brain_result(dict(_READY))
+        gone.configure.assert_not_called()
+        row.pack_forget.assert_not_called()
         dialog._show_mic_result({"ok": True, "detail": "heard", "heard": "x"})
 
     def test_saving_a_key_reports_the_outcome_in_the_step(self):

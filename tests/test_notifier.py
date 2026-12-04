@@ -1,4 +1,4 @@
-﻿"""Tests for notification persistence and delivery."""
+"""Tests for notification persistence and delivery."""
 
 import shutil
 import tempfile

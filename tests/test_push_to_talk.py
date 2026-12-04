@@ -26,8 +26,13 @@ class SetupTests(unittest.TestCase):
         with mock.patch("assistant.config.get_setting",
                         return_value="ctrl+alt+space"), \
                 mock.patch("assistant.interrupter.keyboard.add_hotkey",
-                           side_effect=Exception("no keyboard hook")):
+                           side_effect=Exception("no keyboard hook")), \
+                self.assertLogs("assistant.interrupter", level="INFO") as logs:
             interrupter.setup_push_to_talk(lambda: None)  # must not raise
+        # "honest": the failure is said out loud in the log, not swallowed.
+        self.assertTrue(
+            any("Could not register push-to-talk hotkey" in line
+                for line in logs.output), logs.output)
 
     def test_empty_setting_disables_registration(self):
         from assistant import interrupter

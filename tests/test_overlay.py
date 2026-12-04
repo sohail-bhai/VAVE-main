@@ -281,6 +281,18 @@ class PillControlsTests(unittest.TestCase):
         orb = self._orb()
         orb._on_pill_action("mic")
         orb._on_pill_action("focus")
+        # And a key nobody handles reaches nothing at all, even with
+        # callbacks wired: "does nothing" is the assertion, not just
+        # "did not crash".
+        mic = mock.MagicMock()
+        focus = mock.MagicMock()
+        orb.on_mic_trigger = mic
+        orb.on_toggle_focus = focus
+        with mock.patch.object(orb, "_show_corner_menu") as corner:
+            orb._on_pill_action("nonsense")
+        mic.assert_not_called()
+        focus.assert_not_called()
+        corner.assert_not_called()
 
     def test_the_pill_buttons_appear_with_the_quick_ask(self):
         orb = self._orb()

@@ -71,9 +71,6 @@ from assistant.tasks_windows import (  # noqa: E402,F401
     write_to_screen_line,
 )
 
-import logging
-logger = logging.getLogger(__name__)
-
 import os
 import re
 import platform
