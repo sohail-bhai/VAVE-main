@@ -3,7 +3,7 @@
 Loaded by DeepAI Code (pi) in this repo instead of AGENTS.md. Other apps keep using AGENTS.md. Read docs/ and README.md for detail; open only what the task needs.
 
 ## Project
-VAVE Desktop Assistant, Version 1.2, Python. Voice loop, CustomTkinter dashboard, and the control plane (`assistant/control/`, `assistant/api/`). The mobile client in `mobile/` is a separate tree; don't restructure it.
+VAVE Desktop Assistant, Version 1.8, Python. (The version the code reports lives in pyproject.toml; keep this line in step with it.) Voice loop, CustomTkinter dashboard, and the control plane (`assistant/control/`, `assistant/api/`). The mobile client in `mobile/` is a separate tree; don't restructure it.
 
 ## Map
 - `main.py`: entry point. `vave_gui.py` and `gui/`: dashboard.
