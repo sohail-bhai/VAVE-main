@@ -74,6 +74,10 @@ def encode_grants(grants) -> str:
     """
     items = []
     for grant in list(grants or []):
+        if not isinstance(grant, dict):
+            # A grant that is not even a mapping is skipped like an
+            # incomplete one: one bad item must not take the header down.
+            continue
         grant_id = str(grant.get("grant_id") or "")
         grant_secret = str(grant.get("grant_secret") or "")
         if not grant_id or not grant_secret:
