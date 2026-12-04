@@ -248,6 +248,34 @@ class AddressTests(unittest.TestCase):
                     self._check(url)
 
 
+    def test_a_literal_written_in_a_sneaky_form_is_still_the_address_it_names(self):
+        # ipaddress reads only dotted quads, but the C resolver also takes
+        # the inet_aton shapes: "2130706433", "0x7f000001", "0177.0.0.1" and
+        # "127.1" all name loopback. A guard that only knows dotted quads
+        # lets them past as "names".
+        from assistant.web_api import BlockedAddress
+        for url in ("http://2130706433/x",
+                    "http://0x7f000001/x",
+                    "http://0177.0.0.1/x",
+                    "http://127.1/x",
+                    "http://127.0.0.1./x",
+                    "http:// 127.0.0.1/x"):
+            with self.subTest(url=url):
+                with self.assertRaises(BlockedAddress):
+                    self._check(url)
+
+    def test_an_unbracketed_ipv6_literal_is_refused(self):
+        # http://fd00:ec2::254/ "has the host" fd00 as far as urlparse is
+        # concerned while getaddrinfo on the raw text finds the AWS metadata
+        # service. The form is refused rather than parsed twice and hoped to
+        # agree.
+        from assistant.web_api import BlockedAddress
+        for url in ("http://fd00:ec2::254/x",
+                    "http://0:0:0:0:0:0:0:1/x"):
+            with self.subTest(url=url):
+                with self.assertRaises(BlockedAddress):
+                    self._check(url)
+
 class SecretStorageTests(unittest.TestCase):
     """Credentials belong on the machine, not in the committed config."""
 

@@ -130,6 +130,26 @@ def _is_metadata(address):
     return (ip.is_link_local or ip.is_unspecified
             or ip.compressed in METADATA_ADDRESSES)
 
+def _as_ip_literal(name):
+    """The address `name` actually stands for, or None when it is a name.
+
+    `ipaddress` reads only dotted quads; the C resolver also takes the old
+    inet_aton shapes - a plain number ("2130706433"), hex ("0x7f000001"),
+    octal ("0177.0.0.1") and the short dotted forms ("127.1"). A spelling
+    like that names a literal even though ipaddress calls it a name, so it
+    is read here the way the resolver will read it before anything decides
+    whether it is safe.
+    """
+    try:
+        return ipaddress.ip_address(name)
+    except ValueError:
+        pass
+    try:
+        return ipaddress.ip_address(socket.inet_aton(name))
+    except OSError:
+        return None
+
+
 def check_address(url, resolver=None, allow_private=False):
     """Refuse an address that is not out on the internet.
 
@@ -144,6 +164,27 @@ def check_address(url, resolver=None, allow_private=False):
     host = (parsed.hostname or "").lower()
     if not host:
         raise WebApiError("That address has no host in it.")
+
+    # An IPv6 literal must be written in brackets. Without them urlparse
+    # reads only up to the first colon ("http://fd00:ec2::254/" has the host
+    # "fd00" as far as it is concerned) while getaddrinfo on the raw text
+    # still finds the metadata service. Refuse the form instead of guessing
+    # which parser the request will side with.
+    authority = (parsed.netloc or "").rsplit("@", 1)[-1]
+    if not authority.startswith("[") and authority.count(":") > 1:
+        raise BlockedAddress(
+            "That address is an IPv6 literal written without brackets; "
+            "VAVE will not guess where it really goes.")
+
+    # A literal can also be written in forms ipaddress does not read: a
+    # trailing dot ("127.0.0.1."), stray space, or an inet_aton shape. Name
+    # the address it stands for and check that, not the surface spelling.
+    host = host.strip().rstrip(".")
+    if not host:
+        raise WebApiError("That address has no host in it.")
+    literal = _as_ip_literal(host)
+    if literal is not None:
+        host = str(literal)
 
     if host in BLOCKED_HOSTS or host.endswith(".local"):
         raise BlockedAddress(
