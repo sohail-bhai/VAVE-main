@@ -498,8 +498,12 @@ def _tool_pairs(data):
     pairs = []
     if not isinstance(data, dict):
         return pairs
-    if isinstance(data.get("tool_calls"), list):
-        for item in data["tool_calls"]:
+    calls = data.get("tool_calls")
+    if isinstance(calls, dict):
+        # Some models write one call where a list belongs. A call is a call.
+        calls = [calls]
+    if isinstance(calls, list):
+        for item in calls:
             pairs.extend(_tool_pairs(item))
         return pairs
     func = data.get("function") if isinstance(data.get("function"), dict) else data
@@ -512,6 +516,12 @@ def _tool_pairs(data):
             args = json.loads(args)
         except Exception:
             args = {}
+    if args is None:
+        # The common shape for a tool that takes nothing:
+        # "arguments": null. That is a call with no arguments, not an
+        # unrunnable one - and dropping it used to leave the raw JSON as the
+        # reply.
+        args = {}
     if isinstance(name, str) and name and isinstance(args, dict):
         pairs.append((name, args))
     return pairs
@@ -544,18 +554,30 @@ def _looks_like_tool_syntax(text):
                ('"arguments"', '"parameters"', '"tool_calls"', '"function"'))
 
 
+def _fenced_blocks(text):
+    """Every ```-fenced region of `text`, as (what is inside, the whole fence)."""
+    import re
+    return [(m.group(1), m.group(0))
+            for m in re.finditer(r"```[a-zA-Z]*\s*(.*?)\s*```", text, re.DOTALL)]
+
+
 def strip_tool_syntax(text):
     """Remove tool calls written as text from `text` and return what is left.
 
     A tool-shaped JSON object - parseable or nearly so - is tool machinery,
-    not prose, and the user never asked to see it. Anything that is not a
+    not prose, and the user never asked to see it. A fenced block goes whole
+    when what is inside it is machinery, fence and all: removing only the
+    JSON left ` ```json ``` ` sitting in the reply. Anything that is not a
     tool call (the model quoting JSON in an answer, ordinary words) is kept
     as it is.
     """
     if not text or not isinstance(text, str):
         return str(text or "")
     out = text
-    for block in _balanced_json_objects(text):
+    for inside, whole in _fenced_blocks(text):
+        if _tool_syntax_names(inside) or _looks_like_tool_syntax(inside):
+            out = out.replace(whole, " ")
+    for block in _balanced_json_objects(out):
         try:
             data = json.loads(block)
         except Exception:
@@ -580,12 +602,18 @@ def reply_text(content):
     text = str(content or "")
     prose = strip_tool_syntax(text)
     if prose and not _looks_like_tool_syntax(prose):
+        if prose.strip() in ("{}", "[]"):
+            # An empty JSON container is machinery with nothing in it, not
+            # an answer. The caller's own fallback has better words.
+            return ""
         return prose
     if _looks_like_tool_syntax(text):
         names = _tool_syntax_names(text)
         named = ", ".join(f"`{n}`" for n in names) or "an action"
+        # No promises about what happens next: the loop may still be trying
+        # while these words go out. Just say what is true right now.
         return (f"I tried to run {named} but the request came out garbled, "
-                "so nothing happened. Ask again and I will try again.")
+                "so nothing happened.")
     return prose
 
 

@@ -57,6 +57,7 @@ from assistant.agent_tools import (  # noqa: E402,F401
     UNTRUSTED_SOURCES,
     _ACTION_WORDS,
     _ALLOWED_PARAMS,
+    _balanced_json_objects,
     _CLICK_TOOLS,
     _FAILURE_OPENER,
     _MAX_COMPLETION_PUSHES,
@@ -79,6 +80,8 @@ from assistant.agent_tools import (  # noqa: E402,F401
     _result_ok,
     _stuck_message,
     _tool_result_text,
+    _tool_pairs,
+    _tool_syntax_names,
     _unexpected_arguments,
     _verify_tool_result,
     _web_service_name,
@@ -259,7 +262,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
             extracted_calls = _extract_tool_calls_from_text(message.get("content", ""))
             if extracted_calls:
                 message["tool_calls"] = extracted_calls
-            elif _msg_content and not strip_tool_syntax(_msg_content) and not syntax_pushed:
+            elif _looks_like_tool_syntax(_msg_content) and not syntax_pushed:
                 # Qwen sometimes writes the call as plain text in a shape
                 # that cannot be run. One nudge towards a usable form - the
                 # same second chance the prompt-leak guard gives - and if it
