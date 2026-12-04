@@ -42,6 +42,13 @@ def _toast_stored_approval(entry, message, tool="", tier="") -> None:
     where the person already is. Focus Mode silences the notice, never the
     question - except for a security alert, which breaks through.
     """
+    import os
+    if os.environ.get("VAVE_TEST_QUIET"):
+        # A test run has nobody at the machine: announcing here would put a
+        # real notification on the desktop of whoever ran the suite and
+        # register the vave:// handler. tests/__init__.py sets this; the
+        # tests that exercise the announcement itself clear it.
+        return
     try:
         approval_id = str((entry or {}).get("id") or "").strip()
         if not approval_id:
@@ -54,9 +61,10 @@ def _toast_stored_approval(entry, message, tool="", tier="") -> None:
         from assistant import system_tasks, uri_actions
         uri_actions.ensure_registered()
         text = str(message or "").strip()[:240]
+        nonce = str((entry or {}).get("nonce") or "")
         actions = [
-            ("Approve", uri_actions.build_uri("approve", approval_id)),
-            ("Deny", uri_actions.build_uri("deny", approval_id)),
+            ("Approve", uri_actions.build_uri("approve", approval_id, nonce)),
+            ("Deny", uri_actions.build_uri("deny", approval_id, nonce)),
         ]
         if not system_tasks.notify_actions("VAVE needs approval", text,
                                           actions):

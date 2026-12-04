@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import threading
+import hmac
 import time
 import uuid
 from contextlib import contextmanager
@@ -159,6 +160,10 @@ def record(message, origin="voice", instruction="", tool="", tier=""):
             "expires": now + TTL_SECONDS,
             "tool": str(tool or ""),
             "tier": str(tier or ""),
+            # The handle a notification link carries. The id is short enough
+            # to read out loud; this one is not, and without it a guessed id
+            # is not an answer.
+            "nonce": uuid.uuid4().hex,
         }
         data["entries"].append(entry)
         _save(data)
@@ -204,7 +209,41 @@ def _grant_key(message):
     return hashlib.sha256(str(message or "").encode("utf-8")).hexdigest()[:24]
 
 
-def approve(approval_id, scope="once"):
+def _link_answers_only_its_own_question(entry, via, nonce):
+    """A notification link may answer the question it was made for, no other.
+
+    A toast button carries the entry's nonce; anything arriving through a link
+    (`via` of "toast") must present the matching one, so a page that fires
+    `vave://` links at random ids - or a screenshot that leaked one - is not an
+    approval channel. The owner at the terminal (`main.py --approve <id>`)
+    runs as this machine and needs no nonce; an entry with no nonce at all is
+    from before this rule and answers either way.
+    """
+    if str(via or "").strip().lower() not in ("toast", "uri"):
+        return True
+    wanted = str((entry or {}).get("nonce") or "")
+    if not wanted:
+        return True
+    return hmac.compare_digest(wanted, str(nonce or ""))
+
+def _audit_answer(entry, answer, via, refused=False):
+    """Record who answered, and how. The question text stays out of it."""
+    try:
+        from assistant import audit
+        audit.append({
+            "event": ("approval.refused" if refused else "approval.answered"),
+            "approval_id": str((entry or {}).get("id") or ""),
+            "answer": str(answer or ""),
+            "via": str(via or "").strip().lower() or "terminal",
+            "tool": str((entry or {}).get("tool") or ""),
+            "tier": str((entry or {}).get("tier") or ""),
+            "origin": str((entry or {}).get("origin") or ""),
+        })
+    except Exception:
+        logger.debug("Could not write the approval answer to the ledger",
+                     exc_info=True)
+
+def approve(approval_id, scope="once", via="", nonce=""):
     """Take one entry out of the queue and grant what the user chose.
 
     ``scope="once"`` is the default: one exact action, consumed by the next
@@ -224,6 +263,9 @@ def approve(approval_id, scope="once"):
                 keep.append(entry)
         if found is None:
             return None
+        if not _link_answers_only_its_own_question(found, via, nonce):
+            _audit_answer(found, "approve", via, refused=True)
+            return None
         data["entries"] = keep
         duration = TOOL_GRANT_SECONDS if str(scope).lower() == "tool" else GRANT_SECONDS
         data["grants"][_grant_key(found.get("action"))] = {
@@ -235,13 +277,15 @@ def approve(approval_id, scope="once"):
             # exact action; a matching sentence must not widen it.
             "tier": str(found.get("tier") or ""),
             "origin": str(found.get("origin") or ""),
+            "answered_via": str(via or "").strip().lower() or "terminal",
             "created": time.time(),
         }
         _save(data)
+    _audit_answer(found, "approve", via)
     return found
 
 
-def deny(approval_id):
+def deny(approval_id, via="", nonce=""):
     """Drop one entry. Nothing is granted."""
     wanted = str(approval_id or "").strip().lower()
     with _store():
@@ -255,8 +299,12 @@ def deny(approval_id):
                 keep.append(entry)
         if found is None:
             return None
+        if not _link_answers_only_its_own_question(found, via, nonce):
+            _audit_answer(found, "deny", via, refused=True)
+            return None
         data["entries"] = keep
         _save(data)
+    _audit_answer(found, "deny", via)
     return found
 
 

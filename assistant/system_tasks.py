@@ -659,6 +659,12 @@ param([string]$Title, [string]$Body, [string]$Actions)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+# Each WinRT type is resolved by name and assembly before it is used: without
+# these two lines `New-Object Windows.Data.Xml.Dom.XmlDocument` is a
+# TypeNotFound and - ErrorActionPreference being Stop - the toast silently
+# becomes the plain one. That is exactly how a button went missing.
+[Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
 $title = [System.Security.SecurityElement]::Escape($Title)
 $body = [System.Security.SecurityElement]::Escape($Body)
 $buttons = ""
@@ -714,7 +720,14 @@ def _notify_windows_actions(title, message, actions):
              "-Actions", payload],
             capture_output=True, timeout=30,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return completed.returncode == 0
+        if completed.returncode != 0:
+            # A toast without its buttons must never fail silently: the
+            # fallback says "type this command" instead of "press this".
+            detail = (completed.stderr or completed.stdout or "").strip()
+            logger.info("Windows actionable toast fell back to plain: %s",
+                        detail[:300])
+            return False
+        return True
     except Exception as error:
         logger.debug(f"Windows toast with actions note: {error}")
         return False

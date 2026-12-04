@@ -873,8 +873,9 @@ def _telegram_worker():
                                 from assistant import approvals
                                 approving = text_lower.startswith("/approve")
                                 wanted = text_clean.split(" ", 1)[1].strip()
-                                entry = (approvals.approve(wanted) if approving
-                                         else approvals.deny(wanted))
+                                entry = (approvals.approve(wanted, via="telegram")
+                                         if approving
+                                         else approvals.deny(wanted, via="telegram"))
                                 if not entry:
                                     send_telegram_message(
                                         token, chat_id,

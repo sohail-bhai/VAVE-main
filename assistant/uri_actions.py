@@ -22,7 +22,7 @@ SCHEME = "vave"
 KINDS = ("approve", "deny")
 
 
-def build_uri(kind: str, approval_id: str) -> str:
+def build_uri(kind: str, approval_id: str, nonce: str = "") -> str:
     """The link a toast button carries, for one approval and one answer."""
     clean_kind = str(kind or "").strip().lower()
     if clean_kind not in KINDS:
@@ -30,27 +30,39 @@ def build_uri(kind: str, approval_id: str) -> str:
     clean_id = str(approval_id or "").strip().lower()
     if not clean_id or not all(ch.isalnum() or ch in "-_" for ch in clean_id):
         raise ValueError("That is not an approval id.")
+    clean_nonce = str(nonce or "").strip().lower()
+    if clean_nonce and (len(clean_nonce) > 64
+                        or not all(ch.isalnum() or ch in "-_"
+                                   for ch in clean_nonce)):
+        raise ValueError("That is not a link nonce.")
+    if clean_nonce:
+        return f"{SCHEME}://approval/{clean_kind}/{clean_id}/{clean_nonce}"
     return f"{SCHEME}://approval/{clean_kind}/{clean_id}"
 
 
 def parse_uri(uri: str):
-    """``(kind, approval_id)`` for one of our action links, or None.
+    """``(kind, approval_id, nonce)`` for one of our action links, or None.
 
-    Anything that is not exactly one approval answered one way is refused.
+    The nonce is "" when the link was made without one. Anything that is not
+    exactly one approval answered one way is refused.
     """
     raw = str(uri or "").strip().lower()
     prefix = f"{SCHEME}://"
     if not raw.startswith(prefix):
         return None
     parts = [part for part in raw[len(prefix):].split("/") if part]
-    if len(parts) != 3 or parts[0] != "approval":
+    if len(parts) not in (3, 4) or parts[0] != "approval":
         return None
     kind, approval_id = parts[1], parts[2]
+    nonce = parts[3] if len(parts) == 4 else ""
     if kind not in KINDS:
         return None
     if not approval_id or not all(ch.isalnum() or ch in "-_" for ch in approval_id):
         return None
-    return kind, approval_id
+    if nonce and (len(nonce) > 64
+                  or not all(ch.isalnum() or ch in "-_" for ch in nonce)):
+        return None
+    return kind, approval_id, nonce
 
 
 def _launcher() -> str:

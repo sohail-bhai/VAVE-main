@@ -30,6 +30,13 @@ if not os.environ.get("VAVE_DATA_DIR"):
     os.environ["VAVE_DATA_DIR"] = _RUN_DATA_DIR
     atexit.register(shutil.rmtree, _RUN_DATA_DIR, True)
 
+# A stored approval is announced on the desktop as a toast with buttons, and
+# announcing it from a test would put a real notification - and register the
+# vave:// handler - on the desktop of whoever ran the suite. This is the same
+# bargain as VAVE_DATA_DIR above: the harness is quiet by default, and the
+# tests that exercise the announcement clear this for one test.
+os.environ["VAVE_TEST_QUIET"] = "1"
+
 # The apps the window-automation tests exercise. Deliberately narrow:
 # closing an editor the user was writing in would be worse than the bug.
 # Windows 11's Calculator runs as CalculatorApp.exe - the hook missed it

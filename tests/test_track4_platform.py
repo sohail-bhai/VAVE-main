@@ -238,18 +238,21 @@ class UriActionTests(unittest.TestCase):
 
     def test_an_action_link_round_trips(self):
         from assistant import uri_actions
-        self.assertEqual("vave://approval/approve/3f9a1c",
-                         uri_actions.build_uri("approve", "3f9A1C"))
-        self.assertEqual(("approve", "3f9a1c"),
-                         uri_actions.parse_uri("vave://approval/approve/3f9a1c"))
-        self.assertEqual(("deny", "3f9a1c"),
+        self.assertEqual("vave://approval/approve/3f9a1c/9f2c41aa06b7",
+                         uri_actions.build_uri("approve", "3f9A1C",
+                                               "9F2C41AA06B7"))
+        self.assertEqual(("approve", "3f9a1c", "9f2c41aa06b7"),
+                         uri_actions.parse_uri(
+                             "vave://approval/approve/3f9a1c/9f2c41aa06b7"))
+        self.assertEqual(("deny", "3f9a1c", ""),
                          uri_actions.parse_uri("VAVE://approval/deny/3f9a1c"))
 
     def test_anything_else_in_the_link_is_refused(self):
         from assistant import uri_actions
         for uri in ("vave://approval/approve/../../etc",
                     "vave://approval/run/3f9a1c",
-                    "vave://approval/approve/3f9a1c/extra",
+                    "vave://approval/approve/3f9a1c/n0nce/more",
+                    "vave://approval/approve/3f9a1c/not a nonce",
                     "vave://approval/approve/",
                     "https://evil.example/approve/3f9a1c",
                     "",
@@ -263,6 +266,26 @@ class UriActionTests(unittest.TestCase):
             uri_actions.build_uri("run", "3f9a1c")
         with self.assertRaises(ValueError):
             uri_actions.build_uri("approve", "not an id")
+        with self.assertRaises(ValueError):
+            uri_actions.build_uri("approve", "3f9a1c", "not a nonce")
+
+    def test_the_toast_script_registers_the_types_it_builds(self):
+        # Every WinRT type is resolved by name and assembly before it is
+        # used. Without that line, New-Object Windows.Data.Xml.Dom.XmlDocument
+        # is a TypeNotFound and - ErrorActionPreference being Stop - the
+        # actionable toast silently degrades to the plain one. That is how the
+        # Approve/Deny buttons went missing once already.
+        from assistant import system_tasks
+        script = system_tasks._WINDOWS_TOAST_ACTIONS_PS1
+        registration = ("[Windows.Data.Xml.Dom.XmlDocument, "
+                        "Windows.Data.Xml.Dom.XmlDocument, "
+                        "ContentType = WindowsRuntime]")
+        self.assertIn(registration, script)
+        self.assertLess(script.index(registration),
+                        script.index("$doc = New-Object Windows.Data.Xml.Dom.XmlDocument"))
+        self.assertIn("[Windows.UI.Notifications.ToastNotification, "
+                      "Windows.UI.Notifications, ContentType = WindowsRuntime]",
+                      script)
 
     def test_registering_the_protocol_is_windows_only(self):
         from assistant import uri_actions

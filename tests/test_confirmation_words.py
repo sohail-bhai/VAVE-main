@@ -66,7 +66,10 @@ class StoredApprovalToastTests(unittest.TestCase):
     def _ask(self, tier="destructive", actions_answer=True, focus=False):
         from assistant import confirm
 
-        with mock.patch("assistant.system_tasks.notify_actions",
+        # The harness is quiet by default (VAVE_TEST_QUIET); these
+        # tests are exactly about the announcement, so they turn it back on.
+        with mock.patch.dict(os.environ, {"VAVE_TEST_QUIET": ""}), \
+                mock.patch("assistant.system_tasks.notify_actions",
                         return_value=actions_answer) as notify, \
                 mock.patch("assistant.system_tasks.notify_user") as plain, \
                 mock.patch("assistant.focus_mode.is_focus_active",

@@ -121,6 +121,78 @@ class ConfirmTests(StoreTestCase):
         self.assertFalse(confirm.ask(self.MESSAGE, "voice"))
 
 
+class LinkAnswerTests(StoreTestCase):
+    """A notification link answers the question it was made for, no other."""
+
+    def test_a_question_carries_a_link_nonce(self):
+        entry = approvals.record("write_file with {'path': 'data/x.txt'}")
+        self.assertTrue(entry["nonce"])
+        self.assertNotEqual(entry["nonce"], entry["id"])
+
+    def test_the_link_with_the_nonce_answers(self):
+        entry = approvals.record("write_file with {'path': 'data/x.txt'}")
+        answered = approvals.approve(entry["id"], via="toast",
+                                     nonce=entry["nonce"])
+        self.assertIsNotNone(answered)
+        self.assertEqual([], approvals.entries())
+
+    def test_a_guessed_id_is_not_an_answer(self):
+        # What a page firing vave:// links at random ids, or a screenshot of
+        # a toast, has to work with: the id and no nonce.
+        entry = approvals.record("write_file with {'path': 'data/x.txt'}")
+        self.assertIsNone(approvals.approve(entry["id"], via="toast"))
+        self.assertIsNone(approvals.approve(entry["id"], via="toast",
+                                            nonce="wrong-nonce"))
+        self.assertIsNone(approvals.deny(entry["id"], via="toast"))
+        self.assertEqual([entry["id"]], [e["id"] for e in approvals.entries()])
+
+    def test_the_owner_at_the_terminal_needs_no_nonce(self):
+        entry = approvals.record("write_file with {'path': 'data/x.txt'}")
+        self.assertIsNotNone(approvals.approve(entry["id"], via="cli"))
+
+    def test_the_answer_records_where_it_came_from(self):
+        import json
+        from pathlib import Path
+        from assistant import audit
+
+        with tempfile.TemporaryDirectory() as folder:
+            ledger = Path(folder) / "audit.jsonl"
+            audit.configure(ledger, max_bytes=100000, backup_count=1)
+            self.addCleanup(setattr, audit, "_audit_path", None)
+            entry = approvals.record("write_file with {'path': 'data/x.txt'}",
+                                     tool="write_file", tier="destructive")
+            approvals.approve(entry["id"], via="toast", nonce=entry["nonce"])
+            lines = [json.loads(line)
+                     for line in ledger.read_text(encoding="utf-8").splitlines()]
+
+        answered = [row for row in lines
+                    if row.get("event") == "approval.answered"]
+        self.assertEqual(1, len(answered))
+        self.assertEqual("toast", answered[0]["via"])
+        self.assertEqual(entry["id"], answered[0]["approval_id"])
+        self.assertEqual("write_file", answered[0]["tool"])
+        # The question text stays out of the ledger.
+        self.assertNotIn("action", answered[0])
+
+    def test_a_refused_link_is_recorded_too(self):
+        import json
+        from pathlib import Path
+        from assistant import audit
+
+        with tempfile.TemporaryDirectory() as folder:
+            ledger = Path(folder) / "audit.jsonl"
+            audit.configure(ledger, max_bytes=100000, backup_count=1)
+            self.addCleanup(setattr, audit, "_audit_path", None)
+            entry = approvals.record("write_file with {'path': 'data/x.txt'}")
+            approvals.approve(entry["id"], via="toast", nonce="nope")
+            lines = [json.loads(line)
+                     for line in ledger.read_text(encoding="utf-8").splitlines()]
+
+        refused = [row for row in lines if row.get("event") == "approval.refused"]
+        self.assertEqual(1, len(refused))
+        self.assertEqual("toast", refused[0]["via"])
+
+
 class CliWiringTests(unittest.TestCase):
     def test_the_parser_accepts_the_approval_flags(self):
         from main import build_parser
