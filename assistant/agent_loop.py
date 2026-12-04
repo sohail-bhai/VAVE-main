@@ -70,6 +70,7 @@ from assistant.agent_tools import (  # noqa: E402,F401
     _extract_tool_calls_from_text,
     _focus_title,
     _looks_empty,
+    _looks_like_tool_syntax,
     _missing_required_arguments,
     _only_inspects,
     _prune_conversation_context,
@@ -83,7 +84,9 @@ from assistant.agent_tools import (  # noqa: E402,F401
     _web_service_name,
     _web_service_url,
     _wrap_untrusted,
+    reply_text,
     split_steps,
+    strip_tool_syntax,
 )
 
 
@@ -171,6 +174,9 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
     # once for stopping short. Both feed the check at the end of the loop.
     tools_run = 0
     nudged = False
+    # A tool call written as plain text gets one chance to be written
+    # properly before the user is told, in words, that nothing ran.
+    syntax_pushed = False
     repeats = 0
     # Every tool actually executed, in order, so the finish check can be told
     # what was really done rather than what the model says it did.
@@ -253,6 +259,23 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
             extracted_calls = _extract_tool_calls_from_text(message.get("content", ""))
             if extracted_calls:
                 message["tool_calls"] = extracted_calls
+            elif _msg_content and not strip_tool_syntax(_msg_content) and not syntax_pushed:
+                # Qwen sometimes writes the call as plain text in a shape
+                # that cannot be run. One nudge towards a usable form - the
+                # same second chance the prompt-leak guard gives - and if it
+                # happens again the reply path turns it into a clear error
+                # instead of speaking the JSON to the user.
+                syntax_pushed = True
+                logger.info("[VAVE] Model wrote a tool call as text; asking for a usable form.")
+                conversation.append({
+                    "role": "system",
+                    "content": (
+                        "You wrote a tool call as plain text and it could not "
+                        "be read or run, so nothing happened. Either make the "
+                        "tool call properly or answer the user in words."
+                    ),
+                })
+                continue
 
         if "tool_calls" in message and message["tool_calls"]:
             current_tool_calls_repr = str(message["tool_calls"])
@@ -624,7 +647,9 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         # focused the window then asked what to do next. Both had press_key and
         # close_window on the menu. So the turn gets one push back before it is
         # allowed to end, and if the model insists, its words stand.
-        said = message.get("content", "")
+        # What the user hears is words or a clear error - never the raw JSON
+        # of a tool call (see agent_tools.reply_text).
+        said = reply_text(message.get("content", ""))
 
         # If model reports that it is blocked by user sign-in, authentication, or external action,
         # return immediately instead of pushing into an impossible loop

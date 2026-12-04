@@ -448,34 +448,166 @@ def _wrap_untrusted(tool_name, result):
             f"---\n{result}\n--- end of content ---")
 
 
-def _extract_tool_calls_from_text(text):
-    """Fallback parser when smaller local models return JSON/markdown in content rather than tool_calls."""
-    if not text or not isinstance(text, str):
-        return []
-    import re
-    calls = []
-    blocks = re.findall(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
-    if not blocks:
-        match = re.search(r"\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}", text)
-        if match:
-            blocks = [match.group(0)]
+def _balanced_json_objects(text):
+    """Every balanced {...} run in `text`, quotes and escapes counted.
 
-    for block in blocks:
+    The old fallback parser matched braces with a one-level regex, so a call
+    whose arguments nest two deep - `"arguments": {"app": "notepad",
+    "window": {"state": "max"}}` - matched only a truncated fragment, failed
+    to parse, and the raw tool syntax was spoken as the reply. A scanner that
+    counts depth reads the whole object whatever its shape.
+    """
+    found = []
+    depth = 0
+    start = None
+    in_string = False
+    escaped = False
+    for i, ch in enumerate(text):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == "}" and depth > 0:
+            depth -= 1
+            if depth == 0 and start is not None:
+                found.append(text[start:i + 1])
+                start = None
+    return found
+
+
+def _tool_pairs(data):
+    """The (name, arguments) pairs a parsed JSON value holds if it is shaped
+    like a tool call.
+
+    Small models write the call in every shape they were ever trained on:
+    `{"name": ..., "arguments": ...}`, `{"function": "name", ...}`, the
+    OpenAI `tool_calls` wrapper with a nested `function` object, and an
+    `arguments` field that is itself a JSON string. All of them mean the
+    same action, so all of them are read here.
+    """
+    pairs = []
+    if not isinstance(data, dict):
+        return pairs
+    if isinstance(data.get("tool_calls"), list):
+        for item in data["tool_calls"]:
+            pairs.extend(_tool_pairs(item))
+        return pairs
+    func = data.get("function") if isinstance(data.get("function"), dict) else data
+    name = func.get("name") or func.get("tool")
+    if not isinstance(name, str) and isinstance(data.get("function"), str):
+        name = data.get("function")
+    args = func.get("arguments", func.get("parameters", data.get("arguments", data.get("parameters", {}))))
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except Exception:
+            args = {}
+    if isinstance(name, str) and name and isinstance(args, dict):
+        pairs.append((name, args))
+    return pairs
+
+
+def _tool_syntax_names(text):
+    """The tools `text` tries to call in tool-call form, in order, without
+    duplicates - including calls whose shape cannot be run."""
+    names = []
+    for block in _balanced_json_objects(str(text or "")):
         try:
             data = json.loads(block)
-            if not isinstance(data, dict):
-                continue
-            name = data.get("name") or data.get("function") or data.get("tool")
-            args = data.get("arguments") or data.get("parameters") or {}
-            if isinstance(args, str):
-                try:
-                    args = json.loads(args)
-                except Exception:
-                    args = {}
-            if name and name in agent_loop._available_functions():
-                calls.append({"type": "function", "function": {"name": name, "arguments": args}})
         except Exception:
             continue
+        for name, _args in _tool_pairs(data):
+            if name not in names:
+                names.append(name)
+    return names
+
+
+def _looks_like_tool_syntax(text):
+    """True when `text` is tool-call material rather than words - including
+    JSON too broken to parse, which must never be read out either."""
+    t = str(text or "").strip()
+    if not t:
+        return False
+    if not (t.startswith("{") or t.startswith("[") or t.startswith("```")):
+        return False
+    return any(marker in t for marker in
+               ('"arguments"', '"parameters"', '"tool_calls"', '"function"'))
+
+
+def strip_tool_syntax(text):
+    """Remove tool calls written as text from `text` and return what is left.
+
+    A tool-shaped JSON object - parseable or nearly so - is tool machinery,
+    not prose, and the user never asked to see it. Anything that is not a
+    tool call (the model quoting JSON in an answer, ordinary words) is kept
+    as it is.
+    """
+    if not text or not isinstance(text, str):
+        return str(text or "")
+    out = text
+    for block in _balanced_json_objects(text):
+        try:
+            data = json.loads(block)
+        except Exception:
+            continue
+        if _tool_pairs(data):
+            out = out.replace(block, " ")
+    # What is left after the parseable calls are gone can still be tool
+    # material: JSON too broken to parse. That is machinery too, not words.
+    if _looks_like_tool_syntax(out.strip()):
+        return ""
+    return out.strip()
+
+
+def reply_text(content):
+    """What the user hears for a model reply: words, or one clear error.
+
+    The contract this exists to keep: a reply is either a useful answer or a
+    clear error - never the raw JSON of a tool call. When the model writes a
+    call as text and it cannot be run, the reply names the action it tried
+    and says plainly that nothing happened, so a failure is never silent.
+    """
+    text = str(content or "")
+    prose = strip_tool_syntax(text)
+    if prose and not _looks_like_tool_syntax(prose):
+        return prose
+    if _looks_like_tool_syntax(text):
+        names = _tool_syntax_names(text)
+        named = ", ".join(f"`{n}`" for n in names) or "an action"
+        return (f"I tried to run {named} but the request came out garbled, "
+                "so nothing happened. Ask again and I will try again.")
+    return prose
+
+
+def _extract_tool_calls_from_text(text):
+    """Fallback parser when smaller local models return JSON/markdown in content rather than tool_calls.
+
+    Every balanced JSON object in the text is read - fenced or bare, nested
+    arguments and all - and the ones shaped like a tool call whose name is a
+    tool we actually have become real calls. A call naming a tool we do not
+    have is left out on purpose: running an invented name would be guessing.
+    """
+    if not text or not isinstance(text, str):
+        return []
+    calls = []
+    for block in _balanced_json_objects(text):
+        try:
+            data = json.loads(block)
+        except Exception:
+            continue
+        for name, args in _tool_pairs(data):
+            if name in agent_loop._available_functions():
+                calls.append({"type": "function", "function": {"name": name, "arguments": args}})
     return calls
 
 
