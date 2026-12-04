@@ -47,7 +47,7 @@ from assistant.api.auth import (
     bearer_token,
 )
 from assistant.api.errors import error_body, install_error_handlers
-from assistant.api.routes_events import _redeem_ticket  # noqa: E402
+from assistant.api.routes_events import make_ticket_store  # noqa: E402
 from assistant.control.capabilities import catalog
 from assistant.control.models import EventType
 from assistant.control.notifier import Notifier, TelegramChannel
@@ -204,6 +204,12 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
     install_error_handlers(app)
 
+    # One ticket store per app instance: minted by POST /api/events/ticket,
+    # spent by the middleware below and the stream it guards. Two create_app()
+    # calls get two stores, so a ticket minted on one server can never be
+    # spent on another.
+    mint_ticket, redeem_ticket = make_ticket_store()
+
     async def _check_signature(request):
         """``(error, agent_id)`` for a signed request; ``(None, None)`` when none.
 
@@ -294,7 +300,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         # any other path. `api_sse_query_token` keeps the old `?token=` form
         # working for a client that cannot be updated yet.
         if path == "/api/events/stream" and request.query_params.get("ticket"):
-            if not _redeem_ticket(request.query_params["ticket"]):
+            if not redeem_ticket(request.query_params["ticket"]):
                 return JSONResponse(
                     status_code=401,
                     content=error_body(
@@ -384,10 +390,15 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     def health_detail():
         """Aggregated read-only health checks for monitoring and the PWA."""
         try:
-            from assistant.reliability.diagnostics import run_checks
-            checks = run_checks()
+            # The cheap, read-only probes: a monitoring poll must not start a
+            # microphone probe or wait on a model. (This used to import
+            # `run_checks` from diagnostics - a name that has never existed
+            # there - and the except below turned the ImportError into a
+            # permanent "ok: False" that no test ever saw.)
+            from assistant.reliability.diagnostics import run_runtime_diagnostics
+            checks = run_runtime_diagnostics().to_dict()["checks"]
             return {
-                "ok": all(c.get("status") != "fail" for c in checks),
+                "ok": all(c.get("status") != "failed" for c in checks),
                 "version": API_VERSION,
                 "checks": checks,
             }
@@ -614,7 +625,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     register_workspace_routes(app, plane)
     register_agent_routes(app, plane)
     register_activity_routes(app, plane, alerts)
-    register_event_routes(app, plane, alerts, guard)
+    register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
 
     # -- mobile PWA client ---------------------------------------------------
     # Mounted last so /m never shadows an API route. The pages are public;

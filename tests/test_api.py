@@ -942,5 +942,42 @@ class AgentHandshakeTests(ApiTestCase):
         })
         self.assertEqual(403, again.status_code)
 
+class HealthRouteTests(unittest.TestCase):
+    """The monitoring endpoint answers with the checks themselves."""
+
+    def setUp(self):
+        import os
+        import shutil
+        import tempfile
+        from fastapi.testclient import TestClient
+        from assistant.api.app import create_app
+        from assistant.api.auth import ApiSecurity
+        from assistant.control.service import ControlPlane
+        from assistant.control.store import ControlStore
+
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.store = ControlStore(os.path.join(self.tmp, "control.db"))
+        self.addCleanup(self.store.close)
+        self.plane = ControlPlane(store=self.store)
+        self.security = ApiSecurity(self.store, require_auth=True,
+                                    trust_local=True,
+                                    trusted_hosts=("testclient",),
+                                    rate_limit_per_minute=10000)
+        self.client = TestClient(create_app(control=self.plane,
+                                            security=self.security))
+
+    def test_health_reports_the_runtime_checks_not_an_import_error(self):
+        # This route used to import a name that does not exist in
+        # reliability.diagnostics, and its own except turned the ImportError
+        # into a permanent "ok: false" that no test ever looked at.
+        response = self.client.get("/api/health")
+        self.assertEqual(200, response.status_code)
+        payload = response.json()
+        self.assertNotIn("error", payload)
+        self.assertTrue(payload["checks"])
+        self.assertIsInstance(payload["ok"], bool)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -107,5 +107,46 @@ class StreamTicketTests(VaveTestCase):
         self.assertEqual(401, client.post("/api/events/ticket").status_code)
 
 
+class TicketScopeTests(unittest.TestCase):
+    """A stream ticket belongs to the app instance that minted it."""
+
+    def setUp(self):
+        import os
+        import shutil
+        import tempfile
+        from fastapi.testclient import TestClient
+        from assistant.api.app import create_app
+        from assistant.api.auth import ApiSecurity
+        from assistant.control.service import ControlPlane
+        from assistant.control.store import ControlStore
+
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.store = ControlStore(os.path.join(self.tmp, "control.db"))
+        self.addCleanup(self.store.close)
+        self.plane = ControlPlane(store=self.store)
+        self.security = ApiSecurity(self.store, require_auth=True,
+                                    trust_local=True,
+                                    trusted_hosts=("testclient",),
+                                    rate_limit_per_minute=10000)
+        self.client = TestClient(create_app(control=self.plane,
+                                            security=self.security))
+
+    def test_a_ticket_minted_on_one_app_is_useless_on_another(self):
+        # The store used to be module-level: two create_app() calls shared
+        # one dictionary, so a ticket minted on one server could be spent on
+        # another.
+        from fastapi.testclient import TestClient
+        from assistant.api.app import create_app
+
+        other = TestClient(create_app(control=self.plane,
+                                      security=self.security))
+        response = self.client.post("/api/events/ticket")
+        self.assertEqual(200, response.status_code)
+        ticket = response.json()["ticket"]
+        self.assertEqual(401, other.get(
+            f"/api/events/stream?ticket={ticket}&limit=1").status_code)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -24,27 +24,41 @@ from assistant.api.auth import bearer_token
 
 # A ticket is the narrow credential for one EventSource connection: minted
 # by an authenticated request, valid for 30 seconds, spent on first use,
-# and only accepted on the event stream.
+# and only accepted on the event stream. The store belongs to one app
+# instance - make_ticket_store is called once per create_app - so a ticket
+# minted by one server can never be spent by another.
 SSE_TICKET_TTL = 30
-_tickets = {}
-_ticket_lock = threading.Lock()
 
-def _mint_ticket():
-    ticket = uuid.uuid4().hex
-    current = time.time()
-    with _ticket_lock:
-        for key in [k for k, expiry in _tickets.items() if expiry <= current]:
-            _tickets.pop(key, None)
-        _tickets[ticket] = current + SSE_TICKET_TTL
-    return ticket
 
-def _redeem_ticket(ticket):
-    """Spend a ticket. Returns False for an unknown, used or stale one."""
-    with _ticket_lock:
-        expiry = _tickets.pop(str(ticket or ""), 0.0)
-    return bool(expiry) and expiry > time.time()
+def make_ticket_store():
+    """``(mint, redeem)`` over one app instance's live tickets.
 
-def register_event_routes(app, plane, alerts, guard):
+    Kept together because the two halves share one dictionary: a mint that
+    writes one store and a redeem that reads another is exactly the bug this
+    shape rules out.
+    """
+    tickets = {}
+    lock = threading.Lock()
+
+    def mint():
+        ticket = uuid.uuid4().hex
+        current = time.time()
+        with lock:
+            for key in [k for k, expiry in tickets.items() if expiry <= current]:
+                tickets.pop(key, None)
+            tickets[ticket] = current + SSE_TICKET_TTL
+        return ticket
+
+    def redeem(ticket):
+        """Spend a ticket. Returns False for an unknown, used or stale one."""
+        with lock:
+            expiry = tickets.pop(str(ticket or ""), 0.0)
+        return bool(expiry) and expiry > time.time()
+
+    return mint, redeem
+
+
+def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket):
     # -- live activity stream ----------------------------------------------
 
     @app.post("/api/events/ticket", tags=["activity"])
@@ -55,7 +69,7 @@ def register_event_routes(app, plane, alerts, guard):
         EventSource cannot set an Authorization header, so this replaces a
         device token in the URL rather than opening the stream to anyone.
         """
-        return {"ticket": _mint_ticket(), "expires_in": SSE_TICKET_TTL}
+        return {"ticket": mint_ticket(), "expires_in": SSE_TICKET_TTL}
 
     @app.get("/api/events/stream", tags=["activity"])
     async def sse_activity_stream(request: Request, limit: int = 0):
