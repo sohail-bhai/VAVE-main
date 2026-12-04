@@ -94,11 +94,19 @@ def build_parser():
         help="Discard one waiting approval.",
     )
     parser.add_argument(
+        "--revoke-handoff",
+        metavar="TOKEN_OR_URL",
+        default=None,
+        help="Kill a shared download link before it expires: pass the token "
+             "or the whole link. The file it copied goes too.",
+    )
+    parser.add_argument(
         "--toast-action",
         metavar="URI",
         help="Answer a waiting approval from a notification button: a "
-             "vave://approval/approve/<id> or vave://approval/deny/<id> link. "
-             "Same effect as --approve/--deny.",
+             "vave://approval/approve/<id>/<nonce> or "
+             "vave://approval/deny/<id>/<nonce> link. Same effect as "
+             "--approve/--deny, but the link answers only its own question.",
     )
     parser.add_argument(
         "--no-speech",
@@ -206,18 +214,24 @@ def main(argv=None):
 
     # A notification button answers a stored approval by opening a vave://
     # link. It is the same action as --approve or --deny, so it is translated
-    # into one here and everything below stays a single path.
+    # into one here and everything below stays a single path. A link answers
+    # as the link: the entry's nonce must match, and the ledger records that
+    # the answer came from a notification rather than this terminal.
+    args.answer_via = "cli"
+    args.answer_nonce = ""
     if args.toast_action:
         from assistant import uri_actions
         parsed = uri_actions.parse_uri(args.toast_action)
         if parsed is None:
             print("That is not a VAVE action link.")
             return 1
-        kind, approval_id = parsed
+        kind, approval_id, link_nonce = parsed
         if kind == "approve":
             args.approve = approval_id
         else:
             args.deny = approval_id
+        args.answer_via = "toast"
+        args.answer_nonce = link_nonce
 
     if args.doctor:
         from assistant.reliability.diagnostics import doctor_cli
@@ -242,6 +256,20 @@ def main(argv=None):
         logging_setup.configure_logging()
         from assistant import usefulness_eval
         return usefulness_eval.main()
+
+    if args.revoke_handoff is not None:
+        # A link shared to the wrong chat dies here: the token is spent
+        # without a download and the copied file goes with it.
+        from assistant import file_handoff
+        token = file_handoff.token_from(args.revoke_handoff)
+        if not token:
+            print("That does not look like a handoff token or link.")
+            return 1
+        if file_handoff.purge_token(token):
+            print("The link is dead and the copied file is gone.")
+            return 0
+        print("No handoff was waiting with that token.")
+        return 1
 
     long_lived = bool(
         args.gui or args.server
@@ -314,18 +342,26 @@ def main(argv=None):
             return 0
 
         if args.deny is not None:
-            denied = approval_store.deny(args.deny)
+            denied = approval_store.deny(
+                args.deny, via=args.answer_via, nonce=args.answer_nonce)
             if not denied:
-                print(f"No approval is waiting with id {args.deny}.")
+                print(f"No approval is waiting with id {args.deny}."
+                      if args.answer_via != "toast" else
+                      "That link does not answer this question: it is wrong, "
+                      "or it was already used.")
                 return 1
             print(f"Denied {denied['id']}: {denied['action'][:120]}")
             return 0
 
         if args.approve is not None:
             approved = approval_store.approve(
-                args.approve, "tool" if args.always else "once")
+                args.approve, "tool" if args.always else "once",
+                via=args.answer_via, nonce=args.answer_nonce)
             if not approved:
-                print(f"No approval is waiting with id {args.approve}.")
+                print(f"No approval is waiting with id {args.approve}."
+                      if args.answer_via != "toast" else
+                      "That link does not answer this question: it is wrong, "
+                      "or it was already used.")
                 return 1
             print(f"Approved {approved['id']}: {approved['action'][:120]}")
             stored = approved.get("instruction", "")

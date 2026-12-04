@@ -259,6 +259,30 @@ class HandoffTests(VaveTestCase):
         self.assertIsNone(file_handoff.resolve("../../etc/passwd"))
         self.assertIsNone(file_handoff.resolve("nope"))
 
+    def test_a_link_is_revoked_when_it_was_shared_to_the_wrong_place(self):
+        from assistant import file_handoff
+
+        source = Path(self.temp_dir) / "report.txt"
+        source.write_text("hello", encoding="utf-8")
+        result = file_handoff.create(source, "http://127.0.0.1:8765")
+        token = result["url"].rsplit("/", 1)[-1]
+
+        # The whole link is what the person has in front of them.
+        self.assertTrue(file_handoff.purge_token(file_handoff.token_from(result["url"])))
+        self.assertIsNone(file_handoff.resolve(token))
+        self.assertFalse(file_handoff.purge_token(token),
+                         "the second revoke finds nothing left")
+
+    def test_a_revoke_reads_the_token_out_of_a_link(self):
+        from assistant import file_handoff
+
+        token = "3f9a1c-Ab_c"
+        self.assertEqual(token, file_handoff.token_from(
+            f"http://192.168.1.20:8765/api/files/handoff/{token}?x=1"))
+        self.assertEqual(token, file_handoff.token_from(token))
+        self.assertEqual("", file_handoff.token_from("not a token"))
+        self.assertEqual("", file_handoff.token_from(""))
+
     def test_base_without_scheme_becomes_an_openable_url(self):
         from assistant import file_handoff
 

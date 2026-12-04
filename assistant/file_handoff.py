@@ -272,7 +272,23 @@ def resolve_name(token: str) -> str:
     return name if name and name != "file" else "download"
 
 
-def purge_token(token: str) -> None:
+def token_from(value: str) -> str:
+    """The token in a handoff link, or the value itself when it is one.
+
+    The person revoking a link pastes what they shared, and that is as likely
+    to be the whole URL as the token alone.
+    """
+    raw = str(value or "").strip().strip("<>\"'")
+    if not raw:
+        return ""
+    tail = raw.rstrip("/").rsplit("/", 1)[-1].split("?", 1)[0].split("#", 1)[0]
+    tail = tail.strip()
+    # No lowercasing: a token is `secrets.token_urlsafe`, case and all.
+    if tail and all(ch.isalnum() or ch in "-_" for ch in tail):
+        return tail
+    return ""
+
+def purge_token(token: str) -> bool:
     """Remove one handoff's metadata and file, refusing paths outside it."""
     try:
         meta = json.loads(_meta_path(token).read_text(encoding="utf-8"))
@@ -292,11 +308,15 @@ def purge_token(token: str) -> None:
         if candidate is not None:
             targets.append(candidate)
 
+    removed = False
+
     for path in targets:
         try:
             path.unlink()
+            removed = True
         except OSError:
             pass
+    return removed
 
 
 def purge_expired(now: Optional[float] = None) -> int:
