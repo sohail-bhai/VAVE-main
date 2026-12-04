@@ -39,6 +39,10 @@ logger = logging.getLogger(__name__)
 DEFAULT_THRESHOLD = 0.40
 DEFAULT_CONFIRM_CHUNKS = 3
 DEFAULT_COOLDOWN = 2.0
+# How far above the room's own noise somebody has to speak to count. A fan or
+# a busy street lifts the bar instead of stopping the reply every minute.
+NOISE_FLOOR_MULTIPLIER = 3.0
+NOISE_FLOOR_SMOOTHING = 0.05
 
 
 def _enabled() -> bool:
@@ -83,9 +87,11 @@ class BargeInMonitor:
     """Watches the microphone while VAVE speaks, and interrupts when it hears
     somebody talking over the reply."""
 
-    def __init__(self, on_interrupt=None, open_stream=None):
+    def __init__(self, on_interrupt=None, open_stream=None, clock=None):
         self._on_interrupt = on_interrupt
         self._open_stream = open_stream or open_microphone
+        self._clock = clock or time.monotonic
+        self._noise_floor = 0.0
         self._speaking = threading.Event()
         self._suspended = threading.Event()
         self._stop = threading.Event()
@@ -164,16 +170,28 @@ class BargeInMonitor:
         while (self._speaking.is_set() and not self._stop.is_set()
                and not self._suspended.is_set()):
             level = compute_pcm_rms(read_chunk(), 2)
-            if level >= threshold:
+            if level >= self._trigger_level(threshold):
                 loud += 1
                 if loud >= confirm:
                     return True
             else:
                 loud = 0
+                # Quiet is what the room sounds like when nobody is talking
+                # over the reply; a rolling average of it is the noise floor.
+                self._noise_floor += ((level - self._noise_floor)
+                                      * NOISE_FLOOR_SMOOTHING)
         return False
 
+    def _trigger_level(self, base) -> float:
+        """The level somebody has to reach over this room's noise floor."""
+        base = float(base)
+        limit = max(base, self._noise_floor * NOISE_FLOOR_MULTIPLIER)
+        # Never more than twice the setting: the floor informs the threshold,
+        # it does not switch the feature off in a loud room.
+        return min(limit, base * 2.0)
+
     def _fire(self) -> None:
-        now = time.monotonic()
+        now = self._clock()
         cooldown = max(0.0, _setting("barge_in_cooldown", DEFAULT_COOLDOWN))
         if now - self._last_fire < cooldown:
             return

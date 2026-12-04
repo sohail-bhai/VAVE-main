@@ -64,15 +64,38 @@ class BargeInWatchTests(unittest.TestCase):
 
     def test_the_cooldown_limits_how_often_it_fires(self):
         fired = []
-        monitor = barge_in.BargeInMonitor(on_interrupt=lambda: fired.append(True))
+        now = [10.0]
+        monitor = barge_in.BargeInMonitor(
+            on_interrupt=lambda: fired.append(True), clock=lambda: now[0])
 
-        with mock.patch("assistant.barge_in.time.monotonic",
-                        side_effect=[10.0, 10.5, 20.0]):
-            monitor._fire()   # the first interrupt
-            monitor._fire()   # half a second later: inside the cooldown
-            monitor._fire()   # ten seconds later: a new interrupt is allowed
+        monitor._fire()  # the first interrupt
+        now[0] = 10.5
+        monitor._fire()  # half a second later: inside the cooldown
+        now[0] = 20.0
+        monitor._fire()  # ten seconds later: a new interrupt is allowed
 
         self.assertEqual(2, len(fired))
+
+    def test_a_noisy_room_lifts_the_bar_instead_of_stopping_the_reply(self):
+        # 0.3 is a fan in the room: quieter than the setting, louder than
+        # silence. It lifts the floor, and what used to clear the bar no
+        # longer does - until somebody speaks clearly over it.
+        monitor, read = self._monitor([pcm(0.3)] * 100)
+        self.assertFalse(monitor._watch(read))
+        self.assertGreater(monitor._noise_floor, 0.2)
+
+        monitor, read = self._monitor([pcm(0.5)] * 3)
+        monitor._noise_floor = 0.3
+        self.assertFalse(monitor._watch(read))
+
+        monitor, read = self._monitor([pcm(0.9)] * 3)
+        monitor._noise_floor = 0.3
+        self.assertTrue(monitor._watch(read))
+
+    def test_a_quiet_room_keeps_the_bar_where_it_was(self):
+        monitor, read = self._monitor([pcm(0.05)] * 50)
+        self.assertFalse(monitor._watch(read))
+        self.assertEqual(0.4, monitor._trigger_level(0.4))
 
     def test_firing_goes_idle_until_speech_starts_again(self):
         fired = []
