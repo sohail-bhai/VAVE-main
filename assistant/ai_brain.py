@@ -133,9 +133,15 @@ def ask_document(question):
         
     prompt = f"Based on the following document excerpts, answer the user's question.\n\n[Excerpts]:\n{context}\n\n[Question]: {question}\n\nAnswer:"
     
-    response = query_local_llm_chat([{"role": "user", "content": prompt}], model=get_setting("llm_model", "qwen2.5:3b"))
+    # Answering a question about a document needs no tools, and offering
+    # them is exactly how tool syntax ends up in an answer. Whatever comes
+    # back is still words-or-a-clear-error before the user hears it.
+    response = query_local_llm_chat([{"role": "user", "content": prompt}],
+                                    model=get_setting("llm_model", "qwen2.5:3b"),
+                                    tools=False)
     answer = response.get("content", "") if isinstance(response, dict) else str(response)
-    
+    answer = reply_text(answer)
+
     return answer if answer else "Could not generate an answer."
 
 
@@ -184,7 +190,7 @@ def _ollama_timeout_seconds():
         return 300
 
 
-def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
+def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None, *, timeout=None):
     """
     Queries the local Ollama instance using the /api/chat endpoint. A
     `cloud:` model goes to `cloud_brain` first, which is now the
@@ -199,7 +205,8 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
         # A hosted call must never take the agent loop down with it: any failure
         # here is a missing reply, which the caller already falls back from.
         try:
-            return cloud_brain.complete(messages, tools=tools, model=model)
+            options = {"timeout": timeout} if timeout is not None else {}
+            return cloud_brain.complete(messages, tools=tools, model=model, **options)
         except Exception as error:
             logger.info("[VAVE] cloud brain failed: %s", error)
             return None
@@ -263,6 +270,8 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None):
     _started = time.monotonic()
     deadline = _ollama_deadline.get()
     end = _started + _ollama_timeout_seconds() if deadline is None else deadline
+    if timeout is not None:
+        end = min(end, _started + timeout)
 
     # A connection reset on the way in is often a momentary blip (Ollama
     # swapping a model out, a network hiccup), not a dead endpoint - and
@@ -501,6 +510,7 @@ from assistant.agent_loop import (  # noqa: E402,F401
     StepCancelled,
     _ACTION_WORDS,
     _ALLOWED_PARAMS,
+    _balanced_json_objects,
     _CLICK_TOOLS,
     _FAILURE_OPENER,
     _MAX_COMPLETION_PUSHES,
@@ -515,6 +525,7 @@ from assistant.agent_loop import (  # noqa: E402,F401
     _extract_tool_calls_from_text,
     _focus_title,
     _looks_empty,
+    _looks_like_tool_syntax,
     _missing_required_arguments,
     _only_inspects,
     _prune_conversation_context,
@@ -524,12 +535,16 @@ from assistant.agent_loop import (  # noqa: E402,F401
     _stopped_short,
     _stuck_message,
     _tool_result_text,
+    _tool_pairs,
+    _tool_syntax_names,
     _unexpected_arguments,
     _verify_tool_result,
     _web_service_name,
     _web_service_url,
     _wrap_untrusted,
+    reply_text,
     split_steps,
+    strip_tool_syntax,
 )
 
 

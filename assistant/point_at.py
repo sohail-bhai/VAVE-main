@@ -123,7 +123,8 @@ def _ask_about_text(text: str, question: str) -> str:
 
     if not isinstance(reply, dict):
         return ""
-    return str(reply.get("content") or "").strip()
+    from assistant.agent_tools import reply_text
+    return reply_text(str(reply.get("content") or "")).strip()
 
 
 def _describe_image(image, question: str) -> str:

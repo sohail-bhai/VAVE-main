@@ -223,7 +223,8 @@ def _teach_procedure(goal: str):
             model=get_setting("llm_model", "qwen2.5:3b"),
             tools=False,
         )
-        text = str((reply or {}).get("content") or "").strip()
+        from assistant.agent_tools import reply_text
+        text = reply_text(str((reply or {}).get("content") or "")).strip()
         return text or None
     except Exception:
         logger.debug("[Guidance] Could not teach %r", goal, exc_info=True)
