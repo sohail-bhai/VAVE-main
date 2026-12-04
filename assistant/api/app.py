@@ -47,6 +47,7 @@ from assistant.api.auth import (
     bearer_token,
 )
 from assistant.api.errors import error_body, install_error_handlers
+from assistant.api.routes_events import _redeem_ticket  # noqa: E402
 from assistant.control.capabilities import catalog
 from assistant.control.models import EventType
 from assistant.control.notifier import Notifier, TelegramChannel
@@ -62,30 +63,20 @@ API_VERSION = "1"
 
 # -- request bodies ---------------------------------------------------------
 
-class PlannedStep(BaseModel):
-    label: str = Field(..., min_length=1, description="What VAVE will do.")
-    depends_on: list[int] = Field(default_factory=list,
-                                  description="Positions that must finish first.")
-    agent_id: str = Field("", description="Which agent should do it.")
-    capability: str = Field("", description="Access this step needs.")
-    fallback_label: str = Field("", description="Optional fallback step if primary fails cleanly.")
-    fallback_capability: str = Field("", description="Capability needed by the fallback step.")
 
 
-class CreateTaskRequest(BaseModel):
-    goal: str = Field(..., min_length=1, description="What the user asked for.")
-    steps: list[str] = Field(default_factory=list,
-                             description="Observable steps, run in order.")
-    plan: list[PlannedStep] = Field(
-        default_factory=list,
-        description="Steps as a graph. Steps with no dependencies run together.")
-    capability: str = Field("", description="Capability needed, e.g. 'research'.")
-    run: bool = Field(False,
-                      description="Start working the steps immediately.")
-    autoplan: bool = Field(False,
-                           description="Let VAVE break the goal into steps.")
 
 
+from assistant.api.routes_tasks import (  # noqa: E402, F401
+    CreateTaskRequest,
+    DelegateRequest,
+    PlannedStep,
+    StepUpdateRequest,
+)
+from assistant.api.routes_policy import (  # noqa: E402, F401
+    CapabilityRequest,
+    PolicyRuleRequest,
+)
 from assistant.api.routes_agents import (  # noqa: E402, F401
     DeviceHeartbeatRequest,
     GrantRequest,
@@ -108,38 +99,12 @@ from assistant.api.routes_workspace import (  # noqa: E402, F401
     NewDocRequest,
     SendEmailRequest,
 )
-class StepUpdateRequest(BaseModel):
-    position: int
-    detail: str = ""
-    failed: bool = False
 
 
-class CapabilityRequest(BaseModel):
-    capability: str = Field(..., min_length=1,
-                            description="Namespaced capability, e.g. 'google.gmail.read'.")
-    agent_id: str = Field("", description="Which agent is asking.")
-    task_id: str = Field("", description="The task this belongs to.")
-    resource: str = Field("", description="What it applies to, if narrower than the capability.")
-    seconds: int = Field(1800, gt=0, le=24 * 3600)
-    reason: str = Field("", description="Why this is needed, shown to the user.")
 
 
-class PolicyRuleRequest(BaseModel):
-    capability: str = Field(..., min_length=1,
-                            description="Capability or pattern, e.g. 'google.*'.")
-    decision: str = Field(..., description="allow, require_approval or deny.")
-    agent_id: str = ""
-    task_id: str = ""
-    resource: str = ""
-    reason: str = ""
 
 
-class DelegateRequest(BaseModel):
-    label: str = Field(..., min_length=1, description="What the other agent should do.")
-    capability: str = Field("", description="Capability the work needs.")
-    agent_id: str = Field("", description="A specific agent, if it matters.")
-    after: list[int] | None = Field(
-        None, description="Positions this must wait for. Defaults to the unfinished ones.")
 
 
 class PairRequest(BaseModel):
@@ -236,29 +201,6 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     app.state.executor = runner
     app.state.security = guard
     app.state.notifier = alerts
-
-    # -- stream tickets ------------------------------------------------------
-    # A ticket is the narrow credential for one EventSource connection: minted
-    # by an authenticated request, valid for 30 seconds, spent on first use,
-    # and only accepted on the event stream.
-    SSE_TICKET_TTL = 30
-    _tickets = {}
-    _ticket_lock = threading.Lock()
-
-    def _mint_ticket():
-        ticket = uuid.uuid4().hex
-        current = time.time()
-        with _ticket_lock:
-            for key in [k for k, expiry in _tickets.items() if expiry <= current]:
-                _tickets.pop(key, None)
-            _tickets[ticket] = current + SSE_TICKET_TTL
-        return ticket
-
-    def _redeem_ticket(ticket):
-        """Spend a ticket. Returns False for an unknown, used or stale one."""
-        with _ticket_lock:
-            expiry = _tickets.pop(str(ticket or ""), 0.0)
-        return bool(expiry) and expiry > time.time()
 
     install_error_handlers(app)
 
@@ -655,522 +597,24 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         removed = web_push.unsubscribe(str((payload or {}).get("endpoint", "")))
         return {"ok": bool(removed)}
 
-    @app.get("/api/tasks", tags=["tasks"])
-    def list_tasks(limit: int = 50, active_only: bool = False):
-        return [task.to_dict()
-                for task in plane.list_tasks(limit=limit, active_only=active_only)]
-
-    @app.post("/api/tasks", status_code=201, tags=["tasks"])
-    def create_task(body: CreateTaskRequest, request: Request):
-        steps = [step.model_dump() for step in body.plan] or body.steps
-        if not steps and body.autoplan:
-            steps = runner.planner.plan(body.goal)
-
-        try:
-            caller = getattr(getattr(request, "state", None), "device", None)
-            authenticated_agent = getattr(getattr(request, "state", None), "agent", None)
-            if authenticated_agent is not None:
-                from assistant.control.models import matches_pattern
-
-                agent_caps = list(authenticated_agent.get("capabilities") or [])
-                requested_caps = []
-                if body.capability.strip():
-                    requested_caps.append(body.capability.strip())
-                for step in steps or []:
-                    if isinstance(step, dict):
-                        for key in ("capability", "fallback_capability"):
-                            cap = str(step.get(key) or "").strip()
-                            if cap:
-                                requested_caps.append(cap)
-                for cap in requested_caps:
-                    if not any(matches_pattern(pat, cap) for pat in agent_caps):
-                        raise HTTPException(
-                            status_code=403,
-                            detail=f"Agent credential does not authorize capability '{cap}'.",
-                        )
-            caller_id = (
-                getattr(caller, "id", "")
-                or (f"agent:{authenticated_agent['agent_id']}" if authenticated_agent else "")
-            )
-            task = plane.create_task(
-                body.goal, steps=steps,
-                capability=body.capability or None,
-                device_id=caller_id)
-        except RuntimeError as error:
-            # Raised while an emergency stop is latched.
-            raise HTTPException(status_code=409, detail=str(error))
-        except ValueError as error:
-            # A blank goal or a step graph that could never run: rejected
-            # before anything is persisted, and answered with 422.
-            raise HTTPException(status_code=422, detail=str(error))
-
-        if body.run:
-            runner.submit(task.id)
-
-        return plane.task_detail(task.id)
-
-    @app.get("/api/tasks/{task_id}", tags=["tasks"])
-    def get_task(task_id: str):
-        detail = plane.task_detail(task_id)
-        if detail is None:
-            raise HTTPException(status_code=404, detail="No such task.")
-        return detail
-
-    @app.post("/api/tasks/{task_id}/run", status_code=202, tags=["tasks"])
-    def run_task(task_id: str):
-        """Hand the task's steps to the AI brain and work them in order.
-
-        This returns as soon as the work starts. Progress arrives over
-        /ws/activity, or by polling the task.
-        """
-        if plane.is_stopped:
-            raise HTTPException(status_code=409,
-                                detail="VAVE is stopped. Resume before starting work.")
-
-        task = plane.get_task(task_id)
-        if task is None:
-            raise HTTPException(status_code=404, detail="No such task.")
-        if task.status.is_terminal:
-            raise HTTPException(status_code=409, detail="This task already finished.")
-
-        runner.submit(task_id)
-        return plane.task_detail(task_id)
-
-    @app.post("/api/tasks/{task_id}/steps/start", tags=["tasks"])
-    def start_step(task_id: str, request: StepUpdateRequest):
-        step = plane.start_step(task_id, request.position)
-        if step is None:
-            raise HTTPException(status_code=404, detail="No such step.")
-        return step.to_dict()
-
-    @app.post("/api/tasks/{task_id}/steps/finish", tags=["tasks"])
-    def finish_step(task_id: str, request: StepUpdateRequest):
-        step = plane.finish_step(task_id, request.position,
-                                 detail=request.detail, failed=request.failed)
-        if step is None:
-            raise HTTPException(status_code=404, detail="No such step.")
-        return step.to_dict()
-
-    @app.post("/api/tasks/{task_id}/complete", tags=["tasks"])
-    def complete_task(task_id: str, summary: str = ""):
-        task = plane.complete_task(task_id, summary=summary)
-        if task is None:
-            raise HTTPException(status_code=404, detail="No such task.")
-        return plane.task_detail(task_id)
-
-    @app.post("/api/tasks/{task_id}/cancel", tags=["tasks"])
-    def cancel_task(task_id: str):
-        """Stop a task. A step already running is interrupted, not waited on."""
-        if plane.get_task(task_id) is None:
-            raise HTTPException(status_code=404, detail="No such task.")
-        runner.stop(task_id)
-        return plane.task_detail(task_id)
-
-    @app.post("/api/tasks/{task_id}/delegate", status_code=201, tags=["tasks"])
-    def delegate_step(task_id: str, request: DelegateRequest):
-        """Hand part of this task to another agent, under the same task."""
-        if plane.get_task(task_id) is None:
-            raise HTTPException(status_code=404, detail="No such task.")
-
-        step = plane.delegate(task_id, request.label, capability=request.capability,
-                              agent_id=request.agent_id, after=request.after)
-        if step is None:
-            raise HTTPException(
-                status_code=409,
-                detail="No agent is available with that capability.")
-        return step.to_dict()
-
-    @app.post("/api/tasks/resume", tags=["tasks"])
-    def resume_interrupted():
-        """Pick up tasks that were running when VAVE last stopped."""
-        return [task.to_dict() for task in runner.resume_interrupted()]
-
-    @app.post("/api/tasks/plan", tags=["tasks"])
-    def plan_goal(request: CreateTaskRequest):
-        """Break a goal into steps without committing to running them."""
-        if not request.goal.strip():
-            raise HTTPException(status_code=422,
-                                detail="A task needs a goal.")
-        return {"goal": request.goal, "steps": runner.planner.plan(request.goal)}
-
-    # -- capabilities and policy -------------------------------------------
-
-    @app.get("/api/capabilities", tags=["security"])
-    def list_capabilities(prefix: str = ""):
-        """Everything an agent may ask for, with the risk each one carries."""
-        return catalog(prefix)
-
-    @app.post("/api/capabilities/request", tags=["security"])
-    def request_capability(request: CapabilityRequest, http_request: Request):
-        """Ask for access. Answers granted, waiting on you, or denied.
-
-        An agent token pins the asker: the body cannot name a different agent,
-        because otherwise one helper's credential would let it act as another.
-        """
-        authenticated = getattr(http_request.state, "agent", None)
-        agent_id = (authenticated or {}).get("agent_id") or request.agent_id
-        try:
-            return plane.request_capability(
-                request.capability, agent_id=agent_id,
-                task_id=request.task_id, resource=request.resource,
-                seconds=request.seconds, reason=request.reason)
-        except RuntimeError as error:
-            raise HTTPException(status_code=409, detail=str(error))
-
-    @app.get("/api/policies", tags=["security"])
-    def list_policies():
-        return [rule.to_dict() for rule in plane.list_policy_rules()]
-
-    @app.post("/api/policies", status_code=201, tags=["security"])
-    def add_policy(request: PolicyRuleRequest):
-        try:
-            rule = plane.add_policy_rule(
-                request.capability, request.decision, agent_id=request.agent_id,
-                task_id=request.task_id, resource=request.resource,
-                reason=request.reason)
-        except ValueError:
-            raise HTTPException(
-                status_code=422,
-                detail="Decision must be allow, require_approval or deny.")
-        return rule.to_dict()
-
-    @app.delete("/api/policies/{rule_id}", tags=["security"])
-    def remove_policy(rule_id: str):
-        rule = plane.remove_policy_rule(rule_id)
-        if rule is None:
-            raise HTTPException(status_code=404, detail="No such policy rule.")
-        return rule.to_dict()
-
-
     # -- modular domain route groups -------------------------------------
     from assistant.api.routes_files import register_file_routes
     from assistant.api.routes_workspace import register_workspace_routes
+    from assistant.api.routes_tasks import register_task_routes
+    from assistant.api.routes_policy import register_policy_routes
+    from assistant.api.routes_activity import register_activity_routes
+    from assistant.api.routes_events import register_event_routes
     from assistant.api.routes_agents import register_agent_routes
 
+    # Registered in the order the routes were written: FastAPI matches in
+    # registration order, and a wide pattern must not shadow a narrow one.
+    register_task_routes(app, plane, runner)
+    register_policy_routes(app, plane)
     register_file_routes(app, plane, lambda k, d=None: get_setting(k, d))
     register_workspace_routes(app, plane)
     register_agent_routes(app, plane)
-
-    # -- activity ----------------------------------------------------------
-
-    @app.get("/api/activity", tags=["activity"])
-    def list_activity(limit: int = 100, task_id: str = "", types: str = ""):
-        """The timeline, newest first. `types` filters, comma separated."""
-        wanted = [item.strip() for item in types.split(",") if item.strip()]
-        for item in wanted:
-            if item not in {event.value for event in EventType}:
-                raise HTTPException(status_code=422,
-                                    detail=f"There is no event type called '{item}'.")
-
-        return [event.to_dict()
-                for event in plane.list_events(limit=limit, task_id=task_id or None,
-                                               types=wanted or None)]
-
-    @app.get("/api/event-types", tags=["activity"])
-    def list_event_types():
-        """Every event a client can filter or subscribe to."""
-        return sorted(event.value for event in EventType)
-
-    @app.get("/api/notifications", tags=["activity"])
-    def list_notifications(limit: int = 20, unread_only: bool = False):
-        """What VAVE would have sent to your phone, newest first."""
-        return alerts.recent(limit=limit, unread_only=unread_only)
-
-    @app.post("/api/notifications/{notification_id}/read", tags=["activity"])
-    def mark_notification_read(notification_id: str):
-        """Mark a notification as read."""
-        result = alerts.mark_read(notification_id)
-        if result is None:
-            raise HTTPException(status_code=404, detail="No such notification.")
-        return result
-
-    # -- command intelligence ----------------------------------------------
-
-    @app.get("/api/commands/frequent", tags=["commands"])
-    def frequent_commands(limit: int = 10):
-        """Most-used command patterns, for personalization and suggestions."""
-        return {"commands": plane.store.get_frequent_commands(limit=limit)}
-
-    @app.get("/api/commands/shortcuts", tags=["commands"])
-    def list_shortcuts():
-        """All personal shortcuts, newest first."""
-        return {"shortcuts": plane.store.list_command_shortcuts()}
-
-    @app.post("/api/commands/shortcuts", tags=["commands"])
-    def create_shortcut(body: dict):
-        """Create or replace a shortcut: {"trigger": ..., "expansion": ...}."""
-        trigger = str(body.get("trigger", "") or "").strip().lower()
-        expansion = str(body.get("expansion", "") or "").strip()
-        if not trigger or not expansion:
-            raise HTTPException(status_code=400, detail="trigger and expansion are required.")
-        if trigger == expansion:
-            raise HTTPException(status_code=400, detail="A shortcut must expand to something different.")
-        if plane.store.get_command_shortcut(expansion) is not None:
-            raise HTTPException(status_code=400, detail="That expansion is itself a shortcut; chaining is not allowed.")
-        if not plane.store.save_command_shortcut(trigger, expansion):
-            raise HTTPException(status_code=400, detail="Could not save the shortcut.")
-        return plane.store.get_command_shortcut(trigger)
-
-    @app.delete("/api/commands/shortcuts/{trigger}", tags=["commands"])
-    def delete_shortcut(trigger: str):
-        """Remove one personal shortcut."""
-        if not plane.store.delete_command_shortcut(trigger):
-            raise HTTPException(status_code=404, detail="No such shortcut.")
-        return {"deleted": trigger.lower().strip()}
-
-    # -- emergency stop ----------------------------------------------------
-
-    @app.post("/api/emergency-stop", tags=["security"])
-    def emergency_stop():
-        from assistant.safety_stop import hard_stop
-        hard_stop(source="api")
-        return plane.emergency_stop()
-
-    @app.post("/api/resume", tags=["security"])
-    def resume():
-        from assistant.safety_stop import reset_hard_stop
-        reset_hard_stop()
-        return plane.resume()
-
-    # -- live activity stream ----------------------------------------------
-
-    @app.post("/api/events/ticket", tags=["activity"])
-    def mint_stream_ticket():
-        """A short-lived, single-use credential for the event stream.
-
-        The caller must already be authenticated (the middleware decides).
-        EventSource cannot set an Authorization header, so this replaces a
-        device token in the URL rather than opening the stream to anyone.
-        """
-        return {"ticket": _mint_ticket(), "expires_in": SSE_TICKET_TTL}
-
-    @app.get("/api/events/stream", tags=["activity"])
-    async def sse_activity_stream(request: Request, limit: int = 0):
-        """Stream real-time control plane activity events using Server-Sent Events (SSE).
-
-        The middleware already proved who is asking: a bearer token, a caller
-        on this machine, or a single-use stream ticket. Nothing is checked a
-        second time here, so a ticket cannot be spent twice by this route.
-        """
-        loop = asyncio.get_running_loop()
-        queue: asyncio.Queue = asyncio.Queue(maxsize=200)
-
-        def on_event(event):
-            loop.call_soon_threadsafe(_offer, event)
-
-        def _offer(event):
-            try:
-                queue.put_nowait(event.to_dict())
-            except asyncio.QueueFull:
-                pass
-
-        unsubscribe = plane.subscribe(on_event)
-
-        async def event_generator():
-            sent = 0
-            try:
-                yield f"event: connected\ndata: {json.dumps({'status': 'connected'})}\n\n"
-                sent += 1
-                if limit and sent >= limit:
-                    return
-
-                for item in reversed(plane.list_events(limit=5)):
-                    yield f"event: activity\ndata: {json.dumps(item.to_dict())}\n\n"
-                    sent += 1
-                    if limit and sent >= limit:
-                        return
-
-                while True:
-                    if limit and sent >= limit:
-                        break
-                    if await request.is_disconnected():
-                        break
-                    # A caller that asked for N events wants them now, not
-                    # one every fifteen seconds: a keepalive counts toward the
-                    # limit and the wait is short when a limit is set.
-                    try:
-                        data = await asyncio.wait_for(
-                            queue.get(), timeout=1.0 if limit else 15.0)
-                        yield f"event: activity\ndata: {json.dumps(data)}\n\n"
-                        sent += 1
-                    except asyncio.TimeoutError:
-                        yield f"event: ping\ndata: {json.dumps({'time': time.time()})}\n\n"
-                        sent += 1
-            except asyncio.CancelledError:
-                pass
-            finally:
-                unsubscribe()
-
-        return StreamingResponse(
-            event_generator(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
-
-    @app.websocket("/ws/events")
-    async def event_stream(websocket: WebSocket, token: str = "", types: str = "",
-                           task_id: str = ""):
-        """Every event as it happens, optionally filtered.
-
-        /ws/activity carries the same events for older clients; this one adds
-        filtering and the fields a client groups on.
-        """
-        wanted = {item.strip() for item in types.split(",") if item.strip()}
-        await _stream(websocket, token,
-                      keep=lambda event: ((not wanted or event.type.value in wanted)
-                                          and (not task_id or event.task_id == task_id)))
-
-    @app.websocket("/ws/notifications")
-    async def notification_stream(websocket: WebSocket, token: str = ""):
-        """Only what is worth interrupting a person for."""
-        try:
-            guard.check_websocket_origin(websocket, token)
-        except PermissionError:
-            await websocket.close(code=1008)
-            return
-        try:
-            guard.authenticate(
-                token or bearer_token(websocket.headers.get("authorization")),
-                websocket.client.host if websocket.client else "")
-        except PermissionError:
-            await websocket.close(code=1008)
-            return
-
-        await websocket.accept()
-        loop = asyncio.get_running_loop()
-        queue: asyncio.Queue = asyncio.Queue(maxsize=100)
-
-        class SocketChannel:
-            name = "websocket"
-
-            def deliver(self, notification):
-                loop.call_soon_threadsafe(_offer, notification.to_dict())
-
-        def _offer(payload):
-            try:
-                queue.put_nowait(payload)
-            except asyncio.QueueFull:
-                pass        # a slow phone must not stall the control plane
-
-        channel = alerts.add_channel(SocketChannel())
-        try:
-            for item in reversed(alerts.recent(limit=10)):
-                await websocket.send_json(item)
-            while True:
-                try:
-                    payload = await asyncio.wait_for(queue.get(), timeout=25.0)
-                    await websocket.send_json(payload)
-                except asyncio.TimeoutError:
-                    await websocket.send_json({"type": "ping", "time": time.time()})
-        except WebSocketDisconnect:
-            pass
-        except Exception:
-            logger.exception("Notification stream failed")
-        finally:
-            alerts.remove_channel(channel)
-
-    @app.websocket("/ws/activity")
-    async def activity_stream(websocket: WebSocket, token: str = ""):
-        """Pushes activity events to a client as they happen.
-
-        A socket carries the same authority as the REST API, so it is
-        authenticated the same way - by token, or by being local.
-        """
-        try:
-            guard.check_websocket_origin(websocket, token)
-        except PermissionError:
-            await websocket.close(code=1008)
-            return
-        try:
-            guard.authenticate(
-                token or bearer_token(websocket.headers.get("authorization")),
-                websocket.client.host if websocket.client else "")
-        except PermissionError:
-            await websocket.close(code=1008)
-            return
-
-        await websocket.accept()
-
-        loop = asyncio.get_running_loop()
-        queue: asyncio.Queue = asyncio.Queue(maxsize=200)
-
-        def on_event(event):
-            # Called from worker threads, so hop back onto the event loop.
-            loop.call_soon_threadsafe(_offer, event)
-
-        def _offer(event):
-            try:
-                queue.put_nowait(event.to_dict())
-            except asyncio.QueueFull:
-                pass  # A slow client must not stall the control plane.
-
-        unsubscribe = plane.subscribe(on_event)
-
-        try:
-            # Send recent history first so a client opens with context.
-            for event in reversed(plane.list_events(limit=25)):
-                await websocket.send_json(event.to_dict())
-
-            while True:
-                try:
-                    payload = await asyncio.wait_for(queue.get(), timeout=25.0)
-                    await websocket.send_json(payload)
-                except asyncio.TimeoutError:
-                    await websocket.send_json({"type": "ping", "time": time.time()})
-        except WebSocketDisconnect:
-            pass
-        except Exception:
-            logger.exception("Activity stream failed")
-        finally:
-            unsubscribe()
-
-    async def _stream(websocket, token, keep):
-        """Shared plumbing for the event sockets."""
-        try:
-            guard.check_websocket_origin(websocket, token)
-        except PermissionError:
-            await websocket.close(code=1008)
-            return
-        try:
-            guard.authenticate(
-                token or bearer_token(websocket.headers.get("authorization")),
-                websocket.client.host if websocket.client else "")
-        except PermissionError:
-            await websocket.close(code=1008)
-            return
-
-        await websocket.accept()
-        loop = asyncio.get_running_loop()
-        queue: asyncio.Queue = asyncio.Queue(maxsize=200)
-
-        def on_event(event):
-            if keep(event):
-                loop.call_soon_threadsafe(_offer, event.to_dict())
-
-        def _offer(payload):
-            try:
-                queue.put_nowait(payload)
-            except asyncio.QueueFull:
-                pass
-
-        unsubscribe = plane.subscribe(on_event)
-        try:
-            while True:
-                try:
-                    payload = await asyncio.wait_for(queue.get(), timeout=25.0)
-                    await websocket.send_json(payload)
-                except asyncio.TimeoutError:
-                    await websocket.send_json({"type": "ping", "time": time.time()})
-        except WebSocketDisconnect:
-            pass
-        except Exception:
-            logger.exception("Event stream failed")
-        finally:
-            unsubscribe()
+    register_activity_routes(app, plane, alerts)
+    register_event_routes(app, plane, alerts, guard)
 
     # -- mobile PWA client ---------------------------------------------------
     # Mounted last so /m never shadows an API route. The pages are public;

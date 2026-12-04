@@ -1,0 +1,286 @@
+"""The live event stream: single-use SSE tickets and the websocket channels.
+
+Moved out of app.py's create_app as-is. The ticket machinery sits at module
+level here because it is one piece of state shared by the ticket endpoint and
+every stream; the handlers close over the control plane, the notifier and the
+API guard through register_event_routes' parameters.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+logger = logging.getLogger(__name__)
+
+import threading
+import time
+import uuid
+
+from fastapi import Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import StreamingResponse
+
+from assistant.api.auth import bearer_token
+
+
+# A ticket is the narrow credential for one EventSource connection: minted
+# by an authenticated request, valid for 30 seconds, spent on first use,
+# and only accepted on the event stream.
+SSE_TICKET_TTL = 30
+_tickets = {}
+_ticket_lock = threading.Lock()
+
+def _mint_ticket():
+    ticket = uuid.uuid4().hex
+    current = time.time()
+    with _ticket_lock:
+        for key in [k for k, expiry in _tickets.items() if expiry <= current]:
+            _tickets.pop(key, None)
+        _tickets[ticket] = current + SSE_TICKET_TTL
+    return ticket
+
+def _redeem_ticket(ticket):
+    """Spend a ticket. Returns False for an unknown, used or stale one."""
+    with _ticket_lock:
+        expiry = _tickets.pop(str(ticket or ""), 0.0)
+    return bool(expiry) and expiry > time.time()
+
+def register_event_routes(app, plane, alerts, guard):
+    # -- live activity stream ----------------------------------------------
+
+    @app.post("/api/events/ticket", tags=["activity"])
+    def mint_stream_ticket():
+        """A short-lived, single-use credential for the event stream.
+
+        The caller must already be authenticated (the middleware decides).
+        EventSource cannot set an Authorization header, so this replaces a
+        device token in the URL rather than opening the stream to anyone.
+        """
+        return {"ticket": _mint_ticket(), "expires_in": SSE_TICKET_TTL}
+
+    @app.get("/api/events/stream", tags=["activity"])
+    async def sse_activity_stream(request: Request, limit: int = 0):
+        """Stream real-time control plane activity events using Server-Sent Events (SSE).
+
+        The middleware already proved who is asking: a bearer token, a caller
+        on this machine, or a single-use stream ticket. Nothing is checked a
+        second time here, so a ticket cannot be spent twice by this route.
+        """
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue(maxsize=200)
+
+        def on_event(event):
+            loop.call_soon_threadsafe(_offer, event)
+
+        def _offer(event):
+            try:
+                queue.put_nowait(event.to_dict())
+            except asyncio.QueueFull:
+                pass
+
+        unsubscribe = plane.subscribe(on_event)
+
+        async def event_generator():
+            sent = 0
+            try:
+                yield f"event: connected\ndata: {json.dumps({'status': 'connected'})}\n\n"
+                sent += 1
+                if limit and sent >= limit:
+                    return
+
+                for item in reversed(plane.list_events(limit=5)):
+                    yield f"event: activity\ndata: {json.dumps(item.to_dict())}\n\n"
+                    sent += 1
+                    if limit and sent >= limit:
+                        return
+
+                while True:
+                    if limit and sent >= limit:
+                        break
+                    if await request.is_disconnected():
+                        break
+                    # A caller that asked for N events wants them now, not
+                    # one every fifteen seconds: a keepalive counts toward the
+                    # limit and the wait is short when a limit is set.
+                    try:
+                        data = await asyncio.wait_for(
+                            queue.get(), timeout=1.0 if limit else 15.0)
+                        yield f"event: activity\ndata: {json.dumps(data)}\n\n"
+                        sent += 1
+                    except asyncio.TimeoutError:
+                        yield f"event: ping\ndata: {json.dumps({'time': time.time()})}\n\n"
+                        sent += 1
+            except asyncio.CancelledError:
+                pass
+            finally:
+                unsubscribe()
+
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @app.websocket("/ws/events")
+    async def event_stream(websocket: WebSocket, token: str = "", types: str = "",
+                           task_id: str = ""):
+        """Every event as it happens, optionally filtered.
+
+        /ws/activity carries the same events for older clients; this one adds
+        filtering and the fields a client groups on.
+        """
+        wanted = {item.strip() for item in types.split(",") if item.strip()}
+        await _stream(websocket, token,
+                      keep=lambda event: ((not wanted or event.type.value in wanted)
+                                          and (not task_id or event.task_id == task_id)))
+
+    @app.websocket("/ws/notifications")
+    async def notification_stream(websocket: WebSocket, token: str = ""):
+        """Only what is worth interrupting a person for."""
+        try:
+            guard.check_websocket_origin(websocket, token)
+        except PermissionError:
+            await websocket.close(code=1008)
+            return
+        try:
+            guard.authenticate(
+                token or bearer_token(websocket.headers.get("authorization")),
+                websocket.client.host if websocket.client else "")
+        except PermissionError:
+            await websocket.close(code=1008)
+            return
+
+        await websocket.accept()
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue(maxsize=100)
+
+        class SocketChannel:
+            name = "websocket"
+
+            def deliver(self, notification):
+                loop.call_soon_threadsafe(_offer, notification.to_dict())
+
+        def _offer(payload):
+            try:
+                queue.put_nowait(payload)
+            except asyncio.QueueFull:
+                pass        # a slow phone must not stall the control plane
+
+        channel = alerts.add_channel(SocketChannel())
+        try:
+            for item in reversed(alerts.recent(limit=10)):
+                await websocket.send_json(item)
+            while True:
+                try:
+                    payload = await asyncio.wait_for(queue.get(), timeout=25.0)
+                    await websocket.send_json(payload)
+                except asyncio.TimeoutError:
+                    await websocket.send_json({"type": "ping", "time": time.time()})
+        except WebSocketDisconnect:
+            pass
+        except Exception:
+            logger.exception("Notification stream failed")
+        finally:
+            alerts.remove_channel(channel)
+
+    @app.websocket("/ws/activity")
+    async def activity_stream(websocket: WebSocket, token: str = ""):
+        """Pushes activity events to a client as they happen.
+
+        A socket carries the same authority as the REST API, so it is
+        authenticated the same way - by token, or by being local.
+        """
+        try:
+            guard.check_websocket_origin(websocket, token)
+        except PermissionError:
+            await websocket.close(code=1008)
+            return
+        try:
+            guard.authenticate(
+                token or bearer_token(websocket.headers.get("authorization")),
+                websocket.client.host if websocket.client else "")
+        except PermissionError:
+            await websocket.close(code=1008)
+            return
+
+        await websocket.accept()
+
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue(maxsize=200)
+
+        def on_event(event):
+            # Called from worker threads, so hop back onto the event loop.
+            loop.call_soon_threadsafe(_offer, event)
+
+        def _offer(event):
+            try:
+                queue.put_nowait(event.to_dict())
+            except asyncio.QueueFull:
+                pass  # A slow client must not stall the control plane.
+
+        unsubscribe = plane.subscribe(on_event)
+
+        try:
+            # Send recent history first so a client opens with context.
+            for event in reversed(plane.list_events(limit=25)):
+                await websocket.send_json(event.to_dict())
+
+            while True:
+                try:
+                    payload = await asyncio.wait_for(queue.get(), timeout=25.0)
+                    await websocket.send_json(payload)
+                except asyncio.TimeoutError:
+                    await websocket.send_json({"type": "ping", "time": time.time()})
+        except WebSocketDisconnect:
+            pass
+        except Exception:
+            logger.exception("Activity stream failed")
+        finally:
+            unsubscribe()
+
+    async def _stream(websocket, token, keep):
+        """Shared plumbing for the event sockets."""
+        try:
+            guard.check_websocket_origin(websocket, token)
+        except PermissionError:
+            await websocket.close(code=1008)
+            return
+        try:
+            guard.authenticate(
+                token or bearer_token(websocket.headers.get("authorization")),
+                websocket.client.host if websocket.client else "")
+        except PermissionError:
+            await websocket.close(code=1008)
+            return
+
+        await websocket.accept()
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue(maxsize=200)
+
+        def on_event(event):
+            if keep(event):
+                loop.call_soon_threadsafe(_offer, event.to_dict())
+
+        def _offer(payload):
+            try:
+                queue.put_nowait(payload)
+            except asyncio.QueueFull:
+                pass
+
+        unsubscribe = plane.subscribe(on_event)
+        try:
+            while True:
+                try:
+                    payload = await asyncio.wait_for(queue.get(), timeout=25.0)
+                    await websocket.send_json(payload)
+                except asyncio.TimeoutError:
+                    await websocket.send_json({"type": "ping", "time": time.time()})
+        except WebSocketDisconnect:
+            pass
+        except Exception:
+            logger.exception("Event stream failed")
+        finally:
+            unsubscribe()
