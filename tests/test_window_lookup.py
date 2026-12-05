@@ -162,3 +162,35 @@ class AmbiguityTests(LookupCase):
              mock.patch("time.sleep"):
             answer = system_tasks.focus_window("notepad")
         self.assertIn("notes - Notepad", answer)
+
+class WindowProbeTests(unittest.TestCase):
+    """A window that will not answer is skipped, never waited on forever.
+
+    UIA asks the window's own process for its provider; a wedged window never
+    answers, and a lookup that waits on it hangs a voice command or the
+    release gate with it. The probe gives up instead.
+    """
+
+    def test_a_wedged_window_yields_no_control_within_the_timeout(self):
+        import time
+        import uiautomation as auto
+        from assistant import desktop_execution
+
+        def wedged(handle):
+            time.sleep(10)
+
+        started = time.monotonic()
+        with mock.patch.object(auto, "ControlFromHandle", wedged):
+            control = desktop_execution.probe_control(1, timeout=0.2)
+        self.assertIsNone(control)
+        self.assertLess(time.monotonic() - started, 3.0)
+
+    def test_an_answering_window_is_returned(self):
+        import uiautomation as auto
+        from assistant import desktop_execution
+
+        class Fake:
+            ProcessId = 7
+
+        with mock.patch.object(auto, "ControlFromHandle", lambda handle: Fake()):
+            self.assertIsInstance(desktop_execution.probe_control(1, timeout=1.0), Fake)

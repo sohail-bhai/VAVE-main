@@ -25,7 +25,7 @@ import urllib.parse
 
 from assistant.desktop_execution import (
     DesktopBlocked, active_execution, check_input, desktop_window_handles,
-    record_activation, selecting_window,
+    probe_control, record_activation, selecting_window, window_title,
 )
 
 # assistant.system_tasks re-exports from this module at the bottom, so the
@@ -577,19 +577,19 @@ def _find_window(title):
     if execution and execution.window and not selecting_window():
         if not execution.accepts(title):
             raise DesktopBlocked("That window is outside the current task.")
-        return auto.ControlFromHandle(execution.require_foreground().handle)
+        return probe_control(execution.require_foreground().handle)
 
     windows = []
     if execution and selecting_window():
         import win32gui
 
         for handle in desktop_window_handles():
-            name = win32gui.GetWindowText(handle).lower()
+            name = str(window_title(handle) or "").lower()
             if win32gui.IsWindowVisible(handle) and name and (
                 wanted in name or wanted in {"calc", "notepad", "explorer", "file_explorer"}
             ):
                 try:
-                    control = auto.ControlFromHandle(handle)
+                    control = probe_control(handle)
                     if control and control.ProcessId != current_pid:
                         windows.append(control)
                 except Exception:

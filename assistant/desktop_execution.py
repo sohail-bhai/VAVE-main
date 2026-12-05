@@ -161,6 +161,71 @@ def desktop_window_handles():
     return handles
 
 
+def probe_control(handle, timeout=2.0):
+    """The uiautomation control for a window, or None if it will not answer.
+
+    UIA asks the window's own process for its provider, and a wedged window
+    never answers - which would hang a voice command or the release gate
+    forever. The probe runs beside the caller and gives up after ``timeout``;
+    a window that will not answer is simply not a candidate. The worker may
+    outlive the wait (it is a daemon), and that is the cost of never hanging.
+    """
+    import threading
+    import uiautomation as auto
+
+    found = []
+
+    def ask():
+        try:
+            # UIA is COM; a thread that has not initialised it cannot ask a
+            # window anything, and every probe would fail like a dead window.
+            with auto.UIAutomationInitializerInThread():
+                found.append(auto.ControlFromHandle(handle))
+        except Exception:
+            logger.debug("window probe failed", exc_info=True)
+            found.append(None)
+
+    worker = threading.Thread(target=ask, daemon=True,
+                              name=f"vave-uia-probe-{int(handle)}")
+    worker.start()
+    worker.join(timeout)
+    return found[0] if found else None
+
+
+def window_title(handle, timeout=1.0):
+    """A window's title, or None when the window will not answer.
+
+    GetWindowText can block forever on a window whose process was killed
+    while its window was still up - the title read sends a message the dead
+    queue never answers. The hung check is cheap and catches most of them;
+    the bounded read catches the rest. Same bargain as probe_control: a
+    window that will not answer is not a candidate.
+    """
+    import threading
+    import win32gui
+
+    try:
+        if ctypes.windll.user32.IsHungAppWindow(int(handle)):
+            return None
+    except (OSError, ValueError):
+        return None
+
+    found = []
+
+    def ask():
+        try:
+            found.append(win32gui.GetWindowText(handle))
+        except Exception:
+            logger.debug("window title read failed", exc_info=True)
+            found.append("")
+
+    worker = threading.Thread(target=ask, daemon=True,
+                              name=f"vave-title-{int(handle)}")
+    worker.start()
+    worker.join(timeout)
+    return found[0] if found else None
+
+
 def active_execution():
     return _ACTIVE.get()
 

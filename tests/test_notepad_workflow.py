@@ -183,7 +183,13 @@ class NotepadWorkflowTests(unittest.TestCase):
                                            {"title": "Untitled - Notepad"})
                     except DesktopBlocked:
                         pass
-                    execution.bind(desktop_execution.foreground_handle())
+                    # Re-pin only the window this task opened. A desktop that
+                    # hands back some other app must stop the test, not type
+                    # the sentence into it.
+                    handle = desktop_execution.foreground_handle()
+                    window = desktop_execution.window_identity(handle)
+                    if window and window.title.startswith("Untitled"):
+                        execution.bind(handle)
                     time.sleep(0.5)
             raise last
 
@@ -282,7 +288,18 @@ class NotepadWorkflowTests(unittest.TestCase):
                                        {"text": "owned.txt"})
             never.assert_not_called()
         finally:
+            # Close the fixture's window before killing the process: a killed
+            # process can leave its window behind with a dead message queue,
+            # and the next window lookup may block reading its title.
+            try:
+                system_tasks.close_window("Save As")
+            except Exception:
+                pass
             fixture.terminate()
+            try:
+                fixture.wait(timeout=5)
+            except Exception:
+                pass
             try:
                 system_tasks.close_window("Untitled - Notepad")
             except Exception:
