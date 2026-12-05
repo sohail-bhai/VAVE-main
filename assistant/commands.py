@@ -419,13 +419,41 @@ def is_quit_command(command):
 
 # Personal voice shortcuts: "when I say X do Y". Stored in the control plane's
 # SQLite store so they survive restarts and are reachable from every client.
+from assistant.model_router import FILLER_WORDS as _FILLER_WORDS
+
+# The same words the complexity classifier refuses to count as steps, seen
+# from the other side: stripped off the front of what was said so the phrase
+# patterns below - all anchored at the start - can hear the request under
+# the conversation around it. Typed "what time is it" answered instantly
+# while the same question said as "hey, wait, what time is it?" sat through
+# a model turn; the filler was the whole difference.
+_FILLER_LEAD = re.compile(
+    r"^(?:(?:%s)[\s,.:;!?\"'-]+)+" % "|".join(_FILLER_WORDS),
+    re.IGNORECASE)
+
+
+def _trim_request(command):
+    """The request under the conversation around it.
+
+    Only the front is touched, and only words that carry no meaning of
+    their own - and when the trim would leave nothing, nothing is trimmed:
+    "thanks" on its own is still a sentence. The model fallthrough keeps
+    the words as the user said them, so a request like "wait 5 minutes"
+    loses nothing even though "wait" is on the list.
+    """
+    text = str(command or "").strip()
+    trimmed = _FILLER_LEAD.sub("", text).strip()
+    return trimmed or text
+
+
 def execute_command(command, auto_confirm=False):
     """
     Main command router for VAVE Version 1.2.
     Tries every fast-path handler first. Unknown commands fall through to the AI brain.
     """
     global _last_command
-    command = str(command or "").strip()
+    as_said = str(command or "").strip()
+    command = _trim_request(as_said)
 
     controlled = _handle_dry_run_control(command)
     if controlled is not None:
@@ -460,13 +488,21 @@ def execute_command(command, auto_confirm=False):
         return False
 
     _last_command = command
-    return execute_single_command(command, auto_confirm=auto_confirm)
+    return execute_single_command(command, auto_confirm=auto_confirm,
+                                  as_said=as_said)
 
 
-def execute_single_command(command, auto_confirm=False):
+def execute_single_command(command, auto_confirm=False, as_said=None):
     """
     Routes an individual command to its appropriate handler or the AI brain.
+
+    `as_said` is the request as the user spoke it, for the model fallthrough:
+    the trim is for the patterns, and a request like "wait 5 minutes" must
+    reach the brain whole.
     """
+    original = command if as_said is None else as_said
+    command = _trim_request(command)
+
     if guard.dry_run_active():
         ask_ai(command, auto_confirm=True)
         return True
@@ -710,7 +746,9 @@ def execute_single_command(command, auto_confirm=False):
             note_unhandled(command)
         except Exception:
             logger.debug("Best-effort step failed; continuing.", exc_info=True)
-        ask_ai(command, auto_confirm=auto_confirm)
+        # The model hears the request as it was said - filler and all - since
+        # nothing here matched it; the trim is for the patterns, not for it.
+        ask_ai(original, auto_confirm=auto_confirm)
 
     return True
 
