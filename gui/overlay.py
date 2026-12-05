@@ -94,7 +94,9 @@ _STATE_LOOK = {
 }
 
 SETTLE_DURATION_MS = 200
+DRAG_THRESHOLD_PX = 4
 _ATTENTION_COLOUR = "#FF785A"
+_FOCUS_COLOUR = "#9B8AE6"
 _TOOL_CATEGORY_STYLE: Dict[str, Tuple[str, str, str, float]] = {
     "browser": ("Browsing", "#62D6FF", "#B8EEFF", 210.0),
     "code": ("Running code", "#C29DFF", "#E2D0FF", 245.0),
@@ -208,6 +210,7 @@ class PresenceOverlay:
         self._target_audio_level = 0.0
         self._attention_active = False
         self._attention_label = ""
+        self._focus_active = False
         self._activity_tool = ""
         self._activity_category = ""
         self._visible = False
@@ -383,6 +386,11 @@ class PresenceOverlay:
         """Show or clear an approval/attention badge on the orb perimeter."""
         self._attention_active = bool(active)
         self._attention_label = _shorten(label) if (active and label) else ""
+        self._paint_static()
+
+    def set_focus_mode(self, active: bool) -> None:
+        """Display or clear a calm Focus Mode halo while the orb stands by."""
+        self._focus_active = bool(active)
         self._paint_static()
 
     def set_activity_detail(self, tool_name: str = "") -> None:
@@ -832,6 +840,9 @@ class PresenceOverlay:
             title = "Attention"
             colour = _ATTENTION_COLOUR
             idle_subtitle = self._attention_label or "Needs approval"
+        elif self._focus_active and self._state == "idle":
+            colour = _FOCUS_COLOUR
+            idle_subtitle = "Focus mode"
         elif self._state == "processing" and self._activity_category in _TOOL_CATEGORY_STYLE:
             idle_subtitle = _TOOL_CATEGORY_STYLE[self._activity_category][0]
 
@@ -841,6 +852,8 @@ class PresenceOverlay:
             subtitle = "Click orb to stop"
         elif self._hovered and self._attention_active and self._state == "idle":
             subtitle = f"{self._attention_label or 'Needs approval'} \u00b7 Click"
+        elif self._hovered and self._focus_active and self._state == "idle":
+            subtitle = "Focus \u00b7 Click to ask"
         elif self._hovered and self._state == "idle":
             subtitle = "Standing by \u00b7 Click to ask"
         else:
@@ -995,9 +1008,8 @@ class PresenceOverlay:
         try:
             r = ORB_SIZE / 2 - 2
             self.canvas.coords(self._rim_id, cx - r, cy - r, cx + r, cy + r)
-            self.canvas.itemconfigure(
-                self._rim_id, outline=colour, width=2 if self._attention_active else 1
-            )
+            rim_w = 2 if (self._attention_active or (self._focus_active and self._state == "idle")) else 1
+            self.canvas.itemconfigure(self._rim_id, outline=colour, width=rim_w)
         except Exception:
             logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
@@ -1284,7 +1296,13 @@ class PresenceOverlay:
     def _drag_move(self, event) -> None:
         if not self._drag_offset:
             return
-        if self._drag_start_pos and (event.x_root, event.y_root) != self._drag_start_pos:
+        if not self._did_drag:
+            if self._drag_start_pos:
+                delta_px = abs(event.x_root - self._drag_start_pos[0]) + abs(
+                    event.y_root - self._drag_start_pos[1]
+                )
+                if delta_px < DRAG_THRESHOLD_PX:
+                    return
             self._did_drag = True
             self._anchor_x = None
         dx, dy = self._drag_offset
@@ -1307,6 +1325,9 @@ class PresenceOverlay:
                     self.on_interrupt()
                 except Exception:
                     logger.debug("Presence orb interrupt callback failed", exc_info=True)
+                return
+            if self._attention_active and self.on_open is not None:
+                self._open()
                 return
             self.toggle_quick_ask()
             return

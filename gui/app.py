@@ -97,6 +97,10 @@ class VaveDashboardApp(ctk.CTk):
         # 2a. Desktop presence. The pill is a child window of this root, so a
         # hidden dashboard leaves it on screen, and the tray brings the
         # window back. Both are optional and config-gated.
+        self._destroying = False
+        self._poll_job = None
+        self._reveal_job = None
+        self._setup_job = None
         self.presence = PresenceOverlay(
             self,
             on_open=self._show_dashboard,
@@ -108,6 +112,7 @@ class VaveDashboardApp(ctk.CTk):
         )
         self._pending_confirms = set()
         self.presence.start()
+        self._sync_focus_orb()
         self.tray = None
         self._start_tray()
         self._register_presence_hotkey()
@@ -143,14 +148,15 @@ class VaveDashboardApp(ctk.CTk):
         # every three seconds); a badge is not worth reading the approval
         # file ten times a second.
         self._badge_ticks = 0
-        self.after(100, self._poll_events)
+        self._poll_job = self.after(100, self._poll_events)
 
         # 7. Show the finished window, never a half-built one.
         if self._reveal_on_start:
-            self.after(120, self._reveal)
+            self._reveal_job = self.after(120, self._reveal)
 
     def _reveal(self):
         """Show the dashboard once its theme has actually been drawn."""
+        self._reveal_job = None
         try:
             self.update_idletasks()
             self.deiconify()
@@ -160,9 +166,11 @@ class VaveDashboardApp(ctk.CTk):
             return
         # A modal wizard needs a visible parent. Leave it to the normal event
         # loop so its callbacks cannot run inside the dashboard's first paint.
-        self.after(480, self._show_first_run_setup)
+        if not self._destroying:
+            self._setup_job = self.after(480, self._show_first_run_setup)
 
     def _show_first_run_setup(self):
+        self._setup_job = None
         try:
             from gui.wizard import needs_setup, SetupWizard
             if needs_setup():
@@ -222,6 +230,14 @@ class VaveDashboardApp(ctk.CTk):
             on_toggle_focus=lambda: ui_queue.post(self._toggle_focus_mode),
         )
 
+    def _sync_focus_orb(self):
+        try:
+            from assistant import focus_mode
+            if hasattr(self, "presence") and self.presence is not None:
+                self.presence.set_focus_mode(focus_mode.is_focus_active())
+        except Exception:
+            logger.debug("Focus mode sync unavailable", exc_info=True)
+
     def _toggle_focus_mode(self):
         """25 minutes of quiet, or back to normal when it is already running."""
         try:
@@ -232,6 +248,7 @@ class VaveDashboardApp(ctk.CTk):
                 message = focus_mode.start_focus_mode(
                     minutes=25.0, reason="Asked from the orb or the tray")
             store.add_system_log(message, "info")
+            self._sync_focus_orb()
             self.presence.set_message(message)
         except Exception:
             logger.exception("Focus Mode could not be switched")
@@ -459,8 +476,23 @@ class VaveDashboardApp(ctk.CTk):
 
     def destroy(self):
         # Tk deletes every PhotoImage with the root that created it, so the
-        # module-level icon cache must not outlive this window: a second
-        # window reusing a cached glyph would render from a dead bitmap.
+        # module-level icon cache and scheduled UI timers must stop cleanly.
+        self._destroying = True
+        for attr in ("_poll_job", "_reveal_job", "_setup_job"):
+            job = getattr(self, attr, None)
+            if job is not None:
+                try:
+                    self.after_cancel(job)
+                except Exception:
+                    pass
+                setattr(self, attr, None)
+        for component in ("presence", "tray", "_selector", "_guide_halo"):
+            obj = getattr(self, component, None)
+            if obj is not None and hasattr(obj, "stop"):
+                try:
+                    obj.stop()
+                except Exception:
+                    logger.debug("Best-effort teardown failed; continuing.", exc_info=True)
         try:
             icons.reset_cache()
         except Exception:
@@ -751,6 +783,8 @@ class VaveDashboardApp(ctk.CTk):
 
     def _poll_events(self):
         """Poll the event bus from the main UI thread."""
+        if getattr(self, "_destroying", False):
+            return
         # Work handed back by background threads. Tk is not thread-safe, so
         # they queue callbacks rather than touching widgets themselves.
         ui_queue.drain()
@@ -758,6 +792,7 @@ class VaveDashboardApp(ctk.CTk):
         self._badge_ticks += 1
         if self._badge_ticks % 30 == 0:
             self._refresh_waiting_badge()
+            self._sync_focus_orb()
 
         try:
             while not self.event_bus.empty():
@@ -838,7 +873,8 @@ class VaveDashboardApp(ctk.CTk):
         finally:
             # Reschedule from a finally block: one failing event must never
             # stop the loop and freeze the whole UI.
-            self.after(100, self._poll_events)
+            if not getattr(self, "_destroying", False):
+                self._poll_job = self.after(100, self._poll_events)
 
     def _refresh_waiting_badge(self):
         """Keep the sidebar count in step with the Settings card's count."""

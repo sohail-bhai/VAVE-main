@@ -184,6 +184,42 @@ class TestVaveGUI(unittest.TestCase):
         finally:
             app.destroy()
 
+    def test_live_orb_event_routing_and_clean_destroy(self):
+        from assistant import events, speech
+
+        app = VaveDashboardApp(reveal=False)
+        try:
+            self.assertIsNotNone(app.presence.window)
+            self.assertEqual(speech.interrupt_speech, app.presence.on_interrupt)
+
+            app.event_bus.emit(events.EVENT_STATE_CHANGED, "Thinking", state="processing")
+            app.event_bus.emit(events.EVENT_TOOL_CALL, "Opening", tool="open_url")
+            app.event_bus.emit(
+                events.EVENT_CONFIRM_REQUEST,
+                "Allow network call?",
+                req_id="req-live-1",
+                origin="desktop",
+            )
+            app._poll_events()
+            self.assertEqual("processing", app.presence._state)
+            self.assertEqual("browser", app.presence._activity_category)
+            self.assertTrue(app.presence._attention_active)
+
+            app.event_bus.emit(
+                events.EVENT_CONFIRM_RESOLVED,
+                "Approved",
+                req_id="req-live-1",
+                approved=True,
+            )
+            app.event_bus.emit(events.EVENT_STATE_CHANGED, "Idle", state="idle")
+            app._poll_events()
+            self.assertFalse(app.presence._attention_active)
+            self.assertEqual("idle", app.presence._state)
+        finally:
+            app.destroy()
+        self.assertTrue(app._destroying)
+        self.assertIsNone(app.presence.window)
+
 
 if __name__ == "__main__":
     unittest.main()

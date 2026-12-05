@@ -77,6 +77,37 @@ def extract_wav_envelope(wav_path: str, step_ms: int = 50):
     return levels
 
 
+def extract_mp3_envelope(audio_path: str, step_ms: int = 50):
+    """Decode an audio file via PyAV and compute PCM RMS amplitude windows."""
+    levels = []
+    try:
+        import av
+
+        target_rate = 16000
+        chunk_bytes = max(2, int(target_rate * max(10, step_ms) / 1000.0) * 2)
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=target_rate)
+        pcm_buf = bytearray()
+        with av.open(audio_path) as container:
+            for frame in container.decode(audio=0):
+                for rframe in resampler.resample(frame):
+                    pcm_buf.extend(bytes(rframe.planes[0])[: rframe.samples * 2])
+                    while len(pcm_buf) >= chunk_bytes:
+                        levels.append(compute_pcm_rms(bytes(pcm_buf[:chunk_bytes]), 2))
+                        del pcm_buf[:chunk_bytes]
+        if len(pcm_buf) >= 2:
+            levels.append(compute_pcm_rms(bytes(pcm_buf), 2))
+    except Exception:
+        logger.debug("Could not extract MP3 envelope from %s", audio_path, exc_info=True)
+    return levels
+
+
+def extract_audio_envelope(audio_path: str, step_ms: int = 50):
+    """Compute normalized RMS windows for WAV (stdlib) or encoded audio (PyAV)."""
+    if str(audio_path).lower().endswith(".wav"):
+        return extract_wav_envelope(audio_path, step_ms=step_ms)
+    return extract_mp3_envelope(audio_path, step_ms=step_ms)
+
+
 def _emit_wav_envelope(envelope, step_ms: int, stop_evt: threading.Event) -> None:
     """Stream timed RMS levels alongside winsound WAV playback."""
     start_ts = time.monotonic()
@@ -338,19 +369,35 @@ def _audio_worker(worker_queue=None, stop_event=None):
             if stopped.is_set():
                 continue
 
+            envelope = extract_audio_envelope(temp_audio, step_ms=50)
             pygame.mixer.init()
             pygame.mixer.music.load(temp_audio)
             pygame.mixer.music.play()
+            env_stop = threading.Event()
+            env_thread = None
             start_cb(text)
 
-            tick_idx = 0
-            while pygame.mixer.music.get_busy():
-                if _audio_level_callback is not None:
-                    # Synthetic vocal pulse when pygame is driving music playback.
-                    pulse = 0.45 + 0.35 * abs(math.sin(tick_idx * 0.7))
-                    _notify(_audio_level_callback, min(1.0, pulse))
-                tick_idx += 1
-                pygame.time.Clock().tick(10)
+            if envelope and _audio_level_callback is not None:
+                env_thread = threading.Thread(
+                    target=_emit_wav_envelope,
+                    args=(envelope, 50, env_stop),
+                    daemon=True,
+                    name="vave-mp3-envelope",
+                )
+                env_thread.start()
+            try:
+                tick_idx = 0
+                while pygame.mixer.music.get_busy():
+                    if env_thread is None and _audio_level_callback is not None:
+                        # Fallback pulse if compressed audio envelope could not be decoded.
+                        pulse = 0.45 + 0.35 * abs(math.sin(tick_idx * 0.7))
+                        _notify(_audio_level_callback, min(1.0, pulse))
+                    tick_idx += 1
+                    pygame.time.Clock().tick(20 if env_thread is not None else 10)
+            finally:
+                env_stop.set()
+                if env_thread is not None:
+                    env_thread.join(timeout=0.3)
             breaker.record_success()
             pygame.mixer.quit()
         except Exception as e:

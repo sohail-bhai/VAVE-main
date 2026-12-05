@@ -183,6 +183,32 @@ class OfflineSpeechEnvelopeTests(unittest.TestCase):
         self.assertTrue(resolved)
         self.assertEqual(req_id, resolved[0].payload["req_id"])
 
+    def test_extract_audio_envelope_decodes_mp3_pcm_rms(self):
+        import av
+        import numpy as np
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mp3_path = str(Path(tmp) / "cloud.mp3")
+            sr = 16000
+            quiet = np.zeros(int(sr * 0.12), dtype=np.int16)
+            t = np.arange(int(sr * 0.14))
+            loud = (np.sin(2 * np.pi * 440 * t / sr) * 18000).astype(np.int16)
+            pcm = np.concatenate([quiet, loud]).reshape(1, -1)
+            with av.open(mp3_path, "w") as container:
+                stream = container.add_stream("mp3", rate=sr)
+                frame = av.AudioFrame.from_ndarray(pcm, format="s16", layout="mono")
+                frame.rate = sr
+                frame.pts = 0
+                for packet in stream.encode(frame):
+                    container.mux(packet)
+                for packet in stream.encode(None):
+                    container.mux(packet)
+
+            env = speech.extract_audio_envelope(mp3_path, step_ms=50)
+        self.assertGreaterEqual(len(env), 4)
+        self.assertLess(env[0], 0.15)
+        self.assertGreater(max(env[2:]), 0.5)
+
 
 class SpeechWorkerConcurrencyTests(unittest.TestCase):
     def tearDown(self):

@@ -75,12 +75,14 @@ def start_tray(on_show: Callable[[], None],
                                       lambda *_: on_toggle_presence()))
         if on_snap_corner is not None:
             from gui.overlay import CORNER_LABELS
+
+            def _make_snap_action(corner_code: str):
+                return lambda *_args: on_snap_corner(corner_code)
+
             items.append(pystray.MenuItem(
                 "Snap to Corner",
                 pystray.Menu(*[
-                    pystray.MenuItem(label,
-                                     lambda _i=None, _m=None, code=code:
-                                     on_snap_corner(code))
+                    pystray.MenuItem(label, _make_snap_action(code))
                     for code, label in CORNER_LABELS])))
         if on_toggle_focus is not None:
             items.append(pystray.MenuItem(

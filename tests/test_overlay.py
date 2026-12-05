@@ -87,12 +87,14 @@ class _FakeMaster:
 
 class OverlayOrbBehaviorTests(unittest.TestCase):
     def _make_orb(self, x=1824, y=928, on_submit=None, reduced_motion=False,
-                  on_mic_trigger=None, on_toggle_focus=None, on_interrupt=None):
+                  on_mic_trigger=None, on_toggle_focus=None,
+                  on_interrupt=None, on_open=None):
         with mock.patch("gui.overlay.get_setting", return_value=reduced_motion):
             orb = PresenceOverlay(_FakeMaster(), on_submit=on_submit,
                                   on_mic_trigger=on_mic_trigger,
                                   on_toggle_focus=on_toggle_focus,
-                                  on_interrupt=on_interrupt)
+                                  on_interrupt=on_interrupt,
+                                  on_open=on_open)
         orb.window = _FakeWindow(x=x, y=y)
         orb.canvas = _FakeCanvas()
         orb._lens_id = "lens"
@@ -429,6 +431,50 @@ class OverlayOrbBehaviorTests(unittest.TestCase):
 
             self.assertNotEqual(web_color, code_color)
 
+    def test_micro_drag_under_threshold_counts_as_click_not_drag(self):
+        orb = self._make_orb(x=500, y=500)
+        press = mock.Mock(x_root=510, y_root=510)
+        jitter = mock.Mock(x_root=512, y_root=511)
+        release = mock.Mock(x_root=512, y_root=511)
+
+        with mock.patch("gui.overlay.update_setting") as save_setting:
+            orb._drag_start(press)
+            orb._drag_move(jitter)
+            orb._drag_end(release)
+
+        save_setting.assert_not_called()
+        self.assertEqual(500, orb.window.x)
+        self.assertTrue(orb._quick_ask_open)
+
+    def test_click_on_pending_attention_opens_dashboard_instead_of_quick_ask(self):
+        opened = []
+        orb = self._make_orb(x=500, y=500, on_open=lambda: opened.append(True))
+        orb.set_state("idle")
+        orb.set_attention(True, "Needs approval")
+
+        press = mock.Mock(x_root=510, y_root=510)
+        release = mock.Mock(x_root=510, y_root=510)
+        orb._drag_start(press)
+        orb._drag_end(release)
+
+        self.assertEqual([True], opened)
+        self.assertFalse(orb._quick_ask_open)
+
+    def test_focus_mode_shows_calm_focus_cue_while_idle(self):
+        orb = self._make_orb(x=500, y=500)
+        orb.set_state("idle")
+        orb.set_focus_mode(True)
+        self.assertEqual("VAVE", orb.canvas.items["title"]["text"])
+        self.assertEqual("Focus mode", orb.canvas.items["sub"]["text"])
+        self.assertEqual(2, orb.canvas.items["rim"]["width"])
+        with mock.patch.object(orb, "_schedule_tick"):
+            orb._tick()
+        self.assertEqual(0, orb._frame_idx)
+
+        orb.set_focus_mode(False)
+        self.assertEqual("Standing by", orb.canvas.items["sub"]["text"])
+        self.assertEqual(1, orb.canvas.items["rim"]["width"])
+
 
 class PillControlsTests(unittest.TestCase):
     """The Quick-Ask pill can be answered by voice, quieted, or moved."""
@@ -559,6 +605,22 @@ class TrayMenuTests(unittest.TestCase):
                   for item in menu.items]
         self.assertEqual(["Open VAVE", "Show or hide the pill", "separator",
                           "Quit VAVE"], labels)
+
+    @unittest.skipUnless(importlib.util.find_spec("pystray") is not None,
+                         "pystray not installed")
+    def test_real_pystray_menu_accepts_snap_corner_callbacks(self):
+        from gui import tray
+
+        calls = []
+        with mock.patch("gui.tray._load_image", return_value=mock.MagicMock()), \
+                mock.patch("pystray.Icon", return_value=mock.MagicMock()):
+            icon = tray.start_tray(
+                on_show=lambda: None,
+                on_toggle_presence=lambda: None,
+                on_quit=lambda: None,
+                on_snap_corner=calls.append,
+            )
+        self.assertIsNotNone(icon)
 
 
 if __name__ == "__main__":
