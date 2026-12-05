@@ -9,6 +9,8 @@ import sys
 import tempfile
 import threading
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from assistant.config import (get_float_setting, get_int_setting,
                              get_setting)
 
@@ -18,6 +20,7 @@ _whisper_device = "cuda"
 _whisper_lock = threading.Lock()
 _google_notice_shown = False
 _speech_enabled = True
+_voice_reply = ContextVar("voice_reply", default=False)
 _engine = None
 _recognizer = None
 _speech_recognition_module = None
@@ -101,6 +104,16 @@ def set_speech_enabled(enabled):
 
 def is_speech_enabled():
     return _speech_enabled
+
+
+@contextmanager
+def voice_reply():
+    """Allow a reply to a spoken command to use the interruption mic."""
+    token = _voice_reply.set(True)
+    try:
+        yield
+    finally:
+        _voice_reply.reset(token)
 
 
 def _notify(callback, *args):
@@ -232,10 +245,9 @@ def _audio_worker(worker_queue=None, stop_event=None):
                 break
             continue
         text, start_cb, end_cb = item
-        start_cb(text)
-        
+
         file_id = str(uuid.uuid4())
-        
+
         # Outside the repository and always removed: a failed playback used to
         # leave temp_speech_*.mp3 files behind, and a relative name landed them
         # in whatever directory the app was started from.
@@ -244,8 +256,6 @@ def _audio_worker(worker_queue=None, stop_event=None):
         temp_wav = os.path.join(tempfile.gettempdir(),
                                 f"vave_speech_{file_id}.wav")
 
-        # From here on VAVE is making noise, so a person may talk over it.
-        _barge_in("note_speech_started")
         try:
             from assistant.reliability.circuit_breaker import CircuitOpen
 
@@ -254,7 +264,7 @@ def _audio_worker(worker_queue=None, stop_event=None):
                 raise CircuitOpen("cloud speech circuit is open")
             import edge_tts
             import pygame
-            
+
             async def _generate():
                 try:
                     communicate = edge_tts.Communicate(text, "en-US-ChristopherNeural")
@@ -263,12 +273,15 @@ def _audio_worker(worker_queue=None, stop_event=None):
                     # Allow aiohttp SSL transport callbacks on Windows ProactorEventLoop
                     # to close before asyncio.run tears down the loop.
                     await asyncio.sleep(0.25)
-                
+
             asyncio.run(_generate())
-            
+            if stopped.is_set():
+                continue
+
             pygame.mixer.init()
             pygame.mixer.music.load(temp_audio)
             pygame.mixer.music.play()
+            start_cb(text)
 
             tick_idx = 0
             while pygame.mixer.music.get_busy():
@@ -298,6 +311,8 @@ def _audio_worker(worker_queue=None, stop_event=None):
             except Exception:
                 logger.info("[VAVE] Cloud voice unavailable. Using offline voice.")
             try:
+                if stopped.is_set():
+                    continue
                 voice = _get_piper_voice()
                 if voice:
                     import wave
@@ -305,6 +320,9 @@ def _audio_worker(worker_queue=None, stop_event=None):
                     with wave.open(temp_wav, 'wb') as wav_file:
                         voice.synthesize_wav(text, wav_file)
 
+                    if stopped.is_set():
+                        continue
+                    start_cb(text)
                     winsound.PlaySound(temp_wav, winsound.SND_FILENAME)
                 else:
                     # Hard fallback to built-in Windows pyttsx3
@@ -315,10 +333,11 @@ def _audio_worker(worker_queue=None, stop_event=None):
                     engine.setProperty('rate', get_setting("voice_rate", 170))
                     engine.setProperty('volume', get_setting("voice_volume", 1.0))
                     engine.say(text)
+                    start_cb(text)
                     engine.runAndWait()
             except Exception as error:
                 logger.info("Speech output error: %s", error)
-        
+
         finally:
             try:
                 import pygame
@@ -334,7 +353,6 @@ def _audio_worker(worker_queue=None, stop_event=None):
                     pass
             _notify(_audio_level_callback, 0.0)
             end_cb(text)
-            _barge_in("note_speech_finished")
             active_queue.task_done()
 
 def start_speech_thread():
@@ -351,7 +369,6 @@ def start_speech_thread():
                 name="vave-speech-output",
             )
             _speech_thread.start()
-            _barge_in("start")
             try:
                 from assistant.reliability import lifecycle
 
@@ -411,7 +428,16 @@ def interrupt_speech():
             pygame.mixer.music.stop()
     except Exception:
         logger.debug("Best-effort step failed; continuing.", exc_info=True)
-    
+
+    if sys.platform == "win32":
+        try:
+            import winsound
+
+            winsound.PlaySound(None, winsound.SND_PURGE)
+        except Exception:
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
+
+    _barge_in("note_speech_finished")
     logger.info("\n[VAVE] Audio Interrupted!\n")
 
 def _forward_to_telegram(text):
@@ -455,10 +481,26 @@ def speak(text):
         start_speech_thread()
         target_queue = _speech_queue
 
+    allow_barge_in = _voice_reply.get()
+    playing = False
+
     def start_cb(t):
+        nonlocal playing
+        if playing:
+            return
+        playing = True
         _notify(_speech_started_callback, t)
+        if allow_barge_in:
+            _barge_in("start")
+            _barge_in("note_speech_started")
 
     def end_cb(t):
+        nonlocal playing
+        if not playing:
+            return
+        playing = False
+        if allow_barge_in:
+            _barge_in("note_speech_finished")
         _notify(_speech_finished_callback, t)
 
     target_queue.put((text, start_cb, end_cb))

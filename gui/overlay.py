@@ -1,16 +1,12 @@
 """The VAVE desktop presence orb (Nūs Desktop inspired).
 
 A compact, borderless floating 3D talisman that stays visible when the dashboard
-is hidden behind other windows or minimised to the tray. Unlike static cards,
-the 3D liquid knot lives directly inside the orb and animates in true 3D space:
-tumbling serenely at rest, accelerating with amber waves when listening,
-spinning in dual-axis celestial orbit when thinking, and undulating with vocal
-cadence when speaking.
-
-Single-clicking the orb opens a quiet floating Quick-Ask input bar right beside
-the knot; pressing Enter sends the command without raising the main dashboard.
-Transient messages unfold in a glass speech bubble and fold back to the 68x68
-orb once expired.
+is hidden behind other windows or minimised to the tray. When no command is
+running (`idle` / `stopped`), the 3D knot stays calm and stationary. When a
+command is active, each state renders distinct motion inside the circular lens:
+an amber audio-reactive ripple when listening, counter-rotating celestial arcs
+when thinking, symmetric vocal resonance brackets when speaking, and a coral
+pulse when attention is needed.
 """
 from __future__ import annotations
 
@@ -74,7 +70,8 @@ SUBTITLE_COLOUR = "#C2AE9A"
 MUTED_RING = "#8A6A49"
 QUICK_ASK_PLACEHOLDER = "Ask VAVE\u2026"
 
-TICK_MS = 35  # ~28-30 FPS for fluid 3D kinetic motion
+TICK_MS = 35  # ~28-30 FPS for fluid 3D kinetic motion during active commands
+IDLE_TICK_MS = 250  # Calm stationary poll rate when standing by
 _CORNER_LABELS: Tuple[Tuple[str, str], ...] = (
     ("tl", "Top Left"),
     ("tr", "Top Right"),
@@ -86,14 +83,14 @@ CORNER_LABELS = _CORNER_LABELS
 _ALL_ANIM_STATES: Tuple[str, ...] = ("idle", "listening", "thinking", "speaking")
 
 _STATE_LOOK = {
-    "idle": ("VAVE", "Standing by", MUTED_RING, 1.0),
+    "idle": ("VAVE", "Standing by", MUTED_RING, 0.0),
     "calibrating": ("VAVE", "Calibrating", "#FFD4A1", 1.5),
     "listening": ("Listening", "Go ahead", "#FFB454", 1.8),
-    "recognizing": ("Listening", "Got it", "#FFB454", 2.0),
-    "processing": ("Thinking", "Working on it", "#8CC8FF", 2.5),
+    "recognizing": ("Listening", "Got it", "#FFB454", 2.2),
+    "processing": ("Thinking", "Working on it", "#8CC8FF", 2.6),
     "speaking": ("Speaking", "", "#7BD9AE", 2.0),
-    "error": ("Attention", "", "#E2705F", 2.0),
-    "stopped": ("VAVE", "Stopped", MUTED_RING, 0.5),
+    "error": ("Attention", "", "#E2705F", 1.6),
+    "stopped": ("VAVE", "Stopped", MUTED_RING, 0.0),
 }
 
 
@@ -154,6 +151,9 @@ class PresenceOverlay:
         # Canvas element IDs & Quick-Ask widget
         self._lens_id = None
         self._rim_id = None
+        self._fx_inner_id = None
+        self._fx_arc_a_id = None
+        self._fx_arc_b_id = None
         self._logo_id = None
         self._bubble_id = None
         self._title_id = None
@@ -220,6 +220,9 @@ class PresenceOverlay:
                 logger.debug("Best-effort step failed; continuing.", exc_info=True)
             self.window = None
         self._ask_entry = None
+        self._fx_inner_id = None
+        self._fx_arc_a_id = None
+        self._fx_arc_b_id = None
         self._pill_button_ids = []
         self._corner_menu = None
         self._entry_window_id = None
@@ -284,14 +287,34 @@ class PresenceOverlay:
 
     # -- public controls ---------------------------------------------------
 
+    def _is_stationary(self) -> bool:
+        """Keep the orb calm and still when no command is running."""
+        return self._state in ("idle", "stopped") or self._reduced_motion
+
     def set_state(self, state: str) -> None:
         state = (state or "idle").lower()
         if state not in _STATE_LOOK:
             state = "idle"
         if state == self._state:
             return
+        was_stationary = self._is_stationary()
         self._state = state
+        if state in ("idle", "stopped", "error"):
+            self._audio_level = 0.0
+            self._target_audio_level = 0.0
+        if self._is_stationary() or state == "error":
+            self._frame_idx = 0
+            self._frame_cursor = 0.0
+            self._phase = 0.0
         self._paint_static()
+        if was_stationary and not self._is_stationary() and self.window is not None:
+            if self._tick_job is not None:
+                try:
+                    self.master.after_cancel(self._tick_job)
+                except Exception:
+                    pass
+                self._tick_job = None
+            self._schedule_tick()
 
     def set_audio_level(self, level: float) -> None:
         """Update normalised [0.0, 1.0] vocal/mic energy for reactive knot motion."""
@@ -548,10 +571,25 @@ class PresenceOverlay:
             3, 3, ORB_SIZE - 3, HEIGHT - 3,
             fill=CARD_INNER, outline="", width=0)
 
+        # 2b. Concentric pulse ring for listening / alert states
+        self._fx_inner_id = canvas.create_oval(
+            12, 12, ORB_SIZE - 12, HEIGHT - 12,
+            outline="#FFB454", width=1, state="hidden")
+
         # 3. Ambient state rim
         self._rim_id = canvas.create_oval(
             2, 2, ORB_SIZE - 2, HEIGHT - 2,
             outline=MUTED_RING, width=1)
+
+        # 3b. Orbital (thinking) & vocal cadence (speaking) perimeter arcs
+        self._fx_arc_a_id = canvas.create_arc(
+            4, 4, ORB_SIZE - 4, HEIGHT - 4,
+            start=0, extent=110, style=tk.ARC,
+            outline="#8CC8FF", width=2, state="hidden")
+        self._fx_arc_b_id = canvas.create_arc(
+            8, 8, ORB_SIZE - 8, HEIGHT - 8,
+            start=180, extent=72, style=tk.ARC,
+            outline="#CBE7FF", width=2, state="hidden")
 
         # 4. Animated 3D Knot emblem
         idle_frames = self._frames.get("idle", [])
@@ -715,6 +753,8 @@ class PresenceOverlay:
                 self._subtitle_id,
                 text=self._fit(subtitle, SUBTITLE_FONT, max(40, w - TEXT_X - 24)))
             self.canvas.itemconfigure(self._rim_id, outline=colour)
+            if self._is_stationary():
+                self._reset_to_resting_orb(colour)
         except Exception:
             logger.debug("Presence orb could not be repainted")
 
@@ -734,8 +774,13 @@ class PresenceOverlay:
     # -- 3D animation loop -------------------------------------------------
 
     def _schedule_tick(self) -> None:
+        delay = (
+            IDLE_TICK_MS
+            if (self._is_stationary() and not self._has_active_message())
+            else TICK_MS
+        )
         try:
-            self._tick_job = self.master.after(TICK_MS, self._tick)
+            self._tick_job = self.master.after(delay, self._tick)
         except Exception:
             self._tick_job = None
 
@@ -747,6 +792,150 @@ class PresenceOverlay:
         if self._state == "speaking":
             return "speaking"
         return "idle"
+
+    def _hide_fx(self) -> None:
+        for item_id in (self._fx_inner_id, self._fx_arc_a_id, self._fx_arc_b_id):
+            if item_id is not None and self.canvas is not None:
+                try:
+                    self.canvas.itemconfigure(item_id, state="hidden")
+                except Exception:
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
+
+    def _reset_to_resting_orb(self, colour: str) -> None:
+        if self.canvas is None:
+            return
+        cx, cy = ORB_SIZE / 2, HEIGHT / 2
+        state_key = self._state_anim_key()
+        frame_list = self._ensure_state_frames(state_key)
+        self._frame_cursor = 0.0
+        self._phase = 0.0
+        if frame_list and (self._frame_idx != 0 or state_key != self._active_frame_state):
+            self._frame_idx = 0
+            self._active_frame_state = state_key
+            try:
+                self.canvas.itemconfigure(self._logo_id, image=frame_list[0])
+            except Exception:
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
+        else:
+            self._frame_idx = 0
+        self._hide_fx()
+        try:
+            r = ORB_SIZE / 2 - 2
+            self.canvas.coords(self._rim_id, cx - r, cy - r, cx + r, cy + r)
+            self.canvas.itemconfigure(self._rim_id, outline=colour, width=1)
+        except Exception:
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
+
+    def _advance_knot_frame(self, state_key: str, eff_speed: float) -> None:
+        frame_list = self._ensure_state_frames(state_key)
+        if not frame_list or self.canvas is None:
+            return
+        self._frame_cursor = (
+            self._frame_cursor + max(0.5, eff_speed * 0.7)
+        ) % len(frame_list)
+        next_idx = int(self._frame_cursor) % len(frame_list)
+        if next_idx != self._frame_idx or state_key != self._active_frame_state:
+            self._frame_idx = next_idx
+            self._active_frame_state = state_key
+            try:
+                self.canvas.itemconfigure(
+                    self._logo_id, image=frame_list[self._frame_idx])
+            except Exception:
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
+
+    def _set_ring(self, item_id, cx: float, cy: float, r: float, **kwargs) -> None:
+        if item_id is None or self.canvas is None:
+            return
+        try:
+            self.canvas.coords(item_id, cx - r, cy - r, cx + r, cy + r)
+            self.canvas.itemconfigure(item_id, **kwargs)
+        except Exception:
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
+
+    def _animate_fx(self, cx: float, cy: float, colour: str) -> None:
+        if self.canvas is None:
+            return
+        if self._state in ("listening", "calibrating", "recognizing"):
+            pulse_prog = (self._phase * 0.85) % 1.0
+            inner_r = 16.0 + pulse_prog * 14.5
+            inner_w = 2 if self._audio_level > 0.25 else 1
+            self._set_ring(
+                self._fx_inner_id, cx, cy, inner_r,
+                outline=colour, width=inner_w, state="normal",
+            )
+            if self._state == "recognizing":
+                self._set_ring(
+                    self._fx_arc_a_id, cx, cy, ORB_SIZE / 2 - 4,
+                    start=-(self._phase * 260.0) % 360.0, extent=135.0,
+                    outline="#FFE0B2", width=2, state="normal",
+                )
+            else:
+                self._set_ring(self._fx_arc_a_id, cx, cy, ORB_SIZE / 2 - 4, state="hidden")
+            self._set_ring(self._fx_arc_b_id, cx, cy, ORB_SIZE / 2 - 8, state="hidden")
+            swell = math.sin(self._phase * 2.2) * 0.7 + self._audio_level * 2.4
+            rim_w = 2 if self._audio_level > 0.25 else 1
+            self._set_ring(
+                self._rim_id, cx, cy, (ORB_SIZE / 2 - 2) + swell,
+                outline=colour, width=rim_w,
+            )
+            return
+
+        if self._state == "processing":
+            self._set_ring(self._fx_inner_id, cx, cy, 20.0, state="hidden")
+            self._set_ring(
+                self._fx_arc_a_id, cx, cy, ORB_SIZE / 2 - 3.5,
+                start=-(self._phase * 155.0) % 360.0, extent=112.0,
+                outline="#8CC8FF", width=2, state="normal",
+            )
+            self._set_ring(
+                self._fx_arc_b_id, cx, cy, ORB_SIZE / 2 - 7.5,
+                start=(self._phase * 220.0) % 360.0, extent=72.0,
+                outline="#CBE7FF", width=2, state="normal",
+            )
+            swell = math.sin(self._phase * 1.8) * 0.45
+            self._set_ring(
+                self._rim_id, cx, cy, (ORB_SIZE / 2 - 2) + swell,
+                outline=colour, width=1,
+            )
+            return
+
+        if self._state == "speaking":
+            self._set_ring(self._fx_inner_id, cx, cy, 20.0, state="hidden")
+            cadence = 0.35 + 0.65 * max(
+                self._audio_level, 0.25 + 0.25 * abs(math.sin(self._phase * 3.1))
+            )
+            span = 34.0 + 62.0 * min(1.0, cadence)
+            arc_r = ORB_SIZE / 2 - 4.5 + self._audio_level * 1.6
+            self._set_ring(
+                self._fx_arc_a_id, cx, cy, arc_r,
+                start=180.0 - span / 2.0, extent=span,
+                outline="#7BD9AE", width=2, state="normal",
+            )
+            self._set_ring(
+                self._fx_arc_b_id, cx, cy, arc_r,
+                start=-span / 2.0, extent=span,
+                outline="#A5EBD0", width=2, state="normal",
+            )
+            swell = math.sin(self._phase * 2.6) * 0.6 + self._audio_level * 2.2
+            rim_w = 2 if self._audio_level > 0.2 else 1
+            self._set_ring(
+                self._rim_id, cx, cy, (ORB_SIZE / 2 - 2) + swell,
+                outline=colour, width=rim_w,
+            )
+            return
+
+        if self._state == "error":
+            self._set_ring(self._fx_arc_a_id, cx, cy, ORB_SIZE / 2 - 4, state="hidden")
+            self._set_ring(self._fx_arc_b_id, cx, cy, ORB_SIZE / 2 - 8, state="hidden")
+            beat = abs(math.sin(self._phase * 3.0))
+            self._set_ring(
+                self._fx_inner_id, cx, cy, 21.0 + beat * 8.5,
+                outline="#E2705F", width=2, state="normal",
+            )
+            self._set_ring(
+                self._rim_id, cx, cy, (ORB_SIZE / 2 - 2) + beat * 1.4,
+                outline=colour, width=2,
+            )
 
     def _tick(self) -> None:
         self._tick_job = None
@@ -770,56 +959,31 @@ class PresenceOverlay:
             _title, _subtitle, colour, speed = self._current_look()
             cx, cy = ORB_SIZE / 2, HEIGHT / 2
             state_key = self._state_anim_key()
-            frame_list = self._ensure_state_frames(state_key)
 
-            if self._state == "stopped" or self._reduced_motion:
-                if frame_list and (self._frame_idx != 0 or state_key != self._active_frame_state):
+            if self._is_stationary():
+                self._reset_to_resting_orb(colour)
+            elif self._state == "error":
+                self._phase += TICK_MS / 1000.0 * speed
+                # Keep knot grounded on resting frame while pulsing alert ring.
+                frame_list = self._ensure_state_frames(state_key)
+                if frame_list and self._frame_idx != 0:
                     self._frame_idx = 0
-                    self._active_frame_state = state_key
+                    self._frame_cursor = 0.0
                     try:
                         self.canvas.itemconfigure(self._logo_id, image=frame_list[0])
                     except Exception:
                         logger.debug("Best-effort step failed; continuing.", exc_info=True)
-                try:
-                    r = ORB_SIZE / 2 - 2
-                    self.canvas.coords(self._rim_id, cx - r, cy - r, cx + r, cy + r)
-                    self.canvas.itemconfigure(self._rim_id, outline=colour, width=1)
-                except Exception:
-                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
+                self._animate_fx(cx, cy, colour)
             else:
                 reactive_boost = (
                     1.0 + self._audio_level * 1.4
-                    if self._state in ("listening", "calibrating", "speaking")
+                    if self._state in ("listening", "calibrating", "recognizing", "speaking")
                     else 1.0
                 )
                 eff_speed = speed * reactive_boost
                 self._phase += TICK_MS / 1000.0 * eff_speed
-
-                if frame_list:
-                    self._frame_cursor = (
-                        self._frame_cursor + max(0.5, eff_speed * 0.7)
-                    ) % len(frame_list)
-                    next_idx = int(self._frame_cursor) % len(frame_list)
-                    if next_idx != self._frame_idx or state_key != self._active_frame_state:
-                        self._frame_idx = next_idx
-                        self._active_frame_state = state_key
-                        try:
-                            self.canvas.itemconfigure(
-                                self._logo_id, image=frame_list[self._frame_idx])
-                        except Exception:
-                            logger.debug("Best-effort step failed; continuing.", exc_info=True)
-
-                try:
-                    if self._state == "error":
-                        swell = abs(math.sin(self._phase * 2.5)) * 1.4
-                    else:
-                        swell = math.sin(self._phase * 2.0) * 0.8 + self._audio_level * 2.2
-                    r = (ORB_SIZE / 2 - 2) + swell
-                    rim_w = 2 if self._audio_level > 0.25 else 1
-                    self.canvas.coords(self._rim_id, cx - r, cy - r, cx + r, cy + r)
-                    self.canvas.itemconfigure(self._rim_id, outline=colour, width=rim_w)
-                except Exception:
-                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
+                self._advance_knot_frame(state_key, eff_speed)
+                self._animate_fx(cx, cy, colour)
 
         self._schedule_tick()
 

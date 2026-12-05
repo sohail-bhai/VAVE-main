@@ -6,7 +6,7 @@ import struct
 import unittest
 from unittest import mock
 
-from assistant import events, speech
+from assistant import events, speech, wakeword
 from assistant.controller import AssistantController
 from gui.overlay import (
     EXPANDED_WIDTH,
@@ -98,6 +98,9 @@ class OverlayOrbBehaviorTests(unittest.TestCase):
         orb._title_id = "title"
         orb._subtitle_id = "sub"
         orb._rim_id = "rim"
+        orb._fx_inner_id = "fx_inner"
+        orb._fx_arc_a_id = "fx_arc_a"
+        orb._fx_arc_b_id = "fx_arc_b"
         orb._logo_id = "logo"
         orb._visible = True
         orb._frames = {
@@ -246,8 +249,8 @@ class OverlayOrbBehaviorTests(unittest.TestCase):
         self.assertGreater(speech.compute_pcm_rms(tone), 0.8)
 
         bus = events.EventBus()
-        with mock.patch("assistant.wakeword.ensure_started"), \
-                mock.patch("assistant.wakeword.pause_wakeword"):
+        with mock.patch.object(wakeword, "ensure_started"), \
+                mock.patch.object(wakeword, "pause_wakeword"):
             ctrl = AssistantController(event_bus=bus, configure_speech_hooks=False)
 
         ctrl._on_audio_level(0.7)
@@ -255,6 +258,93 @@ class OverlayOrbBehaviorTests(unittest.TestCase):
         ctrl._on_audio_level(0.0)  # silence resets bypass throttle
         drained = [e for e in bus.drain() if e.event_type == events.EVENT_AUDIO_LEVEL]
         self.assertEqual([0.7, 0.0], [e.payload["level"] for e in drained])
+
+    def test_idle_keeps_orb_and_effects_completely_stationary(self):
+        orb = self._make_orb()
+        orb.set_state("idle")
+        orb._frame_idx = 5
+        orb._frame_cursor = 5.0
+        orb._phase = 1.25
+        with mock.patch.object(orb, "_schedule_tick"):
+            for _ in range(5):
+                orb._tick()
+        self.assertEqual(0, orb._frame_idx)
+        self.assertEqual(0.0, orb._frame_cursor)
+        self.assertEqual(0.0, orb._phase)
+        self.assertEqual("hidden", orb.canvas.items["fx_inner"]["state"])
+        self.assertEqual("hidden", orb.canvas.items["fx_arc_a"]["state"])
+        self.assertEqual("hidden", orb.canvas.items["fx_arc_b"]["state"])
+        self.assertEqual(1, orb.canvas.items["rim"]["width"])
+
+    def test_each_active_state_drives_distinct_visual_fx(self):
+        with mock.patch.object(PresenceOverlay, "_schedule_tick"):
+            orb_listen = self._make_orb()
+            orb_listen.set_state("listening")
+            orb_listen.set_audio_level(0.75)
+            for _ in range(4):
+                orb_listen._tick()
+            self.assertEqual("normal", orb_listen.canvas.items["fx_inner"]["state"])
+            self.assertEqual("hidden", orb_listen.canvas.items["fx_arc_a"]["state"])
+
+            orb_think = self._make_orb()
+            orb_think.set_state("processing")
+            orb_think._tick()
+            start_a1 = orb_think.canvas.items["fx_arc_a"]["start"]
+            start_b1 = orb_think.canvas.items["fx_arc_b"]["start"]
+            orb_think._tick()
+            start_a2 = orb_think.canvas.items["fx_arc_a"]["start"]
+            start_b2 = orb_think.canvas.items["fx_arc_b"]["start"]
+            self.assertEqual("normal", orb_think.canvas.items["fx_arc_a"]["state"])
+            self.assertEqual("normal", orb_think.canvas.items["fx_arc_b"]["state"])
+            self.assertEqual("hidden", orb_think.canvas.items["fx_inner"]["state"])
+            self.assertNotEqual(start_a1, start_a2)
+            self.assertNotEqual(start_b1, start_b2)
+            self.assertGreater(abs(orb_think.canvas.items["fx_arc_a"]["extent"]), 80)
+
+            orb_speak_quiet = self._make_orb()
+            orb_speak_loud = self._make_orb()
+            orb_speak_quiet.set_state("speaking")
+            orb_speak_loud.set_state("speaking")
+            orb_speak_quiet.set_audio_level(0.05)
+            orb_speak_loud.set_audio_level(0.95)
+            for _ in range(3):
+                orb_speak_quiet._tick()
+                orb_speak_loud._tick()
+            self.assertEqual("normal", orb_speak_loud.canvas.items["fx_arc_a"]["state"])
+            self.assertEqual("normal", orb_speak_loud.canvas.items["fx_arc_b"]["state"])
+            self.assertGreater(
+                orb_speak_loud.canvas.items["fx_arc_a"]["extent"],
+                orb_speak_quiet.canvas.items["fx_arc_a"]["extent"],
+            )
+
+            orb_err = self._make_orb()
+            orb_err.set_state("error")
+            orb_err._frame_idx = 4
+            for _ in range(3):
+                orb_err._tick()
+            self.assertEqual(0, orb_err._frame_idx)
+            self.assertEqual("normal", orb_err.canvas.items["fx_inner"]["state"])
+            self.assertEqual("#E2705F", orb_err.canvas.items["fx_inner"]["outline"])
+
+    def test_transition_from_speaking_to_idle_resets_caption_audio_and_animation(self):
+        orb = self._make_orb()
+        with mock.patch.object(orb, "_schedule_tick"):
+            orb.set_state("speaking")
+            orb.set_audio_level(0.85)
+            orb._tick()
+            self.assertEqual("Speaking", orb.canvas.items["title"]["text"])
+            self.assertGreater(orb._frame_cursor, 0.0)
+
+            orb.set_state("idle")
+        self.assertEqual("VAVE", orb.canvas.items["title"]["text"])
+        self.assertEqual("Standing by", orb.canvas.items["sub"]["text"])
+        self.assertEqual(0.0, orb._audio_level)
+        self.assertEqual(0.0, orb._target_audio_level)
+        self.assertEqual(0, orb._frame_idx)
+        self.assertEqual(0.0, orb._frame_cursor)
+        self.assertEqual("idle_0", orb.canvas.items["logo"]["image"])
+        self.assertEqual("hidden", orb.canvas.items["fx_arc_a"]["state"])
+        self.assertEqual("hidden", orb.canvas.items["fx_inner"]["state"])
 
 
 class PillControlsTests(unittest.TestCase):
