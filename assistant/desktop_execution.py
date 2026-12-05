@@ -1,0 +1,417 @@
+"""Keep Windows desktop actions attached to one window and its observed state."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from contextvars import ContextVar
+import ctypes
+from ctypes import wintypes
+from dataclasses import dataclass
+import os
+import re
+import sys
+import time
+
+
+class DesktopBlocked(RuntimeError):
+    """The next desktop action has no safe, verifiable target."""
+
+
+@dataclass(frozen=True)
+class Window:
+    handle: int
+    process: int
+    title: str
+
+    @property
+    def identity(self):
+        return self.handle, self.process
+
+
+@dataclass(frozen=True)
+class Control:
+    label: str
+    kind: str
+    point: tuple[int, int] | None = None
+
+
+_CONTROL = re.compile(
+    r"^- '(.+)' \(([^\n]+?)\): (?:click_element|find_and_click_text)\(.*$",
+    re.MULTILINE,
+)
+_POINT = re.compile(r"click_at\(x=(-?\d+), y=(-?\d+)\)")
+_BROWSER_TAB = re.compile(r"\s+-\s+(?:Netflix|Microsoft Edge|Google Chrome)(?:\s+-|$)", re.I)
+_ACTIVE = ContextVar("windows_desktop_execution", default=None)
+_SELECTING = ContextVar("windows_desktop_selecting", default=False)
+
+WINDOW_TOOLS = frozenset({
+    "get_clickable_elements", "click_element", "choose_from_list",
+    "find_and_click_text", "type_text",
+})
+INPUT_TOOLS = frozenset({
+    "click_element", "choose_from_list", "find_and_click_text", "type_text",
+    "click_at", "double_click_at", "right_click_at", "move_mouse",
+    "press_key", "press_hotkey", "scroll", "drag_and_drop",
+})
+SCREEN_TOOLS = frozenset({"read_screen", "analyze_screen", "take_screenshot"})
+SELECT_TOOLS = frozenset({"open_app", "focus_window"})
+CLOSE_TOOLS = frozenset({"close_window"})
+DESKTOP_TOOLS = WINDOW_TOOLS | INPUT_TOOLS | SCREEN_TOOLS | SELECT_TOOLS | CLOSE_TOOLS
+UNSCOPED_ACTIONS = frozenset({"close_app", "snap_window", "organize_workspace", "write_to_screen_line"})
+
+
+def foreground_handle():
+    foreground = ctypes.windll.user32.GetForegroundWindow
+    foreground.restype = wintypes.HWND
+    return foreground()
+
+
+def window_identity(handle):
+    if not handle:
+        return None
+    user32 = ctypes.windll.user32
+    process = wintypes.DWORD()
+    if not user32.GetWindowThreadProcessId(handle, ctypes.byref(process)):
+        return None
+    title = ctypes.create_unicode_buffer(user32.GetWindowTextLengthW(handle) + 1)
+    user32.GetWindowTextW(handle, title, len(title))
+    return Window(int(handle), process.value, title.value.strip())
+
+
+def _owner_of(handle):
+    """The window that owns this one (its dialog's parent), or 0."""
+    user32 = ctypes.windll.user32
+    get_window = user32.GetWindow
+    get_window.argtypes = [wintypes.HWND, wintypes.UINT]
+    get_window.restype = wintypes.HWND
+    try:
+        owner = get_window(wintypes.HWND(handle), 4)  # GW_OWNER
+        return int(owner) if owner else 0
+    except Exception:
+        return 0
+
+
+def owned_dialog(pinned, foreground):
+    """Whether the foreground window is the pinned window's own dialog.
+
+    A modal dialog - Notepad's Save As, say - is a separate top-level
+    window wearing the same "#32770" dress as every other app's dialog, so
+    the checks that keep input inside the task cannot accept it on looks.
+    It belongs to the task when it is the same process AND owned (directly
+    or through an owner chain) by the window the task pinned. A look-alike
+    from another app fails the process check outright; a stray unowned
+    window of the same process fails the owner check.
+    """
+    if not pinned or not foreground:
+        return False
+    if foreground.process != pinned.process:
+        return False
+    seen = set()
+    owner = _owner_of(foreground.handle)
+    while owner and owner not in seen:
+        if owner == pinned.handle:
+            return True
+        seen.add(owner)
+        owner = _owner_of(owner)
+    return False
+
+
+def window_at(x, y):
+    # WindowFromPoint takes a POINT by value. Use its native signature so
+    # negative desktop coordinates and Win64 window handles survive the call.
+    user32 = ctypes.windll.user32
+    hit_test = user32.WindowFromPoint
+    hit_test.argtypes = [wintypes.POINT]
+    hit_test.restype = wintypes.HWND
+    ancestor = user32.GetAncestor
+    ancestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    ancestor.restype = wintypes.HWND
+    hit = hit_test(wintypes.POINT(int(x), int(y)))
+    return ancestor(hit, 2) if hit else None  # GA_ROOT
+
+
+def desktop_window_handles():
+    user32 = ctypes.windll.user32
+    thread_desktop = user32.GetThreadDesktop
+    thread_desktop.restype = wintypes.HANDLE
+    current = thread_desktop(ctypes.windll.kernel32.GetCurrentThreadId())
+    handles = []
+    callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    @callback_type
+    def collect(handle, _):
+        handles.append(handle)
+        return True
+
+    enumerate_windows = user32.EnumDesktopWindows
+    enumerate_windows.argtypes = [wintypes.HANDLE, callback_type, wintypes.LPARAM]
+    enumerate_windows(current, collect, 0)
+    return handles
+
+
+def active_execution():
+    return _ACTIVE.get()
+
+
+def selecting_window():
+    return _SELECTING.get()
+
+
+def supported():
+    return sys.platform == "win32"
+
+
+def record_activation(handle):
+    execution = active_execution()
+    if execution and selecting_window():
+        execution.bind(handle)
+
+
+def check_input(x=None, y=None):
+    execution = active_execution()
+    if execution and execution.window:
+        window = execution.require_foreground()
+        if x is not None and y is not None and window_at(x, y) != window.handle:
+            raise DesktopBlocked("Another window covers that control. I left it untouched.")
+
+
+def controls_from_listing(listing):
+    controls = []
+    for line in str(listing or "").splitlines():
+        match = _CONTROL.match(line)
+        if not match:
+            continue
+        label, kind = match.groups()
+        if "[disabled]" in kind or _BROWSER_TAB.search(label):
+            continue
+        point = _POINT.search(line)
+        controls.append(Control(label, kind, tuple(map(int, point.groups())) if point else None))
+    return tuple(controls)
+
+
+def find_control(controls, label):
+    matches = [control for control in controls if control.label.casefold() == label.casefold()]
+    if len(matches) > 1:
+        raise DesktopBlocked(f"More than one visible control is called '{label}'.")
+    return matches[0] if matches else None
+
+
+def _fingerprint(controls):
+    return tuple((c.label.casefold(), c.kind, c.point) for c in controls)
+
+
+def changed(before, after):
+    return {(item.label.casefold(), item.kind) for item in before} != {
+        (item.label.casefold(), item.kind) for item in after
+    }
+
+
+_STEP = re.compile(
+    r"^(?:please\s+)?(open|launch|start|focus|switch\s+to|close|click|select|choose|pick|"
+    r"press|type|take)\s+(.+?)$", re.I,
+)
+
+
+def _normal_label(text):
+    text = re.sub(r"^(?:the|button named)\s+", "", str(text or "").strip(), flags=re.I)
+    text = re.sub(r"\s+(?:on|in)\s+the next (?:page|screen)$", "", text, flags=re.I)
+    text = re.sub(r"\s+(?:button|profile|app|window)$", "", text, flags=re.I)
+    return text.strip(" \"'“”‘’").casefold().removesuffix("'s").removesuffix("’s")
+
+
+def matches_step(step, tool, arguments, controls=()):
+    """Match a receipt to the requested action and subject, in order."""
+    match = _STEP.fullmatch(str(step or "").strip())
+    if not match:
+        return False
+    verb, subject = match.groups()
+    verb, subject = verb.casefold(), _normal_label(subject)
+    if tool in SELECT_TOOLS | CLOSE_TOOLS:
+        verbs = {
+            "open_app": {"open", "launch", "start"},
+            "focus_window": {"focus", "switch to"},
+            "close_window": {"close"},
+        }
+        named = _normal_label(arguments.get("app_name") or arguments.get("title"))
+        return verb in verbs[tool] and (
+            named == subject or {subject, named} <= {"calc", "calculator"}
+        )
+    if tool in {"click_element", "choose_from_list", "find_and_click_text", "click_at"}:
+        name = arguments.get("name") or arguments.get("target_text")
+        if tool == "click_at":
+            point = (arguments.get("x"), arguments.get("y"))
+            names = [item.label for item in controls if item.point == point]
+            name = names[0] if len(names) == 1 else ""
+        return verb in {"click", "select", "choose", "pick", "open"} and _normal_label(name) == subject
+    if tool in {"press_key", "press_hotkey", "type_text"}:
+        arg = arguments.get("key") or arguments.get("keys") or arguments.get("text")
+        return verb == ("type" if tool == "type_text" else "press") and _normal_label(arg) == subject
+    return tool == "take_screenshot" and verb == "take" and "screenshot" in subject
+
+
+@dataclass(frozen=True)
+class Transition:
+    status: str
+    controls: tuple[Control, ...]
+    result: object = None
+
+
+class DesktopExecution:
+    """One turn's window identity, last observation, and attempted inputs."""
+
+    def __init__(self, *, budget=50):
+        self.window = None
+        self.alias = ""
+        self.controls = ()
+        self.attempts = set()
+        self.deadline = time.monotonic() + budget
+
+    @contextmanager
+    def scope(self, *, selecting=False):
+        active = _ACTIVE.set(self)
+        selecting_token = _SELECTING.set(selecting)
+        try:
+            yield
+        finally:
+            _SELECTING.reset(selecting_token)
+            _ACTIVE.reset(active)
+
+    def bind(self, handle):
+        window = window_identity(handle)
+        if window and window.process != os.getpid() and foreground_handle() == window.handle:
+            if self.window is None or self.window.identity != window.identity:
+                self.controls = ()
+            self.window = window
+
+    def accepts(self, label):
+        if not label or not self.window:
+            return True
+        window = window_identity(self.window.handle)
+        names = (self.alias, self.window.title, window.title if window else "")
+        return str(label).strip().casefold() in {name.casefold() for name in names}
+
+    def require_foreground(self):
+        if time.monotonic() >= self.deadline:
+            raise DesktopBlocked("The desktop step ran out of time.")
+        if self.window is None:
+            raise DesktopBlocked("I could not verify the target window.")
+        current = window_identity(foreground_handle())
+        # The task's own modal dialog (Notepad's Save As) is a different
+        # window in front of the pinned one; anything else in front is not
+        # this task and gets no input.
+        if current is None or (
+                current.identity != self.window.identity
+                and not owned_dialog(self.window, current)):
+            raise DesktopBlocked(f"'{self.window.title}' lost focus. I stopped before sending more input.")
+        return current
+
+    def scan_handle(self):
+        """The window to read right now: the pinned one, or its own dialog.
+
+        A modal dialog covers the task window and is what the user is
+        looking at, so the scan reads it instead - but only after
+        require_foreground has verified it is the task's own dialog and not
+        a look-alike wearing the same title.
+        """
+        return self.require_foreground().handle
+
+    def owns_point(self, x, y):
+        return window_at(x, y) == self.require_foreground().handle
+
+    def focused_text(self):
+        """Read the focused editor only when it belongs to the pinned window."""
+        import uiautomation as auto
+
+        window = self.require_foreground()
+        control = auto.GetFocusedControl()
+        if control is None or control.IsPassword or control.ProcessId != window.process:
+            return None
+        parent = control
+        for _ in range(16):
+            if parent.NativeWindowHandle == window.handle:
+                break
+            parent = parent.GetParentControl()
+            if parent is None:
+                return None
+        else:
+            return None
+        try:
+            pattern = control.GetValuePattern()
+            return pattern.Value if pattern else control.GetTextPattern().DocumentRange.GetText(4096)
+        except (AttributeError, OSError):
+            return None
+
+    def dispatch(self, tool, function, arguments):
+        """Run through the existing guard, with a second check after approval."""
+        from assistant import guard, system_tasks
+
+        selecting = tool in SELECT_TOOLS
+        if selecting:
+            self.window = None
+            self.controls = ()
+            self.alias = str(arguments.get("app_name") or arguments.get("title") or "").strip()
+        if not selecting:
+            self.require_foreground()
+            if tool in WINDOW_TOOLS and not self.accepts(arguments.get("window_title")):
+                raise DesktopBlocked("That control is outside the window selected for this step.")
+            if tool in CLOSE_TOOLS and not self.accepts(arguments.get("title")):
+                raise DesktopBlocked("That window is outside the current task.")
+
+        def checked(**kwargs):
+            if not selecting:
+                self.require_foreground()
+                if tool in INPUT_TOOLS and self.controls:
+                    current = controls_from_listing(system_tasks.get_clickable_elements())
+                    self.require_foreground()
+                    if changed(self.controls, current):
+                        raise DesktopBlocked("The task window changed during approval. I left it untouched.")
+                    if tool in {"click_at", "double_click_at", "right_click_at", "drag_and_drop"} and (
+                        _fingerprint(current) != self.screen
+                    ):
+                        raise DesktopBlocked("The controls moved since they were observed. I left them untouched.")
+            elif time.monotonic() >= self.deadline:
+                raise DesktopBlocked("The desktop step ran out of time before launch.")
+            return function(**kwargs)
+
+        with self.scope(selecting=selecting):
+            result = guard.call(checked, _tool_name=tool, **arguments)
+
+        if selecting:
+            if self.window is None and str(result).casefold().startswith("failed"):
+                raise DesktopBlocked(result)
+            self.require_foreground()
+        if tool == "get_clickable_elements":
+            self.require_foreground()
+            self.controls = controls_from_listing(result)
+        return result
+
+    def observe(self):
+        from assistant import system_tasks
+
+        self.dispatch("get_clickable_elements", system_tasks.get_clickable_elements, {})
+        return self.controls
+
+    @property
+    def screen(self):
+        return _fingerprint(self.controls)
+
+    def choose(self, label, expected, controls):
+        """Click one observed label and check the caller's goal-specific effect."""
+        from assistant import system_tasks
+
+        if not find_control(controls, label):
+            return Transition("blocked", controls)
+        attempt = (self.screen, label.casefold())
+        if attempt in self.attempts:
+            return Transition("blocked", controls)
+        self.attempts.add(attempt)
+        result = self.dispatch("choose_from_list", system_tasks.choose_from_list,
+                               {"name": label, "exact": True})
+        if result is not True and not str(result or "").startswith("Clicked"):
+            return Transition("blocked", controls, result)
+        for index in range(2):
+            after = self.observe()
+            if expected(after):
+                return Transition("verified", after, result)
+            if index == 0:
+                time.sleep(0.35)
+        return Transition("attempted", after, result)
