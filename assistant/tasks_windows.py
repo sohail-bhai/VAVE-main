@@ -23,6 +23,11 @@ import subprocess
 import time
 import urllib.parse
 
+from assistant.desktop_execution import (
+    DesktopBlocked, active_execution, check_input, desktop_window_handles,
+    record_activation, selecting_window,
+)
+
 # assistant.system_tasks re-exports from this module at the bottom, so the
 # import must be lazy (deferred to first attribute access) to avoid a
 # circular dependency at module load time.
@@ -65,24 +70,28 @@ from assistant.tasks_windows_uia import (  # noqa: E402,F401
 def click_at(x, y):
     """Clicks at the specified X, Y coordinates."""
     pyautogui = system_tasks._get_pyautogui()
+    check_input(x, y)
     pyautogui.click(x=int(x), y=int(y))
     return f"Clicked at ({int(x)}, {int(y)})."
 
 def double_click_at(x, y):
     """Double-clicks at the specified X, Y coordinates (opens files, selects a word)."""
     pyautogui = system_tasks._get_pyautogui()
+    check_input(x, y)
     pyautogui.doubleClick(x=int(x), y=int(y))
     return f"Double-clicked at ({int(x)}, {int(y)})."
 
 def right_click_at(x, y):
     """Right-clicks at the specified X, Y coordinates to open a context menu."""
     pyautogui = system_tasks._get_pyautogui()
+    check_input(x, y)
     pyautogui.rightClick(x=int(x), y=int(y))
     return f"Right-clicked at ({int(x)}, {int(y)})."
 
 def move_mouse(x, y):
     """Moves the mouse pointer without clicking (triggers hover menus and tooltips)."""
     pyautogui = system_tasks._get_pyautogui()
+    check_input(x, y)
     pyautogui.moveTo(int(x), int(y), duration=0.15)
     return f"Moved mouse to ({int(x)}, {int(y)})."
 
@@ -90,7 +99,7 @@ def type_text(text, window_title=None):
     """Types the given text automatically into the active window (or specified window_title)."""
     system_tasks._ensure_com()
     target_win = window_title or _LAST_OPENED_APP
-    if target_win:
+    if target_win and not active_execution():
         system_tasks.focus_window(target_win)
         time.sleep(0.2)
     pyautogui = system_tasks._get_pyautogui()
@@ -110,12 +119,17 @@ def type_text(text, window_title=None):
     if needs_clipboard:
         try:
             import pyperclip
+            check_input()
             pyperclip.copy(body)
+            check_input()
             pyautogui.hotkey("ctrl", "v")
             return f"Typed {len(body)} characters."
+        except DesktopBlocked:
+            raise
         except Exception:
             logger.debug("best-effort step failed (line 722)", exc_info=True)
 
+    check_input()
     pyautogui.write(body, interval=0.01)
     return f"Typed {len(body)} characters."
 
@@ -207,6 +221,7 @@ def press_key(key):
     if not keys:
         return "No key was given."
 
+    check_input()
     if len(keys) == 1:
         pyautogui.press(keys[0])
     else:
@@ -243,7 +258,9 @@ def _foreground_window_bounds():
     """
     try:
         import uiautomation as auto
-        control = auto.GetForegroundControl()
+        execution = active_execution()
+        control = (auto.ControlFromHandle(execution.require_foreground().handle)
+                   if execution else auto.GetForegroundControl())
         rect = control.BoundingRectangle
         values = (rect.left, rect.top, rect.right, rect.bottom)
         if not all(isinstance(value, (int, float)) for value in values):
@@ -258,6 +275,7 @@ def scroll(clicks):
     """Scrolls the mouse wheel up (positive) or down (negative)."""
     import pyautogui
     try:
+        check_input(*pyautogui.position())
         pyautogui.scroll(clicks)
         return f"Scrolled {clicks} units."
     except Exception as e:
@@ -267,7 +285,11 @@ def drag_and_drop(start_x, start_y, end_x, end_y):
     """Drags the mouse from a start coordinate to an end coordinate."""
     import pyautogui
     try:
+        check_input(start_x, start_y)
+        check_input(end_x, end_y)
         pyautogui.moveTo(start_x, start_y)
+        check_input(start_x, start_y)
+        check_input(end_x, end_y)
         pyautogui.dragTo(end_x, end_y, duration=0.5)
         return f"Dragged from ({start_x},{start_y}) to ({end_x},{end_y})."
     except Exception as e:
@@ -366,6 +388,184 @@ def list_windows():
         return f"Failed to list windows: {e}"
 
 
+# A window's title is the easiest thing on the desktop to fake: any app can
+# call its window "Netflix", and a browser tab's title is a page title that
+# changes with the page. So a title alone never vouches for an identity -
+# the process behind the window does. The tables below say what each known
+# app runs as, and the browser rule below is why a tab cannot borrow an
+# app's name.
+_BROWSER_PROCESSES = frozenset({"chrome.exe", "msedge.exe", "firefox.exe",
+                               "brave.exe", "opera.exe", "iexplore.exe"})
+# These want browser windows, so any of them is a legitimate answer.
+_BROWSER_WANTEDS = frozenset({"edge", "microsoft edge", "chrome",
+                              "google chrome", "firefox", "brave", "opera"})
+_TERMINAL_PROCESSES = frozenset({"cmd.exe", "powershell.exe", "pwsh.exe",
+                                "windowsterminal.exe", "conhost.exe",
+                                "bash.exe", "wt.exe"})
+# (process image names, window classes) a window must belong to before its
+# title is trusted. The sets are what this machine actually runs (checked
+# against live windows): Netflix is both the Store app and its web app in
+# Edge, Calculator is a Store app, Notepad is Notepad.
+_CALC = (frozenset({"calculatorapp.exe", "calc.exe"}), frozenset({"calcframe"}))
+_EDGE = (frozenset({"msedge.exe"}), ())
+_CHROME = (frozenset({"chrome.exe"}), ())
+_EXPLORER = (frozenset({"explorer.exe"}), frozenset({"cabinetwclass"}))
+_CODE = (frozenset({"code.exe"}), ())
+_APP_IDENTITIES = {
+    "notepad": (frozenset({"notepad.exe"}), frozenset({"notepad"})),
+    "calc": _CALC, "calculator": _CALC,
+    "netflix": (frozenset({"netflix.exe", "applicationframehost.exe",
+                           "msedge.exe"}), ()),
+    "edge": _EDGE, "microsoft edge": _EDGE,
+    "chrome": _CHROME, "google chrome": _CHROME,
+    "explorer": _EXPLORER, "file explorer": _EXPLORER,
+    "vscode": _CODE, "code": _CODE, "vs code": _CODE,
+    "word": (frozenset({"winword.exe"}), ()),
+    "excel": (frozenset({"excel.exe"}), ()),
+    "powerpoint": (frozenset({"powerpnt.exe"}), ()),
+}
+
+# Alternate titles each app's window is known to carry. Anchored (whole
+# title), never substring: "home - netflix" is the web app's browse page,
+# "Netflix Prices - Wikipedia" is somebody's reading.
+_WINDOW_ALIASES = {
+    "calc": {"calculator"}, "calculator": {"calc"},
+    "notepad": {"untitled - notepad"},
+    "netflix": {"home - netflix", "movies - netflix", "netflix - microsoft edge"},
+    "edge": {"microsoft edge"}, "chrome": {"google chrome"},
+    "explorer": {"file explorer"}, "file_explorer": {"file explorer"},
+    "cmd": {"command prompt", "terminal"},
+    "command prompt": {"cmd", "terminal"},
+    "terminal": {"command prompt", "cmd"},
+    "powershell": {"windows powershell"},
+}
+
+class AmbiguousWindow(DesktopBlocked):
+    """Two or more windows plausibly match a name, so the lookup asks.
+
+    Guessing between them sends clicks and typing to a window the user did
+    not mean, and the wrong window cannot tell that it was not meant. The
+    message is the question VAVE speaks: it names every candidate so the
+    user can answer with the exact name.
+    """
+
+    def __init__(self, wanted, windows):
+        names = sorted({(w.Name or "").strip() for w in windows} - {""})
+        listed = ", ".join(f"'{name}'" for name in names)
+        super().__init__(
+            f"Two windows match '{wanted}': {listed}. "
+            f"Which window should I use? Say the exact name.")
+        self.wanted = wanted
+        self.names = names
+
+
+def _process_name(window):
+    """Best-effort process image name ("notepad.exe") behind a window.
+
+    The name is read from the OS through the window's own handle and must
+    agree with the pid the window reports, so a stale or fabricated handle
+    cannot vouch for an identity. When nothing resolves (a protected
+    process, a window that vanished), the caller treats the window as
+    unverified rather than wrong: identity can clear a title, never invent
+    one.
+    """
+    handle = getattr(window, "NativeWindowHandle", 0)
+    pid = getattr(window, "ProcessId", 0)
+    try:
+        handle, pid = int(handle), int(pid)
+    except Exception:
+        return ""
+    if not handle or not pid:
+        return ""
+    try:
+        import win32process
+        _thread, real_pid = win32process.GetWindowThreadProcessId(handle)
+    except Exception:
+        return ""
+    if real_pid != pid:
+        return ""
+    try:
+        psutil = system_tasks._get_psutil()
+        return (psutil.Process(pid).name() or "").lower()
+    except Exception:
+        return ""
+
+
+def _identity_matches(wanted, window, alias_titles):
+    """Whether this window's app is one the name may mean.
+
+    Resolved contrary evidence is what stops a title from winning in the
+    wrong app: a test-app window called "notepad" runs the test app, and a
+    browser tab called "Netflix" runs the browser. A browser window only
+    ever vouches for a web app through an anchored alias title, because a
+    tab's title belongs to the page, not to the app. When the process
+    cannot be resolved the title stands as it always did.
+    """
+    proc = (_process_name(window) or "").lower()
+    if not proc:
+        return True
+    name = (window.Name or "").strip().lower()
+    cls = str(getattr(window, "ClassName", "") or "").lower()
+    processes, classes = _APP_IDENTITIES.get(wanted, (frozenset(), frozenset()))
+    if wanted in _CONSOLE_ALIASES:
+        return _is_console_window(window) or proc in _TERMINAL_PROCESSES
+    if proc in _BROWSER_PROCESSES and wanted not in _BROWSER_WANTEDS:
+        return name == wanted or name in alias_titles
+    if proc in processes:
+        return True
+    if any(c and (c == cls or c in cls) for c in classes):
+        return True
+    if processes or classes:
+        return False
+    return True
+
+
+def _eligible(wanted, window, alias_titles):
+    # A terminal's title is its command line, which can contain any word - a
+    # probe run as `python probe.py Netflix` made `_find_window("Netflix")`
+    # match the console itself. Terminals only answer to terminal names.
+    if wanted not in _CONSOLE_ALIASES and system_tasks._is_console_window(window):
+        return False
+    return _identity_matches(wanted, window, alias_titles)
+
+
+def _class_matches(wanted, window):
+    """Windows that answer to a name through their class rather than a title."""
+    cls = str(getattr(window, "ClassName", "") or "").lower()
+    if wanted == "notepad":
+        return cls == "notepad"
+    if wanted in ("calc", "calculator"):
+        return cls == "calcframe"
+    if wanted in _CONSOLE_ALIASES:
+        return _is_console_window(window)
+    return False
+
+
+def _pick_window(wanted, windows, alias_titles):
+    """The one window a name means, or a question when it means several.
+
+    Matching is tiered the way a person reads: the exact name, then the
+    known alternate titles for the app, then its window class, then a
+    substring. The first tier with a candidate wins, so an exact name is
+    never outranked by a looser one - and when that tier holds two windows,
+    asking beats guessing. Candidates below are already app-verified by
+    _eligible.
+    """
+    plausible = [w for w in windows if _eligible(wanted, w, alias_titles)]
+    tiers = (
+        lambda w: (w.Name or "").strip().lower() == wanted,
+        lambda w: (w.Name or "").strip().lower() in alias_titles,
+        lambda w: _class_matches(wanted, w),
+        lambda w: wanted in (w.Name or "").strip().lower(),
+    )
+    for matches in ([w for w in plausible if test(w)] for test in tiers):
+        if len(matches) > 1:
+            raise AmbiguousWindow(wanted, matches)
+        if matches:
+            return matches[0]
+    return None
+
+
 def _find_window(title):
     """Best-effort lookup of a top-level window by (partial) title or app alias."""
     system_tasks._ensure_com()
@@ -373,46 +573,38 @@ def _find_window(title):
 
     wanted = str(title).strip().lower()
     current_pid = os.getpid()
+    execution = active_execution()
+    if execution and execution.window and not selecting_window():
+        if not execution.accepts(title):
+            raise DesktopBlocked("That window is outside the current task.")
+        return auto.ControlFromHandle(execution.require_foreground().handle)
+
     windows = []
-    for w in auto.GetRootControl().GetChildren():
-        if w.ControlType == auto.ControlType.WindowControl and w.ProcessId != current_pid:
-            windows.append(w)
+    if execution and selecting_window():
+        import win32gui
 
-    # A terminal's title is its command line, which can contain any word - a
-    # probe run as `python probe.py Netflix` made `_find_window("Netflix")`
-    # match the console itself. Terminals only answer to terminal names.
-    def eligible(w):
-        return wanted in _CONSOLE_ALIASES or not system_tasks._is_console_window(w)
+        for handle in desktop_window_handles():
+            name = win32gui.GetWindowText(handle).lower()
+            if win32gui.IsWindowVisible(handle) and name and (
+                wanted in name or wanted in {"calc", "notepad", "explorer", "file_explorer"}
+            ):
+                try:
+                    control = auto.ControlFromHandle(handle)
+                    if control and control.ProcessId != current_pid:
+                        windows.append(control)
+                except Exception:
+                    continue
+    else:
+        for w in auto.GetRootControl().GetChildren():
+            if w.ControlType == auto.ControlType.WindowControl and w.ProcessId != current_pid:
+                windows.append(w)
 
-    # 1. Exact title match
-    for w in windows:
-        if (w.Name or "").strip().lower() == wanted and eligible(w):
-            return w
-
-    # 2. Substring title match
-    for w in windows:
-        name_lower = (w.Name or "").strip().lower()
-        if name_lower and wanted in name_lower and eligible(w):
-            return w
-
-    # 3. Known app aliases (terminal/cmd, notepad, calc, etc.)
-    if wanted in ("cmd", "terminal", "command prompt"):
-        for w in windows:
-            name_lower = (w.Name or "").lower()
-            if "cmd" in name_lower or "command prompt" in name_lower or "terminal" in name_lower or w.ClassName == "CASCADIA_HOSTING_WINDOW_CLASS":
-                return w
-
-    if wanted in ("calc", "calculator"):
-        for w in windows:
-            if "calc" in (w.Name or "").lower():
-                return w
-
-    if wanted in ("notepad",):
-        for w in windows:
-            if "notepad" in (w.Name or "").lower() or w.ClassName == "Notepad":
-                return w
-
-    return None
+    # This is the initial lookup - the window a whole task may be pinned to -
+    # so a matching title in the wrong app cannot win it (_identity_matches),
+    # and two plausible windows ask which one to use instead of picking for
+    # the user (AmbiguousWindow).
+    alias_titles = {wanted, *_WINDOW_ALIASES.get(wanted, set())}
+    return _pick_window(wanted, windows, alias_titles)
 
 
 def _focus_window_macos(title):
@@ -531,7 +723,11 @@ def focus_window(title):
         except Exception:
             logger.debug("ignored failure", exc_info=True)
         time.sleep(0.4)
+        record_activation(getattr(win, "NativeWindowHandle", None))
         return f"Focused the window '{win.Name}'."
+    except AmbiguousWindow as e:
+        # Two windows answered to the name; the question is the answer.
+        return str(e)
     except Exception as e:
         return f"Failed to focus window: {e}"
 
@@ -563,11 +759,18 @@ def close_window(title=None):
 
         name = win.Name
         try:
+            check_input()
             win.GetWindowPattern().Close()
+        except DesktopBlocked:
+            raise
         except Exception:
+            check_input()
             win.SetActive()
             system_tasks.press_key("alt+f4")
         return f"Closed the window '{name}'."
+    except AmbiguousWindow as e:
+        # Closing the wrong one of two matches is not undoable, so ask.
+        return str(e)
     except Exception as e:
         return f"Failed to close window: {e}"
 
@@ -608,7 +811,10 @@ def snap_window(app_name, position="left"):
         except Exception:
             window = None
     else:
-        window = system_tasks._find_window(clean_target)
+        try:
+            window = system_tasks._find_window(clean_target)
+        except AmbiguousWindow as error:
+            return str(error)
 
     if not window:
         return f"Could not find open window matching '{clean_target}'. Use list_windows to see active windows."
@@ -735,25 +941,28 @@ def organize_workspace(left_app, right_app):
 
     import time
 
-    # 1. Ensure left app is open
-    left_win = system_tasks._find_window(clean_left)
-    if not left_win:
-        system_tasks.open_app(clean_left)
-        for _ in range(6):
-            time.sleep(0.5)
-            left_win = system_tasks._find_window(clean_left)
-            if left_win:
-                break
+    try:
+        # 1. Ensure left app is open
+        left_win = system_tasks._find_window(clean_left)
+        if not left_win:
+            system_tasks.open_app(clean_left)
+            for _ in range(6):
+                time.sleep(0.5)
+                left_win = system_tasks._find_window(clean_left)
+                if left_win:
+                    break
 
-    # 2. Ensure right app is open
-    right_win = system_tasks._find_window(clean_right)
-    if not right_win:
-        system_tasks.open_app(clean_right)
-        for _ in range(6):
-            time.sleep(0.5)
-            right_win = system_tasks._find_window(clean_right)
-            if right_win:
-                break
+        # 2. Ensure right app is open
+        right_win = system_tasks._find_window(clean_right)
+        if not right_win:
+            system_tasks.open_app(clean_right)
+            for _ in range(6):
+                time.sleep(0.5)
+                right_win = system_tasks._find_window(clean_right)
+                if right_win:
+                    break
+    except AmbiguousWindow as error:
+        return str(error)
 
     # 3. Snap left app to left half
     res_left = system_tasks.snap_window(clean_left, "left")
