@@ -321,6 +321,13 @@ def teardown_noise(lines) -> list:
 
 def run_suite(command):
     """Run unittest, echo its output, and return (status, output lines)."""
+    # Console code pages cannot hold every character a test prints; a
+    # replaced character must not take the whole run's output down.
+    # ``reconfigure`` is missing on wrappers that only look like stdout.
+    try:
+        sys.stdout.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
     process = subprocess.Popen(
         command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, encoding="utf-8", errors="replace", bufsize=1,
