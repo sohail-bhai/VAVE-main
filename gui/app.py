@@ -484,7 +484,7 @@ class VaveDashboardApp(ctk.CTk):
                 try:
                     self.after_cancel(job)
                 except Exception:
-                    pass
+                    logger.debug("Best-effort timer cancel skipped.", exc_info=True)
                 setattr(self, attr, None)
         for component in ("presence", "tray", "_selector", "_guide_halo"):
             obj = getattr(self, component, None)

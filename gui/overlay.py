@@ -378,7 +378,7 @@ class PresenceOverlay:
                     try:
                         self.master.after_cancel(self._tick_job)
                     except Exception:
-                        pass
+                        logger.debug("Best-effort timer cancel skipped.", exc_info=True)
                     self._tick_job = None
                 self._schedule_tick()
 

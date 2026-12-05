@@ -463,7 +463,7 @@ def _audio_worker(worker_queue=None, stop_event=None):
                             ),
                         )
                     except Exception:
-                        pass
+                        logger.debug("Best-effort pyttsx3 word hook skipped.", exc_info=True)
                     cadence_stop = threading.Event()
 
                     def _cadence_loop():

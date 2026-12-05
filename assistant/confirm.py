@@ -171,16 +171,7 @@ class ConfirmationBroker:
         finally:
             with self._lock:
                 self._pending.pop(req_id, None)
-                already_emitted = req_id in self._resolved_ids
                 self._resolved_ids.discard(req_id)
-            if self._bus and not already_emitted:
-                self._bus.emit(
-                    events.EVENT_CONFIRM_RESOLVED,
-                    "Confirmation closed",
-                    req_id=req_id,
-                    approved=False,
-                    timed_out=True,
-                )
 
     def _send_to_telegram(self, message: str, req_id: str) -> None:
         try:

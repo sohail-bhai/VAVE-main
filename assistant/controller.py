@@ -206,7 +206,12 @@ class AssistantController:
 
     def stop(self):
         self._running = False
-        with self._state_lock:
+        state_lock = getattr(self, "_state_lock", None)
+        if state_lock is not None:
+            with state_lock:
+                self._speak_depth = 0
+                self._speak_started_at = None
+        else:
             self._speak_depth = 0
             self._speak_started_at = None
         if self._background_services_started:
