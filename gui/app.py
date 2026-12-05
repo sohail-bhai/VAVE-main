@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 
 class VaveDashboardApp(ctk.CTk):
-    def __init__(self, reveal: bool = True):
+    def __init__(self, reveal: bool = True, speech_enabled: bool = True):
         """``reveal=False`` builds the whole window without showing it.
 
         Tests and screen probes use it so a test run never pops a dashboard
@@ -74,8 +74,9 @@ class VaveDashboardApp(ctk.CTk):
 
         self.controller = AssistantController(
             event_bus=self.event_bus,
-            speech_enabled=True,
+            speech_enabled=speech_enabled,
             start_background_services=True,
+            start_wakeword=False,
         )
 
         self.listener_thread = None
@@ -142,26 +143,27 @@ class VaveDashboardApp(ctk.CTk):
         # 7. Show the finished window, never a half-built one.
         if self._reveal_on_start:
             self.after(120, self._reveal)
-        # 8. First-run setup: one flow that ends with a working VAVE. Runs
-        # once; dismissing it marks setup complete so it never nags.
-        try:
-            from gui.wizard import needs_setup, SetupWizard
-            if self._reveal_on_start and needs_setup():
-                self.after(600, lambda: SetupWizard(self))
-        except Exception:
-            logger.debug("Setup wizard could not start", exc_info=True)
 
     def _reveal(self):
         """Show the dashboard once its theme has actually been drawn."""
         try:
             self.update_idletasks()
-            # Flush the draw callbacks CustomTkinter queued while the window
-            # was hidden; otherwise the first visible frame is a blank sheet.
-            self.update()
             self.deiconify()
             self.lift()
         except Exception:
             logger.debug("Dashboard could not be shown", exc_info=True)
+            return
+        # A modal wizard needs a visible parent. Leave it to the normal event
+        # loop so its callbacks cannot run inside the dashboard's first paint.
+        self.after(480, self._show_first_run_setup)
+
+    def _show_first_run_setup(self):
+        try:
+            from gui.wizard import needs_setup, SetupWizard
+            if needs_setup():
+                SetupWizard(self)
+        except Exception:
+            logger.debug("Setup wizard could not start", exc_info=True)
 
     def _resume_interrupted_tasks(self):
         """Background part of step 2b: resume, then note it in the log."""
@@ -431,6 +433,9 @@ class VaveDashboardApp(ctk.CTk):
     def _quit(self):
         """Leave for real: tray, pill, then the Tk root."""
         self.listening_active = False
+        stop = getattr(self, "_listen_stop", None)
+        if stop is not None:
+            stop.set()
         try:
             if self.tray:
                 self.tray.stop()
@@ -678,26 +683,44 @@ class VaveDashboardApp(ctk.CTk):
 
     def toggle_voice_listening(self):
         if self.listening_active:
-            self.listening_active = False
-            self.sidebar.update_voice_state(False)
-            store.add_system_log("Voice listening stopped.", "info")
+            self._stop_listening()
         else:
-            self.listening_active = True
-            self.sidebar.update_voice_state(True)
-            store.add_system_log("Listening for voice commands...", "working")
+            self._start_listening()
 
-            def _voice_loop():
-                try:
-                    while self.listening_active:
-                        self.controller.run_once()
-                except Exception as ex:
-                    logger.error(f"Voice loop ended: {ex}")
-                finally:
+    def _stop_listening(self):
+        self.listening_active = False
+        stop = getattr(self, "_listen_stop", None)
+        if stop is not None:
+            stop.set()
+        self.sidebar.update_voice_state(False)
+        store.add_system_log("Voice listening stopped.", "info")
+
+    def _start_listening(self):
+        # Each run watches its own stop token. The one shared flag used to
+        # serve as both status and stop signal, so a Stop -> Start before the
+        # old worker left run_once() put the flag back up: the old loop kept
+        # going and there were two listeners - and when the old one finally
+        # exited, its cleanup quietly stopped the new one.
+        stop = threading.Event()
+        self._listen_stop = stop
+        self.listening_active = True
+        self.sidebar.update_voice_state(True)
+        store.add_system_log("Listening for voice commands...", "working")
+
+        def _voice_loop():
+            try:
+                while not stop.is_set():
+                    self.controller.run_once()
+            except Exception as ex:
+                logger.error(f"Voice loop ended: {ex}")
+            finally:
+                # Only the run that still owns the status clears it.
+                if self._listen_stop is stop:
                     self.listening_active = False
                     self.after(0, lambda: self.sidebar.update_voice_state(False))
 
-            self.listener_thread = threading.Thread(target=_voice_loop, daemon=True)
-            self.listener_thread.start()
+        self.listener_thread = threading.Thread(target=_voice_loop, daemon=True)
+        self.listener_thread.start()
 
     def _on_store_event(self, event: str, data: any):
         if event == "drawer_opened":

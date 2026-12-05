@@ -216,10 +216,18 @@ def run_live_test(text: str, timeout: float = 120.0) -> dict:
     model = str(get_setting("llm_model", "qwen2.5:3b"))
     try:
         reply = query_local_llm_chat(
-            [{"role": "user", "content": text}], model=model)
-        reply = (reply or "").strip()
-        if reply:
-            return {"ok": True, "detail": reply[:200]}
+            [{"role": "user", "content": text}], model=model, tools=False,
+            timeout=timeout)
+        content = reply.get("content") if isinstance(reply, dict) else reply
+        if isinstance(content, str) and content.strip():
+            # Words, or it did not pass: raw tool syntax is a working model
+            # acting out a call, not an answer a first run can show.
+            from assistant.agent_tools import strip_tool_syntax
+            words = strip_tool_syntax(content).strip()
+            if words:
+                return {"ok": True, "detail": words[:200]}
+            return {"ok": False,
+                    "detail": "The model answered with tool syntax, not words."}
         return {"ok": False, "detail": "The model returned nothing."}
     except Exception as error:
         return {"ok": False, "detail": f"Model call failed: {error}"}

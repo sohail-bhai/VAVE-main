@@ -171,7 +171,7 @@ class LoopTests(unittest.TestCase):
              mock.patch.dict(self.ai_brain.AVAILABLE_FUNCTIONS,
                              self.fakes, clear=False):
             return self.ai_brain._agent_loop(conversation, max_steps=8,
-                                             tools=[])
+                                             tools=None)
 
     def test_a_tool_call_written_in_text_runs_instead_of_being_spoken(self):
         reply = self._run("open notepad", [
@@ -210,7 +210,7 @@ class LoopTests(unittest.TestCase):
              mock.patch.dict(self.ai_brain.AVAILABLE_FUNCTIONS,
                              self.fakes, clear=False):
             reply = self.ai_brain._agent_loop(conversation, max_steps=8,
-                                              tools=[])
+                                              tools=None)
         self.assertNotIn("tool call as plain text",
                          " ".join(c for turn in seen for c in turn))
         self.assertNotIn("{", reply)

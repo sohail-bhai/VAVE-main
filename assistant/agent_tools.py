@@ -485,6 +485,24 @@ def _balanced_json_objects(text):
     return found
 
 
+def _strip_thinking(text):
+    """Remove the thinking blocks some models write in front of an answer,
+    and the stray closing tags left when the model cut one short.
+
+    A pilot reply displayed the bare closing tag on its own: the model
+    stopped mid-thought and the remains were read out as the answer. The
+    tags are written here as fragments so no log or editor swallows them
+    the way the reply did. Thinking is machinery too - a tool-shaped example
+    inside one is the model musing, not a call it wants run.
+    """
+    import re
+    t = re.sub(r"(?s)<think(?:ing)?>.*?</think(?:ing)?>", " ", str(text or ""))
+    for stray in ("</" + "think>", "</" + "thinking>", "<" + "think>",
+                  "<" + "thinking>"):
+        t = t.replace(stray, " ")
+    return t
+
+
 def _tool_pairs(data):
     """The (name, arguments) pairs a parsed JSON value holds if it is shaped
     like a tool call.
@@ -510,6 +528,12 @@ def _tool_pairs(data):
     name = func.get("name") or func.get("tool")
     if not isinstance(name, str) and isinstance(data.get("function"), str):
         name = data.get("function")
+    # A tool call says what it wants done. Without an arguments-ish key the
+    # object is data, not a call: {"name": "Paris", "population": 2e6} is a
+    # JSON answer, and it used to disappear from the reply entirely.
+    if not (any(key in func for key in ("arguments", "parameters"))
+            or any(key in data for key in ("arguments", "parameters"))):
+        return pairs
     args = func.get("arguments", func.get("parameters", data.get("arguments", data.get("parameters", {}))))
     if isinstance(args, str):
         try:
@@ -531,7 +555,7 @@ def _tool_syntax_names(text):
     """The tools `text` tries to call in tool-call form, in order, without
     duplicates - including calls whose shape cannot be run."""
     names = []
-    for block in _balanced_json_objects(str(text or "")):
+    for block in _balanced_json_objects(_strip_thinking(text)):
         try:
             data = json.loads(block)
         except Exception:
@@ -545,7 +569,7 @@ def _tool_syntax_names(text):
 def _looks_like_tool_syntax(text):
     """True when `text` is tool-call material rather than words - including
     JSON too broken to parse, which must never be read out either."""
-    t = str(text or "").strip()
+    t = _strip_thinking(text).strip()
     if not t:
         return False
     if not (t.startswith("{") or t.startswith("[") or t.startswith("```")):
@@ -573,7 +597,7 @@ def strip_tool_syntax(text):
     """
     if not text or not isinstance(text, str):
         return str(text or "")
-    out = text
+    out = _strip_thinking(text)
     for inside, whole in _fenced_blocks(text):
         if _tool_syntax_names(inside) or _looks_like_tool_syntax(inside):
             out = out.replace(whole, " ")
@@ -637,6 +661,68 @@ def _extract_tool_calls_from_text(text):
             if name in agent_loop._available_functions():
                 calls.append({"type": "function", "function": {"name": name, "arguments": args}})
     return calls
+
+
+def _offered_tool_names(tools):
+    """The names this turn's model may call.
+
+    `None` offers the full list; `False` and an empty list offer nothing -
+    and a turn that offers nothing must dispatch nothing, whatever the
+    model writes back. A greeting routes with an empty set and still had a
+    tool-shaped reply dispatched once.
+    """
+    if tools is False:
+        return set()
+    if tools is None:
+        return {item.get("function", {}).get("name", "")
+                for item in agent_loop.LLM_TOOLS} - {""}
+    names = set()
+    for item in tools or []:
+        if isinstance(item, str):
+            names.add(item)
+        elif isinstance(item, dict):
+            func = (item.get("function")
+                    if isinstance(item.get("function"), dict) else item)
+            name = func.get("name") if isinstance(func, dict) else None
+            if isinstance(name, str):
+                names.add(name)
+    return names
+
+
+def _runnable_tool_calls(tool_calls, offered):
+    """``(runnable, dropped)`` from the calls one message carries.
+
+    A call is runnable when its shape can be read at all and its name is a
+    tool this turn offered. Everything else is dropped rather than guessed
+    at: indexing `tool_call["function"]["name"]` on a malformed entry raised
+    TypeError in the middle of dispatch, and a call naming a tool the turn
+    never offered has no business running.
+    """
+    runnable, dropped = [], []
+    for call in tool_calls or []:
+        name, args = None, {}
+        if isinstance(call, dict):
+            func = (call.get("function")
+                    if isinstance(call.get("function"), dict) else call)
+            if isinstance(func, dict):
+                name = func.get("name")
+                args = func.get("arguments", {})
+        if not isinstance(name, str) or name not in offered:
+            dropped.append(call)
+            continue
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except Exception:
+                args = {}
+        if args is None:
+            args = {}
+        if not isinstance(args, dict):
+            dropped.append(call)
+            continue
+        runnable.append({"type": "function",
+                         "function": {"name": name, "arguments": args}})
+    return runnable, dropped
 
 
 def _prune_conversation_context(messages, max_history=18):
