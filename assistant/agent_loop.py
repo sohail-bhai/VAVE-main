@@ -57,6 +57,7 @@ from assistant.agent_tools import (  # noqa: E402,F401
     UNTRUSTED_SOURCES,
     _ACTION_WORDS,
     _ALLOWED_PARAMS,
+    _balanced_json_objects,
     _CLICK_TOOLS,
     _FAILURE_OPENER,
     _MAX_COMPLETION_PUSHES,
@@ -70,20 +71,27 @@ from assistant.agent_tools import (  # noqa: E402,F401
     _extract_tool_calls_from_text,
     _focus_title,
     _looks_empty,
+    _looks_like_tool_syntax,
     _missing_required_arguments,
+    _offered_tool_names,
     _only_inspects,
     _prune_conversation_context,
     _remaining_work,
     _repair_named_path,
+    _runnable_tool_calls,
     _result_ok,
     _stuck_message,
     _tool_result_text,
+    _tool_pairs,
+    _tool_syntax_names,
     _unexpected_arguments,
     _verify_tool_result,
     _web_service_name,
     _web_service_url,
     _wrap_untrusted,
+    reply_text,
     split_steps,
+    strip_tool_syntax,
 )
 
 
@@ -171,6 +179,14 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
     # once for stopping short. Both feed the check at the end of the loop.
     tools_run = 0
     nudged = False
+    # A tool call written as plain text gets one chance to be written
+    # properly before the user is told, in words, that nothing ran.
+    syntax_pushed = False
+    # Work the model tried to have done that could not run at all. A turn
+    # that ends with work in this state is failed, not completed - it used
+    # to be recorded as done while the user was told "nothing happened".
+    unrunnable = False
+    said_is_failure = False
     repeats = 0
     # Every tool actually executed, in order, so the finish check can be told
     # what was really done rather than what the model says it did.
@@ -248,11 +264,50 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         # Append Assistant's response to history
         conversation.append(message)
 
+        # A turn may only run the tools it actually offered: `tools=False`
+        # is chat, and a greeting routes with an empty set. Whatever the
+        # model writes back, a turn that offered nothing dispatches nothing.
+        offered = _offered_tool_names(tools)
+
         # Check if the LLM decided to call a tool, or emitted a markdown/json tool call in text
-        if "tool_calls" not in message or not message["tool_calls"]:
-            extracted_calls = _extract_tool_calls_from_text(message.get("content", ""))
+        if offered and ("tool_calls" not in message or not message["tool_calls"]):
+            extracted_calls = [call for call in
+                               _extract_tool_calls_from_text(message.get("content", ""))
+                               if call["function"]["name"] in offered]
             if extracted_calls:
                 message["tool_calls"] = extracted_calls
+            elif _looks_like_tool_syntax(_msg_content) and not syntax_pushed:
+                # Qwen sometimes writes the call as plain text in a shape
+                # that cannot be run. One nudge towards a usable form - the
+                # same second chance the prompt-leak guard gives - and if it
+                # happens again the reply path turns it into a clear error
+                # instead of speaking the JSON to the user.
+                syntax_pushed = True
+                logger.info("[VAVE] Model wrote a tool call as text; asking for a usable form.")
+                conversation.append({
+                    "role": "system",
+                    "content": (
+                        "You wrote a tool call as plain text and it could not "
+                        "be read or run, so nothing happened. Either make the "
+                        "tool call properly or answer the user in words."
+                    ),
+                })
+                continue
+
+        # What can actually run: the shape must be readable and the name one
+        # of the offered tools. Everything else is dropped - a malformed call
+        # used to raise TypeError right here - and counts as work that did
+        # not happen.
+        runnable_calls, dropped_calls = _runnable_tool_calls(
+            message.get("tool_calls"), offered)
+        if dropped_calls:
+            unrunnable = True
+            logger.info("[VAVE] %d tool call(s) could not be read or were "
+                        "not offered this turn; not run.", len(dropped_calls))
+        if runnable_calls:
+            message["tool_calls"] = runnable_calls
+        else:
+            message.pop("tool_calls", None)
 
         if "tool_calls" in message and message["tool_calls"]:
             current_tool_calls_repr = str(message["tool_calls"])
@@ -624,7 +679,13 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         # focused the window then asked what to do next. Both had press_key and
         # close_window on the menu. So the turn gets one push back before it is
         # allowed to end, and if the model insists, its words stand.
-        said = message.get("content", "")
+        # What the user hears is words or a clear error - never the raw JSON
+        # of a tool call (see agent_tools.reply_text).
+        content_now = str(message.get("content") or "")
+        said = reply_text(content_now)
+        if (_looks_like_tool_syntax(content_now)
+                and not strip_tool_syntax(content_now)):
+            said_is_failure = True
 
         # If model reports that it is blocked by user sign-in, authentication, or external action,
         # return immediately instead of pushing into an impossible loop
@@ -681,16 +742,26 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                     f"The last thing I tried was `{performed[-1][0]}`.")
             said = (said.strip() + " " + note) if said.strip() else note
         elif not said.strip():
-            said = ("I ran out of ideas for that one. "
+            # The fallback error - the model gave no usable answer - is not
+            # finished work either.
+            said_is_failure = True
+            said = ("I tried to run an action but the request came out "
+                    "garbled, so nothing happened."
+                    if (said_is_failure or unrunnable) else
+                    "I ran out of ideas for that one. "
                     "Tell me a bit more about what you want and I will try again.")
 
         if return_details:
+            ran = bool(performed) and any(verified)
+            failed = (said_is_failure or unrunnable) and not ran
             return {
-                "outcome": "completed",
+                "outcome": "failed" if failed else "completed",
                 "output": said,
                 "tools": [p[0] for p in performed],
                 "steps": step + 1,
-                "reason": "",
+                "reason": ("The model tried to run a tool that could not be "
+                           "read or was not offered, so nothing happened."
+                           if failed else ""),
             }
         return said
 

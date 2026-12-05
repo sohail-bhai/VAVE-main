@@ -293,14 +293,25 @@ class StepResult:
 
     @classmethod
     def of(cls, value):
-        """Accept a StepResult, a dict, or plain text from any adapter."""
+        """Accept a StepResult, a dict, or plain text from any adapter.
+
+        A dict's `ok` used to default to True, so a runner that reported
+        `outcome: "failed"` - or "out_of_steps" - was still recorded as a
+        finished step. When the dict says how the work went, that decides.
+        """
         if isinstance(value, cls):
             return value
         if isinstance(value, dict):
-            return cls(ok=bool(value.get("ok", True)),
+            outcome = str(value.get("outcome") or "completed")
+            ok = value.get("ok")
+            ok = (outcome == "completed") if ok is None else bool(ok)
+            error = str(value.get("error") or "")
+            if not ok and not error:
+                error = str(value.get("reason") or value.get("output") or "")
+            return cls(ok=ok,
                        output=str(value.get("output", "")),
                        artifacts=list(value.get("artifacts", []) or []),
-                       error=str(value.get("error", "")))
+                       error=error)
         return cls(output=str(value or "").strip() or "Done.")
 
     def to_dict(self):

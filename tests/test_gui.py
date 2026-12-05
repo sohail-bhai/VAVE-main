@@ -8,7 +8,7 @@ if HAS_TKINTER:
     from gui.app import VaveDashboardApp
 
 
-def _next_event(bus, timeout=3.0):
+def _next_event(bus, timeout=3.0, event_type=None):
     """Wait for the bus instead of racing the thread that emits to it.
 
     `get_nowait()` right after starting a worker was a timing test: the
@@ -20,9 +20,10 @@ def _next_event(bus, timeout=3.0):
     deadline = time.time() + timeout
     while time.time() < deadline:
         event = bus.get_nowait()
-        if event is not None:
+        if event is not None and (event_type is None or event.event_type == event_type):
             return event
-        time.sleep(0.01)
+        if event is None:
+            time.sleep(0.01)
     return None
 
 
@@ -87,7 +88,6 @@ class TestVaveGUI(unittest.TestCase):
         app.destroy()
 
     def test_dashboard_kicks_off_resume_in_background(self):
-        import threading
         import time
         from unittest import mock
 
@@ -121,7 +121,7 @@ class TestVaveGUI(unittest.TestCase):
         t.start()
 
         # Check bus received EVENT_CONFIRM_REQUEST
-        evt = _next_event(bus)
+        evt = _next_event(bus, event_type=events.EVENT_CONFIRM_REQUEST)
         self.assertIsNotNone(evt)
         self.assertEqual(events.EVENT_CONFIRM_REQUEST, evt.event_type)
         req_id = evt.payload["req_id"]
@@ -150,7 +150,7 @@ class TestVaveGUI(unittest.TestCase):
 
             t1 = threading.Thread(target=_ask_true)
             t1.start()
-            evt = _next_event(bus)
+            evt = _next_event(bus, event_type=events.EVENT_CONFIRM_REQUEST)
             req_id = evt.payload["req_id"]
 
             modal = ApprovalModal(app, {
@@ -169,7 +169,7 @@ class TestVaveGUI(unittest.TestCase):
 
             t2 = threading.Thread(target=_ask_false)
             t2.start()
-            evt2 = _next_event(bus)
+            evt2 = _next_event(bus, event_type=events.EVENT_CONFIRM_REQUEST)
             req_id2 = evt2.payload["req_id"]
 
             modal2 = ApprovalModal(app, {
@@ -183,6 +183,42 @@ class TestVaveGUI(unittest.TestCase):
 
         finally:
             app.destroy()
+
+    def test_live_orb_event_routing_and_clean_destroy(self):
+        from assistant import events, speech
+
+        app = VaveDashboardApp(reveal=False)
+        try:
+            self.assertIsNotNone(app.presence.window)
+            self.assertEqual(speech.interrupt_speech, app.presence.on_interrupt)
+
+            app.event_bus.emit(events.EVENT_STATE_CHANGED, "Thinking", state="processing")
+            app.event_bus.emit(events.EVENT_TOOL_CALL, "Opening", tool="open_url")
+            app.event_bus.emit(
+                events.EVENT_CONFIRM_REQUEST,
+                "Allow network call?",
+                req_id="req-live-1",
+                origin="desktop",
+            )
+            app._poll_events()
+            self.assertEqual("processing", app.presence._state)
+            self.assertEqual("browser", app.presence._activity_category)
+            self.assertTrue(app.presence._attention_active)
+
+            app.event_bus.emit(
+                events.EVENT_CONFIRM_RESOLVED,
+                "Approved",
+                req_id="req-live-1",
+                approved=True,
+            )
+            app.event_bus.emit(events.EVENT_STATE_CHANGED, "Idle", state="idle")
+            app._poll_events()
+            self.assertFalse(app.presence._attention_active)
+            self.assertEqual("idle", app.presence._state)
+        finally:
+            app.destroy()
+        self.assertTrue(app._destroying)
+        self.assertIsNone(app.presence.window)
 
 
 if __name__ == "__main__":

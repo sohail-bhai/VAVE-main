@@ -38,7 +38,7 @@ class ScriptedModel:
         self.verdicts = list(verdicts)
         self.prompts = []
 
-    def __call__(self, messages, model=None, tools=None):
+    def __call__(self, messages, model=None, tools=[]):
         self.prompts.append(list(messages))
         # The finish check is the one call made without any tools.
         if tools is False:
@@ -79,7 +79,7 @@ class ChainedTaskTests(unittest.TestCase):
              mock.patch.dict(self.ai_brain.AVAILABLE_FUNCTIONS,
                              self.fake_tools, clear=False):
             reply = self.ai_brain._agent_loop(conversation, max_steps=12,
-                                              tools=[])
+                                              tools=None)
         return reply, model
 
     def test_looking_twice_in_a_row_does_not_end_the_task(self):
@@ -357,7 +357,7 @@ class ProgressCheckTests(unittest.TestCase):
         with mock.patch.object(self.ai_brain, "query_local_llm_chat", model), \
              mock.patch.dict(self.ai_brain.AVAILABLE_FUNCTIONS,
                              self.fake_tools, clear=False):
-            self.ai_brain._agent_loop(conversation, max_steps=6, tools=[])
+            self.ai_brain._agent_loop(conversation, max_steps=6, tools=None)
 
         results = [message.get("content", "") for message in conversation
                    if message.get("role") == "tool"]
@@ -375,7 +375,7 @@ class ProgressCheckTests(unittest.TestCase):
         with mock.patch.object(self.ai_brain, "query_local_llm_chat", model), \
              mock.patch.dict(self.ai_brain.AVAILABLE_FUNCTIONS,
                              self.fake_tools, clear=False):
-            self.ai_brain._agent_loop(conversation, max_steps=4, tools=[])
+            self.ai_brain._agent_loop(conversation, max_steps=4, tools=None)
 
         results = [message.get("content", "") for message in conversation
                    if message.get("role") == "tool"]

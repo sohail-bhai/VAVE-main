@@ -79,6 +79,7 @@ def _toast_stored_approval(entry, message, tool="", tier="") -> None:
 class ConfirmationBroker:
     def __init__(self):
         self._pending = {}
+        self._resolved_ids = set()
         self._lock = threading.Lock()
         self._bus = None
         
@@ -170,6 +171,7 @@ class ConfirmationBroker:
         finally:
             with self._lock:
                 self._pending.pop(req_id, None)
+                self._resolved_ids.discard(req_id)
 
     def _send_to_telegram(self, message: str, req_id: str) -> None:
         try:
@@ -203,10 +205,19 @@ class ConfirmationBroker:
     def resolve(self, req_id: str, approved: bool) -> bool:
         with self._lock:
             q = self._pending.get(req_id)
+            if q is not None:
+                self._resolved_ids.add(req_id)
             
         if q:
             try:
                 q.put_nowait(approved)
+                if self._bus:
+                    self._bus.emit(
+                        events.EVENT_CONFIRM_RESOLVED,
+                        f"Confirmation {'approved' if approved else 'denied'}",
+                        req_id=req_id,
+                        approved=bool(approved),
+                    )
                 return True
             except queue.Full:
                 # The answer is lost here, so say so: a dropped approval

@@ -8,7 +8,10 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from assistant.config import (get_float_setting, get_int_setting,
                              get_setting)
 
@@ -18,6 +21,7 @@ _whisper_device = "cuda"
 _whisper_lock = threading.Lock()
 _google_notice_shown = False
 _speech_enabled = True
+_voice_reply = ContextVar("voice_reply", default=False)
 _engine = None
 _recognizer = None
 _speech_recognition_module = None
@@ -27,6 +31,96 @@ _speech_error_callback = None
 _speech_started_callback = None
 _speech_finished_callback = None
 _audio_level_callback = None
+_tts_engine_lock = threading.Lock()
+_active_pyttsx3_engine = None
+
+
+def _set_active_pyttsx3(engine) -> None:
+    """Register the active pyttsx3 engine so interrupt_speech can halt it."""
+    global _active_pyttsx3_engine
+    with _tts_engine_lock:
+        _active_pyttsx3_engine = engine
+
+
+def _stop_active_pyttsx3() -> None:
+    """Stop any currently running pyttsx3 engine safely."""
+    global _active_pyttsx3_engine
+    with _tts_engine_lock:
+        engine = _active_pyttsx3_engine
+        _active_pyttsx3_engine = None
+    if engine is not None:
+        try:
+            engine.stop()
+        except Exception:
+            logger.debug("Best-effort pyttsx3 stop failed; continuing.", exc_info=True)
+
+
+def extract_wav_envelope(wav_path: str, step_ms: int = 50):
+    """Compute normalized [0.0, 1.0] PCM RMS windows across a WAV file."""
+    import wave
+
+    levels = []
+    try:
+        with wave.open(wav_path, "rb") as wf:
+            framerate = wf.getframerate()
+            sampwidth = wf.getsampwidth()
+            if framerate <= 0 or sampwidth != 2:
+                return levels
+            frames_per_step = max(1, int(framerate * max(10, step_ms) / 1000.0))
+            while True:
+                chunk = wf.readframes(frames_per_step)
+                if not chunk:
+                    break
+                levels.append(compute_pcm_rms(chunk, 2))
+    except Exception:
+        logger.debug("Could not extract WAV envelope from %s", wav_path, exc_info=True)
+    return levels
+
+
+def extract_mp3_envelope(audio_path: str, step_ms: int = 50):
+    """Decode an audio file via PyAV and compute PCM RMS amplitude windows."""
+    levels = []
+    try:
+        import av
+
+        target_rate = 16000
+        chunk_bytes = max(2, int(target_rate * max(10, step_ms) / 1000.0) * 2)
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=target_rate)
+        pcm_buf = bytearray()
+        with av.open(audio_path) as container:
+            for frame in container.decode(audio=0):
+                for rframe in resampler.resample(frame):
+                    pcm_buf.extend(bytes(rframe.planes[0])[: rframe.samples * 2])
+                    while len(pcm_buf) >= chunk_bytes:
+                        levels.append(compute_pcm_rms(bytes(pcm_buf[:chunk_bytes]), 2))
+                        del pcm_buf[:chunk_bytes]
+        if len(pcm_buf) >= 2:
+            levels.append(compute_pcm_rms(bytes(pcm_buf), 2))
+    except Exception:
+        logger.debug("Could not extract MP3 envelope from %s", audio_path, exc_info=True)
+    return levels
+
+
+def extract_audio_envelope(audio_path: str, step_ms: int = 50):
+    """Compute normalized RMS windows for WAV (stdlib) or encoded audio (PyAV)."""
+    if str(audio_path).lower().endswith(".wav"):
+        return extract_wav_envelope(audio_path, step_ms=step_ms)
+    return extract_mp3_envelope(audio_path, step_ms=step_ms)
+
+
+def _emit_wav_envelope(envelope, step_ms: int, stop_evt: threading.Event) -> None:
+    """Stream timed RMS levels alongside winsound WAV playback."""
+    start_ts = time.monotonic()
+    step_sec = max(0.01, step_ms / 1000.0)
+    try:
+        while not stop_evt.is_set() and envelope:
+            idx = int((time.monotonic() - start_ts) * 1000.0 / max(10, step_ms))
+            if idx >= len(envelope):
+                break
+            _notify(_audio_level_callback, envelope[idx])
+            stop_evt.wait(step_sec)
+    finally:
+        _notify(_audio_level_callback, 0.0)
 
 
 def set_speech_event_hooks(
@@ -101,6 +195,16 @@ def set_speech_enabled(enabled):
 
 def is_speech_enabled():
     return _speech_enabled
+
+
+@contextmanager
+def voice_reply():
+    """Allow a reply to a spoken command to use the interruption mic."""
+    token = _voice_reply.set(True)
+    try:
+        yield
+    finally:
+        _voice_reply.reset(token)
 
 
 def _notify(callback, *args):
@@ -232,10 +336,9 @@ def _audio_worker(worker_queue=None, stop_event=None):
                 break
             continue
         text, start_cb, end_cb = item
-        start_cb(text)
-        
+
         file_id = str(uuid.uuid4())
-        
+
         # Outside the repository and always removed: a failed playback used to
         # leave temp_speech_*.mp3 files behind, and a relative name landed them
         # in whatever directory the app was started from.
@@ -244,8 +347,6 @@ def _audio_worker(worker_queue=None, stop_event=None):
         temp_wav = os.path.join(tempfile.gettempdir(),
                                 f"vave_speech_{file_id}.wav")
 
-        # From here on VAVE is making noise, so a person may talk over it.
-        _barge_in("note_speech_started")
         try:
             from assistant.reliability.circuit_breaker import CircuitOpen
 
@@ -254,7 +355,7 @@ def _audio_worker(worker_queue=None, stop_event=None):
                 raise CircuitOpen("cloud speech circuit is open")
             import edge_tts
             import pygame
-            
+
             async def _generate():
                 try:
                     communicate = edge_tts.Communicate(text, "en-US-ChristopherNeural")
@@ -263,21 +364,40 @@ def _audio_worker(worker_queue=None, stop_event=None):
                     # Allow aiohttp SSL transport callbacks on Windows ProactorEventLoop
                     # to close before asyncio.run tears down the loop.
                     await asyncio.sleep(0.25)
-                
+
             asyncio.run(_generate())
-            
+            if stopped.is_set():
+                continue
+
+            envelope = extract_audio_envelope(temp_audio, step_ms=50)
             pygame.mixer.init()
             pygame.mixer.music.load(temp_audio)
             pygame.mixer.music.play()
+            env_stop = threading.Event()
+            env_thread = None
+            start_cb(text)
 
-            tick_idx = 0
-            while pygame.mixer.music.get_busy():
-                if _audio_level_callback is not None:
-                    # Synthetic vocal pulse when pygame is driving music playback.
-                    pulse = 0.45 + 0.35 * abs(math.sin(tick_idx * 0.7))
-                    _notify(_audio_level_callback, min(1.0, pulse))
-                tick_idx += 1
-                pygame.time.Clock().tick(10)
+            if envelope and _audio_level_callback is not None:
+                env_thread = threading.Thread(
+                    target=_emit_wav_envelope,
+                    args=(envelope, 50, env_stop),
+                    daemon=True,
+                    name="vave-mp3-envelope",
+                )
+                env_thread.start()
+            try:
+                tick_idx = 0
+                while pygame.mixer.music.get_busy():
+                    if env_thread is None and _audio_level_callback is not None:
+                        # Fallback pulse if compressed audio envelope could not be decoded.
+                        pulse = 0.45 + 0.35 * abs(math.sin(tick_idx * 0.7))
+                        _notify(_audio_level_callback, min(1.0, pulse))
+                    tick_idx += 1
+                    pygame.time.Clock().tick(20 if env_thread is not None else 10)
+            finally:
+                env_stop.set()
+                if env_thread is not None:
+                    env_thread.join(timeout=0.3)
             breaker.record_success()
             pygame.mixer.quit()
         except Exception as e:
@@ -298,6 +418,8 @@ def _audio_worker(worker_queue=None, stop_event=None):
             except Exception:
                 logger.info("[VAVE] Cloud voice unavailable. Using offline voice.")
             try:
+                if stopped.is_set():
+                    continue
                 voice = _get_piper_voice()
                 if voice:
                     import wave
@@ -305,7 +427,26 @@ def _audio_worker(worker_queue=None, stop_event=None):
                     with wave.open(temp_wav, 'wb') as wav_file:
                         voice.synthesize_wav(text, wav_file)
 
-                    winsound.PlaySound(temp_wav, winsound.SND_FILENAME)
+                    if stopped.is_set():
+                        continue
+                    envelope = extract_wav_envelope(temp_wav, step_ms=50)
+                    env_stop = threading.Event()
+                    env_thread = None
+                    start_cb(text)
+                    if envelope and _audio_level_callback is not None:
+                        env_thread = threading.Thread(
+                            target=_emit_wav_envelope,
+                            args=(envelope, 50, env_stop),
+                            daemon=True,
+                            name="vave-wav-envelope",
+                        )
+                        env_thread.start()
+                    try:
+                        winsound.PlaySound(temp_wav, winsound.SND_FILENAME)
+                    finally:
+                        env_stop.set()
+                        if env_thread is not None:
+                            env_thread.join(timeout=0.3)
                 else:
                     # Hard fallback to built-in Windows pyttsx3
                     from assistant.config import get_setting
@@ -314,11 +455,48 @@ def _audio_worker(worker_queue=None, stop_event=None):
                     engine = pyttsx3.init()
                     engine.setProperty('rate', get_setting("voice_rate", 170))
                     engine.setProperty('volume', get_setting("voice_volume", 1.0))
+                    try:
+                        engine.connect(
+                            "started-word",
+                            lambda _name=None, _location=None, _length=None: _notify(
+                                _audio_level_callback, 0.78
+                            ),
+                        )
+                    except Exception:
+                        logger.debug("Best-effort pyttsx3 word hook skipped.", exc_info=True)
+                    cadence_stop = threading.Event()
+
+                    def _cadence_loop():
+                        step_i = 0
+                        try:
+                            while not cadence_stop.is_set():
+                                pulse = 0.35 + 0.35 * abs(math.sin(step_i * 0.8))
+                                _notify(_audio_level_callback, min(1.0, pulse))
+                                step_i += 1
+                                cadence_stop.wait(0.075)
+                        finally:
+                            _notify(_audio_level_callback, 0.0)
+
+                    cadence_thread = None
+                    if _audio_level_callback is not None:
+                        cadence_thread = threading.Thread(
+                            target=_cadence_loop, daemon=True, name="vave-pyttsx3-cadence"
+                        )
                     engine.say(text)
-                    engine.runAndWait()
+                    start_cb(text)
+                    _set_active_pyttsx3(engine)
+                    if cadence_thread is not None:
+                        cadence_thread.start()
+                    try:
+                        engine.runAndWait()
+                    finally:
+                        cadence_stop.set()
+                        if cadence_thread is not None:
+                            cadence_thread.join(timeout=0.3)
+                        _set_active_pyttsx3(None)
             except Exception as error:
                 logger.info("Speech output error: %s", error)
-        
+
         finally:
             try:
                 import pygame
@@ -334,7 +512,6 @@ def _audio_worker(worker_queue=None, stop_event=None):
                     pass
             _notify(_audio_level_callback, 0.0)
             end_cb(text)
-            _barge_in("note_speech_finished")
             active_queue.task_done()
 
 def start_speech_thread():
@@ -351,7 +528,6 @@ def start_speech_thread():
                 name="vave-speech-output",
             )
             _speech_thread.start()
-            _barge_in("start")
             try:
                 from assistant.reliability import lifecycle
 
@@ -411,7 +587,17 @@ def interrupt_speech():
             pygame.mixer.music.stop()
     except Exception:
         logger.debug("Best-effort step failed; continuing.", exc_info=True)
-    
+
+    if sys.platform == "win32":
+        try:
+            import winsound
+
+            winsound.PlaySound(None, winsound.SND_PURGE)
+        except Exception:
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
+
+    _stop_active_pyttsx3()
+    _barge_in("note_speech_finished")
     logger.info("\n[VAVE] Audio Interrupted!\n")
 
 def _forward_to_telegram(text):
@@ -455,10 +641,26 @@ def speak(text):
         start_speech_thread()
         target_queue = _speech_queue
 
+    allow_barge_in = _voice_reply.get()
+    playing = False
+
     def start_cb(t):
+        nonlocal playing
+        if playing:
+            return
+        playing = True
         _notify(_speech_started_callback, t)
+        if allow_barge_in:
+            _barge_in("start")
+            _barge_in("note_speech_started")
 
     def end_cb(t):
+        nonlocal playing
+        if not playing:
+            return
+        playing = False
+        if allow_barge_in:
+            _barge_in("note_speech_finished")
         _notify(_speech_finished_callback, t)
 
     target_queue.put((text, start_cb, end_cb))

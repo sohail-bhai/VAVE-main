@@ -7,7 +7,7 @@ import time as _time
 _PROCESS_STARTED = _time.time()
 
 
-def main(cli=False, acquire_lock=True):
+def main(cli=False, acquire_lock=True, speech_enabled=True):
     """Launch the desktop dashboard.
 
     `cli=True` is passed by main.py's `--gui` branch: the arguments were
@@ -15,7 +15,8 @@ def main(cli=False, acquire_lock=True):
     installed copy that is given any flag (e.g. `VAVE.exe --doctor`) hands
     the arguments to main.py's parser instead of silently opening the GUI.
     `acquire_lock=False` when the caller already holds the runtime
-    instance lock (main.py does for long-lived modes).
+    instance lock (main.py does for long-lived modes). `speech_enabled`
+    carries `--no-speech` into the dashboard, which used to drop it.
     """
     if not cli and sys.argv[1:]:
         # Route only arguments that are actually meant for the CLI: flags or
@@ -65,7 +66,7 @@ def main(cli=False, acquire_lock=True):
             from assistant.bootstrap import warm_start
             warm_start()
 
-            app = VaveDashboardApp()
+            app = VaveDashboardApp(speech_enabled=speech_enabled)
             try:
                 from assistant import latency
                 latency.record_cold_start(_time.time() - _PROCESS_STARTED)

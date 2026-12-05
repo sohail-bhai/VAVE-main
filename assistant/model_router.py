@@ -62,6 +62,23 @@ _MECHANICAL_WORDS = (
 # the second half. One point, not a promotion on its own.
 _CHAIN_WORDS = ("and then", "after that", "step by step", "then ", " and ")
 
+# Words people say around a request rather than in it. "hey, wait, what time
+# is it?" is one action; splitting it on commas must not read "hey" and
+# "wait" as steps of their own and promote a question to the big model. The
+# commands router imports the same list to hear the request under the
+# conversation around it, so both halves of the voice path agree on what is
+# conversation and what is work.
+FILLER_WORDS = ("hey", "hi", "hello", "yo", "um", "uh", "ah", "oh", "okay",
+                "ok", "wait", "well", "so", "just", "now", "again", "sorry",
+                "thanks", "thank", "you", "please", "there", "look", "vave",
+                "jarvis", "dear", "friend", "buddy", "mate", "man", "dude")
+
+
+def _is_filler_part(part):
+    """True for a clause made only of words said around a request."""
+    words = re.findall(r"[a-z']+", str(part or "").lower())
+    return bool(words) and all(word in FILLER_WORDS for word in words)
+
 _MAX_REASONS = 4
 
 # File names and URLs are not evidence of complexity: "pipeline.xlsx" contains
@@ -93,10 +110,16 @@ def _step_estimate(text):
 
     Mirrors `ai_brain._STEP_SPLIT`: commas, \"and\", \"then\" and semicolons all
     separate an action. Counting only \"and\" under-counted \"open notepad, type
-    the list and save it\" as two steps when it is three.
+    the list and save it\" as two steps when it is three. What separates is
+    not always work though: "hey, wait, what time is it?" split into three
+    and promoted a question to the big model, so a part made only of the
+    words said around a request is dropped before counting - the same rule
+    `split_steps` applies to clauses that carry no action.
     """
     parts = re.split(r"\s*(?:,|;|\band\b|\bthen\b)\s*", text)
-    return max(1, len([part for part in parts if part.strip()]))
+    counted = [part for part in parts
+               if part.strip() and not _is_filler_part(part)]
+    return max(1, len(counted))
 
 
 def classify(instruction, steps=None):

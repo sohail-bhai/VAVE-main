@@ -1,4 +1,5 @@
 import logging
+import threading
 import time
 logger = logging.getLogger(__name__)
 
@@ -15,7 +16,9 @@ from assistant.events import (
     EVENT_STATUS,
     EventBus,
 )
-from assistant.speech import listen, set_speech_enabled, set_speech_event_hooks, speak
+from assistant.speech import (
+    listen, set_speech_enabled, set_speech_event_hooks, speak, voice_reply,
+)
 from assistant.state import AssistantState
 from assistant.text_utils import normalize_command_text
 
@@ -29,18 +32,21 @@ class AssistantController:
     """
 
     def __init__(self, event_bus=None, configure_speech_hooks=True,
-                 speech_enabled=True, start_background_services=False):
+                 speech_enabled=True, start_background_services=False,
+                 *, start_wakeword=True):
         self.events = event_bus or EventBus()
         self.state = AssistantState.IDLE
+        self._activity_state = AssistantState.IDLE
+        self._state_lock = threading.RLock()
+        self._speak_started_at = None
+        self._speak_depth = 0
         self._running = False
         self._listening = False
-        self._state_before_speaking = None
         self._last_audio_emit_at = 0.0
         self._background_services_started = bool(start_background_services)
-        
-        # Override passed speech_enabled if it exists in config
-        config_speech = get_setting("speech_enabled", speech_enabled)
-        set_speech_enabled(config_speech)
+
+        # Both the caller and the saved preference must allow spoken output.
+        set_speech_enabled(bool(speech_enabled) and bool(get_setting("speech_enabled", True)))
 
         if configure_speech_hooks:
             set_speech_event_hooks(
@@ -70,12 +76,11 @@ class AssistantController:
                 ensure_started, pause_wakeword, set_callback,
             )
             set_callback(self._on_wakeword_detected)
-            if not self._background_services_started:
-                pass
-            elif get_setting("wake_word_enabled", True):
-                ensure_started()
-            else:
-                pause_wakeword()
+            if self._background_services_started and start_wakeword:
+                if get_setting("wake_word_enabled", True):
+                    ensure_started()
+                else:
+                    pause_wakeword()
         except ImportError:
             pass
 
@@ -173,7 +178,8 @@ class AssistantController:
         self.set_state(AssistantState.IDLE)
 
         if greet:
-            self.greet()
+            with voice_reply():
+                self.greet()
 
         while self._running:
             self.run_once()
@@ -200,6 +206,14 @@ class AssistantController:
 
     def stop(self):
         self._running = False
+        state_lock = getattr(self, "_state_lock", None)
+        if state_lock is not None:
+            with state_lock:
+                self._speak_depth = 0
+                self._speak_started_at = None
+        else:
+            self._speak_depth = 0
+            self._speak_started_at = None
         if self._background_services_started:
             try:
                 from assistant.wakeword import stop_wakeword_engine
@@ -264,7 +278,8 @@ class AssistantController:
                 if not command:
                     self.set_state(AssistantState.IDLE)
                     return True
-                return self.process_command(command)
+                with voice_reply():
+                    return self.process_command(command)
             finally:
                 self._listening = False
         finally:
@@ -326,7 +341,15 @@ class AssistantController:
     def set_state(self, state):
         if not isinstance(state, AssistantState):
             state = AssistantState(state)
+        with self._state_lock:
+            self._activity_state = state
+            self._publish_state()
 
+    def _publish_state(self):
+        state = self._activity_state
+        if (self._speak_depth > 0
+                and state in (AssistantState.IDLE, AssistantState.PROCESSING)):
+            state = AssistantState.SPEAKING
         previous_state = self.state
 
         if previous_state == state:
@@ -382,30 +405,28 @@ class AssistantController:
         self.events.emit(EVENT_ASSISTANT_RESPONSE, text, text=text)
 
     def _on_speech_started(self, text):
-        self._speak_started_at = time.time()
-        if self.state != AssistantState.SPEAKING:
-            self._state_before_speaking = self.state
-            self.set_state(AssistantState.SPEAKING)
+        with self._state_lock:
+            self._speak_depth += 1
+            if self._speak_started_at is None:
+                self._speak_started_at = time.monotonic()
+            self._publish_state()
 
     def _on_speech_finished(self, text):
         self._on_audio_level(0.0)
         # One speak-stage latency sample; the doctor reads the percentiles.
-        started = getattr(self, "_speak_started_at", None)
-        if started is not None:
+        with self._state_lock:
+            started = self._speak_started_at
+            self._speak_depth = max(0, self._speak_depth - 1)
+            final_finish = self._speak_depth == 0
+            if final_finish:
+                self._speak_started_at = None
+            self._publish_state()
+        if final_finish and started is not None:
             try:
                 from assistant import latency
-                latency.record_speak(time.time() - started)
+                latency.record_speak(time.monotonic() - started)
             except Exception:
                 logger.debug("Best-effort step failed; continuing.", exc_info=True)
-            self._speak_started_at = None
-        if self.state != AssistantState.SPEAKING:
-            return
-
-        next_state = self._state_before_speaking or AssistantState.IDLE
-        self._state_before_speaking = None
-
-        if self._running and next_state != AssistantState.STOPPED:
-            self.set_state(next_state)
 
     def _on_audio_level(self, level):
         try:

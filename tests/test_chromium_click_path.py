@@ -173,7 +173,7 @@ class ScriptedModel:
         self.verdicts = list(verdicts)
         self.prompts = []
 
-    def __call__(self, messages, model=None, tools=None):
+    def __call__(self, messages, model=None, tools=[]):
         self.prompts.append(list(messages))
         if tools is False:
             if self.verdicts:
@@ -231,7 +231,7 @@ class StallRedirectTests(unittest.TestCase):
                              self.fake_tools, clear=False), \
              mock.patch.object(self.ai_brain.guard, "call",
                                side_effect=passthrough):
-            self.ai_brain._agent_loop(conversation, max_steps=12, tools=[])
+            self.ai_brain._agent_loop(conversation, max_steps=12, tools=None)
 
         redirects = [m["content"] for prompt in model.prompts for m in prompt
                      if m.get("role") == "system"

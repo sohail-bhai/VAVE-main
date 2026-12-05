@@ -15,12 +15,15 @@ from assistant.events import (
     EVENT_ASSISTANT_RESPONSE,
     EVENT_AUDIO_LEVEL,
     EVENT_CONFIRM_REQUEST,
+    EVENT_CONFIRM_RESOLVED,
     EVENT_ERROR,
     EVENT_GUIDANCE_END,
     EVENT_GUIDANCE_STEP,
     EVENT_RECOGNIZED_TEXT,
     EVENT_STATE_CHANGED,
+    EVENT_TOOL_CALL,
 )
+from assistant.speech import interrupt_speech
 from assistant.config import get_setting
 from gui import icons, scrolling, theme, ui_queue
 from gui.overlay import PresenceOverlay
@@ -41,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 
 class VaveDashboardApp(ctk.CTk):
-    def __init__(self, reveal: bool = True):
+    def __init__(self, reveal: bool = True, speech_enabled: bool = True):
         """``reveal=False`` builds the whole window without showing it.
 
         Tests and screen probes use it so a test run never pops a dashboard
@@ -74,8 +77,9 @@ class VaveDashboardApp(ctk.CTk):
 
         self.controller = AssistantController(
             event_bus=self.event_bus,
-            speech_enabled=True,
+            speech_enabled=speech_enabled,
             start_background_services=True,
+            start_wakeword=False,
         )
 
         self.listener_thread = None
@@ -93,6 +97,10 @@ class VaveDashboardApp(ctk.CTk):
         # 2a. Desktop presence. The pill is a child window of this root, so a
         # hidden dashboard leaves it on screen, and the tray brings the
         # window back. Both are optional and config-gated.
+        self._destroying = False
+        self._poll_job = None
+        self._reveal_job = None
+        self._setup_job = None
         self.presence = PresenceOverlay(
             self,
             on_open=self._show_dashboard,
@@ -100,8 +108,11 @@ class VaveDashboardApp(ctk.CTk):
             on_submit=self.handle_user_command,
             on_mic_trigger=self._on_push_to_talk,
             on_toggle_focus=self._toggle_focus_mode,
+            on_interrupt=interrupt_speech,
         )
+        self._pending_confirms = set()
         self.presence.start()
+        self._sync_focus_orb()
         self.tray = None
         self._start_tray()
         self._register_presence_hotkey()
@@ -137,31 +148,35 @@ class VaveDashboardApp(ctk.CTk):
         # every three seconds); a badge is not worth reading the approval
         # file ten times a second.
         self._badge_ticks = 0
-        self.after(100, self._poll_events)
+        self._poll_job = self.after(100, self._poll_events)
 
         # 7. Show the finished window, never a half-built one.
         if self._reveal_on_start:
-            self.after(120, self._reveal)
-        # 8. First-run setup: one flow that ends with a working VAVE. Runs
-        # once; dismissing it marks setup complete so it never nags.
-        try:
-            from gui.wizard import needs_setup, SetupWizard
-            if self._reveal_on_start and needs_setup():
-                self.after(600, lambda: SetupWizard(self))
-        except Exception:
-            logger.debug("Setup wizard could not start", exc_info=True)
+            self._reveal_job = self.after(120, self._reveal)
 
     def _reveal(self):
         """Show the dashboard once its theme has actually been drawn."""
+        self._reveal_job = None
         try:
             self.update_idletasks()
-            # Flush the draw callbacks CustomTkinter queued while the window
-            # was hidden; otherwise the first visible frame is a blank sheet.
-            self.update()
             self.deiconify()
             self.lift()
         except Exception:
             logger.debug("Dashboard could not be shown", exc_info=True)
+            return
+        # A modal wizard needs a visible parent. Leave it to the normal event
+        # loop so its callbacks cannot run inside the dashboard's first paint.
+        if not self._destroying:
+            self._setup_job = self.after(480, self._show_first_run_setup)
+
+    def _show_first_run_setup(self):
+        self._setup_job = None
+        try:
+            from gui.wizard import needs_setup, SetupWizard
+            if needs_setup():
+                SetupWizard(self)
+        except Exception:
+            logger.debug("Setup wizard could not start", exc_info=True)
 
     def _resume_interrupted_tasks(self):
         """Background part of step 2b: resume, then note it in the log."""
@@ -215,6 +230,14 @@ class VaveDashboardApp(ctk.CTk):
             on_toggle_focus=lambda: ui_queue.post(self._toggle_focus_mode),
         )
 
+    def _sync_focus_orb(self):
+        try:
+            from assistant import focus_mode
+            if hasattr(self, "presence") and self.presence is not None:
+                self.presence.set_focus_mode(focus_mode.is_focus_active())
+        except Exception:
+            logger.debug("Focus mode sync unavailable", exc_info=True)
+
     def _toggle_focus_mode(self):
         """25 minutes of quiet, or back to normal when it is already running."""
         try:
@@ -225,6 +248,7 @@ class VaveDashboardApp(ctk.CTk):
                 message = focus_mode.start_focus_mode(
                     minutes=25.0, reason="Asked from the orb or the tray")
             store.add_system_log(message, "info")
+            self._sync_focus_orb()
             self.presence.set_message(message)
         except Exception:
             logger.exception("Focus Mode could not be switched")
@@ -431,6 +455,9 @@ class VaveDashboardApp(ctk.CTk):
     def _quit(self):
         """Leave for real: tray, pill, then the Tk root."""
         self.listening_active = False
+        stop = getattr(self, "_listen_stop", None)
+        if stop is not None:
+            stop.set()
         try:
             if self.tray:
                 self.tray.stop()
@@ -449,8 +476,23 @@ class VaveDashboardApp(ctk.CTk):
 
     def destroy(self):
         # Tk deletes every PhotoImage with the root that created it, so the
-        # module-level icon cache must not outlive this window: a second
-        # window reusing a cached glyph would render from a dead bitmap.
+        # module-level icon cache and scheduled UI timers must stop cleanly.
+        self._destroying = True
+        for attr in ("_poll_job", "_reveal_job", "_setup_job"):
+            job = getattr(self, attr, None)
+            if job is not None:
+                try:
+                    self.after_cancel(job)
+                except Exception:
+                    logger.debug("Best-effort timer cancel skipped.", exc_info=True)
+                setattr(self, attr, None)
+        for component in ("presence", "tray", "_selector", "_guide_halo"):
+            obj = getattr(self, component, None)
+            if obj is not None and hasattr(obj, "stop"):
+                try:
+                    obj.stop()
+                except Exception:
+                    logger.debug("Best-effort teardown failed; continuing.", exc_info=True)
         try:
             icons.reset_cache()
         except Exception:
@@ -678,26 +720,55 @@ class VaveDashboardApp(ctk.CTk):
 
     def toggle_voice_listening(self):
         if self.listening_active:
-            self.listening_active = False
-            self.sidebar.update_voice_state(False)
-            store.add_system_log("Voice listening stopped.", "info")
+            self._stop_listening()
         else:
-            self.listening_active = True
-            self.sidebar.update_voice_state(True)
-            store.add_system_log("Listening for voice commands...", "working")
+            self._start_listening()
 
-            def _voice_loop():
-                try:
-                    while self.listening_active:
-                        self.controller.run_once()
-                except Exception as ex:
-                    logger.error(f"Voice loop ended: {ex}")
-                finally:
+    def _stop_listening(self):
+        self.listening_active = False
+        stop = getattr(self, "_listen_stop", None)
+        if stop is not None:
+            stop.set()
+        self.sidebar.update_voice_state(False)
+        store.add_system_log("Voice listening stopped.", "info")
+
+    def _start_listening(self):
+        # Each run watches its own stop token. The one shared flag used to
+        # serve as both status and stop signal, so a Stop -> Start before the
+        # old worker left run_once() put the flag back up: the old loop kept
+        # going and there were two listeners - and when the old one finally
+        # exited, its cleanup quietly stopped the new one.
+        stop = threading.Event()
+        self._listen_stop = stop
+        self.listening_active = True
+        self.sidebar.update_voice_state(True)
+        store.add_system_log("Listening for voice commands...", "working")
+
+        def _voice_loop():
+            try:
+                while not stop.is_set():
+                    self.controller.run_once()
+            except Exception as ex:
+                logger.error(f"Voice loop ended: {ex}")
+            finally:
+                # Only the run that still owns the status clears it.
+                if self._listen_stop is stop:
                     self.listening_active = False
                     self.after(0, lambda: self.sidebar.update_voice_state(False))
 
-            self.listener_thread = threading.Thread(target=_voice_loop, daemon=True)
-            self.listener_thread.start()
+        self.listener_thread = threading.Thread(target=_voice_loop, daemon=True)
+        self.listener_thread.start()
+
+    def _sync_attention_badge(self, label: str = "Needs approval") -> None:
+        active = bool(self._pending_confirms or store.pending_approval)
+        if hasattr(self, "presence") and self.presence is not None:
+            self.presence.set_attention(active, label if active else "")
+
+    def _clear_confirm_attention(self, req_id: str = "") -> None:
+        if req_id:
+            self._pending_confirms.discard(req_id)
+        self._sync_attention_badge()
+        self._refresh_waiting_badge()
 
     def _on_store_event(self, event: str, data: any):
         if event == "drawer_opened":
@@ -705,10 +776,15 @@ class VaveDashboardApp(ctk.CTk):
         elif event == "drawer_closed":
             self.close_drawer()
         elif event == "approval_requested":
+            self._sync_attention_badge()
             ApprovalModal(self, data)
+        elif event == "approval_resolved":
+            self._sync_attention_badge()
 
     def _poll_events(self):
         """Poll the event bus from the main UI thread."""
+        if getattr(self, "_destroying", False):
+            return
         # Work handed back by background threads. Tk is not thread-safe, so
         # they queue callbacks rather than touching widgets themselves.
         ui_queue.drain()
@@ -716,6 +792,7 @@ class VaveDashboardApp(ctk.CTk):
         self._badge_ticks += 1
         if self._badge_ticks % 30 == 0:
             self._refresh_waiting_badge()
+            self._sync_focus_orb()
 
         try:
             while not self.event_bus.empty():
@@ -728,9 +805,13 @@ class VaveDashboardApp(ctk.CTk):
                     self.presence.set_state(state_name)
                     if state_name in ("idle", "stopped", "error"):
                         self.presence.set_audio_level(0.0)
+                        self.presence.set_activity_detail("")
 
                 elif evt.event_type == EVENT_AUDIO_LEVEL:
                     self.presence.set_audio_level(evt.payload.get("level", 0.0))
+
+                elif evt.event_type == EVENT_TOOL_CALL:
+                    self.presence.set_activity_detail(evt.payload.get("tool", ""))
 
                 if evt.event_type == EVENT_RECOGNIZED_TEXT:
                     text = evt.payload.get("text", "")
@@ -771,13 +852,20 @@ class VaveDashboardApp(ctk.CTk):
                     msg = evt.message or evt.payload.get("message", "")
                     req_id = evt.payload.get("req_id", "")
                     origin = evt.payload.get("origin", "system")
+                    if req_id:
+                        self._pending_confirms.add(req_id)
+                    self.presence.set_attention(True, msg or "Needs approval")
                     store.add_system_log(f"Approval required [{origin}]: {msg}", "waiting")
                     ApprovalModal(self, {
                         "title": f"Action Approval ({origin})",
                         "description": msg,
                         "req_id": req_id,
                         "origin": origin,
+                        "on_resolve": lambda _ok, rid=req_id: self._clear_confirm_attention(rid),
                     })
+
+                elif evt.event_type == EVENT_CONFIRM_RESOLVED:
+                    self._clear_confirm_attention(evt.payload.get("req_id", ""))
 
         except Exception as e:
             logger.debug(f"Event polling note: {e}")
@@ -785,7 +873,8 @@ class VaveDashboardApp(ctk.CTk):
         finally:
             # Reschedule from a finally block: one failing event must never
             # stop the loop and freeze the whole UI.
-            self.after(100, self._poll_events)
+            if not getattr(self, "_destroying", False):
+                self._poll_job = self.after(100, self._poll_events)
 
     def _refresh_waiting_badge(self):
         """Keep the sidebar count in step with the Settings card's count."""

@@ -607,6 +607,18 @@ class GrantEncodingTests(unittest.TestCase):
         self.assertEqual([], agent_auth.decode_grants(
             agent_auth.encode_grants([{"grant_id": "", "grant_secret": "x"}])))
 
+    def test_junk_items_are_skipped_like_incomplete_ones(self):
+        # A grant that is not even a mapping cannot be encoded, and one bad
+        # item must not take the header - or the good grant in it - down.
+        from assistant.control import agent_auth
+
+        enc = agent_auth.encode_grants([
+            "junk", None, 7,
+            {"grant_id": "g1", "grant_secret": "s1"},
+        ])
+        self.assertEqual([{"grant_id": "g1", "grant_secret": "s1"}],
+                         agent_auth.decode_grants(enc))
+
 
 if __name__ == "__main__":
     unittest.main()

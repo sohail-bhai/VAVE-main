@@ -317,5 +317,96 @@ class UriCaseTests(unittest.TestCase):
                          uri_actions.parse_uri("VAVE://Approval/DENY/AbC123"))
 
 
+class UriValidationTests(unittest.TestCase):
+    """The parts of the link machinery that say no - and the launcher line.
+
+    The coverage gate caught uri_actions slipping under its floor after the
+    case fix; these pin the refusals that were going untested, which is what
+    the floor is for.
+"""
+
+    def test_an_answer_must_be_approve_or_deny(self):
+        from assistant import uri_actions
+
+        for kind in ("maybe", "", None, "APPROVE ME"):
+            with self.subTest(kind=kind):
+                with self.assertRaises(ValueError):
+                    uri_actions.build_uri(kind, "3f9a1c")
+
+    def test_an_id_that_is_not_an_id_is_refused(self):
+        from assistant import uri_actions
+
+        for bad in ("", None, "has space", "a/b", "exclaim!"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    uri_actions.build_uri("approve", bad)
+
+    def test_a_nonce_that_is_not_a_nonce_is_refused(self):
+        from assistant import uri_actions
+
+        with self.assertRaises(ValueError):
+            uri_actions.build_uri("approve", "3f9a1c", "x" * 65)
+        with self.assertRaises(ValueError):
+            uri_actions.build_uri("approve", "3f9a1c", "not a nonce")
+        # Short alphanumerics with the two extra punctuation marks are fine.
+        self.assertIn("Ab-1_2", uri_actions.build_uri("deny", "3f9a1c", "Ab-1_2"))
+
+    def test_the_parser_refuses_everything_that_is_not_one_answer(self):
+        from assistant import uri_actions
+
+        refused = (
+            "https://approval/approve/3f9a1c",       # not our scheme
+            "vave://approval/approve",               # no id
+            "vave://approval/approve/3f9a1c/x/y",    # one part too many
+            "vave://other/approve/3f9a1c",           # not an approval
+            "vave://approval/maybe/3f9a1c",          # not an answer kind
+            "vave://approval/approve/not valid",     # id with a space
+            "vave://approval/approve/3f9a1c/" + "x" * 65,  # nonce too long
+            "",                                      # nothing at all
+        )
+        for uri in refused:
+            with self.subTest(uri=uri):
+                self.assertIsNone(uri_actions.parse_uri(uri))
+
+    def test_the_launcher_line_names_the_entry_point(self):
+        from assistant import uri_actions
+
+        line = uri_actions._launcher()
+        self.assertIn("main.py", line)
+        self.assertIn("--toast-action", line)
+        self.assertIn('"%1"', line)
+        # The frozen build is its own executable and needs no interpreter.
+        import sys
+        with mock.patch.object(sys, "frozen", True, create=True):
+            frozen = uri_actions._launcher()
+        self.assertIn("--toast-action", frozen)
+        self.assertNotIn("main.py", frozen)
+
+    def test_registration_failure_is_reported_not_raised(self):
+        # Best effort: without the protocol the buttons do nothing, which is
+        # a worse notification rather than a broken run.
+        import sys
+        import types
+        from assistant import uri_actions
+
+        broken = types.ModuleType("winreg")
+        broken.HKEY_CURRENT_USER = object()
+        def boom(*a, **k):
+            raise OSError("registry says no")
+        broken.CreateKey = boom
+        broken.REG_SZ = 1
+        with mock.patch.dict(sys.modules, {"winreg": broken}):
+            self.assertIs(False, uri_actions.ensure_registered())
+
+        good = types.ModuleType("winreg")
+        good.HKEY_CURRENT_USER = object()
+        good.CreateKey = mock.MagicMock()
+        good.SetValueEx = mock.MagicMock()
+        good.REG_SZ = 1
+        with mock.patch.dict(sys.modules, {"winreg": good}):
+            self.assertIs(True, uri_actions.ensure_registered())
+        self.assertTrue(good.SetValueEx.called)
+
+
 if __name__ == "__main__":
     unittest.main()

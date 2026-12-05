@@ -308,7 +308,10 @@ def main(argv=None):
 
         if args.gui:
             from vave_gui import main as gui_main
-            return gui_main(acquire_lock=False)
+            # The dashboard is a mode like any other: --no-speech means the
+            # same thing there as it does on the console.
+            return gui_main(acquire_lock=False,
+                            speech_enabled=not args.no_speech)
 
         if args.server:
             if _port_in_use(args.host, args.port):
