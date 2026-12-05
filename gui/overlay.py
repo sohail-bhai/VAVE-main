@@ -93,6 +93,33 @@ _STATE_LOOK = {
     "stopped": ("VAVE", "Stopped", MUTED_RING, 0.0),
 }
 
+SETTLE_DURATION_MS = 200
+_ATTENTION_COLOUR = "#FF785A"
+_TOOL_CATEGORY_STYLE: Dict[str, Tuple[str, str, str, float]] = {
+    "browser": ("Browsing", "#62D6FF", "#B8EEFF", 210.0),
+    "code": ("Running code", "#C29DFF", "#E2D0FF", 245.0),
+    "files": ("Working on files", "#79DFC1", "#C2F5E7", 175.0),
+    "tool": ("Running tool", "#8CC8FF", "#CBE7FF", 160.0),
+}
+
+
+def _tool_category(tool_name: str) -> str:
+    """Map an executor tool name into a visual category for the orb lens."""
+    name = str(tool_name or "").strip().lower()
+    if not name:
+        return ""
+    if any(k in name for k in ("browser", "url", "web", "search", "youtube",
+                               "wikipedia", "weather", "news", "bookmark")):
+        return "browser"
+    if any(k in name for k in ("shell", "cmd", "powershell", "terminal",
+                               "python", "code", "git", "test", "build", "script")):
+        return "code"
+    if any(k in name for k in ("file", "folder", "dir", "note", "journal",
+                               "screenshot", "clipboard", "window", "app",
+                               "volume", "brightness")):
+        return "files"
+    return "tool"
+
 
 def _round_rect_points(x1: float, y1: float, x2: float, y2: float, radius: float) -> List[float]:
     """Compute smoothed polygon vertices for a rounded glass pill."""
@@ -129,13 +156,15 @@ class PresenceOverlay:
                  on_quit: Optional[Callable[[], None]] = None,
                  on_submit: Optional[Callable[[str], None]] = None,
                  on_mic_trigger: Optional[Callable[[], None]] = None,
-                 on_toggle_focus: Optional[Callable[[], None]] = None):
+                 on_toggle_focus: Optional[Callable[[], None]] = None,
+                 on_interrupt: Optional[Callable[[], None]] = None):
         self.master = master
         self.on_open = on_open
         self.on_quit = on_quit
         self.on_submit = on_submit
         self.on_mic_trigger = on_mic_trigger
         self.on_toggle_focus = on_toggle_focus
+        self.on_interrupt = on_interrupt
 
         self.window: Optional[tk.Toplevel] = None
         self.canvas: Optional[tk.Canvas] = None
@@ -147,6 +176,11 @@ class PresenceOverlay:
         self._frame_cursor = 0.0
         self._active_frame_state = ""
         self._fallback_logo = None
+        self._settling = False
+        self._settle_from_idx = 0
+        self._settle_from_state = "idle"
+        self._settle_step = 0
+        self._settle_total_steps = max(1, round(SETTLE_DURATION_MS / TICK_MS))
 
         # Canvas element IDs & Quick-Ask widget
         self._lens_id = None
@@ -154,6 +188,7 @@ class PresenceOverlay:
         self._fx_inner_id = None
         self._fx_arc_a_id = None
         self._fx_arc_b_id = None
+        self._fx_badge_id = None
         self._logo_id = None
         self._bubble_id = None
         self._title_id = None
@@ -171,6 +206,10 @@ class PresenceOverlay:
         self._phase = 0.0
         self._audio_level = 0.0
         self._target_audio_level = 0.0
+        self._attention_active = False
+        self._attention_label = ""
+        self._activity_tool = ""
+        self._activity_category = ""
         self._visible = False
         self._hidden_by_user = False
         self._hovered = False
@@ -183,6 +222,7 @@ class PresenceOverlay:
         self._tick_job = None
         self._preload_job = None
         self._is_expanded = False
+        self._pill_on_left_active = False
         self._anchor_x: Optional[int] = None
 
     # -- lifecycle ---------------------------------------------------------
@@ -223,6 +263,7 @@ class PresenceOverlay:
         self._fx_inner_id = None
         self._fx_arc_a_id = None
         self._fx_arc_b_id = None
+        self._fx_badge_id = None
         self._pill_button_ids = []
         self._corner_menu = None
         self._entry_window_id = None
@@ -298,23 +339,59 @@ class PresenceOverlay:
         if state == self._state:
             return
         was_stationary = self._is_stationary()
+        prev_idx = self._frame_idx
+        prev_anim_state = self._active_frame_state
         self._state = state
+
         if state in ("idle", "stopped", "error"):
             self._audio_level = 0.0
             self._target_audio_level = 0.0
-        if self._is_stationary() or state == "error":
-            self._frame_idx = 0
-            self._frame_cursor = 0.0
-            self._phase = 0.0
+            self._activity_tool = ""
+            self._activity_category = ""
+
+        can_settle = (
+            state == "idle"
+            and not was_stationary
+            and not self._reduced_motion
+            and prev_idx != 0
+            and prev_anim_state in ("listening", "thinking", "speaking")
+        )
+        if can_settle:
+            self._settling = True
+            self._settle_from_idx = prev_idx
+            self._settle_from_state = prev_anim_state
+            self._settle_step = 0
+        else:
+            self._settling = False
+            if self._is_stationary() or state == "error":
+                self._frame_idx = 0
+                self._frame_cursor = 0.0
+                self._phase = 0.0
+
         self._paint_static()
-        if was_stationary and not self._is_stationary() and self.window is not None:
-            if self._tick_job is not None:
-                try:
-                    self.master.after_cancel(self._tick_job)
-                except Exception:
-                    pass
-                self._tick_job = None
-            self._schedule_tick()
+        if (was_stationary or can_settle) and self.window is not None:
+            if not self._is_stationary() or self._settling:
+                if self._tick_job is not None:
+                    try:
+                        self.master.after_cancel(self._tick_job)
+                    except Exception:
+                        pass
+                    self._tick_job = None
+                self._schedule_tick()
+
+    def set_attention(self, active: bool, label: str = "") -> None:
+        """Show or clear an approval/attention badge on the orb perimeter."""
+        self._attention_active = bool(active)
+        self._attention_label = _shorten(label) if (active and label) else ""
+        self._paint_static()
+
+    def set_activity_detail(self, tool_name: str = "") -> None:
+        """Annotate active processing animation with the current tool category."""
+        cleaned = str(tool_name or "").strip()
+        self._activity_tool = cleaned
+        self._activity_category = _tool_category(cleaned)
+        if self._state == "processing":
+            self._paint_static()
 
     def set_audio_level(self, level: float) -> None:
         """Update normalised [0.0, 1.0] vocal/mic energy for reactive knot motion."""
@@ -439,11 +516,18 @@ class PresenceOverlay:
         x, y = targets.get(key, targets["br"])
         self._anchor_x = None
         w = self._current_width()
-        eff_x = max(10, min(x, screen_w - w - 10)) if w > ORB_SIZE else x
-        if w > ORB_SIZE and eff_x != x:
+        pill_left = self._pill_on_left(x, screen_w) if w > ORB_SIZE else False
+        self._pill_on_left_active = pill_left
+        if w > ORB_SIZE:
+            raw_x = (x + ORB_SIZE - w) if pill_left else x
+            eff_x = max(10, min(raw_x, screen_w - w - 10))
             self._anchor_x = x
+        else:
+            eff_x = x
         try:
             self.window.geometry(f"{w}x{HEIGHT}+{eff_x}+{y}")
+            if self.canvas is not None:
+                self._reposition_canvas_items(w, pill_left)
         except Exception:
             return None
         pos = [x, y]
@@ -591,11 +675,14 @@ class PresenceOverlay:
             start=180, extent=72, style=tk.ARC,
             outline="#CBE7FF", width=2, state="hidden")
 
-        # 4. Animated 3D Knot emblem
+        # 4. Animated 3D Knot emblem & perimeter attention dot
         idle_frames = self._frames.get("idle", [])
         initial_frame = idle_frames[0] if idle_frames else self._fallback_logo
         cx, cy = ORB_SIZE / 2, HEIGHT / 2
         self._logo_id = canvas.create_image(cx, cy, image=initial_frame)
+        self._fx_badge_id = canvas.create_oval(
+            cx + 16, cy - 28, cx + 26, cy - 18,
+            fill="#FF6B57", outline="#FFF0D6", width=1.5, state="hidden")
 
         self.window = window
         self.canvas = canvas
@@ -683,11 +770,77 @@ class PresenceOverlay:
             "orb": ORB_SIZE,
         }[active]
 
+    def _screen_width(self) -> int:
+        try:
+            return int(self.master.winfo_screenwidth()) or 1920
+        except Exception:
+            return 1920
+
+    @staticmethod
+    def _pill_on_left(base_x: int, screen_w: int) -> bool:
+        return (base_x + ORB_SIZE / 2.0) > (screen_w / 2.0)
+
+    def _orb_center(self, width: Optional[int] = None) -> Tuple[float, float]:
+        w = width if width is not None else self._current_width()
+        if self._pill_on_left_active and w > ORB_SIZE:
+            return w - ORB_SIZE / 2.0, HEIGHT / 2.0
+        return ORB_SIZE / 2.0, HEIGHT / 2.0
+
+    def _reposition_canvas_items(self, width: int, pill_left: bool) -> None:
+        if self.canvas is None:
+            return
+        if pill_left and width > ORB_SIZE:
+            pill_x1 = 6
+            pill_x2 = max(pill_x1 + 26, width - ORB_SIZE - 4)
+            text_left = 18
+        else:
+            pill_x1 = TEXT_X - 6
+            pill_x2 = max(TEXT_X + 20, width - 6)
+            text_left = TEXT_X + 6
+
+        self.canvas.coords(
+            self._bubble_id,
+            *_round_rect_points(pill_x1, 8, pill_x2, HEIGHT - 8, 16),
+        )
+        self.canvas.coords(self._title_id, text_left, 25)
+        self.canvas.coords(self._subtitle_id, text_left, 44)
+        if self._entry_window_id is not None:
+            self.canvas.coords(self._entry_window_id, text_left, HEIGHT / 2)
+        if self._pill_button_ids:
+            buttons_width = len(PILL_ACTIONS) * (PILL_ACTION_WIDTH + PILL_ACTION_GAP)
+            entry_width = QUICK_ASK_WIDTH - TEXT_X - 24 - buttons_width
+            button_x = text_left + entry_width + PILL_ACTION_GAP
+            for button_id in self._pill_button_ids:
+                self.canvas.coords(button_id, button_x, HEIGHT / 2)
+                button_x += PILL_ACTION_WIDTH + PILL_ACTION_GAP
+
+        cx, cy = self._orb_center(width)
+        if self._logo_id is not None:
+            self.canvas.coords(self._logo_id, cx, cy)
+        if self._lens_id is not None:
+            r_lens = ORB_SIZE / 2.0 - 3.0
+            self.canvas.coords(self._lens_id, cx - r_lens, cy - r_lens, cx + r_lens, cy + r_lens)
+        r_rim = ORB_SIZE / 2.0 - 2.0
+        if self._rim_id is not None:
+            self.canvas.coords(self._rim_id, cx - r_rim, cy - r_rim, cx + r_rim, cy + r_rim)
+        self._update_badge(cx, cy)
+
     def _current_look(self):
         title, idle_subtitle, colour, speed = _STATE_LOOK.get(
             self._state, _STATE_LOOK["idle"])
+        if self._attention_active and self._state in ("idle", "stopped"):
+            title = "Attention"
+            colour = _ATTENTION_COLOUR
+            idle_subtitle = self._attention_label or "Needs approval"
+        elif self._state == "processing" and self._activity_category in _TOOL_CATEGORY_STYLE:
+            idle_subtitle = _TOOL_CATEGORY_STYLE[self._activity_category][0]
+
         if self._has_active_message():
             subtitle = self._message
+        elif self._hovered and self._state == "speaking" and self.on_interrupt is not None:
+            subtitle = "Click orb to stop"
+        elif self._hovered and self._attention_active and self._state == "idle":
+            subtitle = f"{self._attention_label or 'Needs approval'} \u00b7 Click"
         elif self._hovered and self._state == "idle":
             subtitle = "Standing by \u00b7 Click to ask"
         else:
@@ -707,10 +860,29 @@ class PresenceOverlay:
             text_state = "normal" if mode in ("message", "hover") else "hidden"
             entry_state = "normal" if mode == "quick_ask" else "hidden"
 
-            self.canvas.coords(
-                self._bubble_id,
-                *_round_rect_points(TEXT_X - 6, 8, max(TEXT_X + 20, w - 6), HEIGHT - 8, 16),
-            )
+            cur_x = self.window.winfo_x()
+            cur_y = self.window.winfo_y()
+            pill_left = False
+
+            if expanded:
+                # Preserve pre-expansion orb x once across hover/message/quick_ask transitions.
+                base_x = self._anchor_x if self._anchor_x is not None else cur_x
+                self._anchor_x = base_x
+                screen_w = self._screen_width()
+                pill_left = self._pill_on_left(base_x, screen_w)
+                if pill_left:
+                    cur_x = max(10, min(screen_w - w - 10, base_x + ORB_SIZE - w))
+                else:
+                    cur_x = base_x
+                    if cur_x + w > screen_w:
+                        cur_x = max(10, screen_w - w - 10)
+            elif self._anchor_x is not None:
+                cur_x = self._anchor_x
+                self._anchor_x = None
+
+            self._pill_on_left_active = pill_left
+            self._reposition_canvas_items(w, pill_left)
+
             self.canvas.itemconfigure(self._bubble_id, state=bubble_state)
             self.canvas.itemconfigure(self._title_id, state=text_state)
             self.canvas.itemconfigure(self._subtitle_id, state=text_state)
@@ -718,24 +890,6 @@ class PresenceOverlay:
                 self.canvas.itemconfigure(self._entry_window_id, state=entry_state)
             for button_id in self._pill_button_ids:
                 self.canvas.itemconfigure(button_id, state=entry_state)
-
-            cur_x = self.window.winfo_x()
-            cur_y = self.window.winfo_y()
-
-            if expanded:
-                # Preserve pre-expansion x once across hover/message/quick_ask transitions.
-                base_x = self._anchor_x if self._anchor_x is not None else cur_x
-                self._anchor_x = base_x
-                cur_x = base_x
-                try:
-                    screen_w = self.master.winfo_screenwidth()
-                    if cur_x + w > screen_w:
-                        cur_x = max(10, screen_w - w - 10)
-                except Exception:
-                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
-            elif self._anchor_x is not None:
-                cur_x = self._anchor_x
-                self._anchor_x = None
 
             self._is_expanded = expanded
             self.window.geometry(f"{w}x{HEIGHT}+{cur_x}+{cur_y}")
@@ -754,7 +908,7 @@ class PresenceOverlay:
                 text=self._fit(subtitle, SUBTITLE_FONT, max(40, w - TEXT_X - 24)))
             self.canvas.itemconfigure(self._rim_id, outline=colour)
             if self._is_stationary():
-                self._reset_to_resting_orb(colour)
+                self._reset_to_resting_orb(colour, preserve_frame=self._settling)
         except Exception:
             logger.debug("Presence orb could not be repainted")
 
@@ -776,7 +930,7 @@ class PresenceOverlay:
     def _schedule_tick(self) -> None:
         delay = (
             IDLE_TICK_MS
-            if (self._is_stationary() and not self._has_active_message())
+            if (self._is_stationary() and not self._settling and not self._has_active_message())
             else TICK_MS
         )
         try:
@@ -793,6 +947,23 @@ class PresenceOverlay:
             return "speaking"
         return "idle"
 
+    def _update_badge(self, cx: float, cy: float) -> None:
+        if self._fx_badge_id is None or self.canvas is None:
+            return
+        try:
+            if self._attention_active:
+                self.canvas.coords(
+                    self._fx_badge_id, cx + 16, cy - 28, cx + 26, cy - 18
+                )
+                self.canvas.itemconfigure(
+                    self._fx_badge_id,
+                    fill="#FF6B57", outline="#FFF0D6", state="normal",
+                )
+            else:
+                self.canvas.itemconfigure(self._fx_badge_id, state="hidden")
+        except Exception:
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
+
     def _hide_fx(self) -> None:
         for item_id in (self._fx_inner_id, self._fx_arc_a_id, self._fx_arc_b_id):
             if item_id is not None and self.canvas is not None:
@@ -801,30 +972,61 @@ class PresenceOverlay:
                 except Exception:
                     logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
-    def _reset_to_resting_orb(self, colour: str) -> None:
+    def _reset_to_resting_orb(self, colour: str, preserve_frame: bool = False) -> None:
         if self.canvas is None:
             return
-        cx, cy = ORB_SIZE / 2, HEIGHT / 2
+        cx, cy = self._orb_center()
         state_key = self._state_anim_key()
-        frame_list = self._ensure_state_frames(state_key)
-        self._frame_cursor = 0.0
-        self._phase = 0.0
-        if frame_list and (self._frame_idx != 0 or state_key != self._active_frame_state):
-            self._frame_idx = 0
-            self._active_frame_state = state_key
-            try:
-                self.canvas.itemconfigure(self._logo_id, image=frame_list[0])
-            except Exception:
-                logger.debug("Best-effort step failed; continuing.", exc_info=True)
-        else:
-            self._frame_idx = 0
+        if not preserve_frame:
+            frame_list = self._ensure_state_frames(state_key)
+            self._frame_cursor = 0.0
+            self._phase = 0.0
+            if frame_list and (self._frame_idx != 0 or state_key != self._active_frame_state):
+                self._frame_idx = 0
+                self._active_frame_state = state_key
+                try:
+                    self.canvas.itemconfigure(self._logo_id, image=frame_list[0])
+                except Exception:
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
+            else:
+                self._frame_idx = 0
         self._hide_fx()
+        self._update_badge(cx, cy)
         try:
             r = ORB_SIZE / 2 - 2
             self.canvas.coords(self._rim_id, cx - r, cy - r, cx + r, cy + r)
-            self.canvas.itemconfigure(self._rim_id, outline=colour, width=1)
+            self.canvas.itemconfigure(
+                self._rim_id, outline=colour, width=2 if self._attention_active else 1
+            )
         except Exception:
             logger.debug("Best-effort step failed; continuing.", exc_info=True)
+
+    def _step_settle_back(self, colour: str) -> None:
+        """Ease the 3D knot back to resting frame 0 over ~200 ms."""
+        if self.canvas is None:
+            self._settling = False
+            return
+        frame_list = self._ensure_state_frames(self._settle_from_state)
+        total = len(frame_list)
+        self._settle_step += 1
+        t = min(1.0, self._settle_step / max(1, self._settle_total_steps))
+        if t >= 1.0 or not total:
+            self._settling = False
+            self._reset_to_resting_orb(colour, preserve_frame=False)
+            return
+        eased = 1.0 - (1.0 - t) ** 3
+        start_idx = self._settle_from_idx % total
+        delta = (-start_idx) if start_idx <= total // 2 else (total - start_idx)
+        idx = int(round(start_idx + delta * eased)) % total
+        self._frame_idx = idx
+        self._frame_cursor = float(idx)
+        try:
+            self.canvas.itemconfigure(self._logo_id, image=frame_list[idx])
+        except Exception:
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
+        cx, cy = self._orb_center()
+        self._hide_fx()
+        self._update_badge(cx, cy)
 
     def _advance_knot_frame(self, state_key: str, eff_speed: float) -> None:
         frame_list = self._ensure_state_frames(state_key)
@@ -855,6 +1057,7 @@ class PresenceOverlay:
     def _animate_fx(self, cx: float, cy: float, colour: str) -> None:
         if self.canvas is None:
             return
+        self._update_badge(cx, cy)
         if self._state in ("listening", "calibrating", "recognizing"):
             pulse_prog = (self._phase * 0.85) % 1.0
             inner_r = 16.0 + pulse_prog * 14.5
@@ -873,7 +1076,7 @@ class PresenceOverlay:
                 self._set_ring(self._fx_arc_a_id, cx, cy, ORB_SIZE / 2 - 4, state="hidden")
             self._set_ring(self._fx_arc_b_id, cx, cy, ORB_SIZE / 2 - 8, state="hidden")
             swell = math.sin(self._phase * 2.2) * 0.7 + self._audio_level * 2.4
-            rim_w = 2 if self._audio_level > 0.25 else 1
+            rim_w = 2 if (self._audio_level > 0.25 or self._attention_active) else 1
             self._set_ring(
                 self._rim_id, cx, cy, (ORB_SIZE / 2 - 2) + swell,
                 outline=colour, width=rim_w,
@@ -881,21 +1084,34 @@ class PresenceOverlay:
             return
 
         if self._state == "processing":
-            self._set_ring(self._fx_inner_id, cx, cy, 20.0, state="hidden")
+            style = _TOOL_CATEGORY_STYLE.get(self._activity_category)
+            arc_a_colour = style[1] if style else "#8CC8FF"
+            arc_b_colour = style[2] if style else "#CBE7FF"
+            ang_speed = style[3] if style else 155.0
+            if self._activity_category == "browser":
+                self._set_ring(
+                    self._fx_inner_id, cx, cy,
+                    18.0 + (self._phase * 0.9 % 1.0) * 9.0,
+                    outline=arc_a_colour, width=1, state="normal",
+                )
+            else:
+                self._set_ring(self._fx_inner_id, cx, cy, 20.0, state="hidden")
             self._set_ring(
                 self._fx_arc_a_id, cx, cy, ORB_SIZE / 2 - 3.5,
-                start=-(self._phase * 155.0) % 360.0, extent=112.0,
-                outline="#8CC8FF", width=2, state="normal",
+                start=-(self._phase * ang_speed) % 360.0,
+                extent=88.0 if self._activity_category == "code" else 112.0,
+                outline=arc_a_colour, width=2, state="normal",
             )
             self._set_ring(
                 self._fx_arc_b_id, cx, cy, ORB_SIZE / 2 - 7.5,
-                start=(self._phase * 220.0) % 360.0, extent=72.0,
-                outline="#CBE7FF", width=2, state="normal",
+                start=(self._phase * (ang_speed + 65.0)) % 360.0,
+                extent=96.0 if self._activity_category == "code" else 72.0,
+                outline=arc_b_colour, width=2, state="normal",
             )
             swell = math.sin(self._phase * 1.8) * 0.45
             self._set_ring(
                 self._rim_id, cx, cy, (ORB_SIZE / 2 - 2) + swell,
-                outline=colour, width=1,
+                outline=colour, width=2 if self._attention_active else 1,
             )
             return
 
@@ -917,7 +1133,7 @@ class PresenceOverlay:
                 outline="#A5EBD0", width=2, state="normal",
             )
             swell = math.sin(self._phase * 2.6) * 0.6 + self._audio_level * 2.2
-            rim_w = 2 if self._audio_level > 0.2 else 1
+            rim_w = 2 if (self._audio_level > 0.2 or self._attention_active) else 1
             self._set_ring(
                 self._rim_id, cx, cy, (ORB_SIZE / 2 - 2) + swell,
                 outline=colour, width=rim_w,
@@ -957,10 +1173,12 @@ class PresenceOverlay:
 
         if self._visible and self.canvas is not None:
             _title, _subtitle, colour, speed = self._current_look()
-            cx, cy = ORB_SIZE / 2, HEIGHT / 2
+            cx, cy = self._orb_center()
             state_key = self._state_anim_key()
 
-            if self._is_stationary():
+            if self._settling and self._state == "idle" and not self._reduced_motion:
+                self._step_settle_back(colour)
+            elif self._is_stationary():
                 self._reset_to_resting_orb(colour)
             elif self._state == "error":
                 self._phase += TICK_MS / 1000.0 * speed
@@ -1084,10 +1302,20 @@ class PresenceOverlay:
         self._drag_start_pos = None
         self._did_drag = False
         if not moved:
+            if self._state == "speaking" and self.on_interrupt is not None:
+                try:
+                    self.on_interrupt()
+                except Exception:
+                    logger.debug("Presence orb interrupt callback failed", exc_info=True)
+                return
             self.toggle_quick_ask()
             return
         try:
-            position = [self.window.winfo_x(), self.window.winfo_y()]
+            orb_x = self.window.winfo_x()
+            if self._is_expanded and self._pill_on_left_active:
+                orb_x += self._current_width() - ORB_SIZE
+            self._anchor_x = orb_x if self._is_expanded else None
+            position = [orb_x, self.window.winfo_y()]
             update_setting("presence_position", position)
         except Exception:
             logger.debug("Presence orb position not saved", exc_info=True)

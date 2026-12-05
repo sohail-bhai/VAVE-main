@@ -87,13 +87,15 @@ class _FakeMaster:
 
 class OverlayOrbBehaviorTests(unittest.TestCase):
     def _make_orb(self, x=1824, y=928, on_submit=None, reduced_motion=False,
-                  on_mic_trigger=None, on_toggle_focus=None):
+                  on_mic_trigger=None, on_toggle_focus=None, on_interrupt=None):
         with mock.patch("gui.overlay.get_setting", return_value=reduced_motion):
             orb = PresenceOverlay(_FakeMaster(), on_submit=on_submit,
                                   on_mic_trigger=on_mic_trigger,
-                                  on_toggle_focus=on_toggle_focus)
+                                  on_toggle_focus=on_toggle_focus,
+                                  on_interrupt=on_interrupt)
         orb.window = _FakeWindow(x=x, y=y)
         orb.canvas = _FakeCanvas()
+        orb._lens_id = "lens"
         orb._bubble_id = "bubble"
         orb._title_id = "title"
         orb._subtitle_id = "sub"
@@ -101,6 +103,7 @@ class OverlayOrbBehaviorTests(unittest.TestCase):
         orb._fx_inner_id = "fx_inner"
         orb._fx_arc_a_id = "fx_arc_a"
         orb._fx_arc_b_id = "fx_arc_b"
+        orb._fx_badge_id = "fx_badge"
         orb._logo_id = "logo"
         orb._visible = True
         orb._frames = {
@@ -336,15 +339,95 @@ class OverlayOrbBehaviorTests(unittest.TestCase):
             self.assertGreater(orb._frame_cursor, 0.0)
 
             orb.set_state("idle")
-        self.assertEqual("VAVE", orb.canvas.items["title"]["text"])
-        self.assertEqual("Standing by", orb.canvas.items["sub"]["text"])
-        self.assertEqual(0.0, orb._audio_level)
-        self.assertEqual(0.0, orb._target_audio_level)
+            # Caption, audio, and vector FX clear immediately on return to idle.
+            self.assertEqual("VAVE", orb.canvas.items["title"]["text"])
+            self.assertEqual("Standing by", orb.canvas.items["sub"]["text"])
+            self.assertEqual(0.0, orb._audio_level)
+            self.assertEqual(0.0, orb._target_audio_level)
+            self.assertEqual("hidden", orb.canvas.items["fx_arc_a"]["state"])
+            self.assertEqual("hidden", orb.canvas.items["fx_inner"]["state"])
+            self.assertTrue(orb._settling)
+
+            for _ in range(7):
+                orb._tick()
+        self.assertFalse(orb._settling)
         self.assertEqual(0, orb._frame_idx)
         self.assertEqual(0.0, orb._frame_cursor)
         self.assertEqual("idle_0", orb.canvas.items["logo"]["image"])
-        self.assertEqual("hidden", orb.canvas.items["fx_arc_a"]["state"])
-        self.assertEqual("hidden", orb.canvas.items["fx_inner"]["state"])
+
+    def test_click_while_speaking_calls_on_interrupt_instead_of_quick_ask(self):
+        interrupted = []
+        orb = self._make_orb(x=500, y=500, on_interrupt=lambda: interrupted.append(True))
+        orb.set_state("speaking")
+        orb._on_enter()
+        self.assertEqual("Click orb to stop", orb.canvas.items["sub"]["text"])
+
+        press = mock.Mock(x_root=510, y_root=510)
+        release = mock.Mock(x_root=510, y_root=510)
+        with mock.patch("gui.overlay.update_setting"):
+            orb._drag_start(press)
+            orb._drag_end(release)
+
+        self.assertEqual([True], interrupted)
+        self.assertFalse(orb._quick_ask_open)
+        self.assertNotEqual(QUICK_ASK_WIDTH, orb.window.w)
+
+    def test_right_edge_expansion_anchors_orb_on_right_and_flips_pill_left(self):
+        orb = self._make_orb(x=1824, y=928)
+        with mock.patch("gui.overlay.update_setting"):
+            orb.set_message("Done saving notes", seconds=3.0)
+
+        self.assertEqual(EXPANDED_WIDTH, orb.window.w)
+        self.assertEqual(1824 + ORB_SIZE - EXPANDED_WIDTH, orb.window.x)
+        logo_cx, _logo_cy = orb.canvas.last_coords["logo"]
+        self.assertEqual(EXPANDED_WIDTH - ORB_SIZE / 2, logo_cx)
+        title_x, _title_y = orb.canvas.last_coords["title"]
+        self.assertLess(title_x, EXPANDED_WIDTH - ORB_SIZE)
+
+        orb._message = ""
+        orb._message_until = 0.0
+        orb._update_expansion()
+        self.assertEqual(ORB_SIZE, orb.window.w)
+        self.assertEqual(1824, orb.window.x)
+        collapsed_cx, _ = orb.canvas.last_coords["logo"]
+        self.assertEqual(ORB_SIZE / 2, collapsed_cx)
+
+    def test_attention_badge_alerts_in_idle_and_clears_when_resolved(self):
+        orb = self._make_orb()
+        orb.set_state("idle")
+        orb.set_attention(True, "Approve run_shell")
+        self.assertEqual("normal", orb.canvas.items["fx_badge"]["state"])
+        self.assertEqual("Attention", orb.canvas.items["title"]["text"])
+        self.assertIn("Approve run_shell", orb.canvas.items["sub"]["text"])
+        self.assertEqual(2, orb.canvas.items["rim"]["width"])
+
+        with mock.patch.object(orb, "_schedule_tick"):
+            orb._tick()
+        self.assertEqual(0, orb._frame_idx)
+
+        orb.set_attention(False)
+        self.assertEqual("hidden", orb.canvas.items["fx_badge"]["state"])
+        self.assertEqual("VAVE", orb.canvas.items["title"]["text"])
+        self.assertEqual("Standing by", orb.canvas.items["sub"]["text"])
+        self.assertEqual(1, orb.canvas.items["rim"]["width"])
+
+    def test_tool_category_sub_animations_in_processing_state(self):
+        with mock.patch.object(PresenceOverlay, "_schedule_tick"):
+            orb_web = self._make_orb()
+            orb_web.set_state("processing")
+            orb_web.set_activity_detail("open_url")
+            orb_web._tick()
+            self.assertEqual("Browsing", orb_web.canvas.items["sub"]["text"])
+            web_color = orb_web.canvas.items["fx_arc_a"]["outline"]
+
+            orb_code = self._make_orb()
+            orb_code.set_state("processing")
+            orb_code.set_activity_detail("run_terminal")
+            orb_code._tick()
+            self.assertEqual("Running code", orb_code.canvas.items["sub"]["text"])
+            code_color = orb_code.canvas.items["fx_arc_a"]["outline"]
+
+            self.assertNotEqual(web_color, code_color)
 
 
 class PillControlsTests(unittest.TestCase):

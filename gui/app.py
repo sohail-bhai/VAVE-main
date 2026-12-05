@@ -15,12 +15,15 @@ from assistant.events import (
     EVENT_ASSISTANT_RESPONSE,
     EVENT_AUDIO_LEVEL,
     EVENT_CONFIRM_REQUEST,
+    EVENT_CONFIRM_RESOLVED,
     EVENT_ERROR,
     EVENT_GUIDANCE_END,
     EVENT_GUIDANCE_STEP,
     EVENT_RECOGNIZED_TEXT,
     EVENT_STATE_CHANGED,
+    EVENT_TOOL_CALL,
 )
+from assistant.speech import interrupt_speech
 from assistant.config import get_setting
 from gui import icons, scrolling, theme, ui_queue
 from gui.overlay import PresenceOverlay
@@ -101,7 +104,9 @@ class VaveDashboardApp(ctk.CTk):
             on_submit=self.handle_user_command,
             on_mic_trigger=self._on_push_to_talk,
             on_toggle_focus=self._toggle_focus_mode,
+            on_interrupt=interrupt_speech,
         )
+        self._pending_confirms = set()
         self.presence.start()
         self.tray = None
         self._start_tray()
@@ -722,13 +727,27 @@ class VaveDashboardApp(ctk.CTk):
         self.listener_thread = threading.Thread(target=_voice_loop, daemon=True)
         self.listener_thread.start()
 
+    def _sync_attention_badge(self, label: str = "Needs approval") -> None:
+        active = bool(self._pending_confirms or store.pending_approval)
+        if hasattr(self, "presence") and self.presence is not None:
+            self.presence.set_attention(active, label if active else "")
+
+    def _clear_confirm_attention(self, req_id: str = "") -> None:
+        if req_id:
+            self._pending_confirms.discard(req_id)
+        self._sync_attention_badge()
+        self._refresh_waiting_badge()
+
     def _on_store_event(self, event: str, data: any):
         if event == "drawer_opened":
             self.open_drawer(data.get("type", "generic"), data.get("data", {}))
         elif event == "drawer_closed":
             self.close_drawer()
         elif event == "approval_requested":
+            self._sync_attention_badge()
             ApprovalModal(self, data)
+        elif event == "approval_resolved":
+            self._sync_attention_badge()
 
     def _poll_events(self):
         """Poll the event bus from the main UI thread."""
@@ -751,9 +770,13 @@ class VaveDashboardApp(ctk.CTk):
                     self.presence.set_state(state_name)
                     if state_name in ("idle", "stopped", "error"):
                         self.presence.set_audio_level(0.0)
+                        self.presence.set_activity_detail("")
 
                 elif evt.event_type == EVENT_AUDIO_LEVEL:
                     self.presence.set_audio_level(evt.payload.get("level", 0.0))
+
+                elif evt.event_type == EVENT_TOOL_CALL:
+                    self.presence.set_activity_detail(evt.payload.get("tool", ""))
 
                 if evt.event_type == EVENT_RECOGNIZED_TEXT:
                     text = evt.payload.get("text", "")
@@ -794,13 +817,20 @@ class VaveDashboardApp(ctk.CTk):
                     msg = evt.message or evt.payload.get("message", "")
                     req_id = evt.payload.get("req_id", "")
                     origin = evt.payload.get("origin", "system")
+                    if req_id:
+                        self._pending_confirms.add(req_id)
+                    self.presence.set_attention(True, msg or "Needs approval")
                     store.add_system_log(f"Approval required [{origin}]: {msg}", "waiting")
                     ApprovalModal(self, {
                         "title": f"Action Approval ({origin})",
                         "description": msg,
                         "req_id": req_id,
                         "origin": origin,
+                        "on_resolve": lambda _ok, rid=req_id: self._clear_confirm_attention(rid),
                     })
+
+                elif evt.event_type == EVENT_CONFIRM_RESOLVED:
+                    self._clear_confirm_attention(evt.payload.get("req_id", ""))
 
         except Exception as e:
             logger.debug(f"Event polling note: {e}")

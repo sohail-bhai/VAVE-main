@@ -1,9 +1,13 @@
 """Speech thread lifecycle and stop/start concurrency tests."""
 
 import queue
+import struct
+import tempfile
 import threading
 import time
 import unittest
+import wave
+from pathlib import Path
 from unittest import mock
 
 from assistant import events, speech, wakeword
@@ -91,34 +95,100 @@ class SpeechStateLifecycleTests(unittest.TestCase):
         barge_in.assert_any_call("note_speech_finished")
         fake_winsound.PlaySound.assert_called()
 
+    def test_interrupt_speech_stops_active_pyttsx3_engine(self):
+        fake_engine = mock.MagicMock()
+        speech._set_active_pyttsx3(fake_engine)
+        try:
+            with mock.patch.object(speech, "_barge_in"):
+                speech.interrupt_speech()
+        finally:
+            speech._set_active_pyttsx3(None)
+        fake_engine.stop.assert_called_once()
+
+
+class OfflineSpeechEnvelopeTests(unittest.TestCase):
+    def _write_test_wav(self, path: str, sample_rate: int = 16000) -> None:
+        silent_samples = [0] * int(sample_rate * 0.1)
+        loud_samples = [12000 if i % 2 == 0 else -12000 for i in range(int(sample_rate * 0.12))]
+        pcm = struct.pack(f"<{len(silent_samples) + len(loud_samples)}h",
+                          *(silent_samples + loud_samples))
+        with wave.open(path, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(pcm)
+
+    def test_extract_wav_envelope_computes_real_pcm_rms_windows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wav_path = str(Path(tmp) / "test.wav")
+            self._write_test_wav(wav_path)
+            env = speech.extract_wav_envelope(wav_path, step_ms=50)
+        self.assertGreaterEqual(len(env), 4)
+        self.assertLess(max(env[0], env[1]), 0.05)
+        self.assertGreater(min(env[2], env[3]), 0.65)
+
+    def test_piper_playback_streams_real_wav_envelope_to_audio_callback(self):
+        levels = []
+        with tempfile.TemporaryDirectory() as tmp:
+            wav_path = str(Path(tmp) / "voice.wav")
+            self._write_test_wav(wav_path)
+            env = speech.extract_wav_envelope(wav_path, step_ms=30)
+            stop_evt = threading.Event()
+            with mock.patch.object(speech, "_audio_level_callback", side_effect=levels.append):
+                emitter = threading.Thread(
+                    target=speech._emit_wav_envelope,
+                    args=(env, 30, stop_evt),
+                    daemon=True,
+                )
+                emitter.start()
+                time.sleep(0.24)
+                stop_evt.set()
+                emitter.join(timeout=1.0)
+        self.assertTrue(any(val > 0.6 for val in levels), f"Expected loud RMS ticks, got {levels}")
+        self.assertEqual(0.0, levels[-1])
+
+    def test_confirm_resolve_emits_resolved_event(self):
+        from assistant import confirm
+
+        bus = events.EventBus()
+        broker = confirm.ConfirmationBroker()
+        broker.configure(bus)
+        seen = {}
+        ready = threading.Event()
+
+        def ask_thread():
+            with mock.patch("assistant.approvals.consume_grant", return_value=False):
+                seen["approved"] = broker.request_confirmation("Allow action?", origin="desktop")
+
+        thread = threading.Thread(target=ask_thread, daemon=True)
+        thread.start()
+        deadline = time.monotonic() + 2.0
+        req_id = ""
+        while time.monotonic() < deadline and not req_id:
+            for evt in bus.drain():
+                if evt.event_type == events.EVENT_CONFIRM_REQUEST:
+                    req_id = evt.payload["req_id"]
+                    ready.set()
+            if not req_id:
+                time.sleep(0.01)
+        self.assertTrue(ready.is_set())
+        self.assertTrue(broker.resolve(req_id, True))
+        thread.join(timeout=2.0)
+        self.assertTrue(seen.get("approved"))
+
+        resolved = [
+            evt for evt in bus.drain()
+            if evt.event_type == events.EVENT_CONFIRM_RESOLVED
+        ]
+        self.assertTrue(resolved)
+        self.assertEqual(req_id, resolved[0].payload["req_id"])
+
 
 class SpeechWorkerConcurrencyTests(unittest.TestCase):
     def tearDown(self):
         speech.stop_speech_thread()
 
     def test_new_worker_survives_when_previous_worker_timed_out_on_stop(self):
-        started_old = threading.Event()
-        release_old = threading.Event()
-
-        def slow_tts(text):
-            started_old.set()
-            release_old.wait(timeout=3)
-
-        speech.stop_speech_thread()
-        with mock.patch.object(speech, "_synthesize_and_play", side_effect=slow_tts, create=True) if hasattr(speech, "_synthesize_and_play") else mock.patch("assistant.speech._get_piper_voice", side_effect=lambda: slow_tts("x") or None):
-            # Enqueue a slow blocking item directly into edge-fallback path by opening breaker or using edge_tts failure
-            pass
-
-        # Repro directly: simulate a slow previous worker that does not exit before join(timeout)
-        stale_queue = queue.Queue()
-        released = threading.Event()
-
-        def stuck_worker():
-            started_old.set()
-            released.wait(timeout=3)
-
-        # Ensure stop_speech_thread(timeout) followed immediately by start_speech_thread()
-        # does not kill the new worker if an unconsumed None sentinel was left behind.
         speech.stop_speech_thread()
         speech._speech_queue.put(None)  # simulate unconsumed sentinel from a timed-out stop
         speech.start_speech_thread()
@@ -131,7 +201,6 @@ class SpeechWorkerConcurrencyTests(unittest.TestCase):
                 "New speech worker died immediately due to leftover stop sentinel!",
             )
         finally:
-            released.set()
             while True:
                 try:
                     speech._speech_queue.get_nowait()
