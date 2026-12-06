@@ -11,6 +11,7 @@ build/output/
 *.spec
 assets/screenshots/*.png
 logs/
+@AutomationLog.txt
 temp_speech_*.mp3
 vave_speech_*.mp3
 vave_speech_*.wav

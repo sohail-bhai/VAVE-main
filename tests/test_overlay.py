@@ -475,6 +475,94 @@ class OverlayOrbBehaviorTests(unittest.TestCase):
         self.assertEqual("Standing by", orb.canvas.items["sub"]["text"])
         self.assertEqual(1, orb.canvas.items["rim"]["width"])
 
+    def test_quick_ask_history_cycles_with_up_and_down(self):
+        class _FakeEntry:
+            def __init__(self):
+                self.text = ""
+                self.fg = None
+
+            def delete(self, _a, _b=None):
+                self.text = ""
+
+            def insert(self, _idx, value):
+                self.text = value
+
+            def get(self):
+                return self.text
+
+            def configure(self, **kwargs):
+                if "fg" in kwargs:
+                    self.fg = kwargs["fg"]
+
+            def icursor(self, _pos):
+                pass
+
+            def focus_set(self):
+                pass
+
+        orb = self._make_orb(x=500, y=500)
+        orb._ask_entry = _FakeEntry()
+        orb._submit_quick_ask("open notepad")
+        orb._submit_quick_ask("what time is it")
+
+        with mock.patch("gui.overlay.update_setting"):
+            orb.open_quick_ask()
+        self.assertEqual("break", orb._on_entry_history(-1))
+        self.assertEqual("what time is it", orb._ask_entry.get())
+        self.assertFalse(orb._placeholder_active)
+
+        orb._on_entry_history(-1)
+        self.assertEqual("open notepad", orb._ask_entry.get())
+
+        orb._on_entry_history(1)
+        self.assertEqual("what time is it", orb._ask_entry.get())
+
+        orb._on_entry_history(1)
+        self.assertTrue(orb._placeholder_active)
+
+    def test_click_interrupt_flashes_stopped_toast_and_dismiss_clears(self):
+        interrupted = []
+        orb = self._make_orb(x=500, y=500, on_interrupt=lambda: interrupted.append(True))
+        orb.set_state("speaking")
+
+        press = mock.Mock(x_root=510, y_root=510)
+        release = mock.Mock(x_root=510, y_root=510)
+        orb._drag_start(press)
+        orb._drag_end(release)
+
+        self.assertEqual([True], interrupted)
+        self.assertTrue(orb._has_active_message())
+        self.assertEqual("Stopped", orb.canvas.items["sub"]["text"])
+
+        orb.dismiss_message()
+        self.assertFalse(orb._has_active_message())
+        self.assertEqual(ORB_SIZE, orb.window.w)
+
+    def test_secondary_monitor_virtual_bounds_keeps_pill_on_second_screen(self):
+        class _DualMonitorMaster(_FakeMaster):
+            def winfo_vrootx(self):
+                return 0
+
+            def winfo_vrooty(self):
+                return 0
+
+            def winfo_vrootwidth(self):
+                return 3840
+
+            def winfo_vrootheight(self):
+                return 1080
+
+        orb_right = self._make_orb(x=3744, y=928)
+        orb_right.master = _DualMonitorMaster()
+        orb_right.set_message("Second monitor right")
+        self.assertEqual(3744 + ORB_SIZE - EXPANDED_WIDTH, orb_right.window.x)
+        self.assertGreater(orb_right.window.x, 1920)
+
+        orb_left = self._make_orb(x=1948, y=928)
+        orb_left.master = _DualMonitorMaster()
+        orb_left.set_message("Second monitor left")
+        self.assertEqual(1948, orb_left.window.x)
+
 
 class PillControlsTests(unittest.TestCase):
     """The Quick-Ask pill can be answered by voice, quieted, or moved."""

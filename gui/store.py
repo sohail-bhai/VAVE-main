@@ -127,6 +127,8 @@ class AppStore:
         self._notify("drawer_opened", self.active_drawer)
 
     def close_drawer(self):
+        if self.active_drawer is None:
+            return
         self.active_drawer = None
         self._notify("drawer_closed", None)
 

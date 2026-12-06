@@ -218,6 +218,9 @@ class PresenceOverlay:
         self._hovered = False
         self._quick_ask_open = False
         self._placeholder_active = False
+        self._history: List[str] = []
+        self._history_idx = -1
+        self._history_draft = ""
         self._reduced_motion = bool(get_setting("presence_reduced_motion", False))
         self._drag_offset = None
         self._drag_start_pos = None
@@ -429,19 +432,32 @@ class PresenceOverlay:
     def set_message(self, text: str, seconds: Optional[float] = None) -> None:
         """Show a message in a transient glass bubble beside the orb."""
         self._message = _shorten(text)
-        hold = seconds if seconds is not None else float(
-            get_setting("presence_hold_seconds", 6) or 6)
-        self._message_until = time.monotonic() + max(2.0, hold)
+        if seconds is not None:
+            self._message_until = time.monotonic() + max(1.0, float(seconds))
+        else:
+            hold = float(get_setting("presence_hold_seconds", 6) or 6)
+            self._message_until = time.monotonic() + max(2.0, hold)
         self._update_expansion()
         self._paint_static()
         if not self._visible and not self._hidden_by_user:
             self.show()
+
+    def dismiss_message(self) -> None:
+        """Hide any active transient message bubble immediately."""
+        if not self._message and not self._message_until:
+            return
+        self._message = ""
+        self._message_until = 0.0
+        self._update_expansion()
+        self._paint_static()
 
     def open_quick_ask(self) -> None:
         """Expand the orb into the floating single-line Quick-Ask input bar."""
         self._quick_ask_open = True
         self._message = ""
         self._message_until = 0.0
+        self._history_idx = -1
+        self._history_draft = ""
         self._update_expansion()
         self._paint_static()
         if not self._visible and not self._hidden_by_user:
@@ -504,17 +520,20 @@ class PresenceOverlay:
         """Snap orb cleanly to a screen corner ('tl', 'tr', 'bl', 'br') and persist."""
         if self.window is None:
             return None
+        _sw, screen_h = self._primary_size()
         try:
-            screen_w = self.master.winfo_screenwidth()
-            screen_h = self.master.winfo_screenheight()
+            cur_x = int(self.window.winfo_x())
         except Exception:
-            screen_w, screen_h = 1920, 1080
+            cur_x = 0
+        mon_left, mon_right = self._monitor_x_span(cur_x)
+        _vx_min, vy_min, _vx_max, vy_max = self._virtual_bounds()
+        mon_height = max(240, min(screen_h, vy_max - vy_min))
         key = (corner or "br").lower()
         margin_x = 28
-        top_y = 28
-        bottom_y = max(top_y, screen_h - HEIGHT - 84)
-        left_x = margin_x
-        right_x = max(left_x, screen_w - ORB_SIZE - margin_x)
+        top_y = vy_min + 28
+        bottom_y = max(top_y, vy_min + mon_height - HEIGHT - 84)
+        left_x = mon_left + margin_x
+        right_x = max(left_x, mon_right - ORB_SIZE - margin_x)
         targets = {
             "tl": (left_x, top_y),
             "tr": (right_x, top_y),
@@ -524,11 +543,11 @@ class PresenceOverlay:
         x, y = targets.get(key, targets["br"])
         self._anchor_x = None
         w = self._current_width()
-        pill_left = self._pill_on_left(x, screen_w) if w > ORB_SIZE else False
+        pill_left = self._pill_on_left(x, mon_left, mon_right) if w > ORB_SIZE else False
         self._pill_on_left_active = pill_left
         if w > ORB_SIZE:
             raw_x = (x + ORB_SIZE - w) if pill_left else x
-            eff_x = max(10, min(raw_x, screen_w - w - 10))
+            eff_x = max(mon_left + 10, min(raw_x, mon_right - w - 10))
             self._anchor_x = x
         else:
             eff_x = x
@@ -625,8 +644,10 @@ class PresenceOverlay:
         )
         entry.bind("<KeyPress>", self._on_entry_key)
         entry.bind("<Return>", self._on_entry_submit)
-        entry.bind("<Escape>", lambda _e: self.close_quick_ask())
-        window.bind("<Escape>", lambda _e: self.close_quick_ask())
+        entry.bind("<Up>", lambda _e: self._on_entry_history(-1))
+        entry.bind("<Down>", lambda _e: self._on_entry_history(1))
+        entry.bind("<Escape>", lambda _e: self._on_escape())
+        window.bind("<Escape>", lambda _e: self._on_escape())
         window.bind("<Destroy>", lambda _e: self._cancel_jobs())
         self._ask_entry = entry
         buttons_width = len(PILL_ACTIONS) * (PILL_ACTION_WIDTH + PILL_ACTION_GAP)
@@ -778,15 +799,44 @@ class PresenceOverlay:
             "orb": ORB_SIZE,
         }[active]
 
-    def _screen_width(self) -> int:
+    def _primary_size(self) -> Tuple[int, int]:
         try:
-            return int(self.master.winfo_screenwidth()) or 1920
+            sw = int(self.master.winfo_screenwidth()) or 1920
+            sh = int(self.master.winfo_screenheight()) or 1080
+            return max(320, sw), max(240, sh)
         except Exception:
-            return 1920
+            logger.debug("Falling back to default display bounds.", exc_info=True)
+            return 1920, 1080
+
+    def _virtual_bounds(self) -> Tuple[int, int, int, int]:
+        sw, sh = self._primary_size()
+        try:
+            vx = int(self.master.winfo_vrootx())
+            vy = int(self.master.winfo_vrooty())
+            vw = int(self.master.winfo_vrootwidth())
+            vh = int(self.master.winfo_vrootheight())
+            if vw >= sw and vh >= sh:
+                return vx, vy, vx + vw, vy + vh
+        except Exception:
+            logger.debug("Virtual root metrics unavailable; using primary bounds.", exc_info=True)
+        return 0, 0, sw, sh
+
+    def _monitor_x_span(self, x: int) -> Tuple[int, int]:
+        sw, _sh = self._primary_size()
+        vx_min, _vy_min, vx_max, _vy_max = self._virtual_bounds()
+        if (vx_max - vx_min) > sw and sw > 0:
+            idx = (x - vx_min) // sw
+            mon_left = max(vx_min, vx_min + idx * sw)
+            mon_right = min(vx_max, mon_left + sw)
+            if (mon_right - mon_left) >= EXPANDED_WIDTH:
+                return mon_left, mon_right
+        return vx_min, vx_max
 
     @staticmethod
-    def _pill_on_left(base_x: int, screen_w: int) -> bool:
-        return (base_x + ORB_SIZE / 2.0) > (screen_w / 2.0)
+    def _pill_on_left(base_x: int, min_x: int, max_x: Optional[int] = None) -> bool:
+        if max_x is None:
+            min_x, max_x = 0, min_x
+        return (base_x + ORB_SIZE / 2.0) > ((min_x + max_x) / 2.0)
 
     def _orb_center(self, width: Optional[int] = None) -> Tuple[float, float]:
         w = width if width is not None else self._current_width()
@@ -881,14 +931,14 @@ class PresenceOverlay:
                 # Preserve pre-expansion orb x once across hover/message/quick_ask transitions.
                 base_x = self._anchor_x if self._anchor_x is not None else cur_x
                 self._anchor_x = base_x
-                screen_w = self._screen_width()
-                pill_left = self._pill_on_left(base_x, screen_w)
+                mon_left, mon_right = self._monitor_x_span(base_x)
+                pill_left = self._pill_on_left(base_x, mon_left, mon_right)
                 if pill_left:
-                    cur_x = max(10, min(screen_w - w - 10, base_x + ORB_SIZE - w))
+                    cur_x = max(mon_left + 10, min(mon_right - w - 10, base_x + ORB_SIZE - w))
                 else:
                     cur_x = base_x
-                    if cur_x + w > screen_w:
-                        cur_x = max(10, screen_w - w - 10)
+                    if cur_x + w > mon_right:
+                        cur_x = max(mon_left + 10, mon_right - w - 10)
             elif self._anchor_x is not None:
                 cur_x = self._anchor_x
                 self._anchor_x = None
@@ -1240,6 +1290,44 @@ class PresenceOverlay:
             return
         self._set_entry_placeholder(active=False)
 
+    def _on_escape(self) -> None:
+        if self._quick_ask_open:
+            self.close_quick_ask()
+        elif self._has_active_message():
+            self.dismiss_message()
+
+    def _on_entry_history(self, delta: int) -> str:
+        if self._ask_entry is None or not self._history:
+            return "break"
+        if delta < 0:
+            if self._history_idx == -1:
+                self._history_draft = "" if self._placeholder_active else (self._ask_entry.get() or "")
+                next_idx = len(self._history) - 1
+            else:
+                next_idx = max(0, self._history_idx - 1)
+        else:
+            if self._history_idx == -1:
+                return "break"
+            next_idx = self._history_idx + 1
+            if next_idx >= len(self._history):
+                self._history_idx = -1
+                draft = self._history_draft
+                self._history_draft = ""
+                if draft:
+                    self._set_entry_placeholder(active=False)
+                    self._ask_entry.delete(0, tk.END)
+                    self._ask_entry.insert(0, draft)
+                    self._ask_entry.icursor(tk.END)
+                else:
+                    self._set_entry_placeholder(active=True)
+                return "break"
+        self._history_idx = next_idx
+        self._set_entry_placeholder(active=False)
+        self._ask_entry.delete(0, tk.END)
+        self._ask_entry.insert(0, self._history[next_idx])
+        self._ask_entry.icursor(tk.END)
+        return "break"
+
     def _on_entry_submit(self, _event=None) -> str:
         text = ""
         if self._ask_entry is not None and not self._placeholder_active:
@@ -1255,6 +1343,12 @@ class PresenceOverlay:
         self.close_quick_ask()
         if not cmd:
             return
+        if not self._history or self._history[-1] != cmd:
+            self._history.append(cmd)
+            if len(self._history) > 25:
+                del self._history[0]
+        self._history_idx = -1
+        self._history_draft = ""
         if self.on_submit:
             try:
                 self.on_submit(cmd)
@@ -1325,6 +1419,7 @@ class PresenceOverlay:
                     self.on_interrupt()
                 except Exception:
                     logger.debug("Presence orb interrupt callback failed", exc_info=True)
+                self.set_message("Stopped", seconds=1.5)
                 return
             if self._attention_active and self.on_open is not None:
                 self._open()

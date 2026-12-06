@@ -494,6 +494,10 @@ class VaveDashboardApp(ctk.CTk):
                 except Exception:
                     logger.debug("Best-effort teardown failed; continuing.", exc_info=True)
         try:
+            store.unsubscribe(self._on_store_event)
+        except Exception:
+            logger.debug("Best-effort store unsubscribe failed; continuing.", exc_info=True)
+        try:
             icons.reset_cache()
         except Exception:
             logger.debug("Best-effort step failed; continuing.", exc_info=True)
@@ -635,10 +639,14 @@ class VaveDashboardApp(ctk.CTk):
         self.system_log_panel.grid_forget()
         self.detail_drawer.grid(row=0, column=0, sticky="nsew")
 
-    def close_drawer(self):
+    def _hide_drawer_widget(self):
         self.detail_drawer.grid_forget()
         self.system_log_panel.grid(row=0, column=0, sticky="nsew")
-        store.close_drawer()
+
+    def close_drawer(self):
+        self._hide_drawer_widget()
+        if store.active_drawer is not None:
+            store.close_drawer()
 
     def open_command_palette(self):
         CommandPalette(self, on_execute=self.handle_user_command)
@@ -774,7 +782,7 @@ class VaveDashboardApp(ctk.CTk):
         if event == "drawer_opened":
             self.open_drawer(data.get("type", "generic"), data.get("data", {}))
         elif event == "drawer_closed":
-            self.close_drawer()
+            self._hide_drawer_widget()
         elif event == "approval_requested":
             self._sync_attention_badge()
             ApprovalModal(self, data)

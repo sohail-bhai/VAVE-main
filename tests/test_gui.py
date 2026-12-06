@@ -4,6 +4,7 @@ import unittest
 HAS_TKINTER = importlib.util.find_spec("tkinter") is not None
 
 if HAS_TKINTER:
+    from unittest import mock
     from gui.store import AppStore
     from gui.app import VaveDashboardApp
 
@@ -219,6 +220,26 @@ class TestVaveGUI(unittest.TestCase):
             app.destroy()
         self.assertTrue(app._destroying)
         self.assertIsNone(app.presence.window)
+
+    def test_close_drawer_does_not_recurse_and_destroy_unsubscribes(self):
+        from gui.store import store
+
+        app = VaveDashboardApp(reveal=False)
+        try:
+            self.assertIn(app._on_store_event, store._listeners)
+            with mock.patch.object(app, "close_drawer", wraps=app.close_drawer) as spy_close:
+                store.open_drawer("device", {"name": "Desk"})
+                store.close_drawer()
+                self.assertEqual(0, spy_close.call_count)
+                self.assertIsNone(store.active_drawer)
+
+                store.open_drawer("device", {"name": "Desk 2"})
+                app.close_drawer()
+                self.assertEqual(1, spy_close.call_count)
+                self.assertIsNone(store.active_drawer)
+        finally:
+            app.destroy()
+        self.assertNotIn(app._on_store_event, store._listeners)
 
 
 if __name__ == "__main__":
