@@ -517,9 +517,12 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
         ask_ai(command, auto_confirm=True)
         return True
 
-    from assistant.netflix_task import handle_continue
+    from assistant.netflix_task import handle_cancel, handle_continue
 
     if handle_continue(command, speak):
+        return True
+
+    if handle_cancel(command, speak):
         return True
 
     if handle_model_switch_command(command):

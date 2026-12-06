@@ -1,12 +1,14 @@
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from assistant import (
-    activity, audit, call_context, commands, desktop_execution, files, netflix_task, system_tasks,
+    activity, audit, call_context, commands, desktop_execution, files, netflix_playback,
+    netflix_task, system_tasks,
 )
-from tests.test_netflix_playback import MOVIE, PROFILE, NetflixFixture
+from tests.test_netflix_playback import MOVIE, MOVIE_LABEL, PROFILE, NetflixFixture
 
 
 class SwitchAway(NetflixFixture):
@@ -58,9 +60,8 @@ class TaskResumeTests(unittest.TestCase):
             self.assertIn("Verified summary saved", result)
             self.assertEqual([], host.actions)
 
-            self.assertIn("paused", self.run_command("continue"))
-            self.assertEqual([], host.actions)
-            host.focus = 101
+            # Resuming is an explicit ask, and the dashboard holds the focus,
+            # so the saved Netflix window is brought forward first.
             self.assertIn(PROFILE, self.run_command("yeah, continue the work you were doing"))
 
         self.assertEqual([("profiles", PROFILE)], host.actions)
@@ -147,3 +148,107 @@ class TaskResumeTests(unittest.TestCase):
             self.assertFalse(netflix_task.handle_profile(
                 "open Netflix and open Notepad", self.say))
         self.say.assert_not_called()
+
+    def test_the_orb_names_each_step_as_it_starts(self):
+        lines = []
+        with SwitchAway(PROFILE), \
+             patch("assistant.task_progress.announce",
+                   side_effect=lambda text, **_kwargs: lines.append(text)):
+            self.assertIn("paused", self.run_command("open Netflix and open my profile"))
+        self.assertEqual("Opening Netflix", lines[0])
+        self.assertTrue(any(f"Looking for the '{PROFILE}' profile" in line for line in lines))
+        self.assertTrue(lines[-1].startswith("I paused"))
+
+    def test_a_slow_step_says_what_is_running_while_it_runs(self):
+        from assistant import task_progress
+
+        seen = []
+        real_open = netflix_playback.open_profile
+
+        def slow_open(execution, profile):
+            seen.append(task_progress.current()["text"])
+            return real_open(execution, profile)
+
+        with NetflixFixture(), \
+             patch.object(netflix_playback, "open_profile", side_effect=slow_open):
+            self.assertIn("opened", self.run_command("open Netflix and open my profile"))
+        self.assertEqual([f"Looking for the '{PROFILE}' profile"], seen)
+
+    def test_resume_brings_the_saved_window_forward(self):
+        with SwitchAway(PROFILE) as host:
+            self.assertIn("paused", self.run_command("open Netflix and open my profile"))
+            self.assertEqual(102, host.focus)
+            self.assertIn(PROFILE, self.run_command("continue Netflix"))
+            self.assertEqual(101, host.focus)
+        self.assertEqual([("profiles", PROFILE)], host.actions)
+
+    def test_a_cancelled_task_stays_cancelled(self):
+        with SwitchAway(PROFILE) as host:
+            self.assertIn("paused", self.run_command("open Netflix and open my profile"))
+            self.assertIn("cancelled", self.run_command("cancel the paused Netflix task"))
+            self.assertEqual({}, netflix_task._PAUSED)
+            host.focus = 101
+            self.assertIn("no paused desktop task", self.run_command("continue"))
+            self.assertIn("no paused desktop task", self.run_command("continue Netflix"))
+            self.assertEqual("cancelled", activity.chain_items()[0]["outcome"])
+        self.assertEqual([], host.actions)
+
+    def test_cancelling_one_of_several_asks_which(self):
+        with SwitchAway(PROFILE) as host:
+            self.assertIn("paused", self.run_command("open Netflix and open my profile"))
+            host.label = "Guest"
+            host.interrupted = False
+            self.assertIn("paused", self.run_command("open Netflix and select Guest profile"))
+            question = self.run_command("cancel the paused Netflix task")
+            self.assertIn("Which Netflix task should I cancel", question)
+            self.assertIn(PROFILE, question)
+            self.assertIn("Guest", question)
+            self.assertEqual({PROFILE.casefold(), "guest"}, set(netflix_task._PAUSED))
+            self.assertIn("cancelled", self.run_command(
+                f"cancel the paused task for {PROFILE}"))
+        self.assertEqual({"guest"}, set(netflix_task._PAUSED))
+        self.assertEqual([], host.actions)
+
+    def test_an_expired_task_is_visible_and_cannot_resume(self):
+        with SwitchAway(PROFILE) as host:
+            self.assertIn("paused", self.run_command("open Netflix and open my profile"))
+            netflix_task._PAUSED[PROFILE.casefold()].expires_at = time.monotonic() - 1
+            row = activity.paused_items()[0]
+            self.assertTrue(row["expired"])
+            self.assertIn("Expired", row["detail"])
+            self.assertIn("Ask me to open", row["detail"])
+            self.assertIn("expired", self.run_command("continue"))
+            self.assertEqual({}, netflix_task._PAUSED)
+        self.assertEqual([], host.actions)
+
+    def test_the_paused_card_names_what_it_needs(self):
+        with SwitchAway(PROFILE) as host:
+            self.assertIn("paused", self.run_command("open Netflix and open my profile"))
+            row = activity.paused_items()[0]
+            self.assertEqual("paused", row["outcome"])
+            self.assertEqual("warning", row["tone"])
+            self.assertIn(row["needs"], row["detail"])
+            self.assertIn(f"continue Netflix for {PROFILE}", row["detail"])
+            self.assertIn("open the 'Sohail' profile", row["step"])
+
+            # A replaced window is a different need, and the card says so.
+            host.focus = 101
+            host.windows[101] = desktop_execution.Window(101, 9000, "Netflix")
+            self.assertIn("original Netflix window closed", self.run_command("continue"))
+            self.assertEqual({}, netflix_task._PAUSED)
+
+    def test_a_summary_and_a_resume_each_confirm_once(self):
+        (self.folder / "Agenda.txt").write_text("The demo is Friday.", encoding="utf-8")
+        with SwitchAway(PROFILE) as host:
+            self.assertIn("paused", self.run_command(
+                "open Netflix and open my profile and play a new movie"))
+            with patch.object(files, "shares", return_value=[self.folder]), \
+                 patch("assistant.file_summary._summarize", return_value="Friday demo."):
+                result = self.run_command("summarize Agenda.txt and save the summary")
+            self.assertIn("Verified summary saved", result)
+            self.assertEqual([], host.actions)
+            self.assertIn("playing", self.run_command("continue Netflix"))
+        self.assertEqual("playing", host.state)
+        self.assertEqual(1, sum(name == PROFILE for _, name in host.actions))
+        self.assertEqual(1, sum(name == MOVIE_LABEL for _, name in host.actions))
+        self.assertEqual(1, sum(name == "Play" for _, name in host.actions))

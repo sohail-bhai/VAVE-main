@@ -134,6 +134,9 @@ def chain_items(limit: int = 50) -> List[Dict[str, Any]]:
             elif status == "paused":
                 reason = str(step.get("reason") or "")
                 lines.append(f"{name} \u2014 paused ({elapsed:g}s)" + (f": {reason}" if reason else ""))
+            elif status == "cancelled":
+                reason = str(step.get("reason") or "")
+                lines.append(f"{name} \u2014 cancelled ({elapsed:g}s)" + (f": {reason}" if reason else ""))
             else:
                 reason = str(step.get("reason") or "")
                 tail = f": {reason}" if reason else ""
@@ -141,6 +144,7 @@ def chain_items(limit: int = 50) -> List[Dict[str, Any]]:
                     f"{name} \u2014 {status or 'stopped'}, unverified ({elapsed:g}s){tail}")
         terminal = ordered[-1].get("status")
         paused = terminal == "paused"
+        cancelled = terminal == "cancelled"
         verified = terminal == "completed" or all(
             str(step.get("status")) == "verified" for step in ordered)
         ts = float(ordered[-1].get("ts") or 0)
@@ -151,12 +155,61 @@ def chain_items(limit: int = 50) -> List[Dict[str, Any]]:
                      f"{'s' if len(ordered) != 1 else ''}",
             "detail": "\n".join(lines),
             "category": "Journal",
-            "tone": "success" if verified else "warning" if paused else "danger",
-            "outcome": "completed" if verified else "paused" if paused else "stopped",
+            "tone": ("success" if verified else
+                     "warning" if paused or cancelled else "danger"),
+            "outcome": ("completed" if verified else
+                        "paused" if paused else
+                        "cancelled" if cancelled else "stopped"),
             "reason": next(
                 (str(step.get("reason") or "") for step in reversed(ordered)
                  if not verified and str(step.get("status")) != "verified" and step.get("reason")), ""),
             "steps": [dict(step) for step in ordered],
+        })
+    return items
+
+
+def paused_items() -> List[Dict[str, Any]]:
+    """Paused desktop tasks, with what each one needs and what to do next.
+
+    This is live state, not history: it is listed whether or not the journal
+    has caught up, and an expired task stays listed so the user sees that it
+    lapsed instead of finding it silently gone.
+    """
+    try:
+        from assistant import netflix_task
+        tasks = netflix_task.paused_tasks()
+    except Exception:
+        return []
+
+    items: List[Dict[str, Any]] = []
+    for task in tasks:
+        profile = str(task.get("profile") or "Netflix")
+        step = str(task.get("step") or "the next step")
+        needs = str(task.get("needs") or "the Netflix window in front")
+        expired = bool(task.get("expired"))
+        ts = float(task.get("paused_at") or 0)
+        if expired:
+            detail = (f"Expired while paused at {step}; nothing is waiting to run. "
+                      f"Ask me to open the '{profile}' profile again, or cancel it.")
+            tone, outcome = "danger", "expired"
+        else:
+            minutes = int(task.get("expires_in_minutes") or 1)
+            detail = (f"Paused at {step} and needs {needs}. Resume with "
+                      f"'continue Netflix for {profile}' within {minutes} min, "
+                      f"or cancel it.")
+            tone, outcome = "warning", "paused"
+        items.append({
+            "ts": ts,
+            "time": _clock(ts),
+            "title": f"Paused Netflix task \u00b7 {profile}",
+            "detail": detail,
+            "category": "Paused",
+            "tone": tone,
+            "outcome": outcome,
+            "profile": profile,
+            "needs": needs,
+            "step": step,
+            "expired": expired,
         })
     return items
 
@@ -210,7 +263,7 @@ def collect(web_tasks: Optional[List[Dict[str, Any]]] = None,
             limit: Optional[int] = None) -> List[Dict[str, Any]]:
     """All sources in one list, newest first by recorded timestamp."""
     items = (journal_items(journal_limit) + chain_items(journal_limit)
-             + web_items(web_tasks))
+             + paused_items() + web_items(web_tasks))
     items.sort(key=lambda item: item.get("ts") or 0, reverse=True)
     if limit is not None:
         return items[:max(0, int(limit))]

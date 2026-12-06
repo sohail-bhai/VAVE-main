@@ -521,7 +521,9 @@ class VaveDashboardApp(ctk.CTk):
             "files": lambda: self._lazy_page("gui.pages.files_page", "FilesPage"),
             "google": lambda: self._lazy_page("gui.pages.google_page", "GooglePage"),
             "web": lambda: self._lazy_page("gui.pages.web_page", "WebPage"),
-            "activity": lambda: self._lazy_page("gui.pages.activity_page", "ActivityPage"),
+            "activity": lambda: self._lazy_page(
+                "gui.pages.activity_page", "ActivityPage",
+                on_execute_command=self.handle_user_command),
             "settings": lambda: self._lazy_page(
                 "gui.pages.settings_page", "SettingsPage",
                 on_execute_command=self.handle_user_command),
@@ -785,6 +787,12 @@ class VaveDashboardApp(ctk.CTk):
                     if evt.message:
                         store.add_system_log(evt.message, "completed")
                         self.presence.set_message(evt.message)
+
+                elif evt.event_type == EVENT_STATUS and evt.payload.get("progress"):
+                    # A step that is starting now. The orb says what is
+                    # happening while it runs, so one slow step never looks
+                    # like a stuck assistant.
+                    self.presence.set_message(evt.message, 8)
 
                 elif evt.event_type == EVENT_STATUS and evt.payload.get("task_control"):
                     store.add_system_log(evt.message, "info")

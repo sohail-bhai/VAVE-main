@@ -35,6 +35,11 @@ class NetflixFixture(DesktopFixture):
     def __enter__(self):
         super().__enter__()
         self.stack.enter_context(patch.object(system_tasks, "open_app", side_effect=self.launch))
+        # A resume brings the saved window forward. Fake the OS hand-off so a
+        # test never asks the real desktop to focus a handle that is a number
+        # in a dictionary.
+        self.stack.enter_context(patch.object(
+            system_tasks, "activate_window", side_effect=self.activate))
         self.stack.enter_context(patch.object(system_tasks, "choose_from_list", side_effect=self.click))
         settings = config.get_setting
         self.stack.enter_context(patch.object(
@@ -42,6 +47,10 @@ class NetflixFixture(DesktopFixture):
             side_effect=lambda key, default=None: PROFILE if key == "user_name" else settings(key, default),
         ))
         return self
+
+    def activate(self, hwnd):
+        self.focus = int(hwnd)
+        return True
 
     def launch(self, app_name):
         self.state = "profiles"

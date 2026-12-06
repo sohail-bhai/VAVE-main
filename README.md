@@ -470,10 +470,17 @@ activity in the journal.
 
 If you leave Netflix partway through a profile or playback request, VAVE
 pauses the desktop actions. You can ask it for other work, including a file
-summary, while it waits. Return to the original Netflix window and say
-`continue`. If more than one Netflix task is paused, say
-`continue Netflix for <profile>`. Paused tasks are kept for 30 minutes in the
-current VAVE session.
+summary, while it waits. The floating orb names each step as it starts
+(`Opening Netflix`, `Looking for the 'Sohail' profile`) and says when it
+paused. Say `continue` - or press **Resume** on the paused card in Activity -
+and VAVE brings the saved Netflix window forward itself; a window that closed
+or a tab that moved on is reported with what to do instead, and nothing is
+clicked. If more than one Netflix task is paused, say
+`continue Netflix for <profile>`. The Activity page shows what each paused
+task needs (the window, the tab, or the profile), how long is left, and offers
+**Cancel paused task**, or say `cancel the paused Netflix task`. A cancelled
+task stays cancelled. Paused tasks are kept for 30 minutes in the current VAVE
+session, and one that expires says so in Activity instead of vanishing.
 
 #### 📁 Your Files, From Anywhere
 Share folders with your phone and reach them from a train:

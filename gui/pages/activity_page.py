@@ -66,7 +66,7 @@ def journal_items(limit=50):
 
 
 class ActivityPage(ctk.CTkScrollableFrame):
-    def __init__(self, parent):
+    def __init__(self, parent, on_execute_command=None):
         super().__init__(
             parent,
             fg_color="transparent",
@@ -75,6 +75,10 @@ class ActivityPage(ctk.CTkScrollableFrame):
         self.selected_filter = "All"
         self.filter_buttons = {}
         self._shown = PAGE_SIZE
+        # Resume and Cancel go through the same entry point as a typed
+        # command, so a card action and the spoken phrase cannot diverge.
+        self.on_execute_command = on_execute_command
+        self._refresh_pending = False
 
         # 1. Header
         header = ctk.CTkFrame(self, fg_color="transparent")
@@ -125,7 +129,7 @@ class ActivityPage(ctk.CTkScrollableFrame):
         filters_row.pack(fill="x", padx=16, pady=(0, 14))
 
         # Only views backed by a real record.
-        filters = ["All", "Web", "Journal", "Conversation"]
+        filters = ["All", "Paused", "Web", "Journal", "Conversation"]
         for f in filters:
             btn = ctk.CTkButton(
                 filters_row,
@@ -153,7 +157,32 @@ class ActivityPage(ctk.CTkScrollableFrame):
         self._render_timeline()
 
     def _on_store_event(self, event, data):
-        if event == "web_tasks_updated" and hasattr(self, "timeline_container"):
+        if not hasattr(self, "timeline_container"):
+            return
+        if event == "web_tasks_updated":
+            self._render_timeline()
+        elif event == "system_log_added" and self._is_showing():
+            # A pause or a resume arrives as a log line, and the Paused card
+            # has to follow it. A burst of lines redraws once.
+            self._schedule_refresh()
+        elif event == "page_changed" and data == "activity":
+            self._render_timeline()
+
+    def _is_showing(self):
+        try:
+            return bool(self.winfo_ismapped())
+        except Exception:
+            return False
+
+    def _schedule_refresh(self):
+        if self._refresh_pending:
+            return
+        self._refresh_pending = True
+        self.after(800, self._refresh_after_pause)
+
+    def _refresh_after_pause(self):
+        self._refresh_pending = False
+        if self._is_showing():
             self._render_timeline()
 
     def _set_filter(self, category: str):
@@ -211,6 +240,58 @@ class ActivityPage(ctk.CTkScrollableFrame):
 
     def _after_undo(self):
         self._shown = PAGE_SIZE
+        self._render_timeline()
+
+    def _paused_actions(self, row, item):
+        """Resume / Cancel, offered only for the state the task is in.
+
+        Resume is the user's explicit ask, and it is what brings the saved
+        window forward; an expired task has nothing to resume, so it offers
+        only Cancel.
+        """
+        profile = str(item.get("profile") or "")
+        actions = ctk.CTkFrame(row, fg_color="transparent")
+        actions.pack(side="right", padx=(6, 0))
+        if not item.get("expired"):
+            ctk.CTkButton(
+                actions,
+                text="Resume",
+                font=theme.font(11, "bold"),
+                fg_color=theme.ACCENT,
+                hover_color=theme.ACCENT_HOVER,
+                text_color=theme.ON_ACCENT,
+                corner_radius=theme.RADIUS_SM,
+                width=80,
+                height=28,
+                command=lambda name=profile: self._run_command(
+                    f"continue Netflix for {name}"),
+            ).pack(side="left", padx=(0, 6))
+        ctk.CTkButton(
+            actions,
+            text="Cancel paused task",
+            font=theme.font(11),
+            fg_color=theme.MAIN_BG,
+            hover_color=theme.CARD_HOVER,
+            text_color=theme.TEXT_PRIMARY,
+            border_width=1,
+            border_color=theme.CARD_BORDER,
+            corner_radius=theme.RADIUS_SM,
+            width=140,
+            height=28,
+            command=lambda name=profile: self._run_command(
+                f"cancel the paused Netflix task for {name}"),
+        ).pack(side="left")
+
+    def _run_command(self, command):
+        """Run a card action the way a typed command runs."""
+        if not self.on_execute_command:
+            return
+        self.on_execute_command(command)
+        # The reply arrives through the event bus; redraw after it has landed
+        # so the card shows the new state rather than the one just left.
+        self.after(1500, self._refresh_after_action)
+
+    def _refresh_after_action(self):
         self._render_timeline()
 
     def _show_more(self):
@@ -282,6 +363,9 @@ class ActivityPage(ctk.CTkScrollableFrame):
             badge.pack(side="left", padx=8)
 
             ctk.CTkLabel(col, text=item["detail"], font=theme.font(11), text_color=theme.TEXT_SECONDARY, wraplength=450, justify="left", anchor="w").pack(anchor="w", pady=(2, 0))
+
+            if item.get("category") == "Paused":
+                self._paused_actions(row, item)
 
             view_btn = ctk.CTkButton(
                 row,
