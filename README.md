@@ -468,6 +468,13 @@ Click **Stop task** on the dashboard, or enter `stop this task` through an activ
 input channel. VAVE stops before sending its next action and keeps earlier
 activity in the journal.
 
+If you leave Netflix partway through a profile or playback request, VAVE
+pauses the desktop actions. You can ask it for other work, including a file
+summary, while it waits. Return to the original Netflix window and say
+`continue`. If more than one Netflix task is paused, say
+`continue Netflix for <profile>`. Paused tasks are kept for 30 minutes in the
+current VAVE session.
+
 #### 📁 Your Files, From Anywhere
 Share folders with your phone and reach them from a train:
 ```json

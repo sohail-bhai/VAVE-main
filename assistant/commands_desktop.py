@@ -13,6 +13,12 @@ def _speak(text: str) -> None:
     fn(text)
 
 
+def handle_netflix_profile_command(command):
+    from assistant.netflix_task import handle_profile
+
+    return handle_profile(command, _speak)
+
+
 # Everyday desktop actions that have exactly one right answer, and the many ways
 # a person says them. These are all routed without asking the model, because the
 # model was measured getting them wrong in ways that damage things: asked to

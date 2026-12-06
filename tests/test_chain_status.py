@@ -258,7 +258,7 @@ class PlaybackChainTests(DesktopChainCase):
             execution.choose(profile, lambda after: True, controls)
             return controls
 
-        def fake_play(execution, controls, request):
+        def fake_play(execution, controls, request, *, progress=None):
             execution.choose("Play", lambda after: False, controls)
             raise execution.blocked("I could not verify that Netflix started 'The Crown'.")
 

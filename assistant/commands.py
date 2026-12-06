@@ -154,6 +154,7 @@ from assistant.commands_desktop import (  # noqa: E402, F401
     handle_atomic_gui_command,
     handle_line_write_command,
     handle_media_command,
+    handle_netflix_profile_command,
     handle_read_screen_command,
     handle_window_snap_command,
     handle_workspace_split_command,
@@ -516,6 +517,11 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
         ask_ai(command, auto_confirm=True)
         return True
 
+    from assistant.netflix_task import handle_continue
+
+    if handle_continue(command, speak):
+        return True
+
     if handle_model_switch_command(command):
         return True
 
@@ -580,6 +586,9 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
         return True
 
     if handle_volume_command(command):
+        return True
+
+    if handle_netflix_profile_command(command):
         return True
 
     # Notes: before app_command so "open notes" goes to notes, not browser

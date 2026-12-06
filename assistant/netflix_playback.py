@@ -1,6 +1,7 @@
 """Verified Netflix profile and feature playback on the shared desktop executor."""
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 import logging
 import re
 
@@ -18,6 +19,13 @@ _PREVIEW = re.compile(r"\b(?:trailer|teaser|preview|episode|season)\b", re.IGNOR
 _PAUSE = re.compile(r"^pause(?:\s*\([kp]\))?$", re.IGNORECASE)
 _PLAYER = {"audio & subtitles", "audio and subtitles", "fullscreen", "full screen",
            "back to browse", "playback speed", "seek"}
+
+
+@dataclass
+class PlaybackProgress:
+    title: str = ""
+    movie_library: bool = False
+    visited: set[str] = field(default_factory=set)
 
 
 def _labels(controls):
@@ -39,6 +47,7 @@ def _visible_control(execution, controls, label):
 def open_profile(execution, profile):
     controls = execution.observe()
     if profile_is_active(controls, profile):
+        execution.record_step(f"profile '{profile}'", "verified", "Observed the active profile.")
         return controls
     if not _visible_control(execution, controls, profile):
         switch = _visible_control(execution, controls, "Switch Profiles")
@@ -131,25 +140,32 @@ def _feature_is_playing(controls, title):
                         for label in labels))
 
 
-def play_after_profile(execution, controls, request):
+def play_after_profile(execution, controls, request, *, progress=None):
     """Navigate the known catalog controls, then verify the selected feature."""
+    progress = progress if progress is not None else PlaybackProgress()
+    if progress.title and _feature_is_playing(controls, progress.title):
+        execution.record_step("Netflix playback", "verified", f"Observed '{progress.title}' playing.")
+        return progress.title
+    if (progress.title.casefold() in _labels(controls)
+            and _visible_control(execution, controls, "Play")):
+        return _start_feature(execution, controls, "Play", progress.title)
+
     request = re.sub(r"\bmvoie\b", "movie", request, flags=re.IGNORECASE)
     subject = re.sub(r"^(?:play|start|watch)\s+", "", request, flags=re.IGNORECASE).strip(" '“”\"")
     open_ended = bool(re.search(r"^(?:any|some|a|the first)\b", subject, re.IGNORECASE))
-    requested_title = "" if open_ended else subject
-    movie_library = False
-    choices = _movies(controls, requested_title, movie_library)
+    requested_title = progress.title or ("" if open_ended else subject)
+    choices = _movies(controls, requested_title, progress.movie_library)
     for navigation in ("Movies", "New & Popular", "New Releases", "Recently Added"):
         if choices:
             break
-        if not _visible_control(execution, controls, navigation):
+        if navigation in progress.visited or not _visible_control(execution, controls, navigation):
             continue
         before = _labels(controls)
-        movie_library = movie_library or navigation == "Movies"
+        progress.movie_library = progress.movie_library or navigation == "Movies"
         change = execution.choose(
             navigation,
             lambda after: _labels(after) != before and (
-                bool(_movies(after, requested_title, movie_library))
+                bool(_movies(after, requested_title, progress.movie_library))
                 or bool(_labels(after) & _RELEASES - before)
                 or "genres" in _labels(after)
             ),
@@ -157,13 +173,15 @@ def play_after_profile(execution, controls, request):
         )
         if change.status != "verified":
             raise execution.blocked(f"I could not verify that '{navigation}' opened in Netflix.")
+        progress.visited.add(navigation)
         controls = change.controls
-        choices = _movies(controls, requested_title, movie_library)
+        choices = _movies(controls, requested_title, progress.movie_library)
 
     if not choices:
         raise execution.blocked("I could not identify an available movie from Netflix's visible controls.")
     label = _choose_title(choices, request)
     title = choices[label]
+    progress.title = title
     if not label.casefold().startswith("play "):
         change = execution.choose(
             label, lambda after: title.casefold() in _labels(after) and find_control(after, "Play"),
@@ -173,6 +191,10 @@ def play_after_profile(execution, controls, request):
             raise execution.blocked(f"I could not verify that the details for '{title}' opened.")
         controls = change.controls
         label = "Play"
+    return _start_feature(execution, controls, label, title)
+
+
+def _start_feature(execution, controls, label, title):
     if _feature_is_playing(controls, title):
         return title
     change = execution.choose(label, lambda after: _feature_is_playing(after, title), controls)

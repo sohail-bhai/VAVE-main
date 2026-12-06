@@ -35,7 +35,10 @@ class _LazyModule:
 
 system_tasks = _LazyModule("assistant.system_tasks")
 
-from assistant.desktop_execution import DesktopBlocked, active_execution, check_input
+from assistant.call_context import Cancelled
+from assistant.desktop_execution import (
+    DesktopBlocked, DesktopFocusLost, active_execution, check_input,
+)
 
 def _window_bounds(window):
     rect = window.BoundingRectangle
@@ -789,6 +792,8 @@ def click_element(name, window_title=None, *, exact=False):
 
         invoke_detail = " via InvokePattern" if invoked else f" at ({x}, {y})"
         return f"Clicked '{target_name}' ({kind}){invoke_detail}.{verification}"
+    except (Cancelled, DesktopFocusLost):
+        raise
     except Exception as e:
         return f"Failed to click '{wanted}': {e}"
 
@@ -1090,8 +1095,13 @@ def _prepare_window_for_scan(window):
         hwnd = int(getattr(window, "NativeWindowHandle", 0) or 0)
     except Exception:
         hwnd = 0
-    # Chromium suspends the tree for background windows, so look at it first.
-    if hwnd:
+    # A task with a verified window waits for the user to bring it forward.
+    # Unscoped reads still use the existing Chromium activation path.
+    execution = active_execution()
+    if execution and execution.window:
+        if execution.scan_handle() != hwnd:
+            raise DesktopBlocked("The browser scan no longer matches the foreground window.")
+    elif hwnd:
         system_tasks.activate_window(hwnd)
     system_tasks._nudge_accessibility(window)
     # The renderer needs a moment to build the tree. Repeat scans inside one

@@ -240,7 +240,7 @@ class ActivityPage(ctk.CTkScrollableFrame):
             ).pack()
             return
 
-        tones = {"success": theme.SUCCESS, "danger": theme.DANGER,
+        tones = {"success": theme.SUCCESS, "danger": theme.DANGER, "warning": theme.WARNING,
                  "info": theme.INFO}
 
         for item in activity.visible(logs, self._shown):

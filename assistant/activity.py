@@ -129,14 +129,20 @@ def chain_items(limit: int = 50) -> List[Dict[str, Any]]:
             name = str(step.get("name") or "step")
             status = str(step.get("status") or "")
             elapsed = float(step.get("elapsed") or 0.0)
-            if status == "verified":
-                lines.append(f"{name} \u2014 verified ({elapsed:g}s)")
+            if status in {"verified", "completed"}:
+                lines.append(f"{name} \u2014 {status} ({elapsed:g}s)")
+            elif status == "paused":
+                reason = str(step.get("reason") or "")
+                lines.append(f"{name} \u2014 paused ({elapsed:g}s)" + (f": {reason}" if reason else ""))
             else:
                 reason = str(step.get("reason") or "")
                 tail = f": {reason}" if reason else ""
                 lines.append(
                     f"{name} \u2014 {status or 'stopped'}, unverified ({elapsed:g}s){tail}")
-        verified = all(str(step.get("status")) == "verified" for step in ordered)
+        terminal = ordered[-1].get("status")
+        paused = terminal == "paused"
+        verified = terminal == "completed" or all(
+            str(step.get("status")) == "verified" for step in ordered)
         ts = float(ordered[-1].get("ts") or 0)
         items.append({
             "ts": ts,
@@ -145,11 +151,11 @@ def chain_items(limit: int = 50) -> List[Dict[str, Any]]:
                      f"{'s' if len(ordered) != 1 else ''}",
             "detail": "\n".join(lines),
             "category": "Journal",
-            "tone": "success" if verified else "danger",
-            "outcome": "completed" if verified else "stopped",
+            "tone": "success" if verified else "warning" if paused else "danger",
+            "outcome": "completed" if verified else "paused" if paused else "stopped",
             "reason": next(
                 (str(step.get("reason") or "") for step in reversed(ordered)
-                 if str(step.get("status")) != "verified" and step.get("reason")), ""),
+                 if not verified and str(step.get("status")) != "verified" and step.get("reason")), ""),
             "steps": [dict(step) for step in ordered],
         })
     return items

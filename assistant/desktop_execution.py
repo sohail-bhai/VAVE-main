@@ -22,6 +22,10 @@ class DesktopBlocked(RuntimeError):
     """The next desktop action has no safe, verifiable target."""
 
 
+class DesktopFocusLost(DesktopBlocked):
+    """A bound desktop task needs its window brought back by the user."""
+
+
 @dataclass(frozen=True)
 class Window:
     handle: int
@@ -429,7 +433,7 @@ class DesktopExecution:
         if current is None or (
                 current.identity != self.window.identity
                 and not owned_dialog(self.window, current)):
-            raise DesktopBlocked(f"'{self.window.title}' lost focus. I stopped before sending more input.")
+            raise DesktopFocusLost(f"'{self.window.title}' lost focus. I stopped before sending more input.")
         return current
 
     def scan_handle(self):
@@ -616,10 +620,22 @@ class DesktopExecution:
         try:
             result = self.dispatch("choose_from_list", system_tasks.choose_from_list,
                                    {"name": label, "exact": True}, record=False)
+        except DesktopFocusLost as error:
+            # No click acknowledgement arrived. A continuation can inspect
+            # the restored window and re-evaluate this control.
+            self.attempts.discard(attempt)
+            self.record_step(name, "blocked", str(error), time.monotonic() - started)
+            raise
         except (DesktopBlocked, guard.ToolDenied) as error:
             self.record_step(name, "blocked", str(error), time.monotonic() - started)
             raise
         if result is not True and not str(result or "").startswith("Clicked"):
+            check_cancelled()
+            try:
+                self.require_foreground()
+            except DesktopFocusLost as error:
+                self.record_step(name, "attempted", str(error), time.monotonic() - started)
+                raise
             self.record_step(name, "blocked", str(result or "the click did not land"),
                              time.monotonic() - started)
             return Transition("blocked", controls, result)
