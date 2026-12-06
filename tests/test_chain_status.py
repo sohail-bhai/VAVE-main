@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
 
-from assistant import activity, audit, commands_desktop, desktop_execution, system_tasks, task_journal
+from assistant import activity, audit, commands_desktop, desktop_execution, guard, system_tasks, task_journal
 from assistant.desktop_execution import (
     DesktopBlocked, DesktopExecution, Window, controls_from_listing,
 )
@@ -33,10 +33,12 @@ class DesktopChainCase(unittest.TestCase):
     """Window identity faked; everything about the chain is real."""
 
     def setUp(self):
-        ledger_dir = tempfile.mkdtemp(prefix="vave-chain-")
-        audit.configure(Path(ledger_dir) / "audit.jsonl",
-                        max_bytes=100000, backup_count=1)
-        self.addCleanup(setattr, audit, "_audit_path", None)
+        ledger = self.enterContext(tempfile.TemporaryDirectory(prefix="vave-chain-"))
+        self.audit_path = Path(ledger) / "audit.jsonl"
+        self.enterContext(mock.patch.multiple(
+            audit, _audit_path=self.audit_path, _max_bytes=100000, _backup_count=1,
+        ))
+        self.enterContext(mock.patch.object(guard, "_evaluate_policy", return_value=True))
         for target, replacement in (
                 ("window_identity", lambda handle: WINDOW),
                 ("foreground_handle", lambda: 100)):
@@ -60,12 +62,16 @@ class DesktopChainCase(unittest.TestCase):
 
 
 class ChainStepTests(DesktopChainCase):
-    def test_a_completed_action_records_a_verified_step_with_elapsed(self):
+    def test_a_confirmed_window_selection_records_a_verified_step_with_elapsed(self):
         execution = self.execution()
-        execution.dispatch("type_text", lambda text: f"Typed {text}",
-                           {"text": "hello"})
+
+        def focus(title):
+            desktop_execution.record_activation(100)
+            return f"Focused {title}."
+
+        execution.dispatch("focus_window", focus, {"title": "Netflix"})
         step = execution.steps[-1]
-        self.assertEqual(step.name, "type 'hello'")
+        self.assertEqual(step.name, "focus 'Netflix'")
         self.assertEqual(step.status, "verified")
         self.assertEqual(step.reason, "")
         self.assertGreaterEqual(step.elapsed, 0.0)
@@ -79,7 +85,7 @@ class ChainStepTests(DesktopChainCase):
         with self.assertRaises(DesktopBlocked):
             execution.dispatch("type_text", boom, {"text": "hello"})
         step = execution.steps[-1]
-        self.assertEqual(step.name, "type 'hello'")
+        self.assertEqual(step.name, "type text")
         self.assertEqual(step.status, "blocked")
         self.assertIn("lost focus", step.reason)
 
@@ -87,11 +93,57 @@ class ChainStepTests(DesktopChainCase):
         execution = self.execution()
         execution.dispatch("type_text", lambda text: "Typed", {"text": "hello"})
         with self.assertRaises(DesktopBlocked):
-            raise DesktopBlocked("I could not verify that Netflix started 'The Crown'.")
+            raise execution.blocked("I could not verify that Netflix started 'The Crown'.")
         step = execution.steps[-1]
         self.assertEqual(step.name, "the task stopped")
         self.assertEqual(step.status, "blocked")
         self.assertIn("could not verify", step.reason)
+
+    def test_a_tool_acknowledgement_cannot_turn_the_activity_card_green(self):
+        execution = self.execution()
+        execution.dispatch("click_element", lambda name: f"Clicked '{name}'.", {"name": "Play"})
+        execution.dispatch("click_element", lambda name: False, {"name": "Missing"})
+        self.assertEqual([step.status for step in execution.steps], ["attempted", "blocked"])
+        card = next(item for item in activity.chain_items()
+                    if any(s["chain"] == execution.chain_id for s in item["steps"]))
+        self.assertEqual(card["outcome"], "stopped")
+        self.assertIn("click element 'Play' — attempted, unverified", card["detail"])
+
+    def test_an_interleaved_stop_belongs_to_its_execution(self):
+        first = self.execution()
+        second = self.execution()
+        second.record_step("open another app", "verified")
+
+        def stop(name):
+            raise DesktopBlocked(f"Could not prove '{name}'.")
+
+        with self.assertRaises(DesktopBlocked):
+            first.dispatch("click_element", stop, {"name": "Play"})
+        with self.assertRaises(DesktopBlocked):
+            raise first.blocked("The first task ran out of time.")
+        DesktopBlocked("An unrelated exception is not a chain event.")
+
+        records = task_journal.recent_chain_steps(10)
+        by_chain = {chain: [r["status"] for r in records if r["chain"] == chain]
+                    for chain in (first.chain_id, second.chain_id)}
+        self.assertEqual(by_chain[first.chain_id], ["blocked", "blocked"])
+        self.assertEqual(by_chain[second.chain_id], ["verified"])
+
+    def test_lost_focus_after_click_is_an_attempt_not_a_verified_step(self):
+        execution = self.execution()
+        with self.screen(), mock.patch.object(execution, "observe", side_effect=DesktopBlocked("Focus moved")):
+            with self.assertRaises(DesktopBlocked):
+                execution.choose("Play", lambda after: True, CONTROLS)
+        self.assertEqual(len(execution.steps), 1)
+        self.assertEqual(execution.steps[0].status, "attempted")
+        self.assertIn("Focus moved", execution.steps[0].reason)
+
+    def test_a_denied_click_records_one_blocked_step(self):
+        execution = self.execution()
+        with self.screen(), mock.patch.object(guard, "_evaluate_policy", return_value=False):
+            with self.assertRaises(guard.ToolDenied):
+                execution.choose("Play", lambda after: True, CONTROLS)
+        self.assertEqual([step.status for step in execution.steps], ["blocked"])
 
     def test_a_verification_failure_is_attempted_not_verified(self):
         execution = self.execution()
@@ -105,9 +157,12 @@ class ChainStepTests(DesktopChainCase):
 
     def test_a_seen_change_records_verified(self):
         execution = self.execution()
-        with self.screen():
+        changed_listing = "- 'Pause' (button): click_element(id=3)"
+        with mock.patch.object(system_tasks, "choose_from_list",
+                               lambda name, exact=False: f"Clicked '{name}'"), \
+             mock.patch.object(system_tasks, "get_clickable_elements", return_value=changed_listing):
             change = execution.choose(
-                "Play", lambda after: any(c.label == "Play" for c in after), CONTROLS)
+                "Play", lambda after: any(c.label == "Pause" for c in after), CONTROLS)
         self.assertEqual(change.status, "verified")
         step = execution.steps[-1]
         self.assertEqual(step.name, "click 'Play'")
@@ -132,10 +187,27 @@ class JournalSurfaceTests(DesktopChainCase):
                 if r["chain"] == execution.chain_id]
         self.assertTrue(mine)
         record = mine[0]
-        self.assertEqual(record["name"], "type 'hello'")
-        self.assertEqual(record["status"], "verified")
+        self.assertEqual(record["name"], "type text")
+        self.assertEqual(record["status"], "attempted")
         self.assertIn("elapsed", record)
         self.assertGreaterEqual(record["elapsed"], 0.0)
+
+    def test_typed_text_is_omitted_from_audit_and_activity_on_both_paths(self):
+        execution = self.execution()
+        marker = "private fixture input"
+        receive = mock.Mock(return_value="Typed.")
+        execution.dispatch("type_text", receive, {"text": marker})
+        receive.assert_called_once_with(text=marker)
+
+        def fail(text):
+            raise ValueError(f"Could not type {text!r}")
+
+        with self.assertRaises(ValueError):
+            execution.dispatch("type_text", fail, {"text": marker})
+        self.assertNotIn(marker, self.audit_path.read_text(encoding="utf-8"))
+        self.assertTrue(all(step.name == "type text" and marker not in step.reason
+                            for step in execution.steps))
+        self.assertTrue(all(marker not in card["detail"] for card in activity.chain_items()))
 
 
 class DashboardSurfaceTests(DesktopChainCase):
@@ -145,7 +217,7 @@ class DashboardSurfaceTests(DesktopChainCase):
             execution.choose("Sohail", lambda after: True, CONTROLS)
             execution.choose("Play", lambda after: False, CONTROLS)
         with self.assertRaises(DesktopBlocked):
-            raise DesktopBlocked("I could not verify that Netflix started 'The Crown'.")
+            raise execution.blocked("I could not verify that Netflix started 'The Crown'.")
         card = next(item for item in activity.chain_items()
                     if any(s.get("chain") == execution.chain_id
                            for s in item["steps"]))
@@ -188,7 +260,7 @@ class PlaybackChainTests(DesktopChainCase):
 
         def fake_play(execution, controls, request):
             execution.choose("Play", lambda after: False, controls)
-            raise DesktopBlocked("I could not verify that Netflix started 'The Crown'.")
+            raise execution.blocked("I could not verify that Netflix started 'The Crown'.")
 
         said = []
         with mock.patch.object(system_tasks, "open_app", fake_open_app), \

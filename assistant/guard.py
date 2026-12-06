@@ -411,12 +411,14 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
     # for some of them, which would look up the wrong policy.
     tool_name = _tool_name or func.__name__
     origin = call_context.get_origin()
+    typing = tool_name == "type_text" and "text" in kwargs
+    logged_args = {**kwargs, "text": "[text omitted]"} if typing else kwargs
     
     record = {
         "event": "tool_call_attempt",
         "tool": tool_name,
         "origin": origin,
-        "args": audit.redact(kwargs)
+        "args": audit.redact(logged_args)
     }
     audit_id = audit.append(record)
     
@@ -515,7 +517,7 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
             "event": "tool_call_error",
             "audit_id": audit_id,
             "tool": tool_name,
-            "error": str(e)
+            "error": type(e).__name__ if typing else str(e)
         })
         raise
 

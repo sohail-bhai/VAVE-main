@@ -29,17 +29,24 @@ def profile_is_active(controls, profile):
     return bool(_labels(controls) & {f"current profile: {name}", f"{name} profile (active)"})
 
 
+def _visible_control(execution, controls, label):
+    try:
+        return find_control(controls, label)
+    except DesktopBlocked as error:
+        raise execution.blocked(error) from error
+
+
 def open_profile(execution, profile):
     controls = execution.observe()
     if profile_is_active(controls, profile):
         return controls
-    if not find_control(controls, profile):
-        switch = find_control(controls, "Switch Profiles")
+    if not _visible_control(execution, controls, profile):
+        switch = _visible_control(execution, controls, "Switch Profiles")
         if not switch:
-            raise DesktopBlocked(f"I could not identify the '{profile}' profile in Netflix.")
+            raise execution.blocked(f"I could not identify the '{profile}' profile in Netflix.")
         change = execution.choose(switch.label, lambda after: find_control(after, profile), controls)
         if change.status != "verified":
-            raise DesktopBlocked("I could not verify that Netflix opened the profile picker.")
+            raise execution.blocked("I could not verify that Netflix opened the profile picker.")
         controls = change.controls
     change = execution.choose(
         profile,
@@ -49,7 +56,7 @@ def open_profile(execution, profile):
         controls,
     )
     if change.status != "verified":
-        raise DesktopBlocked(f"I could not verify that the '{profile}' profile opened.")
+        raise execution.blocked(f"I could not verify that the '{profile}' profile opened.")
     return change.controls
 
 
@@ -135,7 +142,7 @@ def play_after_profile(execution, controls, request):
     for navigation in ("Movies", "New & Popular", "New Releases", "Recently Added"):
         if choices:
             break
-        if not find_control(controls, navigation):
+        if not _visible_control(execution, controls, navigation):
             continue
         before = _labels(controls)
         movie_library = movie_library or navigation == "Movies"
@@ -149,12 +156,12 @@ def play_after_profile(execution, controls, request):
             controls,
         )
         if change.status != "verified":
-            raise DesktopBlocked(f"I could not verify that '{navigation}' opened in Netflix.")
+            raise execution.blocked(f"I could not verify that '{navigation}' opened in Netflix.")
         controls = change.controls
         choices = _movies(controls, requested_title, movie_library)
 
     if not choices:
-        raise DesktopBlocked("I could not identify an available movie from Netflix's visible controls.")
+        raise execution.blocked("I could not identify an available movie from Netflix's visible controls.")
     label = _choose_title(choices, request)
     title = choices[label]
     if not label.casefold().startswith("play "):
@@ -163,12 +170,12 @@ def play_after_profile(execution, controls, request):
             controls,
         )
         if change.status != "verified":
-            raise DesktopBlocked(f"I could not verify that the details for '{title}' opened.")
+            raise execution.blocked(f"I could not verify that the details for '{title}' opened.")
         controls = change.controls
         label = "Play"
     if _feature_is_playing(controls, title):
         return title
     change = execution.choose(label, lambda after: _feature_is_playing(after, title), controls)
     if change.status != "verified":
-        raise DesktopBlocked(f"I could not verify that Netflix started '{title}'.")
+        raise execution.blocked(f"I could not verify that Netflix started '{title}'.")
     return title

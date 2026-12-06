@@ -17,16 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 class DesktopBlocked(RuntimeError):
-    """The next desktop action has no safe, verifiable target.
-
-    Constructing one also marks the spot in the running chain: a person
-    reading the dashboard or the journal sees where the chain stopped and
-    the reason it stopped there, not just that some request failed.
-    """
-
-    def __init__(self, message):
-        super().__init__(message)
-        _note_chain_stop(str(message))
+    """The next desktop action has no safe, verifiable target."""
 
 
 @dataclass(frozen=True)
@@ -345,7 +336,7 @@ class ChainStep:
     """
 
     name: str
-    status: str = "verified"
+    status: str
     reason: str = ""
     elapsed: float = 0.0
 
@@ -358,13 +349,17 @@ class ChainStep:
         }
 
 
-_READ_ONLY_TOOLS = {"get_clickable_elements", "view_screen", "select_region_view"}
+_READ_ONLY_TOOLS = (WINDOW_TOOLS - INPUT_TOOLS) | (SCREEN_TOOLS - {"take_screenshot"}) | {
+    "view_screen", "select_region_view",
+}
 
 
 def _action_name(tool, arguments):
     """One human line for a chain step: the verb and what it acted on."""
+    if tool == "type_text":
+        return "type text"
     target = str(arguments.get("name") or arguments.get("title")
-                or arguments.get("app_name") or arguments.get("text")
+                or arguments.get("app_name")
                 or arguments.get("keys") or "")
     verbs = {
         "open_app": "open",
@@ -373,7 +368,6 @@ def _action_name(tool, arguments):
         "choose_from_list": "click",
         "click_control": "click",
         "find_and_click_text": "click text",
-        "type_text": "type",
         "press_key": "press",
     }
     verb = verbs.get(tool, tool.replace("_", " "))
@@ -381,25 +375,6 @@ def _action_name(tool, arguments):
         return verb
     shown = target if len(target) <= 40 else target[:37] + "..."
     return f"{verb} '{shown}'"
-
-
-# The chain that most recently recorded a step. A DesktopBlocked raised by a
-# flow (not by dispatch itself) still names the chain it stopped; anything
-# raised long after a chain went quiet belongs to no chain and is left alone.
-_LAST_CHAIN = None
-
-
-def _note_chain_stop(message):
-    """Record where a chain stopped and why, if a chain is still running."""
-    chain = _LAST_CHAIN
-    if chain is None or time.time() - chain._last_stamp > 120:
-        return
-    if chain._action:
-        name, started = chain._action, chain._action_started
-    else:
-        name, started = "the task stopped", chain._last_point
-    chain._action = ""
-    chain.record_step(name, "blocked", message, time.monotonic() - started)
 
 
 class DesktopExecution:
@@ -413,12 +388,7 @@ class DesktopExecution:
         self.deadline = time.monotonic() + budget
         self.chain_id = uuid.uuid4().hex[:8]
         self.steps: list[ChainStep] = []
-        self._action = ""
-        self._action_started = time.monotonic()
-        self._last_point = self._action_started
-        self._last_stamp = time.time()
-        global _LAST_CHAIN
-        _LAST_CHAIN = self
+        self._last_point = time.monotonic()
 
     @contextmanager
     def scope(self, *, selecting=False):
@@ -506,9 +476,6 @@ class DesktopExecution:
         step = ChainStep(str(name), str(status), str(reason or ""), float(elapsed or 0.0))
         self.steps.append(step)
         self._last_point = time.monotonic()
-        self._last_stamp = time.time()
-        global _LAST_CHAIN
-        _LAST_CHAIN = self
         try:
             from assistant import task_journal
             task_journal.record_chain_step(
@@ -516,6 +483,12 @@ class DesktopExecution:
         except Exception:
             logger.debug("chain step journaling failed", exc_info=True)
         return step
+
+    def blocked(self, reason):
+        """Construct and record a flow-level stop on this execution only."""
+        self.record_step("the task stopped", "blocked", str(reason),
+                         time.monotonic() - self._last_point)
+        return DesktopBlocked(str(reason))
 
     def dispatch(self, tool, function, arguments, record=True):
         """Run through the existing guard, with a second check after approval.
@@ -525,11 +498,22 @@ class DesktopExecution:
         entry carrying its final verdict instead of a premature one.
         """
         from assistant import guard, system_tasks
+        from assistant.agent_tools import _result_ok
 
         selecting = tool in SELECT_TOOLS
         started = time.monotonic()
-        self._action = "" if tool in _READ_ONLY_TOOLS else _action_name(tool, arguments)
-        self._action_started = started
+        record = record and tool not in _READ_ONLY_TOOLS
+        action = _action_name(tool, arguments)
+
+        def failure_reason(value):
+            if tool == "type_text":
+                if not isinstance(value, DesktopBlocked):
+                    return "The typing tool did not confirm success."
+                reason = str(value)
+                payload = str(arguments.get("text") or "")
+                return reason.replace(payload, "[text omitted]") if payload else reason
+            return str(value or "The tool did not confirm success.")
+
         try:
             if selecting:
                 self.window = None
@@ -568,25 +552,31 @@ class DesktopExecution:
             if tool == "get_clickable_elements":
                 self.require_foreground()
                 self.controls = controls_from_listing(result)
-        except DesktopBlocked:
-            # The exception already recorded where the chain stopped.
-            raise
         except Exception as error:
-            if record and self._action:
-                self.record_step(self._action, "blocked", str(error),
+            if record:
+                self.record_step(action, "blocked", failure_reason(error),
                                  time.monotonic() - started)
             raise
-        finally:
-            self._action = ""
-        if record and tool not in _READ_ONLY_TOOLS:
-            self.record_step(_action_name(tool, arguments), "verified", "",
-                             time.monotonic() - started)
+        if record:
+            if not _result_ok(result):
+                status, reason = "blocked", failure_reason(result)
+            elif selecting:
+                status, reason = "verified", ""
+            else:
+                status, reason = "attempted", "The tool returned without verifying the requested effect."
+            self.record_step(action, status, reason, time.monotonic() - started)
         return result
 
-    def observe(self):
+    def observe(self, *, record_stop=True):
         from assistant import system_tasks
 
-        self.dispatch("get_clickable_elements", system_tasks.get_clickable_elements, {})
+        try:
+            self.dispatch("get_clickable_elements", system_tasks.get_clickable_elements, {})
+        except DesktopBlocked as error:
+            if record_stop:
+                self.record_step("the task stopped", "blocked", str(error),
+                                 time.monotonic() - self._last_point)
+            raise
         return self.controls
 
     @property
@@ -600,11 +590,16 @@ class DesktopExecution:
         click: "verified" only when the expected change was seen, "attempted"
         when the click landed but nothing confirmed it.
         """
-        from assistant import system_tasks
+        from assistant import guard, system_tasks
 
         name = _action_name("choose_from_list", {"name": label})
         started = time.monotonic()
-        if not find_control(controls, label):
+        try:
+            control = find_control(controls, label)
+        except (DesktopBlocked, guard.ToolDenied) as error:
+            self.record_step(name, "blocked", str(error), time.monotonic() - started)
+            raise
+        if not control:
             self.record_step(name, "blocked", "no such control is visible",
                              time.monotonic() - started)
             return Transition("blocked", controls)
@@ -614,15 +609,24 @@ class DesktopExecution:
                              time.monotonic() - started)
             return Transition("blocked", controls)
         self.attempts.add(attempt)
-        result = self.dispatch("choose_from_list", system_tasks.choose_from_list,
-                               {"name": label, "exact": True}, record=False)
+        try:
+            result = self.dispatch("choose_from_list", system_tasks.choose_from_list,
+                                   {"name": label, "exact": True}, record=False)
+        except (DesktopBlocked, guard.ToolDenied) as error:
+            self.record_step(name, "blocked", str(error), time.monotonic() - started)
+            raise
         if result is not True and not str(result or "").startswith("Clicked"):
             self.record_step(name, "blocked", str(result or "the click did not land"),
                              time.monotonic() - started)
             return Transition("blocked", controls, result)
         for index in range(2):
-            after = self.observe()
-            if expected(after):
+            try:
+                after = self.observe(record_stop=False)
+                verified = expected(after)
+            except (DesktopBlocked, guard.ToolDenied) as error:
+                self.record_step(name, "attempted", str(error), time.monotonic() - started)
+                raise
+            if verified:
                 self.record_step(name, "verified", "", time.monotonic() - started)
                 return Transition("verified", after, result)
             if index == 0:
