@@ -12,8 +12,43 @@ before anything that changes the machine.
 
 import contextvars
 import threading
+from contextlib import contextmanager
 
 _call_origin = contextvars.ContextVar("call_origin", default="voice")
+_cancellation = contextvars.ContextVar("cancellation", default=None)
+_task_grant_check = contextvars.ContextVar("task_grant_check", default=None)
+
+
+class Cancelled(Exception):
+    """The user stopped the current task."""
+
+
+@contextmanager
+def cancellation_scope(token):
+    binding = _cancellation.set(token)
+    try:
+        yield
+    finally:
+        _cancellation.reset(binding)
+
+
+def check_cancelled():
+    token = _cancellation.get()
+    if token is not None:
+        token.check()
+
+
+@contextmanager
+def task_grant_scope(check):
+    binding = _task_grant_check.set(check)
+    try:
+        yield
+    finally:
+        _task_grant_check.reset(binding)
+
+
+def task_grant_check():
+    return _task_grant_check.get()
 
 # Rehearsal state is context-scoped for one request. A process-wide override
 # supports `--dry-run` for GUI/server modes whose worker threads are not all

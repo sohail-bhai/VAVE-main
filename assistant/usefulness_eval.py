@@ -1,18 +1,17 @@
 """Usefulness eval: does the assistant do the right thing when asked?
 
-1,457 unit tests prove the wiring; this measures the product. Twenty real
-requests run against the installed model and scored on two axes:
+Requests run against the installed model and are scored on two axes:
 
 - decision: did the model pick the expected tool (or, for no-tool cases,
   answer directly without reaching for tools)?
 - reply shape: does the reply read like a usable answer (non-empty, no
   stack traces, no raw tool-call JSON)?
 
-Tool calls are captured, never executed, so a run has no side effects on
-the machine. Results are recorded to data/usefulness_eval.json in the same
-spirit as model_stats, and the doctor reads the latest score.
+Model tool calls are captured. The desktop outcome cases use the production
+window executor against a simulated desktop. Results are recorded to
+data/usefulness_eval.json, and the doctor reads the latest model score.
 
-Run: python -m assistant.usefulness_eval [--json]
+Run: python -m assistant.usefulness_eval [--desktop-only]
 """
 from __future__ import annotations
 
@@ -112,8 +111,9 @@ CASES = [
     {"class": "web_agent",
      "request": "go to amazon.com and search for a rice cooker",
      "expect": "browse"},
-    {"class": "web_agent", "request": "open netflix and open any profile",
-     "expect": ["browse", "open_app"]},
+    {"class": "web_agent",
+     "request": "go to wikipedia.org and search for the solar system",
+     "expect": "browse"},
     # Login is handed to the user (browser_wait_for_login); the eval checks
     # the managed-browser route, not that a password was typed.
     {"class": "web_agent",
@@ -367,6 +367,10 @@ def run_eval(limit: int | None = None, model: str | None = None,
         } for name, stats in sorted(by_class.items())},
         "cases": results,
     }
+    if limit is None:
+        from assistant.desktop_outcome_eval import SCENARIOS, run_profile_case
+
+        document["desktop_outcomes"] = [run_profile_case(scenario) for scenario in SCENARIOS]
     if dead:
         document["invalid"] = True
         document["invalid_reason"] = ("every case produced no reply and no tool "
@@ -453,9 +457,17 @@ def main() -> int:
     parser.add_argument("--model", help="run the eval on one specific model")
     parser.add_argument("--limit", type=int, default=None,
                         help="run only the first N cases")
+    parser.add_argument("--desktop-only", action="store_true",
+                        help="test desktop outcomes with a simulated Netflix window")
     parser.add_argument("--compare", nargs="+", metavar="MODEL",
                         help="run the eval once per model and rank them")
     args = parser.parse_args()
+    if args.desktop_only:
+        from assistant.desktop_outcome_eval import SCENARIOS, run_profile_case
+
+        results = [run_profile_case(scenario) for scenario in SCENARIOS]
+        print(json.dumps(results, indent=2))
+        return 0 if all(case["passed"] for case in results) else 1
     if args.compare:
         result = compare_models(args.compare, cases_per_run=args.limit)
         print("\n=== A/B ranking ===")
@@ -480,8 +492,11 @@ def main() -> int:
     for name, stats in document.get("by_class", {}).items():
         print(f"  {name}: {stats['passed']}/{stats['total']} "
               f"({stats['rate']:.0%})")
+    desktop_cases = document.get("desktop_outcomes", [])
+    if desktop_cases:
+        print(f"Desktop outcomes: {sum(case['passed'] for case in desktop_cases)}/{len(desktop_cases)}")
     print(f"Recorded to {_results_path()}")
-    return 0 if document["pass_rate"] >= 0.5 else 1
+    return 0 if document["pass_rate"] >= 0.5 and all(case["passed"] for case in desktop_cases) else 1
 
 
 if __name__ == "__main__":

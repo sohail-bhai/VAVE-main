@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import urllib.request
 
 from assistant import cloud_brain
@@ -74,6 +75,8 @@ def force_model(name: str = "") -> str:
 # costs a full generation timeout on the first escalated request before the
 # fallback notices.
 _installed_models = None
+_inventory_retry_after = {}
+_INVENTORY_RETRY_SECONDS = 10
 
 
 def installed_models(refresh=False):
@@ -83,14 +86,18 @@ def installed_models(refresh=False):
         return _installed_models
 
     url = str(get_setting("ollama_url", "http://localhost:11434")).rstrip("/") + "/api/tags"
+    if not refresh and _inventory_retry_after.get(url, 0) > time.monotonic():
+        return None
     try:
         with urllib.request.urlopen(url, timeout=3) as response:
             payload = json.loads(response.read().decode("utf-8"))
         _installed_models = {str(item.get("name", "")) for item in
                              payload.get("models", [])}
+        _inventory_retry_after.pop(url, None)
     except Exception:
         # No answer is not the same as "not installed", so nothing is ruled out.
         _installed_models = None
+        _inventory_retry_after[url] = time.monotonic() + _INVENTORY_RETRY_SECONDS
     return _installed_models
 
 

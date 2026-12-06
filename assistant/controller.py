@@ -1,9 +1,11 @@
 import logging
+import threading
 import time
 logger = logging.getLogger(__name__)
 
 import traceback
 
+from assistant import call_context
 from assistant.commands import execute_command
 from assistant.config import get_int_setting, get_setting
 from assistant.events import (
@@ -35,6 +37,8 @@ class AssistantController:
         self._running = False
         self._listening = False
         self._state_before_speaking = None
+        self._task_lock = threading.Lock()
+        self._active_task = None
         self._last_audio_emit_at = 0.0
         self._background_services_started = bool(start_background_services)
         
@@ -192,13 +196,15 @@ class AssistantController:
         token = call_context.set_origin(origin) if origin else None
         try:
             self.events.emit(EVENT_STATUS, "Processing text command.")
-            self.set_state(AssistantState.IDLE)
             return self.process_command(command_text)
         finally:
             if token is not None:
                 call_context.reset_origin(token)
 
     def stop(self):
+        with self._task_lock:
+            if self._active_task is not None:
+                self._active_task.cancel()
         self._running = False
         if self._background_services_started:
             try:
@@ -270,12 +276,34 @@ class AssistantController:
         finally:
             self.audio_lock.release()
 
-    def process_command(self, command):
-        command = normalize_command_text(command)
+    def stop_current_task(self):
+        with self._task_lock:
+            task = self._active_task
+            if task is not None:
+                task.cancel()
+        message = "Stopping current task." if task is not None else "No desktop task is running."
+        self.events.emit(EVENT_STATUS, message, task_control=True)
 
+    def process_command(self, command):
+        from assistant.control.executor import CancelToken
+        from assistant.file_summary import summary_source
+
+        original = str(command or "").strip()
+        command = normalize_command_text(original)
         if not command:
             self.set_state(AssistantState.IDLE)
             return True
+
+        if command.rstrip(".!?") in {"stop this task", "stop current task", "cancel current task"}:
+            self.stop_current_task()
+            return True
+
+        task = CancelToken()
+        with self._task_lock:
+            if self._active_task is not None:
+                self.events.emit(EVENT_STATUS, "A desktop task is already running.", task_control=True)
+                return True
+            self._active_task = task
 
         # Set only while a wake-word detection is waiting for its outcome.
         hook = getattr(self, "_wake_outcome_hook", None)
@@ -292,7 +320,17 @@ class AssistantController:
         _act_started = _time.time()
 
         try:
-            should_continue = execute_command(command)
+            with call_context.cancellation_scope(task):
+                should_continue = execute_command(original if summary_source(original) else command)
+        except call_context.Cancelled:
+            from assistant import task_journal
+
+            task_journal.record_task_attempt(
+                request=command, origin=call_context.get_origin(), outcome="cancelled",
+                reason="Stopped by the user.")
+            self.events.emit(EVENT_STATUS, "Task stopped. Earlier actions are recorded in the activity log.",
+                             task_control=True)
+            should_continue = True
         except Exception as error:
             self.set_state(AssistantState.ERROR)
             self.events.emit(
@@ -309,6 +347,9 @@ class AssistantController:
             else:
                 speak("Something went wrong while processing that command.")
             should_continue = True
+        finally:
+            with self._task_lock:
+                self._active_task = None
 
         if should_continue:
             self.set_state(AssistantState.IDLE)
@@ -317,7 +358,7 @@ class AssistantController:
 
         try:
             from assistant import latency
-            latency.record_act(_time.time() - _act_started)
+            latency.record_act(_time.time() - _act_started, used_tools=None)
         except Exception:
             logger.debug("Best-effort step failed; continuing.", exc_info=True)
 

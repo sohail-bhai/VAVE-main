@@ -115,7 +115,9 @@ class WakeWiringTests(VaveTestCase):
     def test_a_detection_that_hears_a_command_records_true(self):
         from assistant.controller import AssistantController
 
-        controller = object.__new__(AssistantController)
+        with mock.patch("assistant.controller.set_speech_enabled"), \
+             mock.patch("assistant.wakeword.set_callback"):
+            controller = AssistantController(configure_speech_hooks=False, speech_enabled=False)
 
         def once():
             # What run_once does when speech produced a command.

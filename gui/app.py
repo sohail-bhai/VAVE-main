@@ -20,6 +20,7 @@ from assistant.events import (
     EVENT_GUIDANCE_STEP,
     EVENT_RECOGNIZED_TEXT,
     EVENT_STATE_CHANGED,
+    EVENT_STATUS,
 )
 from assistant.config import get_setting
 from gui import icons, scrolling, theme, ui_queue
@@ -513,7 +514,8 @@ class VaveDashboardApp(ctk.CTk):
             "home": lambda: HomePage(self.page_container,
                                      on_navigate=self.navigate_to,
                                      on_execute_command=self.handle_user_command,
-                                     on_voice_toggle=self.toggle_voice_listening),
+                                     on_voice_toggle=self.toggle_voice_listening,
+                                     on_stop_task=self.controller.stop_current_task),
             "projects": lambda: self._lazy_page("gui.pages.projects_page", "ProjectsPage"),
             "devices": lambda: self._lazy_page("gui.pages.devices_page", "DevicesPage"),
             "files": lambda: self._lazy_page("gui.pages.files_page", "FilesPage"),
@@ -784,6 +786,10 @@ class VaveDashboardApp(ctk.CTk):
                         store.add_system_log(evt.message, "completed")
                         self.presence.set_message(evt.message)
 
+                elif evt.event_type == EVENT_STATUS and evt.payload.get("task_control"):
+                    store.add_system_log(evt.message, "info")
+                    self.presence.set_message(evt.message)
+
                 elif evt.event_type == EVENT_ERROR:
                     err = evt.payload.get("error", "An unexpected error occurred.")
                     store.add_system_log(f"Notice: {err}", "waiting")
@@ -800,6 +806,7 @@ class VaveDashboardApp(ctk.CTk):
                         "description": msg,
                         "req_id": req_id,
                         "origin": origin,
+                        "on_stop_task": self.controller.stop_current_task if origin == "desktop" else None,
                     })
 
         except Exception as e:

@@ -215,6 +215,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
     said = ""
 
     def _keep_going():
+        call_context.check_cancelled()
         if should_continue is not None and not should_continue:
             raise StepCancelled("Stopped part-way.")
 
@@ -240,6 +241,7 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                         "tools": [name for name, _ in performed], "steps": step + 1}
             return reason
 
+        _keep_going()
         if not message:
             return None
 
@@ -595,6 +597,8 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                             logger.info("[VAVE] browser_wait_for_login completed without sign-in; informing user.")
                             return "I opened the page, but signing in is required to continue. Please log in directly in the browser window, then ask me again."
 
+                    except call_context.Cancelled:
+                        raise
                     except (guard.ToolDenied, PermissionError) as e:
                         logger.info(f"Tool {func_name} denied: {e}")
                         denials[func_name] = denials.get(func_name, 0) + 1

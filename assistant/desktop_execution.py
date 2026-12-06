@@ -13,6 +13,8 @@ import sys
 import time
 import uuid
 
+from assistant.call_context import check_cancelled
+
 logger = logging.getLogger(__name__)
 
 
@@ -236,6 +238,7 @@ def record_activation(handle):
 
 
 def check_input(x=None, y=None):
+    check_cancelled()
     execution = active_execution()
     if execution and execution.window:
         window = execution.require_foreground()
@@ -540,6 +543,7 @@ class DesktopExecution:
                             raise DesktopBlocked("The controls moved since they were observed. I left them untouched.")
                 elif time.monotonic() >= self.deadline:
                     raise DesktopBlocked("The desktop step ran out of time before launch.")
+                check_cancelled()
                 return function(**kwargs)
 
             with self.scope(selecting=selecting):

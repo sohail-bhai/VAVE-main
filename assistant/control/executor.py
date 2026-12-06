@@ -23,6 +23,7 @@ from assistant.control.models import RiskLevel, StepResult, StepStatus, TaskStat
 from assistant.control.planner import Planner
 from assistant.control.service import get_control_plane
 from assistant import call_context
+from assistant.call_context import Cancelled
 
 logger = logging.getLogger(__name__)
 
@@ -78,10 +79,6 @@ def _origin_of(task):
     if isinstance(origin, str) and origin.strip():
         return origin.strip()
     return "mobile"
-
-
-class Cancelled(Exception):
-    """The work was stopped part-way, by the user or by an emergency stop."""
 
 
 class CancelToken:
@@ -638,16 +635,20 @@ class TaskExecutor:
         """Hand one step to whichever adapter can drive this agent."""
         adapter = self.adapters.for_agent(agent)
 
-        try:
-            return adapter.run_step(instruction, context=context, agent=agent,
-                                    token=token,
-                                    authorize=self._authorizer(task_id, agent,
-                                                               token, record),
-                                    resolve_secrets=self.plane.secrets.resolve)
-        except TypeError:
-            # An adapter that predates cancellation still works, it just
-            # cannot be interrupted part-way.
-            return adapter.run_step(instruction, context=context, agent=agent)
+        def has_grant(capability):
+            return self.plane.has_capability(capability, task_id=task_id)
+
+        with call_context.task_grant_scope(has_grant):
+            try:
+                return adapter.run_step(instruction, context=context, agent=agent,
+                                        token=token,
+                                        authorize=self._authorizer(task_id, agent,
+                                                                   token, record),
+                                        resolve_secrets=self.plane.secrets.resolve)
+            except TypeError:
+                # An adapter that predates cancellation still works, it just
+                # cannot be interrupted part-way.
+                return adapter.run_step(instruction, context=context, agent=agent)
 
     def _authorizer(self, task_id, agent, token=None, record=None):
         """Decides, per tool, whether the running step may use it.
@@ -684,6 +685,7 @@ class TaskExecutor:
                 # release a grant nobody is left to use.
                 if self._wait_for_approvals(task_id, token=token):
                     if self.plane.has_capability(capability, task_id=task_id):
+                        self._note_effect(record, tool_name, capability)
                         return True, ""
                     return False, f"{capability} was not approved."
                 return False, (f"{capability} needs your approval first. "

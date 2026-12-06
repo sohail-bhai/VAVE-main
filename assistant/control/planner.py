@@ -44,6 +44,14 @@ class Planner:
 
     def plan(self, goal):
         """Return a list of step dicts. Never raises, never returns nothing."""
+        from assistant.file_summary import summary_source
+
+        if summary_source(goal):
+            return [{
+                "label": goal,
+                "depends_on": [],
+                "preview": "Find the shared file, summarize it locally, and ask before saving a new summary beside it.",
+            }]
         try:
             reply = self._ask_model(
                 PLANNING_PROMPT.format(goal=goal, limit=self.max_steps))

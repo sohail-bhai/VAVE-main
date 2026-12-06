@@ -304,21 +304,16 @@ def _plane_grant_allows(tool_name: str) -> bool:
     tiers decide exactly as before.
     """
     try:
+        from assistant.control.capabilities import capability_for_tool
         from assistant.control import service as control_service
         plane = control_service._control_plane
-    except Exception:
-        return False
-    if plane is None:
-        return False
-    try:
-        from assistant.control.capabilities import capability_for_tool
         capability = capability_for_tool(tool_name)
-    except Exception:
-        return False
-    if not capability:
-        return False
-    try:
-        return bool(plane.has_capability(capability))
+        if not capability:
+            return False
+        scoped = call_context.task_grant_check()
+        if scoped is not None:
+            return scoped(capability)
+        return plane is not None and plane.has_capability(capability)
     except Exception:
         return False
 
@@ -407,6 +402,7 @@ def coerce_args(func: Callable, kwargs: dict) -> dict:
     return coerced
 
 def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
+    call_context.check_cancelled()
     # The caller knows the name the model used; `func.__name__` is "<lambda>"
     # for some of them, which would look up the wrong policy.
     tool_name = _tool_name or func.__name__
@@ -487,6 +483,7 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
             return result
         
     allowed = _evaluate_policy(tool_name, kwargs, origin)
+    call_context.check_cancelled()
     
     if not allowed:
         audit.append({
@@ -505,6 +502,7 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
     
     logger.info(f"Guard approved {tool_name} for origin {origin}")
     try:
+        call_context.check_cancelled()
         result = func(**kwargs)
         audit.append({
             "event": "tool_call_success",

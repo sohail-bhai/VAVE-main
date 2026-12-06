@@ -456,6 +456,18 @@ no build). The service worker caches only the shell, never API data. The
 separately built native app lives alongside in `mobile/`. See
 [`docs/mobile.md`](docs/mobile.md).
 
+On desktop or the phone web app, try `summarize Meeting Notes.md and save the summary`.
+Use a filename or a path in a shared folder. VAVE reads UTF-8 `.txt`, `.md`, or
+`.csv` files up to 16 KB and uses the local Ollama model. It saves a new
+`Meeting Notes - summary.md` beside the source and reports the path after
+reading the result back. On the phone, tap **Preview**, then **Run task**.
+Answer any file permission requests in **Approvals**. Offline goals are saved
+on the phone for review when you reconnect.
+
+Click **Stop task** on the dashboard, or enter `stop this task` through an active
+input channel. VAVE stops before sending its next action and keeps earlier
+activity in the journal.
+
 #### 📁 Your Files, From Anywhere
 Share folders with your phone and reach them from a train:
 ```json

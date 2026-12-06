@@ -21,8 +21,7 @@ const $ = (id) => document.getElementById(id);
 
 /* ---------------- offline queue ----------------
  * A goal typed with no signal used to be lost. Now it is kept on the phone
- * (localStorage only, never a token, never API data) and sent once the phone
- * is back online. One failed send stops the flush so order is preserved.
+ * (localStorage only) for review when the phone is back online.
  */
 
 const QUEUE_KEY = "vave_queue";
@@ -62,8 +61,14 @@ function saveQueue(items) {
   catch (e) { /* storage full: the goal stays on screen, just not queued */ }
 }
 
-function queueGoal(goal) {
+function queueGoal(goal, id) {
   const items = loadQueue();
+  const draft = items.find((item) => item.id === id);
+  if (draft) {
+    draft.goal = goal;
+    saveQueue(items);
+    return;
+  }
   items.push({
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     goal: goal,
@@ -85,47 +90,10 @@ function renderQueue() {
   }
   wrap.hidden = false;
   setSync(items.length + " queued");
-  wrap.innerHTML = `<div class="note">Queued on this phone - sent when it is back online:</div>` +
+  wrap.innerHTML = `<div class="note">Goals saved on this phone for review</div>` +
     items.map((item) => `<div class="card"><div class="task-head">
       <span class="task-goal">${esc(item.goal)}</span>
-      <span class="pill pending">Queued</span></div></div>`).join("");
-}
-
-let flushing = false;
-
-async function flushQueue() {
-  // showApp() and the online event both call this; without the guard two
-  // overlapping runs would POST the same goal twice.
-  if (flushing) return;
-  const items = loadQueue();
-  if (!items.length || !store.host || !store.token || !navigator.onLine) return;
-
-  flushing = true;
-  const remaining = items.slice();
-  let sent = 0;
-  try {
-    while (remaining.length) {
-      const item = remaining[0];
-      try {
-        await api("/api/tasks", {
-          method: "POST",
-          body: JSON.stringify({ goal: item.goal, autoplan: true, run: true })
-        });
-      } catch (e) {
-        break;  // keep it queued; try again on the next online event
-      }
-      remaining.shift();
-      sent += 1;
-      saveQueue(remaining);
-    }
-  } finally {
-    flushing = false;
-  }
-  renderQueue();
-  if (sent) {
-    markSynced();
-    refreshTasks().catch(() => {});
-  }
+      <button type="button" data-review="${esc(item.id)}">Review</button></div></div>`).join("");
 }
 
 async function api(path, options = {}) {
@@ -181,12 +149,14 @@ function showApp() {
   renderQueue();
   showLastSync();
   refreshAll();
-  // Anything queued while the phone was offline goes out now.
-  flushQueue().catch(() => {});
 }
 
 function logout() {
   stopStream();
+  clearPreview();
+  openTaskId = null;
+  draftId = null;
+  $("goal-input").value = "";
   store.clear();
   showLogin();
 }
@@ -273,17 +243,19 @@ function renderTask(task) {
     `<div class="step ${esc(String(s.status || "").toLowerCase())}">
        <span class="mark">${stepMark(s)}</span>
        <div><div>${esc(s.label || s.title || "Step")}</div>
-       ${s.error ? `<div class="note">${esc(s.error)}</div>` : ""}</div>
+       ${s.detail || s.error ? `<div class="note">${esc(s.detail || s.error)}</div>` : ""}</div>
      </div>`).join("");
   return `<div class="card">
     <div class="task-head"><span class="task-goal">${esc(task.goal)}</span>${pill(task.status)}</div>
-    ${task.output ? `<p class="muted">${esc(task.output)}</p>` : ""}
+    ${task.summary || task.output ? `<p class="muted">${esc(task.summary || task.output)}</p>` : ""}
     ${rows}
     ${steps.length ? `<div class="progress"><div style="width:${pct}%"></div></div>` : ""}
   </div>`;
 }
 
 let openTaskId = null;
+let preview = null;
+let draftId = null;
 
 async function refreshTasks() {
   const tasks = await api("/api/tasks?limit=20");
@@ -292,50 +264,92 @@ async function refreshTasks() {
   const list = $("task-list");
   if (!tasks.length) {
     list.innerHTML = queued
-      ? `<div class="empty">Your queued goal is waiting to be sent.</div>`
+      ? `<div class="empty">Review a saved goal to start it.</div>`
       : `<div class="empty">Nothing yet. Send your first goal above.</div>`;
     return;
   }
+  const selected = tasks.find((task) => task.id === openTaskId);
+  if (selected) {
+    const detail = await api("/api/tasks/" + encodeURIComponent(selected.id)).catch(() => selected);
+    Object.assign(selected, detail);
+  }
   list.innerHTML = tasks.map(renderTask).join("");
+}
+
+function clearPreview() {
+  preview = null;
+  $("goal-preview").hidden = true;
 }
 
 async function submitGoal(ev) {
   ev.preventDefault();
   const input = $("goal-input");
   const goal = input.value.trim();
-  if (!goal) return;
-  input.value = "";
-  input.disabled = true;
-
+  if (!goal || input.disabled || $("run-plan").disabled) return;
+  clearPreview();
+  $("goal-message").textContent = "";
   if (navigator.onLine === false) {
-    // No signal: keep the goal instead of losing it.
-    queueGoal(goal);
+    queueGoal(goal, draftId);
+    input.value = "";
+    draftId = null;
     renderQueue();
-    input.disabled = false;
-    input.focus();
+    $("goal-message").textContent = "Saved on this phone. Review it when you reconnect.";
     return;
   }
+  input.disabled = true;
+  $("preview-goal").disabled = true;
+  $("goal-message").textContent = "Preparing preview…";
+  try {
+    const plan = await api("/api/tasks/plan", {
+      method: "POST",
+      body: JSON.stringify({ goal })
+    });
+    if (!Array.isArray(plan.steps) || !plan.steps.length) throw new Error("No plan was returned.");
+    preview = { goal, plan: plan.steps, draftId };
+    $("goal-steps").innerHTML = plan.steps.map((step) =>
+      `<li>${esc(step.preview || step.label)}${step.capability ? ` <span class="note">${esc(step.capability)}</span>` : ""}</li>`).join("");
+    $("goal-preview").hidden = false;
+    $("goal-message").textContent = "Review the plan before starting.";
+  } catch (e) {
+    $("goal-message").textContent = "Could not preview the task. " + e.message;
+  } finally {
+    input.disabled = false;
+    $("preview-goal").disabled = false;
+  }
+}
 
+async function runPreview() {
+  const reviewed = preview;
+  const button = $("run-plan");
+  if (!reviewed || button.disabled) return;
+  button.disabled = true;
+  $("edit-plan").disabled = true;
+  $("goal-input").disabled = true;
+  $("preview-goal").disabled = true;
   try {
     const task = await api("/api/tasks", {
       method: "POST",
-      body: JSON.stringify({ goal, autoplan: true, run: true })
+      body: JSON.stringify({ goal: reviewed.goal, plan: reviewed.plan, run: true })
     });
     openTaskId = task.id;
+    if (reviewed.draftId) saveQueue(loadQueue().filter((item) => item.id !== reviewed.draftId));
+    draftId = null;
+    $("goal-input").value = "";
+    clearPreview();
+    $("goal-message").textContent = "Task started. Check Approvals if it needs permission.";
     markSynced();
-    await refreshTasks();
+    refreshTasks().catch(() => {});
+    refreshApprovalsQuiet().catch(() => {});
   } catch (e) {
-    if (e instanceof TypeError) {
-      // fetch itself failed: the network went away mid-send.
-      queueGoal(goal);
-      renderQueue();
-    } else {
-      showError("login-error", ""); // reuse nothing; surface simply
-      alert("Could not send: " + e.message);
-    }
+    clearPreview();
+    $("goal-message").textContent = e instanceof TypeError
+      ? "Connection lost while starting. Check the task list before trying again."
+      : "Could not start the task. " + e.message;
   } finally {
-    input.disabled = false;
-    input.focus();
+    button.disabled = false;
+    $("edit-plan").disabled = false;
+    $("goal-input").disabled = false;
+    $("preview-goal").disabled = false;
   }
 }
 
@@ -344,8 +358,8 @@ async function submitGoal(ev) {
 function renderApproval(a) {
   const decided = a.status && !["pending", "open", "waiting"].includes(String(a.status).toLowerCase());
   return `<div class="card" data-approval="${esc(a.id)}">
-    <div class="approval-title">${esc(a.title || a.summary || "Approval needed")}</div>
-    <div class="approval-desc">${esc(a.description || a.detail || "")}</div>
+    <div class="approval-title">${esc(a.action || a.title || a.summary || "Approval needed")}</div>
+    <div class="approval-desc">${esc(a.question || a.description || a.detail || "")}</div>
     <div class="approval-meta">Capability: ${esc(a.capability || "—")}${a.task_id ? " · task " + esc(a.task_id) : ""}</div>
     ${decided
       ? `<div class="approval-meta">Decided: ${esc(a.status)}</div>`
@@ -531,7 +545,7 @@ function switchTab(name) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  window.addEventListener("online", () => { setConn(true); flushQueue().catch(() => {}); });
+  window.addEventListener("online", () => { setConn(true); refreshVisible(); });
   window.addEventListener("offline", () => setConn(false, "Offline"));
 
   $("tab-token").addEventListener("click", () => {
@@ -594,6 +608,24 @@ document.addEventListener("DOMContentLoaded", () => {
     }));
 
   $("goal-form").addEventListener("submit", submitGoal);
+  $("goal-input").addEventListener("input", clearPreview);
+  $("run-plan").addEventListener("click", runPreview);
+  $("edit-plan").addEventListener("click", () => {
+    clearPreview();
+    $("goal-message").textContent = "";
+    $("goal-input").focus();
+  });
+  $("offline-queue").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-review]");
+    if (!button || $("goal-input").disabled) return;
+    const item = loadQueue().find((candidate) => candidate.id === button.dataset.review);
+    if (item) {
+      clearPreview();
+      draftId = item.id;
+      $("goal-input").value = item.goal;
+      $("goal-input").focus();
+    }
+  });
 
   $("approval-list").addEventListener("click", (ev) => {
     const btn = ev.target.closest("button[data-decide]");

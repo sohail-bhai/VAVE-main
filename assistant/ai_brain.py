@@ -584,6 +584,8 @@ def ask_ai(command, auto_confirm=False):
     try:
         from assistant import fast_path
         quick = fast_path.run(clean_command)
+    except call_context.Cancelled:
+        raise
     except Exception:
         quick = None
     if quick is None:
@@ -591,6 +593,8 @@ def ask_ai(command, auto_confirm=False):
         # is two known actions, not a modelling problem.
         try:
             quick = fast_path.run_sequence(clean_command)
+        except call_context.Cancelled:
+            raise
         except Exception:
             quick = None
     if quick is not None:
@@ -693,28 +697,32 @@ def run_task_step(instruction, context="", auto_confirm=True,
         audit.append({"event": "destructive_request_blocked", "request": instruction[:120]})
         raise RuntimeError(reason)
 
-    conversation = [
-        {"role": "system", "content": get_system_prompt()},
-        {"role": "system", "content": STEP_SYSTEM_NOTE},
-    ]
-    if context:
-        conversation.append({
-            "role": "system",
-            "content": f"Earlier steps of this task:\n{context}",
-        })
-    conversation.append({"role": "user", "content": instruction})
+    from assistant.file_summary import run_summary, summary_source
 
-    # Offer the tools this step plausibly needs. On a small local model the
-    # whole schema is re-read every turn, so this is the difference between a
-    # step finishing and a step timing out.
-    reply = _agent_loop(conversation,
-                        tools=select_tools(f"{instruction} {context}"),
-                        extra_messages=[_memory_message(instruction)],
-                        auto_confirm=auto_confirm,
-                        max_steps=max_steps or get_setting("agent_max_steps", 15),
-                        should_continue=should_continue, authorize=authorize,
-                        resolve_secrets=resolve_secrets,
-                        return_details=True)
+    source = summary_source(instruction)
+    if source:
+        reply = run_summary(source, authorize=authorize)
+    else:
+        conversation = [
+            {"role": "system", "content": get_system_prompt()},
+            {"role": "system", "content": STEP_SYSTEM_NOTE},
+        ]
+        if context:
+            conversation.append({
+                "role": "system",
+                "content": f"Earlier steps of this task:\n{context}",
+            })
+        conversation.append({"role": "user", "content": instruction})
+
+        # Limit the schema the local model has to re-read on every turn.
+        reply = _agent_loop(conversation,
+                            tools=select_tools(f"{instruction} {context}"),
+                            extra_messages=[_memory_message(instruction)],
+                            auto_confirm=auto_confirm,
+                            max_steps=max_steps or get_setting("agent_max_steps", 15),
+                            should_continue=should_continue, authorize=authorize,
+                            resolve_secrets=resolve_secrets,
+                            return_details=True)
 
     if reply is None:
         raise RuntimeError("Could not reach the local model. Is Ollama running?")
@@ -730,7 +738,8 @@ def run_task_step(instruction, context="", auto_confirm=True,
             task_journal.record_task_attempt(
                 request=instruction,
                 origin=call_context.get_origin(),
-                model=select_model(instruction),
+                model=(get_setting("llm_model_fast", "qwen2.5:3b") if source
+                       else select_model(instruction)),
                 tools_run=tools,
                 step_count=steps,
                 outcome=outcome,

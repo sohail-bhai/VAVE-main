@@ -503,6 +503,15 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
     original = command if as_said is None else as_said
     command = _trim_request(command)
 
+    from assistant.file_summary import summary_source
+
+    if summary_source(original) or summary_source(command):
+        from assistant.ai_brain import run_task_step
+
+        result = run_task_step(original if summary_source(original) else command)
+        speak(result["output"] if isinstance(result, dict) else result)
+        return True
+
     if guard.dry_run_active():
         ask_ai(command, auto_confirm=True)
         return True

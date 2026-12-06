@@ -7,6 +7,7 @@ measured is the router's own overhead, which is the part this code controls.
 
     python scripts/latency_bench.py            # 25 rounds, prints a table
     python scripts/latency_bench.py --reps 5
+    python scripts/latency_bench.py --desktop --reps 3
 
 Exit code 1 when the overall p95 is at or above the routing budget.
 
@@ -128,10 +129,70 @@ def format_table(samples):
     return "\n".join(lines), percentile(ms, 95)
 
 
+def bench_desktop(reps):
+    """Measure real read-only desktop commands and Ollama inventory probing."""
+    from assistant import model_selection, speech
+    from assistant.controller import AssistantController
+    from assistant.events import EVENT_ASSISTANT_RESPONSE, EVENT_STATE_CHANGED, EventBus
+
+    class TimedBus(EventBus):
+        def __init__(self):
+            super().__init__()
+            self.feedback = []
+            self.results = []
+
+        def emit(self, event_type, message="", **payload):
+            if event_type == EVENT_STATE_CHANGED and payload.get("state") == "processing":
+                self.feedback.append(time.perf_counter())
+            if event_type == EVENT_ASSISTANT_RESPONSE and message:
+                self.results.append(time.perf_counter())
+            return super().emit(event_type, message, **payload)
+
+    bus = TimedBus()
+    controller = AssistantController(bus, speech_enabled=False)
+    speech.set_speech_enabled(False)
+    missing = False
+    print(f"{'Real desktop command':<32} {'Feedback p50 ms':>16} {'Result p50 ms':>15} {'Complete p50 ms':>17}")
+    for command in ("what time is it", "what is today's date", "battery percentage"):
+        feedback, results, complete = [], [], []
+        for _ in range(reps):
+            bus.feedback.clear()
+            bus.results.clear()
+            started = time.perf_counter()
+            controller.handle_text_command(command, origin="desktop")
+            complete.append(time.perf_counter() - started)
+            if bus.feedback:
+                feedback.append(bus.feedback[0] - started)
+            if bus.results:
+                results.append(bus.results[-1] - started)
+            bus.drain()
+        missing = missing or len(results) != reps or len(feedback) != reps
+        values = [f"{statistics.median(samples) * 1000:.2f}" if samples else "missing"
+                  for samples in (feedback, results, complete)]
+        print(f"{command:<32} {values[0]:>16} {values[1]:>15} {values[2]:>17}")
+
+    rounds = min(max(2, reps), 5)
+    started = time.perf_counter()
+    for _ in range(rounds):
+        observed = model_selection.installed_models(refresh=True)
+    uncached = (time.perf_counter() - started) * 1000
+    started = time.perf_counter()
+    model_selection.installed_models(refresh=True)
+    for _ in range(rounds - 1):
+        model_selection.installed_models()
+    cached = (time.perf_counter() - started) * 1000
+    state = "unavailable" if observed is None else "available"
+    print(f"Ollama inventory ({state}, {rounds} lookups): "
+          f"{uncached:.1f} ms with forced refresh, {cached:.1f} ms with reuse")
+    return 1 if missing else 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--reps", type=int, default=25,
                         help="timed rounds over the 20 commands (default 25)")
+    parser.add_argument("--desktop", action="store_true",
+                        help="measure response times for real read-only desktop commands")
     args = parser.parse_args(argv)
     if args.reps < 1:
         parser.error("--reps must be at least 1")
@@ -144,6 +205,8 @@ def main(argv=None):
     # must still print; a leftover temp folder is harmless.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data_dir:
         os.environ["VAVE_DATA_DIR"] = data_dir
+        if args.desktop:
+            return bench_desktop(args.reps)
         samples = run_bench(args.reps)
 
     table, overall_p95 = format_table(samples)

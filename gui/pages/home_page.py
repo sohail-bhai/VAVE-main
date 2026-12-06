@@ -15,7 +15,10 @@ logger = logging.getLogger(__name__)
 
 
 class HomePage(ctk.CTkScrollableFrame):
-    def __init__(self, parent, on_navigate: Callable[[str], None], on_execute_command: Callable[[str], None], on_voice_toggle: Callable[[], None] | None = None):
+    def __init__(self, parent, on_navigate: Callable[[str], None],
+                 on_execute_command: Callable[[str], None],
+                 on_voice_toggle: Callable[[], None] | None = None,
+                 on_stop_task: Callable[[], None] | None = None):
         super().__init__(
             parent,
             fg_color="transparent",
@@ -25,6 +28,7 @@ class HomePage(ctk.CTkScrollableFrame):
         self.on_navigate = on_navigate
         self.on_execute_command = on_execute_command
         self.on_voice_toggle = on_voice_toggle
+        self.on_stop_task = on_stop_task
         # Tk forgets an image nothing references, so every drawn glyph on this
         # page is kept here for as long as the page lives.
         self._glyphs = []
@@ -177,6 +181,12 @@ class HomePage(ctk.CTkScrollableFrame):
         )
         arrow_btn.pack(side="right")
         a11y.name_button(arrow_btn, "Send")
+        if self.on_stop_task:
+            ctk.CTkButton(
+                row, text="Stop task", height=32, width=76,
+                fg_color="transparent", hover_color=theme.SURFACE_SUBTLE,
+                text_color=theme.TEXT_SECONDARY, command=self.on_stop_task,
+            ).pack(side="right", padx=6)
 
     def _submit_input(self):
         text = self.cmd_entry.get().strip()
