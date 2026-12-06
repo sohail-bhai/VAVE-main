@@ -384,6 +384,25 @@ def _action_name(tool, arguments):
     return f"{verb} '{shown}'"
 
 
+_PROGRESS_VERBS = {
+    "open": "Opening",
+    "focus": "Focusing",
+    "close": "Closing",
+    "click": "Clicking",
+    "click text": "Clicking",
+    "press": "Pressing",
+    "type": "Typing",
+}
+
+
+def _progress_line(tool, arguments):
+    """The step a person would name, in the tense they would use."""
+    line = _action_name(tool, arguments)
+    verb, _, rest = line.partition(" ")
+    gerund = _PROGRESS_VERBS.get(verb)
+    return f"{gerund} {rest}".strip() if gerund else f"Working on {line}"
+
+
 class DesktopExecution:
     """One turn's window identity, last observation, and attempted inputs."""
 
@@ -472,6 +491,13 @@ class DesktopExecution:
         except (AttributeError, OSError):
             return None
 
+    def announce(self, text):
+        """Say what this execution is doing right now, before it does it."""
+        from assistant import task_progress
+
+        task = self.alias or (self.window.title if self.window else "")
+        return task_progress.announce(text, task=task)
+
     def record_step(self, name, status, reason="", elapsed=0.0):
         """Add one step to this chain and mirror it into the journal.
 
@@ -511,6 +537,12 @@ class DesktopExecution:
         started = time.monotonic()
         record = record and tool not in _READ_ONLY_TOOLS
         action = _action_name(tool, arguments)
+        if tool in INPUT_TOOLS | SELECT_TOOLS | CLOSE_TOOLS:
+            # Before, not after: a launch or a click can take a second, and
+            # the orb must say what is happening while it happens. Read-only
+            # steps are left out because they are fast and would overwrite a
+            # more specific line with "Looking at the window".
+            self.announce(_progress_line(tool, arguments))
 
         def failure_reason(value):
             if tool == "type_text":
