@@ -35,6 +35,10 @@ class HomePage(ctk.CTkScrollableFrame):
         # 2. Main Command Input Box
         self._build_command_input()
 
+        # 2b. A walkthrough left half-done is one line and one button: this
+        # is the only place the dashboard says where the person stopped.
+        self._build_resume_card()
+
         # 3. Suggestion Chips
         self._build_suggestion_chips()
 
@@ -187,6 +191,58 @@ class HomePage(ctk.CTkScrollableFrame):
     def _toggle_voice(self):
         if self.on_voice_toggle:
             self.on_voice_toggle()
+
+    def _build_resume_card(self):
+        try:
+            from assistant.guidance import saved_state
+            state = saved_state()
+        except Exception:
+            logger.debug("Guidance state could not be read", exc_info=True)
+            return
+        if not state:
+            return
+        card = ctk.CTkFrame(
+            self,
+            fg_color=theme.CARD_BG,
+            corner_radius=theme.RADIUS,
+            border_width=1,
+            border_color=theme.CARD_BORDER,
+        )
+        card.pack(fill="x", padx=16, pady=(0, 10))
+        title = state.get("title") or state.get("id") or "walkthrough"
+        ctk.CTkLabel(
+            card,
+            text=f"You paused '{title}' at step {int(state.get('index', 0)) + 1}.",
+            font=theme.font(12),
+            text_color=theme.TEXT_SECONDARY,
+            anchor="w",
+        ).pack(side="left", padx=14, pady=10)
+        ctk.CTkButton(
+            card,
+            text="Resume",
+            width=90,
+            height=28,
+            font=theme.font(12, "bold"),
+            fg_color=theme.ACCENT,
+            hover_color=theme.ACCENT_DEEP,
+            text_color=theme.ON_ACCENT,
+            command=self._resume_walkthrough,
+        ).pack(side="right", padx=12, pady=10)
+
+    def _resume_walkthrough(self):
+        try:
+            from assistant.guidance import resume_walkthrough
+            session = resume_walkthrough()
+        except Exception as error:
+            store.add_system_log(f"Could not resume the walkthrough: {error}",
+                                 "waiting")
+            return
+        if session is None:
+            store.add_system_log(
+                "There is no paused walkthrough to pick up.", "info")
+            return
+        store.add_system_log("Picking up the walkthrough where you stopped.",
+                             "working")
 
     def _build_suggestion_chips(self):
         chips_frame = ctk.CTkFrame(self, fg_color="transparent")

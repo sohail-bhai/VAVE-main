@@ -19,12 +19,14 @@ from assistant.events import (
     EVENT_GUIDANCE_END,
     EVENT_GUIDANCE_STEP,
     EVENT_RECOGNIZED_TEXT,
+    EVENT_SCREEN_POINT,
     EVENT_STATE_CHANGED,
 )
 from assistant.config import get_setting
-from gui import icons, scrolling, theme, ui_queue
+from gui import a11y, icons, scrolling, theme, ui_queue
 from gui.overlay import PresenceOverlay
 from gui.region_select import RegionSelector
+from gui.screen_pointing import ScreenPointer
 from gui.tray import start_tray
 from gui.store import store
 from gui.widgets.sidebar import Sidebar
@@ -103,6 +105,9 @@ class VaveDashboardApp(ctk.CTk):
             on_toggle_focus=self._toggle_focus_mode,
         )
         self.presence.start()
+        self._screen_pointer = ScreenPointer(
+            self, self.presence,
+            lambda text: store.add_system_log(text, "info"))
         self.tray = None
         self._start_tray()
         self._register_presence_hotkey()
@@ -280,6 +285,8 @@ class VaveDashboardApp(ctk.CTk):
             return
         if self._selector is not None:
             return
+        self._screen_pointer.cancel()
+        a11y._hide_tooltip()
 
         # The pill sits above the screen, so it would end up inside the crop.
         was_visible = self.presence.visible
@@ -425,6 +432,7 @@ class VaveDashboardApp(ctk.CTk):
             store.add_system_log("Presence pill is switched off in Settings.",
                                  "info")
             return
+        self._screen_pointer.cancel()
         visible = self.presence.toggle()
         store.add_system_log(
             "Presence pill shown." if visible else "Presence pill hidden.",
@@ -783,6 +791,10 @@ class VaveDashboardApp(ctk.CTk):
                     if evt.message:
                         store.add_system_log(evt.message, "completed")
                         self.presence.set_message(evt.message)
+
+                elif evt.event_type == EVENT_SCREEN_POINT:
+                    self._screen_pointer.request(
+                        evt.payload.get("target", ""))
 
                 elif evt.event_type == EVENT_ERROR:
                     err = evt.payload.get("error", "An unexpected error occurred.")

@@ -242,6 +242,20 @@ DEFAULT_CONFIG = {
     # Point and ask: Ctrl+Shift+T, drag a box over the screen, VAVE reads that
     # area and answers. It only reads - it never clicks or types there.
     "point_at_enabled": True,
+    # How long the pointer's arrow stays after it lands, in milliseconds.
+    # Long enough to look across the screen and find it, short enough not to
+    # sit over the app.
+    "point_hold_ms": 5200,
+    # The arrow normally stays until you click or press a key, with
+    # `point_hold_ms` only as the backstop for walking away.
+    "point_hold_until_dismissed": True,
+    # A point is also spoken and, on Windows, raised as the OS alert screen
+    # readers listen for - the arrow alone says nothing to a blind user.
+    "point_announce_spoken": True,
+    "point_announce_events": True,
+    # `/teach` notes the spots you click as steps, so a demonstration can be
+    # replayed with the same clicks through the normal guard.
+    "teach_record_clicks": True,
     "point_at_question": (
         "What is this? Explain it in a few sentences and tell me what I "
         "should do next."),

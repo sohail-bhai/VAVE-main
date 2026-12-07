@@ -15,15 +15,20 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import threading
+import time
 from pathlib import Path
 
+from assistant import questions
 from assistant.config import get_setting
 from assistant.events import (
     EVENT_GUIDANCE_END,
     EVENT_GUIDANCE_STEP,
+    EVENT_SCREEN_POINT,
     emit_global,
+    get_global_event_bus,
 )
 
 logger = logging.getLogger(__name__)
@@ -31,7 +36,23 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 WALKTHROUGHS_PATH = PROJECT_ROOT / "data" / "walkthroughs.json"
 
+# Where a paused walkthrough remembers its place (id + step). Written on every
+# step, so quitting or stopping does not lose the procedure halfway through.
+DEFAULT_STATE_PATH = PROJECT_ROOT / "data" / "guidance_state.json"
+STATE_PATH = DEFAULT_STATE_PATH
+
+# A phrase qualifies as a match only when most of its own words appear in the
+# request. "Save a file in Notepad" against "open notepad" shares one word of
+# three: a coincidence, not a match - and starting it ran the wrong procedure
+# and opened Notepad for it.
+PHRASE_COVERAGE = 0.6
+
+# Plausible enough to name in a question, not enough to start unasked.
 MIN_SCORE = 1.0
+# Start without asking. A phrase only counts at all when most of its words are
+# in the request (PHRASE_COVERAGE), so this band is "most of the title" -
+# real evidence, not one shared word.
+CONFIDENT_SCORE = 2.0
 
 _STOP_WORDS = frozenset({
     "a", "an", "the", "to", "of", "in", "on", "for", "my", "me", "i", "how",
@@ -48,7 +69,18 @@ _START_PATTERN = re.compile(
     r"guide\s+me|start\s+(?:the\s+)?walkthrough(?:\s+(?:for|on))?|"
     r"walkthrough(?:\s+(?:for|on))?|teach\s+me)\s+(.+)$")
 _HOW_PATTERN = re.compile(
-    r"^(?:please\s+)?how\s+(?:do|can|could)\s+i\s+(.+)$")
+    r"^(?:please\s+)?(?:point\s+(?:to|at)\s+|show\s+me\s+|tell\s+me\s+)?"
+    r"how\s+(?:(?:do|can|could|should)\s+i|i\s+(?:can|could|should|do))\s+(.+)$")
+
+# "point to how i can open netflix" is a question, not a screen label: no
+# control on screen is called "how i can open netflix". Treating it as a label
+# answered with "I could not find ... in the active window" instead of helping.
+_QUESTION_LABEL = re.compile(
+    r"^(?:how|what|where|why|when|who|which)\b", re.IGNORECASE)
+
+# "/point Send": the deliberate form. Whatever follows is the label, even when
+# it reads like a question, because the person asked for the pointer by name.
+_SLASH_POINT = re.compile(r"^/\s*point\b\s*(?P<label>.*)$", re.IGNORECASE)
 
 _NEXT_WORDS = frozenset({
     "next", "next step", "continue", "go on", "what now", "done",
@@ -66,8 +98,28 @@ _LIST_HINTS = (
     "what can you teach", "walkthrough list", "what guides",
 )
 
+# After a near-match is named, the answer decides whether it starts. Only these
+# exact replies are read, and only while the question is live.
+_START_ANSWERS = frozenset({
+    "start it", "start that", "start the walkthrough", "yes start it",
+    "yes", "that one",
+})
+_DECLINE_ANSWERS = frozenset({"no", "not that", "no thanks", "not that one"})
+_START_QUESTION_SECONDS = 90.0
+_RESUME_WORDS = frozenset({
+    "resume", "resume walkthrough", "resume guidance", "continue walkthrough",
+    "where was i", "resume the walkthrough", "unpause walkthrough",
+})
+
 _active = None
+_pending_start = None  # {"walkthrough", "at"}
 _lock = threading.RLock()
+
+# "Start <title>?" is a question like any other. Registering it means a
+# point-or-do offer sees it waiting and holds its own question back, instead
+# of two questions both wanting the word "yes".
+questions.register("walkthrough start",
+                   lambda: _pending_start_is_live(time.monotonic()))
 
 
 # -- library ---------------------------------------------------------------
@@ -76,6 +128,36 @@ def _tokens(text: str) -> set:
     words = re.findall(r"[a-z0-9]+", str(text or "").lower())
     return {word for word in words
             if len(word) > 1 and word not in _STOP_WORDS}
+
+
+def _same_word(word: str, other: str) -> bool:
+    """True for the same word in another tense or number.
+
+    "saving" and "save" are one request, not two. Two words count as one
+    when they start alike and are close in spelling; "safe" does not count
+    as "save" because the third letter differs.
+    """
+    if word == other:
+        return True
+    if min(len(word), len(other)) < 4 or word[:3] != other[:3]:
+        return False
+    import difflib
+    return difflib.SequenceMatcher(None, word, other).ratio() >= 0.6
+
+
+def _shared(left: set, right: set) -> int:
+    """How many words the two sets share, allowing tense and plurals."""
+    count = 0
+    taken = set()
+    for word in left:
+        for other in right:
+            if other in taken:
+                continue
+            if _same_word(word, other):
+                taken.add(other)
+                count += 1
+                break
+    return count
 
 
 def _clean_walkthrough(raw) -> dict | None:
@@ -156,22 +238,25 @@ def _score(walkthrough: dict, goal_text: str, goal_tokens: set) -> float:
         phrase_tokens = _tokens(phrase)
         if not phrase_tokens:
             continue
-        overlap = len(phrase_tokens & goal_tokens) / len(phrase_tokens)
+        overlap = _shared(phrase_tokens, goal_tokens) / len(phrase_tokens)
+        if overlap < PHRASE_COVERAGE:
+            # One shared word in a longer title says nothing about intent.
+            continue
         score = overlap * 2.0
         if phrase and phrase in goal_text:
             score += 1.5
         best = max(best, score)
     tags = {str(tag).lower() for tag in walkthrough.get("tags") or []}
-    best += 0.5 * len(tags & goal_tokens)
+    best += 0.5 * _shared(tags, goal_tokens)
     return best
 
 
-def find_walkthrough(goal: str, walkthroughs: list | None = None):
-    """The best walkthrough for this request, or None."""
+def best_match(goal: str, walkthroughs: list | None = None):
+    """(walkthrough, score) for the closest entry. (None, 0.0) when nothing fits."""
     goal_text = " ".join(str(goal or "").lower().split()).strip(" ?.!")
     goal_tokens = _tokens(goal_text)
     if not goal_tokens:
-        return None
+        return None, 0.0
     best = None
     best_score = 0.0
     for walkthrough in (walkthroughs if walkthroughs is not None
@@ -179,7 +264,17 @@ def find_walkthrough(goal: str, walkthroughs: list | None = None):
         score = _score(walkthrough, goal_text, goal_tokens)
         if score > best_score:
             best, best_score = walkthrough, score
-    return best if best_score >= MIN_SCORE else None
+    return best, best_score
+
+
+def find_walkthrough(goal: str, walkthroughs: list | None = None):
+    """The walkthrough this request clearly asks for, or None.
+
+    A near miss is not returned: the caller asks about those by name
+    (`handle_guide_request`) instead of starting the wrong procedure.
+    """
+    best, score = best_match(goal, walkthroughs)
+    return best if score >= CONFIDENT_SCORE else None
 
 
 def list_titles(walkthroughs: list | None = None) -> list:
@@ -248,6 +343,61 @@ def _default_call_tool(tool: str, args: dict):
         return "That step did not work, so please do it yourself."
 
 
+def _state_writable() -> bool:
+    """False in a quiet test run, so the suite never writes into data/."""
+    return not (os.environ.get("VAVE_TEST_QUIET")
+                and STATE_PATH == DEFAULT_STATE_PATH)
+
+
+def _save_state(session) -> None:
+    """Remember where this walkthrough stands, so it can be picked up again."""
+    if not _state_writable():
+        return
+    payload = {
+        "id": str(session.walkthrough.get("id") or ""),
+        "title": str(session.walkthrough.get("title") or ""),
+        "index": int(session.index),
+    }
+    try:
+        STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = STATE_PATH.with_name(STATE_PATH.name + ".tmp")
+        tmp.write_text(json.dumps(payload), encoding="utf-8")
+        tmp.replace(STATE_PATH)
+    except Exception:
+        logger.debug("[Guidance] Could not save the walkthrough state",
+                     exc_info=True)
+
+
+def _clear_state() -> None:
+    if not _state_writable():
+        return
+    try:
+        STATE_PATH.unlink()
+    except FileNotFoundError:
+        pass
+    except Exception:
+        logger.debug("[Guidance] Could not clear the walkthrough state",
+                     exc_info=True)
+
+
+def saved_state() -> dict | None:
+    """The paused walkthrough's {id, title, index}, or None."""
+    if not _state_writable():
+        return None
+    try:
+        data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(data, dict) or not data.get("id"):
+        return None
+    try:
+        index = int(data.get("index") or 0)
+    except (TypeError, ValueError):
+        index = 0
+    return {"id": str(data["id"]), "title": str(data.get("title") or ""),
+            "index": max(0, index)}
+
+
 def _emit(event_type: str, message: str = "", **payload) -> None:
     try:
         emit_global(event_type, message, **payload)
@@ -259,9 +409,14 @@ class GuidanceSession:
     """One walkthrough in progress. ``next`` is the only thing that acts."""
 
     def __init__(self, walkthrough: dict, speak=None, call_tool=None,
-                 on_step=None, on_finish=None):
+                 on_step=None, on_finish=None, start_index: int = 0):
         self.walkthrough = walkthrough
         self.steps = list(walkthrough.get("steps") or [])
+        try:
+            self._start_index = max(0, min(int(start_index or 0),
+                                           len(self.steps) - 1))
+        except (TypeError, ValueError):
+            self._start_index = 0
         self._speak = speak or _speak
         self._call_tool = call_tool or _default_call_tool
         self._on_step = on_step or self._default_on_step
@@ -299,9 +454,16 @@ class GuidanceSession:
         with self._lock:
             if self._index >= 0 or self._finished:
                 return self.status()
-            intro = (self.walkthrough.get("intro")
-                     or f"Walkthrough: {self.walkthrough.get('title', '')}.")
-            self._speak(intro)
+            self._index = self._start_index - 1
+            if self._start_index:
+                # Picking a paused walkthrough back up: say where we are,
+                # not the intro the person already heard.
+                self._speak(f"Picking up at step {self._start_index + 1} of "
+                            f"{len(self.steps)}.")
+            else:
+                intro = (self.walkthrough.get("intro")
+                         or f"Walkthrough: {self.walkthrough.get('title', '')}.")
+                self._speak(intro)
             return self._advance()
 
     def next(self) -> dict | None:
@@ -367,6 +529,7 @@ class GuidanceSession:
         }
         if line:
             self._speak(line)
+        _save_state(self)
         try:
             self._on_step(info)
         except Exception:
@@ -375,6 +538,8 @@ class GuidanceSession:
 
     def _finish(self) -> dict:
         self._finished = True
+        # The procedure is over, so there is no place left to resume from.
+        _clear_state()
         # The session is cleared right after this, so do not tell the user to
         # say "stop guidance" - there would be nothing left to stop.
         message = (f"That is the whole walkthrough: "
@@ -443,6 +608,56 @@ def advance_active() -> bool:
     return True
 
 
+def resume_walkthrough(walkthroughs: list | None = None, speak=None,
+                       call_tool=None):
+    """Pick a paused walkthrough back up where it stopped, or None."""
+    state = saved_state()
+    if state is None:
+        return None
+    match = next((item for item in
+                  (walkthroughs if walkthroughs is not None
+                   else load_walkthroughs())
+                  if item.get("id") == state["id"]), None)
+    if match is None:
+        _clear_state()
+        return None
+    stop_active()
+    session = GuidanceSession(match, speak=speak, call_tool=call_tool,
+                              start_index=state["index"])
+    _set_active(session)
+    session.start()
+    return session
+
+
+def _pending_start_is_live(now) -> bool:
+    return _pending_start is not None and now - _pending_start["at"] <= _START_QUESTION_SECONDS
+
+
+def _answer_start_question(text: str):
+    """True/False when this was the answer to "start <title>?", else None."""
+    global _pending_start
+    with _lock:
+        entry = _pending_start
+        if not _pending_start_is_live(time.monotonic()):
+            _pending_start = None
+            return None
+    if text in _START_ANSWERS:
+        with _lock:
+            _pending_start = None
+        stop_active()
+        session = GuidanceSession(entry["walkthrough"])
+        _set_active(session)
+        session.start()
+        return True
+    if text in _DECLINE_ANSWERS:
+        with _lock:
+            _pending_start = None
+        _speak("Okay. Say 'walk me through' with what you want if you change "
+               "your mind.")
+        return True
+    return None
+
+
 def start_walkthrough(goal: str, walkthroughs: list | None = None,
                       speak=None, call_tool=None):
     """Match and start. Returns the session, or None when nothing matches."""
@@ -464,6 +679,69 @@ def _clean_request(text: str) -> str:
     return " ".join(str(text or "").lower().split()).strip(" ?.!")
 
 
+_POINT_REQUEST = re.compile(
+    r"^(?:please\s+)?(?:point(?:\s+(?:to|at|on))?|show\s+me\s+where\s+to\s+click)"
+    r"(?:\s+(?:(?:on\s+)?(?:the\s+)?screen\s+)?"
+    r"(?:(?:where\s+)?it\s+says\s+|(?:the\s+)?(?:button|label|link)\s+(?:named|called)\s+|the\s+)?"
+    r"(?P<label>.+))?$", re.IGNORECASE,
+)
+
+
+_NUMBERED = re.compile(r"^(?:option\s+|number\s+|the\s+)?(\d{1,2})\s*$")
+
+
+def _numbered_suggestion(text: str) -> str:
+    """/point 2" means the second name the last miss offered."""
+    match = _NUMBERED.match(" ".join(str(text or "").split()))
+    if not match:
+        return ""
+    try:
+        from assistant.point_choice import suggestion_at
+    except Exception:
+        return ""
+    return suggestion_at(int(match.group(1)))
+
+
+def handle_point_request(command: str) -> bool:
+    """Point at a named control from the desktop UI without invoking it."""
+    text = " ".join(str(command or "").split()).rstrip(".?!")
+    bus = get_global_event_bus()
+    if text.casefold() in {"cancel pointing", "stop pointing", "dismiss the pointer"}:
+        if bus is not None:
+            bus.emit(EVENT_SCREEN_POINT, target="")
+        return True
+    slashed = _SLASH_POINT.match(text)
+    if slashed:
+        label = slashed.group("label").strip(" \"'“”‘’")
+        label = re.sub(r"\s+(?:button|label|link)$", "", label,
+                       flags=re.IGNORECASE)
+        # A miss named what it could see; a number is easier to say back than
+        # a label that was just mis-heard once.
+        label = _numbered_suggestion(label) or label
+        if not label:
+            _speak("Which button or label should I point to?")
+        elif bus is None:
+            _speak("Open the VAVE dashboard to use the on-screen pointer.")
+        else:
+            bus.emit(EVENT_SCREEN_POINT, target=label)
+        return True
+
+    match = _POINT_REQUEST.fullmatch(text)
+    if not match:
+        return False
+    label = (match.group("label") or "").strip(" \"'“”‘’")
+    label = re.sub(r"\s+(?:button|label|link)$", "", label, flags=re.IGNORECASE)
+    if _QUESTION_LABEL.match(label):
+        return False
+    if not label or label.casefold() in {"it", "this", "that", "the screen"}:
+        _speak("Which button or label should I point to?")
+    elif bus is None:
+        _speak("Open the VAVE dashboard to use the on-screen pointer.")
+    else:
+        bus.emit(EVENT_SCREEN_POINT, target=label)
+    return True
+
+
 def handle_guide_request(command: str, walkthroughs: list | None = None) -> bool:
     """Voice/text route. True when the command was a guidance request."""
     if not get_setting("guidance_enabled", True):
@@ -472,6 +750,12 @@ def handle_guide_request(command: str, walkthroughs: list | None = None) -> bool
     text = _clean_request(command)
     if not text:
         return False
+
+    # An answer to "start <title>?" belongs to that question before anything
+    # else reads the word "yes" or "no".
+    answered = _answer_start_question(text)
+    if answered is not None:
+        return answered
 
     session = active_session()
     if session is not None and not session.finished:
@@ -488,6 +772,11 @@ def handle_guide_request(command: str, walkthroughs: list | None = None) -> bool
         if text in _REPEAT_WORDS:
             session.repeat()
             return True
+
+    if session is None and text in _RESUME_WORDS:
+        if resume_walkthrough(walkthroughs) is None:
+            _speak("There is no paused walkthrough to resume.")
+        return True
 
     if any(hint in text for hint in _LIST_HINTS):
         titles = list_titles(walkthroughs)
@@ -506,7 +795,20 @@ def handle_guide_request(command: str, walkthroughs: list | None = None) -> bool
         return False
 
     goal = match.group(1).strip()
-    found = find_walkthrough(goal, walkthroughs)
+    found, score = best_match(goal, walkthroughs)
+    if found is not None and score < CONFIDENT_SCORE:
+        # Close enough to name, not close enough to start: a walkthrough can
+        # open apps and press shortcuts, so it is started only when asked.
+        from assistant import questions
+        if not questions.busy(except_owner="guidance start"):
+            global _pending_start
+            with _lock:
+                _pending_start = {"walkthrough": found,
+                                  "at": time.monotonic()}
+            _speak(f"I have a walkthrough called '{found.get('title', '')}'. "
+                   "Say 'start it' or 'no'.")
+            return True
+        found = None
     if found is None:
         if optional:
             # "how do I write a for loop" is a question for the brain, not a
@@ -531,7 +833,8 @@ def handle_guide_request(command: str, walkthroughs: list | None = None) -> bool
 
 
 def _reset_for_tests() -> None:
-    """Drop any running session. Used by the test suite between cases."""
-    global _active
+    """Drop any running session and pending question. Used between test cases."""
+    global _active, _pending_start
     with _lock:
         _active = None
+        _pending_start = None

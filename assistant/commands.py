@@ -507,6 +507,19 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
         ask_ai(command, auto_confirm=True)
         return True
 
+    # "point it out" / "do it" answers the point-or-open question first,
+    # so nothing else can claim those words while it is waiting.
+    from assistant.point_choice import answer_point_choice
+    if answer_point_choice(command):
+        return True
+
+    # "/teach ..." starts recording a walkthrough, and while a recording
+    # is running every line is a step, not a command: hands-on teaching
+    # must not run the very things it is meant to record.
+    from assistant.walkthrough_teach import handle_teach_command
+    if handle_teach_command(command):
+        return True
+
     if handle_model_switch_command(command):
         return True
 
@@ -551,10 +564,18 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
     if handle_clipboard_history_command(command):
         return True
 
+    # A how-to that names an app VAVE can open itself is asked about
+    # first: "how do i open notepad" should not start a loosely matched
+    # walkthrough or a model plan before the person has chosen
+    # point-it-out or do-it.
+    from assistant.point_choice import offer_point_choice
+    if offer_point_choice(command):
+        return True
+
     # Guided walkthroughs and folder knowledge are local and deterministic,
     # so they answer before the brain is asked to plan anything.
-    from assistant.guidance import handle_guide_request
-    if handle_guide_request(command):
+    from assistant.guidance import handle_guide_request, handle_point_request
+    if handle_point_request(command) or handle_guide_request(command):
         return True
 
     from assistant.folder_knowledge import handle_knowledge_request
