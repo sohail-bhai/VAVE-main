@@ -391,6 +391,19 @@ without creating Git conflicts or moving model data automatically.
 ```bash
 python vave_gui.py
 ```
+
+On Windows, install the development desktop shortcut from the VAVE virtual
+environment. Pass the checkout that holds your existing settings and data.
+
+```powershell
+python scripts/main_shortcut.py --install "D:\path\to\your VAVE checkout"
+```
+
+The **VAVE** shortcut launches the current committed local `main`. It keeps each
+build separate from your working branches and reuses your existing settings,
+notes, and logs through `VAVE_STATE_ROOT`. Quit VAVE from its tray menu and reopen
+the shortcut after a merge to load the new build. Use `--check` in place of
+`--install` to see the selected commit without opening the app.
 *Access the ultra-minimalist, dark-mode ChatGPT-style interface with native in-app overlays, a dynamic conversational chat layout, Live System Log, and single-click task approvals.*
 
 Run the Windows desktop release gate with Ollama running locally and the selected model installed.

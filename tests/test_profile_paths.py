@@ -29,6 +29,16 @@ class ProfileResolutionTests(unittest.TestCase):
         self.assertEqual(paths.PROJECT_ROOT / "data", paths.data_root())
         self.assertEqual(paths.PROJECT_ROOT / "logs", paths.log_root())
 
+    def test_a_cached_build_keeps_the_original_data_and_instance_lock(self):
+        from assistant import instance_guard, paths
+
+        root = Path(self.tmp).resolve()
+        with mock.patch.dict(os.environ, {"VAVE_STATE_ROOT": str(root), "VAVE_DATA_DIR": ""}):
+            self.assertEqual(root, paths.state_root())
+            self.assertEqual(root / "data", paths.data_root())
+            self.assertEqual(root / "logs", paths.log_root())
+            self.assertEqual(root / "data" / ".vave-gui.lock", instance_guard._lock_path("gui"))
+
     def test_a_read_only_install_falls_back_to_the_per_user_profile(self):
         from assistant import paths
         with mock.patch.object(paths, "_install_writable", return_value=False), \

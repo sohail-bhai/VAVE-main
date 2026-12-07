@@ -14,6 +14,9 @@ and uninstalls. Resolution:
    or an uninstall of the program folder. A portable copy that wants its
    state beside the exe anyway sets ``VAVE_DATA_DIR``.
 
+The desktop shortcut uses ``VAVE_STATE_ROOT`` to keep settings, data, and logs
+in the original checkout while the application code comes from a cached build.
+
 ``VAVE_DATA_DIR`` stays the top override in the modules that already
 honour it (tests rely on that); this module is what the *defaults*
 resolve through, so the probe below is the only new behaviour.
@@ -97,6 +100,9 @@ def user_profile_dir() -> Path:
 
 def state_root() -> Path:
     """The writable root for settings and state (see the module docstring)."""
+    override = os.environ.get("VAVE_STATE_ROOT", "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
     if _installed_copy():
         return user_profile_dir()
     return PROJECT_ROOT if _install_writable() else user_profile_dir()
