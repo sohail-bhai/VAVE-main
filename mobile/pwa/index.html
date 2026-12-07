@@ -59,8 +59,16 @@
     <section id="tab-tasks" class="pane">
       <form id="goal-form" class="card goal">
         <input id="goal-input" type="text" placeholder="Ask VAVE something&hellip;" autocomplete="off">
-        <button class="primary" type="submit">Send</button>
+        <button id="preview-goal" class="primary" type="submit">Preview</button>
       </form>
+      <div id="goal-message" class="note" role="status"></div>
+      <div id="goal-preview" class="card" hidden>
+        <ol id="goal-steps"></ol>
+        <div class="approval-btns">
+          <button id="edit-plan" class="deny" type="button">Edit goal</button>
+          <button id="run-plan" class="approve" type="button">Run task</button>
+        </div>
+      </div>
       <div id="offline-queue" hidden></div>
       <div id="task-list"></div>
     </section>

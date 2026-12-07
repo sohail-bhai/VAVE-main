@@ -227,6 +227,7 @@ class StallRedirectTests(unittest.TestCase):
                         {"role": "user", "content": "open netflix and open sohail profile"}]
         passthrough = lambda func, _tool_name=None, **kw: func(**kw)
         with mock.patch.object(self.ai_brain, "query_local_llm_chat", model), \
+             mock.patch("assistant.desktop_execution.supported", return_value=False), \
              mock.patch.dict(self.ai_brain.AVAILABLE_FUNCTIONS,
                              self.fake_tools, clear=False), \
              mock.patch.object(self.ai_brain.guard, "call",

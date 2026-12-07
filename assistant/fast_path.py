@@ -162,6 +162,11 @@ def run_sequence(instruction, max_steps: int = 4):
     matches = [match(step) for step in steps]
     if any(found is None for found in matches):
         return None
+    from assistant import desktop_execution
+    if desktop_execution.supported() and any(tool in desktop_execution.DESKTOP_TOOLS for tool, _ in matches):
+        # The general turn owns the window and verifies each step. Whole
+        # batches must enter it before any app or input action is performed.
+        return None
     outputs = []
     for step, (tool, args) in zip(steps, matches):
         result = _execute(tool, args)

@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from assistant.api.app import create_app
 from assistant.api.auth import ApiSecurity
 from assistant.control.service import ControlPlane
+from assistant.control.executor import TaskExecutor
 from assistant.control.store import ControlStore
 
 MOBILE_DIR = Path(__file__).resolve().parent.parent / "mobile" / "pwa"
@@ -84,6 +86,58 @@ class MobilePwaTests(unittest.TestCase):
 
         notifications = self.client.get("/api/notifications?limit=30", headers=headers)
         self.assertEqual(200, notifications.status_code)
+
+    def test_phone_preview_approval_and_verified_artifact(self):
+        from assistant import audit, files
+
+        directory = Path(self.tempdir).resolve()
+        source = directory / "Agenda.txt"
+        source.write_text("Demo on Friday.", encoding="utf-8")
+        output = directory / "Agenda - summary.md"
+        runner = TaskExecutor(plane=self.plane, approval_timeout=5, max_attempts=1)
+        self.plane.add_policy_rule("filesystem.read", "allow")
+        self.plane.add_policy_rule("filesystem.write", "require_approval")
+        self.client = TestClient(create_app(control=self.plane, security=self.guard, executor=runner))
+        headers = self._headers()
+        goal = "summarize Agenda.txt and save the summary"
+
+        with mock.patch.object(files, "shares", return_value=[directory]), \
+             mock.patch.object(audit, "_audit_path", directory / "audit.jsonl"), \
+             mock.patch("assistant.file_summary._summarize", return_value="Demo on Friday.") as model:
+            preview = self.client.post("/api/tasks/plan", json={"goal": goal}, headers=headers)
+            self.assertEqual(200, preview.status_code)
+            self.assertEqual([], self.client.get("/api/tasks", headers=headers).json())
+            model.assert_not_called()
+
+            task = self.client.post("/api/tasks", headers=headers, json={
+                "goal": goal, "plan": preview.json()["steps"], "run": True,
+            })
+            self.assertEqual(201, task.status_code, task.text)
+            task_id = task.json()["id"]
+            path = f"/api/tasks/{task_id}"
+            deadline = time.monotonic() + 4
+            pending = []
+            while not pending and time.monotonic() < deadline:
+                pending = self.client.get("/api/approvals?pending_only=true", headers=headers).json()
+                if not pending:
+                    time.sleep(0.05)
+            self.assertEqual(["filesystem.write"], [item["capability"] for item in pending],
+                             self.client.get(path, headers=headers).json())
+            self.assertFalse(output.exists())
+            approved = self.client.post(f"/api/approvals/{pending[0]['id']}",
+                                        json={"approved": True}, headers=headers)
+            self.assertEqual(200, approved.status_code, approved.text)
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline:
+                detail = self.client.get(path, headers=headers).json()
+                if detail["status"] in {"completed", "failed", "cancelled"}:
+                    break
+                time.sleep(0.02)
+
+            self.assertEqual("completed", detail["status"], detail)
+            self.assertIn("Verified summary saved", detail["summary"])
+            self.assertIn("Verified summary saved", detail["steps"][0]["detail"])
+            self.assertIn("Demo on Friday.", output.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

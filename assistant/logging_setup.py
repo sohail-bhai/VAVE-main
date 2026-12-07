@@ -24,8 +24,8 @@ class EventBusHandler(logging.Handler):
         self._local.busy = True
         try:
             msg = self.format(record)
-            exc = self.format_exc(record) if getattr(record, 'exc_info', None) else None
-            self._bus.emit(events.EVENT_LOG, msg, level=record.levelname, logger=record.name, exc=exc)
+            self._bus.emit(events.EVENT_LOG, msg, level=record.levelname,
+                           logger=record.name, exc=record.exc_text)
         except Exception:
             logger.debug("Best-effort step failed; continuing.", exc_info=True)
         finally:

@@ -139,6 +139,22 @@ class WizardLogicTests(VaveTestCase):
         self.assertFalse(result["ok"])
         self.assertIn("failed", result["detail"])
 
+    def test_live_test_reads_the_model_message_without_offering_tools(self):
+        from gui import wizard
+        with mock.patch("assistant.ai_brain.query_local_llm_chat",
+                        return_value={"role": "assistant", "content": " ready "}) as query:
+            result = wizard.run_live_test("Reply with: ready", timeout=10)
+        self.assertEqual({"ok": True, "detail": "ready"}, result)
+        query.assert_called_once_with([{"role": "user", "content": "Reply with: ready"}],
+                                      model="qwen2.5:3b", tools=False, timeout=10)
+
+    def test_live_test_rejects_a_message_without_text(self):
+        from gui import wizard
+        with mock.patch("assistant.ai_brain.query_local_llm_chat",
+                        return_value={"role": "assistant", "content": " "}):
+            result = wizard.run_live_test("Reply with: ready")
+        self.assertEqual({"ok": False, "detail": "The model returned nothing."}, result)
+
     def test_check_brain_marks_reachable_but_unpulled(self):
         # The pull button only makes sense when Ollama runs but the model
         # is missing; "not reachable" needs "start Ollama", not a pull.

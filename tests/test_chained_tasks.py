@@ -76,6 +76,7 @@ class ChainedTaskTests(unittest.TestCase):
                         {"role": "user", "content": request}]
 
         with mock.patch.object(self.ai_brain, "query_local_llm_chat", model), \
+             mock.patch("assistant.desktop_execution.supported", return_value=False), \
              mock.patch.dict(self.ai_brain.AVAILABLE_FUNCTIONS,
                              self.fake_tools, clear=False):
             reply = self.ai_brain._agent_loop(conversation, max_steps=12,
@@ -96,6 +97,29 @@ class ChainedTaskTests(unittest.TestCase):
 
         self.assertEqual(reply, "Opened Netflix and picked a profile.")
         self.assertIn(("browser_click", {"target": "Sohail"}), self.executed)
+
+    def test_follow_up_uses_the_opened_window_after_focus_changes(self):
+        launch = mock.Mock(return_value=(
+            "Successfully opened Netflix (Verified active window: 'Netflix')."))
+        scan = mock.Mock(return_value="Sohail")
+        click = mock.Mock()
+        self.fake_tools.update(open_app=launch, get_clickable_elements=scan, click_at=click)
+        replies = [
+            _tools(_call("open_app", app_name="Netflix")),
+            _tools(_call("click_at", x=100, y=150)),
+            _tools(_call("get_clickable_elements")),
+            _says("The profile is available in Netflix."),
+        ]
+        with mock.patch("assistant.agent_loop._focus_title", return_value="ChatGPT - Netflix"):
+            _, model = self._run("open Netflix and choose a profile", replies)
+
+        launch.assert_called_once_with(app_name="Netflix")
+        click.assert_not_called()
+        scan.assert_called_once_with(window_title="Netflix")
+        self.assertTrue(any(
+            "no longer in focus" in message.get("content", "")
+            for prompt in model.prompts for message in prompt
+            if message.get("role") == "tool"))
 
     def test_a_repeated_action_is_redirected_rather_than_abandoned(self):
         # The same click over and over is a genuine stall, but the answer is to

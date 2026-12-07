@@ -21,6 +21,7 @@ EVENT_TOOL_CALL = "tool_call"
 EVENT_LOG = "log"
 EVENT_GUIDANCE_STEP = "guidance_step"
 EVENT_GUIDANCE_END = "guidance_end"
+EVENT_SCREEN_POINT = "screen_point"
 
 @dataclass
 class AssistantEvent:

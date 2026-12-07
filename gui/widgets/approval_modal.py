@@ -84,9 +84,16 @@ class ApprovalModal(ctk.CTkToplevel):
         btn_row = ctk.CTkFrame(container, fg_color="transparent")
         btn_row.pack(fill="x")
 
+        stop_task = approval_data.get("on_stop_task")
+
+        def reject():
+            if stop_task:
+                stop_task()
+            self._reject()
+
         ctk.CTkButton(
             btn_row,
-            text="Not Now",
+            text="Stop task" if stop_task else "Not Now",
             font=theme.font(12),
             fg_color=theme.MAIN_BG,
             hover_color=theme.CARD_BORDER,
@@ -95,7 +102,7 @@ class ApprovalModal(ctk.CTkToplevel):
             border_color=theme.CARD_BORDER,
             corner_radius=theme.RADIUS_SM,
             height=36,
-            command=self._reject,
+            command=reject,
         ).pack(side="left", expand=True, fill="x", padx=(0, 6))
 
         ctk.CTkButton(

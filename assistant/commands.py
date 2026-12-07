@@ -154,6 +154,7 @@ from assistant.commands_desktop import (  # noqa: E402, F401
     handle_atomic_gui_command,
     handle_line_write_command,
     handle_media_command,
+    handle_netflix_profile_command,
     handle_read_screen_command,
     handle_window_snap_command,
     handle_workspace_split_command,
@@ -503,8 +504,35 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
     original = command if as_said is None else as_said
     command = _trim_request(command)
 
+    from assistant.file_summary import summary_source
+
+    if summary_source(original) or summary_source(command):
+        from assistant.ai_brain import run_task_step
+
+        result = run_task_step(original if summary_source(original) else command)
+        speak(result["output"] if isinstance(result, dict) else result)
+        return True
+
     if guard.dry_run_active():
         ask_ai(command, auto_confirm=True)
+        return True
+
+    # While teaching, commands are part of the demonstration.
+    from assistant.walkthrough_teach import handle_teach_command
+    if handle_teach_command(command):
+        return True
+
+    from assistant.point_choice import answer_point_choice
+    if answer_point_choice(command):
+        return True
+
+    from assistant.guidance import active_session, handle_guide_request, handle_point_request
+    if command.casefold().rstrip(".!?") == "continue" and active_session() is not None:
+        if handle_guide_request(command):
+            return True
+
+    from assistant.netflix_task import handle_cancel, handle_continue
+    if handle_continue(command, speak) or handle_cancel(command, speak):
         return True
 
     if handle_model_switch_command(command):
@@ -551,10 +579,16 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
     if handle_clipboard_history_command(command):
         return True
 
+    # A how-to that names an app VAVE can open itself is asked about first:
+    # "how do i open notepad" should not start a loosely matched walkthrough
+    # or a model plan before the person has chosen point-it-out or do-it.
+    from assistant.point_choice import offer_point_choice
+    if offer_point_choice(command):
+        return True
+
     # Guided walkthroughs and folder knowledge are local and deterministic,
     # so they answer before the brain is asked to plan anything.
-    from assistant.guidance import handle_guide_request
-    if handle_guide_request(command):
+    if handle_point_request(command) or handle_guide_request(command):
         return True
 
     from assistant.folder_knowledge import handle_knowledge_request
@@ -571,6 +605,9 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
         return True
 
     if handle_volume_command(command):
+        return True
+
+    if handle_netflix_profile_command(command):
         return True
 
     # Notes: before app_command so "open notes" goes to notes, not browser

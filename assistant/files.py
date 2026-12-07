@@ -212,7 +212,7 @@ def open_for_download(path):
     return target, (mimetypes.guess_type(target.name)[0] or "application/octet-stream")
 
 
-def search(query, path="", limit=SEARCH_LIMIT):
+def search(query, path="", limit=SEARCH_LIMIT, *, exact=False):
     """Find files by name inside the shares - what "where did I put it" means."""
     wanted = str(query or "").strip().lower()
     if not wanted:
@@ -232,7 +232,8 @@ def search(query, path="", limit=SEARCH_LIMIT):
                 visited += 1
                 if visited > SEARCH_MAX_VISITED:
                     return found
-                if wanted in name.lower():
+                matches = name.lower() == wanted if exact else wanted in name.lower()
+                if matches:
                     described = _entry(Path(folder) / name, root=root)
                     if described is not None:
                         found.append(described)

@@ -12,6 +12,7 @@ import customtkinter as ctk
 import logging
 
 logger = logging.getLogger(__name__)
+TOOLTIP_MS = 2200
 
 
 def name_button(widget, label: str) -> None:
@@ -57,6 +58,7 @@ def name_button(widget, label: str) -> None:
     widget.bind("<Leave>", lambda _e: _hide_tooltip())
     widget.bind("<FocusIn>", lambda _e: _show_tooltip(widget))
     widget.bind("<FocusOut>", lambda _e: _hide_tooltip())
+    widget.bind("<Unmap>", lambda _e: _hide_tooltip())
     # A widget can be destroyed while its tooltip is on screen (a page
     # re-render under the pointer); without this the tooltip outlives it.
     widget.bind("<Destroy>", lambda _e: _hide_tooltip())
@@ -76,7 +78,7 @@ def _show_tooltip(widget):
         y = widget.winfo_rooty() + widget.winfo_height() + 4
     except Exception:
         return
-    tip = ctk.CTkToplevel()
+    tip = ctk.CTkToplevel(widget)
     tip.overrideredirect(True)
     tip.attributes("-topmost", True)
     tip.geometry(f"+{x}+{y}")
@@ -86,12 +88,26 @@ def _show_tooltip(widget):
                  corner_radius=6, padx=8, pady=4).pack()
     _show_tooltip.current = tip
 
+    def expire():
+        tip._expire_id = None
+        if _show_tooltip.current is tip:
+            _hide_tooltip()
+
+    tip._expire_id = tip.after(TOOLTIP_MS, expire)
+
 
 def _hide_tooltip(_event=None):
     tip = getattr(_show_tooltip, "current", None)
     if tip is not None:
-        try:
-            tip.destroy()
-        except Exception:
-            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         _show_tooltip.current = None
+        try:
+            job = getattr(tip, "_expire_id", None)
+            if job is not None:
+                tip.after_cancel(job)
+        except Exception:
+            logger.debug("Tooltip timer already ended", exc_info=True)
+        finally:
+            try:
+                tip.destroy()
+            except Exception:
+                logger.debug("Tooltip already closed", exc_info=True)

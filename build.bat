@@ -21,6 +21,7 @@ REM can exit 1 silently on some installs.
   --add-data "gui;gui/" ^
   --add-data "assets;assets/" ^
   --add-data "data\walkthroughs.json;data/" ^
+  --add-data "docs\capabilities.md;docs/" ^
   --add-data "mobile\pwa;mobile\pwa" ^
   --collect-all chromadb ^
   --collect-all openwakeword ^

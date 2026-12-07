@@ -1,14 +1,28 @@
-"""Read-only Ctrl+/ sheet of the global hotkeys.
+"""Read-only Ctrl+/ sheet: the global hotkeys, and the words VAVE answers to.
 
-Rows come from `assistant.hotkeys.shortcut_rows()`, the same names the
-keyboard hook registers, with the push-to-talk combination read from
-settings at the moment the sheet opens.
+Hotkey rows come from `assistant.hotkeys.shortcut_rows()`, the same names the
+keyboard hook registers, with the push-to-talk combination read from settings
+at the moment the sheet opens. The phrase rows below are the pointing and
+walkthrough commands, which are otherwise only in the README: a command
+nobody can find is a command that does not exist.
 """
 from __future__ import annotations
 
 import customtkinter as ctk
 
 from gui import theme
+
+# (what to say or type, what it does). Deliberately short: this is a reminder,
+# not the manual.
+PHRASE_ROWS = (
+    ("/point Save", "Point the orb at a label on screen"),
+    ("point it out / do it", "Answer VAVE's \"point or do it\" question"),
+    ("click it", "Press the spot the pointer just found"),
+    ("walk me through ...", "Start a step-by-step walkthrough"),
+    ("next / back / repeat / stop", "Drive a running walkthrough"),
+    ("resume", "Pick up the walkthrough you left"),
+    ("/teach <title> ... /teach done", "Save your own walkthrough"),
+)
 
 
 class ShortcutSheet(ctk.CTkToplevel):
@@ -17,7 +31,7 @@ class ShortcutSheet(ctk.CTkToplevel):
     def __init__(self, parent):
         super().__init__(parent)
         self.title("Keyboard shortcuts")
-        self.geometry("560x340")
+        self.geometry("560x520")
         self.configure(fg_color=theme.CARD_BG)
         self.transient(parent)
         self.grab_set()
@@ -35,11 +49,23 @@ class ShortcutSheet(ctk.CTkToplevel):
                      text_color=theme.TEXT_MUTED).pack(side="right")
 
         for combo, what in shortcut_rows():
-            row = ctk.CTkFrame(self, fg_color="transparent")
-            row.pack(fill="x", padx=20, pady=4)
-            ctk.CTkLabel(row, text=combo, width=180, anchor="w",
-                         font=theme.font(12, "bold"),
-                         text_color=theme.ACCENT_DEEP).pack(side="left")
-            ctk.CTkLabel(row, text=what, anchor="w",
-                         font=theme.font(12),
-                         text_color=theme.TEXT_PRIMARY).pack(side="left", fill="x")
+            self._row(combo, what)
+
+        ctk.CTkLabel(self, text="Say or type",
+                     font=theme.font(13, "bold"),
+                     text_color=theme.TEXT_PRIMARY,
+                     anchor="w").pack(fill="x", padx=20, pady=(12, 2))
+        for said, what in PHRASE_ROWS:
+            self._row(said, what, accent=False)
+
+    def _row(self, combo, what, accent=True):
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.pack(fill="x", padx=20, pady=3)
+        ctk.CTkLabel(row, text=combo, width=200, anchor="w",
+                     font=theme.font(12, "bold") if accent
+                     else theme.font(12),
+                     text_color=theme.ACCENT_DEEP if accent
+                     else theme.TEXT_PRIMARY).pack(side="left")
+        ctk.CTkLabel(row, text=what, anchor="w",
+                     font=theme.font(12),
+                     text_color=theme.TEXT_PRIMARY).pack(side="left", fill="x")

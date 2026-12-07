@@ -47,7 +47,7 @@ class EngineStartPolicyTests(unittest.TestCase):
 class ControllerPolicyTests(VaveTestCase):
     """Isolated data dir: a real controller would otherwise open the real
     control database in its auto-resume thread."""
-    def _controller(self, enabled, background_services=True):
+    def _controller(self, enabled, background_services=True, **options):
         from assistant.controller import AssistantController
 
         def setting(key, default=None):
@@ -62,7 +62,8 @@ class ControllerPolicyTests(VaveTestCase):
                 mock.patch("assistant.interrupter.setup_interrupter"), \
                 mock.patch("assistant.telegram_sync.start_telegram_sync"):
             AssistantController(configure_speech_hooks=False,
-                                start_background_services=background_services)
+                                start_background_services=background_services,
+                                **options)
         return ensure, pause
 
     def test_disabled_hands_free_does_not_start_the_engine(self):
@@ -73,6 +74,11 @@ class ControllerPolicyTests(VaveTestCase):
     def test_enabled_hands_free_starts_the_engine(self):
         ensure, _pause = self._controller(enabled=True)
         ensure.assert_called_once()
+
+    def test_dashboard_background_services_leave_hands_free_off(self):
+        ensure, pause = self._controller(enabled=True, start_wakeword=False)
+        ensure.assert_not_called()
+        pause.assert_not_called()
 
     def test_a_short_lived_run_never_starts_the_engine(self):
         """`--text`, `--approve` and the smoke test pass background_services=False.

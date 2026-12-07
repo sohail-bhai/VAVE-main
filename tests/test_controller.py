@@ -15,6 +15,12 @@ class ControllerTextCommandTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_no_speech_overrides_a_saved_speech_enabled_preference(self):
+        with patch("assistant.controller.get_setting", return_value=True), \
+             patch("assistant.controller.set_speech_enabled") as set_speech:
+            AssistantController(configure_speech_hooks=False, speech_enabled=False)
+        set_speech.assert_called_once_with(False)
+
     def test_handle_text_command_dispatches_normalized_command_once(self):
         seen_commands = []
 

@@ -107,6 +107,7 @@ _MAX_COMPLETION_PUSHES = 2
 # Where one instruction ends and the next begins.
 _STEP_SPLIT = re.compile(
     r"\s*(?:,\s*(?:and\s+)?then\s+|\s+and\s+then\s+|\s+then\s+"
+    r"|,\s*(?=(?:open|launch|focus|close|click|select|choose|pick|play|start|type|press|take)\s)"
     r"|\s+after\s+that,?\s+|\s+and\s+also\s+|\s+and\s+|\s*;\s*)",
     re.IGNORECASE,
 )

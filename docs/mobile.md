@@ -22,8 +22,9 @@ endpoints over the same authenticated control plane.
 ## What the phone can do
 
 - Sign in with a device token, or pair fresh with a one-time code.
-- Submit goals (`POST /api/tasks` with `autoplan` + `run`) and watch steps
-  complete, live over the SSE stream.
+- Tap **Preview** to review the steps (`POST /api/tasks/plan`), then tap
+  **Run task** to start the reviewed plan (`POST /api/tasks`). The task
+  result updates over the SSE stream.
 - Approve or deny held actions (destructive-looking ones need a second tap).
 - Read notifications, mark them read, clear them all.
 - Install to the home screen and run standalone.
@@ -62,12 +63,9 @@ be wrong and a leak.
 
 ## Offline queue
 
-A goal typed with no signal is kept on the phone instead of being lost. It is
-stored in `localStorage` under `vave_queue` (goal text and a timestamp only -
-no token, no API data), shown as **Queued** above the task list, and sent in
-order on the next `online` event, when the app is opened, or after a successful
-reconnect. One failed send stops the flush, so nothing jumps the queue. The
-queue holds at most 20 goals.
+A goal entered offline is saved in `localStorage` under `vave_queue`. After
+reconnecting, tap **Review** next to the saved goal, then **Preview** and
+**Run task**. The phone can keep up to 20 drafts.
 
 ## Live updates
 

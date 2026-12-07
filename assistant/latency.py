@@ -53,9 +53,10 @@ def _load() -> dict:
     return document if isinstance(document, dict) else {}
 
 
-def record_act(seconds: float, used_tools: bool) -> None:
-    """One act-stage sample."""
-    _record("act", seconds, "tools" if used_tools else "conversation")
+def record_act(seconds: float, used_tools: bool | None = None) -> None:
+    """One act-stage sample. The command router has no tool-use result."""
+    command_class = {None: "command", True: "tools", False: "conversation"}
+    _record("act", seconds, command_class[used_tools])
 
 
 def record_stt(seconds: float, got_text: bool) -> None:

@@ -20,6 +20,7 @@ import re
 import time
 
 from assistant import call_context, guard
+from assistant import desktop_execution as desktop_tools
 from assistant.tool_registry import (
     LLM_TOOLS,
     WEB_SERVICES,
@@ -99,6 +100,28 @@ class StepCancelled(Exception):
     """The control plane stopped this step part-way through."""
 
 
+_WINDOW_SCOPED_TOOLS = frozenset({
+    "get_clickable_elements", "click_element", "choose_from_list",
+    "find_and_click_text", "type_text",
+})
+_FOREGROUND_TOOLS = frozenset({
+    "read_screen", "analyze_screen", "click_at", "double_click_at",
+    "right_click_at", "press_key", "press_hotkey", "scroll", "drag_and_drop",
+})
+
+
+def _opened_window(tool, args, result):
+    """Use the window that the desktop launcher actually verified."""
+    text = str(result or "")
+    if tool == "open_app":
+        verified = re.search(r"\(Verified active window: '(.+)'\)\.?$", text)
+        if verified:
+            return verified.group(1)
+        if "(switched to existing active window)" in text:
+            return str(args.get("app_name", "")).strip()
+    if tool == "focus_window" and text.startswith("Focused the window '"):
+        return text.removeprefix("Focused the window '").removesuffix("'.")
+    return ""
 
 def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps=12,
                 should_continue=None, authorize=None, resolve_secrets=None,
@@ -133,11 +156,24 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
     # after the first half, so the steps go in as a checklist the model has to
     # work through.
     planned_steps = split_steps(latest_request) if tools is not False else []
+    desktop_window = ""
     # Injected per turn rather than appended to history: the checklist belongs
     # to this request only, and short-term memory should not carry it into the
     # next one.
     injected = list(extra_messages or [])
     rehearsing = guard.dry_run_active()
+    desktop = None
+    desktop_used = False
+    confirmed = []
+    if not rehearsing and len(planned_steps) > 1 and desktop_tools.supported():
+        desktop = desktop_tools.DesktopExecution()
+        desktop.bind(desktop_tools.foreground_handle())
+        offered = _offered_tool_names(tools)
+        desktop_used = (
+            (offered is None or bool(desktop_tools.DESKTOP_TOOLS & offered))
+            and not re.search(r"\b(?:browser|website|web page)\b|https?://|\.com\b", latest_request, re.I)
+            and any(re.match(r"^(?:click|press|type|focus)\s+", item, re.I) for item in planned_steps)
+        )
     if rehearsing:
         injected.append({
             "role": "system",
@@ -215,11 +251,29 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
     said = ""
 
     def _keep_going():
+        call_context.check_cancelled()
         if should_continue is not None and not should_continue:
             raise StepCancelled("Stopped part-way.")
 
+    def pending_step():
+        return planned_steps[len(confirmed)] if len(confirmed) < len(planned_steps) else ""
+
+    def desktop_blocked(reason, step):
+        progress = f"I verified {len(confirmed)} of {len(planned_steps)} steps." if confirmed else ""
+        remaining = f" Still to do: {pending_step()}." if pending_step() else ""
+        output = " ".join(part for part in (progress, str(reason), remaining.strip()) if part)
+        if return_details:
+            return {
+                "outcome": "failed", "output": output, "reason": str(reason),
+                "tools": [name for name, _ in performed], "steps": step + 1,
+                "verified_steps": list(confirmed),
+            }
+        return output
+
     for step in range(max_steps):
         _keep_going()
+        if desktop_used and time.monotonic() >= desktop.deadline:
+            return desktop_blocked("The desktop task reached its time limit.", step)
 
         # Inject dynamic context into the payload without mutating history, pruning older inspection outputs
         current_messages = _prune_conversation_context(conversation)
@@ -230,16 +284,24 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
 
         brain = _brain()
         try:
-            message = brain.chat_with_fallback(current_messages, model=model_name,
-                                               tools=tools)
+            if desktop:
+                with desktop.scope():
+                    message = brain.chat_with_fallback(current_messages, model=model_name,
+                                                       tools=tools)
+            else:
+                message = brain.chat_with_fallback(current_messages, model=model_name,
+                                                   tools=tools)
         except brain.OllamaInferenceTimeout as error:
             _keep_going()
             reason = str(error)
+            if desktop_used:
+                return desktop_blocked(reason, step)
             if return_details:
                 return {"outcome": "error", "output": reason, "reason": reason,
                         "tools": [name for name, _ in performed], "steps": step + 1}
             return reason
 
+        _keep_going()
         if not message:
             return None
 
@@ -323,7 +385,10 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
             # only a real stall - the same acting call several times over -
             # counts, and even then the answer is to try another way rather
             # than to give up.
-            if repeats >= _REPEAT_LIMIT and not _only_inspects(message["tool_calls"]):
+            desktop_calls = desktop and all(
+                call["function"]["name"] in desktop_tools.DESKTOP_TOOLS for call in message["tool_calls"]
+            )
+            if repeats >= _REPEAT_LIMIT and not desktop_calls and not _only_inspects(message["tool_calls"]):
                 logger.info("[VAVE] Same action %d times; asking for another route.",
                             repeats)
                 conversation.append({
@@ -346,6 +411,24 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                 args_dict = tool_call["function"].get("arguments", {})
 
                 _keep_going()
+
+                managed = desktop is not None and func_name in desktop_tools.DESKTOP_TOOLS
+                if desktop and func_name in desktop_tools.UNSCOPED_ACTIONS:
+                    return desktop_blocked("That action has no verified target in the current desktop task.", step)
+                if managed:
+                    desktop_used = True
+                elif desktop_window and func_name in _WINDOW_SCOPED_TOOLS:
+                    if not args_dict.get("window_title"):
+                        args_dict = {**args_dict, "window_title": desktop_window}
+                elif desktop_window and func_name in _FOREGROUND_TOOLS:
+                    active = _focus_title()
+                    if desktop_window.casefold() != str(active or "").strip().casefold():
+                        conversation.append({
+                            "role": "tool", "name": func_name,
+                            "content": (f"FAILED: '{desktop_window}' is no longer in focus. "
+                                        "Focus that window and inspect it again before acting."),
+                        })
+                        continue
 
                 if authorize is not None and (
                     not rehearsing or guard.dry_run_executes_read(func_name, args_dict)
@@ -415,6 +498,34 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                                         if func_name in _CLICK_TOOLS else None)
                         args_dict = guard.coerce_args(func_to_call, args_dict)
 
+                        before = ()
+                        previous_text = None
+                        expected = pending_step()
+                        if managed and not expected and func_name not in INSPECTION_TOOLS:
+                            raise desktop_tools.DesktopBlocked("All requested desktop steps are already verified.")
+                        if managed and func_name in desktop_tools.INPUT_TOOLS:
+                            if not desktop.accepts(args_dict.get("window_title")):
+                                raise desktop_tools.DesktopBlocked(
+                                    "That input targets a different window from the current step.")
+                            if authorize is not None:
+                                allowed, reason = authorize("get_clickable_elements")
+                                if not allowed:
+                                    raise desktop_tools.DesktopBlocked(reason)
+                            before = desktop.observe()
+                            if func_name == "type_text":
+                                previous_text = desktop.focused_text()
+                            label = args_dict.get("name") or args_dict.get("target_text")
+                            if label is not None and not desktop_tools.find_control(before, label):
+                                raise desktop_tools.DesktopBlocked(f"'{label}' is not visible in the task window.")
+                        matches = managed and desktop_tools.matches_step(expected, func_name, args_dict, before)
+                        if managed and func_name in desktop_tools.SELECT_TOOLS | desktop_tools.CLOSE_TOOLS and not matches:
+                            raise desktop_tools.DesktopBlocked(
+                                "The proposed window action is outside the current step.")
+                        if (managed and func_name in desktop_tools.INPUT_TOOLS
+                                and re.match(r"^(?:please\s+)?(?:click|select|choose|press|type)\s+", expected, re.I)
+                                and not matches):
+                            raise desktop_tools.DesktopBlocked("The proposed input does not match the current step.")
+
                         # Identical-args circuit breaker. A call repeated with
                         # exactly the same arguments cannot learn anything new,
                         # so the second attempt is not executed: the first
@@ -425,6 +536,8 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                         # verified, and that look must really run.
                         signature = (func_name, str(sorted(
                             (args_dict or {}).items(), key=str)))
+                        if managed and before:
+                            signature += (desktop.screen,)
                         if func_name in INSPECTION_TOOLS and acted_since_look:
                             dup_counts.pop(signature, None)
                         dup_counts[signature] = dup_counts.get(signature, 0) + 1
@@ -471,12 +584,45 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                                     "name": func_name,
                                 })
                                 continue
-                        result = guard.call(func_to_call,
-                                            _tool_name=func_name, **args_dict)
+                        if managed:
+                            result = desktop.dispatch(func_name, func_to_call, args_dict)
+                        else:
+                            result = guard.call(func_to_call,
+                                                _tool_name=func_name, **args_dict)
                         result = _verify_tool_result(func_name, args_dict, result)
                         tools_run += 1
                         performed.append((func_name, args_dict))
                         ok = _result_ok(result)
+                        if managed and func_name not in INSPECTION_TOOLS:
+                            effect = (func_name in desktop_tools.SELECT_TOOLS
+                                      or (func_name in desktop_tools.CLOSE_TOOLS
+                                          and desktop_tools.window_identity(desktop.window.handle) is None))
+                            if ok and func_name in desktop_tools.INPUT_TOOLS:
+                                if authorize is not None:
+                                    allowed, reason = authorize("get_clickable_elements")
+                                    if not allowed:
+                                        raise desktop_tools.DesktopBlocked(reason)
+                                if func_name == "type_text":
+                                    text = desktop.focused_text()
+                                    effect = bool(text and text != previous_text and args_dict.get("text") in text)
+                                else:
+                                    after = desktop.observe()
+                                    effect = bool(after and desktop_tools.changed(before, after))
+                            ok = bool(ok and matches and effect)
+                            if ok:
+                                confirmed.append(expected)
+                                if func_name in desktop_tools.CLOSE_TOOLS:
+                                    desktop.window = None
+                                    desktop.controls = ()
+                            else:
+                                result = f"Failed to verify '{expected}': {result}"
+                        elif managed and func_name == "take_screenshot" and ok and matches:
+                            # A returned file is the observable result of a screenshot.
+                            from pathlib import Path
+                            path = str(result or "").splitlines()[0].strip() if result else ""
+                            ok = bool(path and Path(path).is_file())
+                            if ok:
+                                confirmed.append(expected)
                         verified.append(ok)
 
                         # If an app was opened or window focused, allow OS window manager to settle input focus
@@ -504,6 +650,12 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                                                       func_name,
                                                       attempts[func_name])
                         result_str = _tool_result_text(result)
+                        if ok and not managed and len(planned_steps) > 1:
+                            verified_window = _opened_window(func_name, args_dict, result)
+                            if verified_window:
+                                desktop_window = verified_window
+                            elif func_name == "close_window":
+                                desktop_window = ""
 
                         if len(result_str) > 2000:
                             result_str = result_str[:2000] + "... [TRUNCATED DUE TO LENGTH]"
@@ -595,6 +747,10 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                             logger.info("[VAVE] browser_wait_for_login completed without sign-in; informing user.")
                             return "I opened the page, but signing in is required to continue. Please log in directly in the browser window, then ask me again."
 
+                    except call_context.Cancelled:
+                        raise
+                    except desktop_tools.DesktopBlocked as e:
+                        return desktop_blocked(e, step)
                     except (guard.ToolDenied, PermissionError) as e:
                         logger.info(f"Tool {func_name} denied: {e}")
                         denials[func_name] = denials.get(func_name, 0) + 1
@@ -718,8 +874,8 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         # request made of several actions is only over when every one of them
         # has been carried out, so the remaining work is named and handed back.
         if tools is not False and completion_pushes < _MAX_COMPLETION_PUSHES:
-            remaining = _remaining_work(latest_request, performed,
-                                        model_name, verified)
+            remaining = (pending_step() if desktop_used
+                         else _remaining_work(latest_request, performed, model_name, verified))
             if remaining:
                 completion_pushes += 1
                 logger.info("[VAVE] Request not finished yet: %s", remaining)
@@ -737,10 +893,12 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
 
         # Claiming success needs evidence. If nothing that ran actually
         # worked, say so instead of accepting the model's word for it.
+        if desktop_used and pending_step():
+            return desktop_blocked("I could not verify the next desktop step.", step)
         if performed and not any(verified):
-            note = ("I could not confirm that any of that actually happened. "
-                    f"The last thing I tried was `{performed[-1][0]}`.")
-            said = (said.strip() + " " + note) if said.strip() else note
+            said_is_failure = True
+            said = ("I could not verify that the action succeeded. "
+                    f"The last action I tried was `{performed[-1][0]}`.")
         elif not said.strip():
             # The fallback error - the model gave no usable answer - is not
             # finished work either.
@@ -759,13 +917,16 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                 "output": said,
                 "tools": [p[0] for p in performed],
                 "steps": step + 1,
+                **({"verified_steps": list(confirmed)} if desktop_used else {}),
                 "reason": ("The model tried to run a tool that could not be "
                            "read or was not offered, so nothing happened."
-                           if failed else ""),
+                           if failed and unrunnable else (said if failed else "")),
             }
         return said
 
     # The loop ran out of steps. Report what was said or wrap up state rather than nothing.
+    if desktop_used and pending_step():
+        return desktop_blocked("The desktop task exhausted its available steps.", max_steps - 1)
     last_tool = performed[-1][0] if performed else "none"
     login_required = False
     try:

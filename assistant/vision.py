@@ -2,6 +2,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 import threading
+import time
 import pytesseract
 from PIL import Image, ImageGrab
 import pyautogui
@@ -57,14 +58,49 @@ def _inside(center, within):
     return left <= x <= right and top <= y <= bottom
 
 
-def ocr_screen():
-    """Full-screen OCR as [(text, box, score)]. [] when unavailable."""
+def _grab(within):
+    if within:
+        return ImageGrab.grab(bbox=within, all_screens=True)
+    return ImageGrab.grab()
+
+
+# A pointing request and the follow-up question about the same window read
+# the same pixels twice. OCR is the slow part of pointing, so the last read
+# of each region is kept for a moment. The ttl is short on purpose: a label
+# can appear or move, and a stale hit would point at where it used to be.
+OCR_CACHE_SECONDS = 1.5
+_ocr_cache = {}
+_ocr_cache_lock = threading.Lock()
+
+
+def _drop_ocr_cache():
+    """Forget every cached read (tests; a click after the screen changed)."""
+    with _ocr_cache_lock:
+        _ocr_cache.clear()
+
+
+def ocr_screen(*, within=None, cache_key=None):
+    """OCR lines and bounding boxes in desktop coordinates.
+
+    Caching is opt-in and keyed on the window it is for (`cache_key`): the
+    pointer pays for one read and its follow-up question reuses it. A read
+    with no key is always fresh, because a stale answer would point at where
+    a label used to be - and a caller checking whether the screen changed
+    must see the screen, not the last look.
+    """
+    key = (cache_key, tuple(within) if within else None) if cache_key is not None else None
+    now = time.monotonic()
+    if key is not None:
+        with _ocr_cache_lock:
+            hit = _ocr_cache.get(key)
+        if hit and now - hit[0] <= OCR_CACHE_SECONDS:
+            return list(hit[1])
     engine = _rapid_engine()
     if engine is None:
         return []
     try:
         import numpy as np
-        shot = np.asarray(ImageGrab.grab())
+        shot = np.asarray(_grab(within))
         result, _elapse = engine(shot)
     except Exception as e:
         logger.info(f"[Vision Error] RapidOCR read failed: {e}")
@@ -76,8 +112,57 @@ def ocr_screen():
         except Exception:
             continue
         if text.strip():
+            if within:
+                left, top = within[:2]
+                box = [(x + left, y + top) for x, y in box]
             lines.append((text, box, score))
+    if key is not None:
+        with _ocr_cache_lock:
+            _ocr_cache[key] = (time.monotonic(), list(lines))
+            if len(_ocr_cache) > 8:
+                oldest = min(_ocr_cache, key=lambda item: _ocr_cache[item][0])
+                _ocr_cache.pop(oldest, None)
     return lines
+
+
+def nearby_labels(target_text, within=None, limit=3, cache_key=None):
+    """Labels already on screen that resemble `target_text`.
+
+    Used when a point misses: "I could not find 'Save as', but I can see
+    'Save' and 'Save all'" is a next step, where "not found" is a dead end.
+    """
+    import difflib
+
+    target = str(target_text or "").strip().lower()
+    if not target:
+        return []
+    try:
+        lines = ocr_screen(within=within, cache_key=cache_key)
+    except Exception as error:
+        logger.info(f"[Vision Error] Nearby label read failed: {error}")
+        return []
+    scored = []
+    for text, _box, _score in lines:
+        candidate = str(text or "").strip()
+        low = candidate.lower()
+        if not low:
+            continue
+        ratio = difflib.SequenceMatcher(None, target, low).ratio()
+        if target in low or low in target:
+            ratio = max(ratio, 0.8)
+        if ratio >= 0.55:
+            scored.append((ratio, candidate))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    found = []
+    seen = set()
+    for _ratio, candidate in scored:
+        if candidate.lower() in seen:
+            continue
+        seen.add(candidate.lower())
+        found.append(candidate)
+        if len(found) >= max(1, int(limit)):
+            break
+    return found
 
 def _find_tesseract():
     """Detects tesseract binary via config, common drive locations (E:, D:, C:), or system PATH."""
@@ -108,7 +193,8 @@ _tess_cmd = _find_tesseract()
 if _tess_cmd:
     pytesseract.pytesseract.tesseract_cmd = _tess_cmd
 
-def find_text_on_screen(target_text, within=None):
+def find_text_on_screen(target_text, within=None, *, exact=False,
+                        owns_point=None, cache_key=None):
     """
     Finds (x, y) center coordinates of target_text on screen.
     Tier 1: Tesseract OCR when its binary exists.
@@ -122,6 +208,24 @@ def find_text_on_screen(target_text, within=None):
     target = str(target_text or "").strip().lower()
     if not target:
         return None
+    from assistant.desktop_execution import active_execution
+
+    execution = active_execution()
+    owns_point = owns_point or (execution.owns_point if execution else None)
+    strict = owns_point is not None
+    origin_x, origin_y = within[:2] if within else (0, 0)
+
+    def eligible(point):
+        return _inside(point, within) and (not strict or owns_point(*point))
+
+    def select(matches):
+        if not matches:
+            return None
+        best = min(matches, key=lambda item: item[0])[1]
+        if strict and any(abs(best[0] - point[0]) + abs(best[1] - point[1]) > 12
+                          for _, point in matches):
+            return None
+        return int(best[0]), int(best[1])
 
     def rank(candidate):
         cand = str(candidate or "").strip().lower()
@@ -129,6 +233,8 @@ def find_text_on_screen(target_text, within=None):
             return None
         if cand == target:
             return 0
+        if exact:
+            return None
         cand_words = cand.split()
         if target in cand_words:
             return 1
@@ -144,13 +250,15 @@ def find_text_on_screen(target_text, within=None):
             return 4
         return None
 
-    tess = _find_tesseract()
+    # A word OCR hit can be part of a different label, such as "Play
+    # trailer". Scoped targeting needs complete labels from line OCR.
+    tess = _find_tesseract() if not strict else None
     if tess:
         try:
             pytesseract.pytesseract.tesseract_cmd = tess
-            screenshot = ImageGrab.grab()
+            screenshot = _grab(within)
             data = pytesseract.image_to_data(screenshot, output_type=pytesseract.Output.DICT)
-            best = None
+            matches = []
             confs = data.get("conf", [])
             words = data.get("text", [])
             for i, word in enumerate(words):
@@ -161,42 +269,42 @@ def find_text_on_screen(target_text, within=None):
                     conf = float(confs[i]) if i < len(confs) else 0.0
                 except Exception:
                     conf = 0.0
-                x = data["left"][i] + (data["width"][i] // 2)
-                y = data["top"][i] + (data["height"][i] // 2)
-                if not _inside((x, y), within):
+                x = origin_x + data["left"][i] + (data["width"][i] // 2)
+                y = origin_y + data["top"][i] + (data["height"][i] // 2)
+                if not eligible((x, y)):
                     continue
-                key = (r, -conf)
-                if best is None or key < best[0]:
-                    best = (key, (x, y))
-            if best is not None:
-                return (int(best[1][0]), int(best[1][1]))
+                matches.append(((r, -conf), (x, y)))
+            if matches:
+                return select(matches)
         except Exception as e:
             logger.info(f"[Vision Error] Tesseract OCR search failed: {e}")
 
     # Tier 2: RapidOCR screenshot lines
     try:
-        best = None
-        for text, box, score in ocr_screen():
+        matches = []
+        lines = ocr_screen(within=within, cache_key=cache_key)
+        for text, box, score in lines:
             r = rank(text)
             if r is None:
                 continue
             center = _box_center(box)
-            if center is None or not _inside(center, within):
+            if center is None or not eligible(center):
                 continue
-            key = (r, -float(score or 0.0))
-            if best is None or key < best[0]:
-                best = (key, center)
-        if best is not None:
-            return (int(best[1][0]), int(best[1][1]))
+            matches.append(((r, -float(score or 0.0)), center))
+        if matches or strict:
+            return select(matches)
     except Exception as e:
         logger.info(f"[Vision Error] RapidOCR search failed: {e}")
+
+    if strict:
+        return None
 
     # Tier 3: UIAutomation element search
     try:
         import uiautomation as auto
         active = auto.GetForegroundControl() or auto.GetRootControl()
         for ctrl, depth in auto.WalkControl(active, maxDepth=6):
-            if ctrl.Name and target in ctrl.Name.lower():
+            if rank(ctrl.Name) is not None:
                 rect = ctrl.BoundingRectangle
                 if rect.width() > 0 and rect.height() > 0:
                     cx = rect.left + (rect.width() // 2)
@@ -208,11 +316,109 @@ def find_text_on_screen(target_text, within=None):
 
     return None
 
+def find_control_on_screen(target_text, within=None, owns_point=None, *, exact=False):
+    """(x, y) of an accessible control whose name matches, or None.
+
+    OCR only sees text that was drawn. A toolbar of icon-only buttons has
+    nothing to read, but the control still publishes a name to UI
+    Automation, so a point can land on it. This runs after a text search
+    misses and before the miss is reported.
+    """
+    target = " ".join(str(target_text or "").lower().split())
+    if not target:
+        return None
+    try:
+        from assistant.tasks_common import _ensure_com
+        import uiautomation as auto
+
+        _ensure_com()
+        active = auto.GetForegroundControl()
+        if active is None:
+            return None
+        matches = set()
+        for control, _depth in auto.WalkControl(active, maxDepth=8):
+            name = " ".join(str(getattr(control, "Name", "") or "").lower().split())
+            if not name or len(name) > 60:
+                continue
+            if name != target and (exact or not name.startswith(target)):
+                continue
+            if exact and (getattr(control, "IsOffscreen", False) is True
+                          or getattr(control, "IsEnabled", True) is False
+                          or getattr(control, "IsPassword", False) is True):
+                continue
+            rect = getattr(control, "BoundingRectangle", None)
+            if rect is None:
+                continue
+            width, height = rect.width(), rect.height()
+            if width <= 0 or height <= 0:
+                continue
+            x = rect.left + width // 2
+            y = rect.top + height // 2
+            if not _inside((x, y), within):
+                continue
+            if owns_point is not None and not owns_point(x, y):
+                continue
+            if not exact:
+                return int(x), int(y)
+            matches.add((int(x), int(y)))
+            if len(matches) > 1:
+                return None
+        if matches:
+            return matches.pop()
+    except Exception as e:
+        logger.info(f"[Vision Error] Control name search failed: {e}")
+    return None
+
+
+def control_at(x, y):
+    """The accessible control under a screen point: {name, kind}, or None.
+
+    Used while a demonstration is being recorded: a click on an icon has no
+    text to read back, but the control it landed on still has a name, and
+    that name is what the saved step should say.
+    """
+    try:
+        from assistant.tasks_common import _ensure_com
+        import uiautomation as auto
+
+        _ensure_com()
+        control = auto.ControlFromPoint(int(x), int(y))
+    except Exception as e:
+        logger.info(f"[Vision Error] Control at point failed: {e}")
+        return None
+    if control is None or getattr(control, "IsPassword", False) is True:
+        return None
+    name = " ".join(str(getattr(control, "Name", "") or "").split())
+    kind = str(getattr(control, "ControlTypeName", "") or "").strip()
+    if not name:
+        return None
+    return {"name": name, "kind": kind}
+
+
 def read_screen_text():
     """
     Takes a screenshot, runs OCR, and returns all text found on the screen.
     Falls back to UIAutomation control inspection and local VLM when Tesseract is absent.
     """
+    from assistant.desktop_execution import active_execution
+
+    execution = active_execution()
+    if execution:
+        from assistant.system_tasks import _foreground_window_bounds
+
+        text = execution.focused_text()
+        if text is not None:
+            return text
+        bounds = _foreground_window_bounds()
+        if not bounds:
+            return ""
+        lines = []
+        for label, box, _ in ocr_screen(within=bounds):
+            center = _box_center(box)
+            if center and execution.owns_point(*center):
+                lines.append(label)
+        return "\n".join(lines)
+
     # Tier 1: Tesseract OCR
     tess = _find_tesseract()
     if tess:
@@ -350,6 +556,7 @@ def analyze_screen(prompt="Describe what is on the screen in detail.", image_pat
     """
     import base64
     from io import BytesIO
+    import time
     import urllib.request
     import json
     from assistant.config import get_setting
@@ -362,8 +569,20 @@ def analyze_screen(prompt="Describe what is on the screen in detail.", image_pat
                    ).rstrip("/")
 
     try:
+        from assistant.desktop_execution import active_execution
+
+        execution = active_execution()
         if image_path:
             screenshot = Image.open(image_path)
+        elif execution:
+            from assistant.system_tasks import _foreground_window_bounds
+
+            execution.require_foreground()
+            bounds = _foreground_window_bounds()
+            if not bounds:
+                return "Error: I could not read the bounds of the task window."
+            screenshot = _grab(bounds)
+            execution.require_foreground()
         else:
             # On Windows, attach thread to active desktop to prevent "screen grab failed"
             try:
@@ -389,7 +608,7 @@ def analyze_screen(prompt="Describe what is on the screen in detail.", image_pat
         # local one. Off, spent, or missing a key falls through to moondream.
         try:
             from assistant import cloud_brain
-            hosted = cloud_brain.look(img_str, prompt)
+            hosted = cloud_brain.look(img_str, prompt) if not execution else None
             if hosted:
                 return hosted
         except Exception as e:
@@ -409,6 +628,9 @@ def analyze_screen(prompt="Describe what is on the screen in detail.", image_pat
         data = json.dumps(payload).encode('utf-8')
         req = urllib.request.Request(url, data=data, headers={'Content-Type': 'application/json'})
         timeout = int(get_setting("vlm_timeout_seconds", 120) or 120)
+        if execution:
+            execution.require_foreground()
+            timeout = min(timeout, execution.deadline - time.monotonic())
         with urllib.request.urlopen(req, timeout=timeout) as response:
             result = json.loads(response.read().decode('utf-8'))
             answer = result.get("response", "").strip()

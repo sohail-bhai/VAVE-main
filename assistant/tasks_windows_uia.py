@@ -35,7 +35,28 @@ class _LazyModule:
 
 system_tasks = _LazyModule("assistant.system_tasks")
 
-def find_and_click_text(target_text, window_title=None):
+from assistant.call_context import Cancelled
+from assistant.desktop_execution import (
+    DesktopBlocked, DesktopFocusLost, active_execution, check_input,
+)
+
+def _window_bounds(window):
+    rect = window.BoundingRectangle
+    bounds = (rect.left, rect.top, rect.right, rect.bottom)
+    return bounds if bounds[2] > bounds[0] and bounds[3] > bounds[1] else None
+
+
+def _window_is_foreground(auto, window):
+    try:
+        foreground = auto.GetForegroundControl()
+        handle = getattr(window, "NativeWindowHandle", None)
+        return foreground is window or bool(
+            handle and getattr(foreground, "NativeWindowHandle", None) == handle)
+    except Exception:
+        return False
+
+
+def find_and_click_text(target_text, window_title=None, *, exact=False):
     """
     Finds visible text on screen and clicks it.
     UI Automation first (fast, exact); screenshot OCR second, so text inside
@@ -58,7 +79,25 @@ def find_and_click_text(target_text, window_title=None):
     window = None
     within = None
     scope = "the whole screen"
-    if window_title:
+    execution = active_execution()
+    scan_from = None
+    if execution and execution.window:
+        exact = True
+        if window_title is None:
+            # The click may be aimed at the task's own modal dialog
+            # (Notepad's Save As); scan_handle verifies it is that dialog
+            # before any control in it is trusted.
+            scan_from = execution.scan_handle()
+        else:
+            window_title = window_title or execution.window.title
+    if scan_from:
+        window = auto.ControlFromHandle(scan_from)
+        try:
+            within = _window_bounds(window)
+            scope = f"'{getattr(window, 'Name', '')}'"
+        except Exception:
+            within = None
+    elif window_title:
         window = system_tasks._find_window(window_title)
         if not window:
             return (f"No open window matches '{window_title}'. "
@@ -67,11 +106,12 @@ def find_and_click_text(target_text, window_title=None):
             if getattr(window, "NativeWindowHandle", None):
                 system_tasks.activate_window(window.NativeWindowHandle)
                 time.sleep(0.3)
-            rect = window.BoundingRectangle
-            within = (rect.left, rect.top, rect.right, rect.bottom)
+            within = _window_bounds(window)
             scope = f"'{window_title}'"
         except Exception:
             within = None
+        if within is None or not _window_is_foreground(auto, window):
+            return f"Failed: bring '{window_title}' to the foreground before choosing '{target_text}'."
     else:
         # Not named: stay inside the window the user is looking at. A click
         # on the same word in some background window is never what was meant.
@@ -82,10 +122,15 @@ def find_and_click_text(target_text, window_title=None):
     logger.info(f"[VAVE Vision] Searching {scope} for '{target_text}'...")
 
     try:
-        # Search the entire desktop tree up to depth 7 for the exact name
-        btn = auto.Control(Name=target_text, searchDepth=7)
+        search_scope = {"searchFromControl": window} if window is not None else {}
+        btn = auto.Control(Name=target_text, searchDepth=7, **search_scope)
         if btn.Exists(3, 1): # wait up to 3 seconds
-            if within is not None:
+            outside_page = (exact and window is not None
+                            and system_tasks._is_chromium_window(window)
+                            and system_tasks._is_page_content(btn, window) is False)
+            if outside_page:
+                logger.debug("Ignoring browser chrome while looking for '%s'", target_text)
+            elif within is not None:
                 try:
                     br = btn.BoundingRectangle
                     cx = br.left + (br.width() // 2)
@@ -95,35 +140,46 @@ def find_and_click_text(target_text, window_title=None):
                 if cx is None or not (within[0] <= cx <= within[2] and within[1] <= cy <= within[3]):
                     logger.info(f"[VAVE Vision] UIA match for '{target_text}' is outside '{window_title}'; trying OCR inside it.")
                 else:
+                    if window is not None and not _window_is_foreground(auto, window):
+                        return f"Failed: the active window changed while looking in '{window_title}'."
+                    check_input(cx, cy)
                     btn.Click(simulateMove=False)
                     time.sleep(1)
                     return True
             else:
+                check_input()
                 btn.Click(simulateMove=False)
                 time.sleep(1)
                 return True
+    except DesktopBlocked:
+        raise
     except Exception as e:
         logger.info(f"[VAVE Vision Error] {e}")
 
     # OCR route: see the screen like a person does.
     try:
         from assistant.vision import find_text_on_screen
-        coords = find_text_on_screen(target_text, within=within)
+        matching = {"exact": True} if exact else {}
+        coords = find_text_on_screen(target_text, within=within, **matching)
         if not coords and window is not None:
             # A Store app that was just focused is still painting its first
             # frame: the text is there a moment later, so look once more
             # before telling the user it is missing.
             time.sleep(0.8)
-            coords = find_text_on_screen(target_text, within=within)
+            if _window_is_foreground(auto, window):
+                coords = find_text_on_screen(target_text, within=within, **matching)
     except Exception as e:
         logger.info(f"[VAVE Vision Error] OCR search failed: {e}")
         coords = None
     if coords:
+        if window is not None and not _window_is_foreground(auto, window):
+            return f"Failed: the active window changed while looking in '{window_title}'."
         cx, cy = coords
         logger.info(f"UIAutomation missed '{target_text}', but OCR found coordinates ({cx}, {cy}) in {scope}. Clicking...")
         return system_tasks.click_at(cx, cy)
 
-    system_tasks.speak(f"I could not find the text {target_text} in {scope}.")
+    if not exact:
+        system_tasks.speak(f"I could not find the text {target_text} in {scope}.")
     return False
 
 def read_screen(line_number=None, **kwargs):
@@ -284,7 +340,11 @@ def _append_ocr_page_entries(active_window, elements, found_names, limit=40):
             return
         title = str(getattr(active_window, "Name", "") or "").replace("'", "")
         added = 0
-        for text, box, score in ocr_screen():
+        execution = active_execution()
+        bounds = (left, top, right, bottom)
+        lines = ocr_screen(within=bounds) if execution else ocr_screen()
+        uia_names = set(found_names)
+        for text, box, score in lines:
             if added >= limit:
                 break
             try:
@@ -301,7 +361,9 @@ def _append_ocr_page_entries(active_window, elements, found_names, limit=40):
             cx, cy = int(center[0]), int(center[1])
             if not (left <= cx <= right and top <= cy <= bottom):
                 continue
-            if label.strip().lower() in found_names:
+            if execution and not execution.owns_point(cx, cy):
+                continue
+            if label.strip().lower() in (uia_names if execution else found_names):
                 continue
             found_names.add(label.strip().lower())
             safe = label.replace("'", "")
@@ -330,7 +392,18 @@ def get_clickable_elements(window_title=None):
     try:
         current_pid = os.getpid()
 
-        if window_title:
+        execution = active_execution()
+        scan_from = None
+        if execution and execution.window and window_title is None:
+            # The task may be sitting in its own modal dialog (Notepad's
+            # Save As): read what is in front of the user - verified as the
+            # task's own dialog - not the window the dialog covers.
+            scan_from = execution.scan_handle()
+        elif execution and execution.window:
+            window_title = window_title or execution.window.title
+        if scan_from:
+            active_window = auto.ControlFromHandle(scan_from)
+        elif window_title:
             active_window = system_tasks._find_window(window_title)
             if not active_window:
                 return (f"No open window matches '{window_title}'. "
@@ -446,6 +519,8 @@ def get_clickable_elements(window_title=None):
                      "not in focus. Consider focus_window then scanning again.\n" + system_tasks.list_windows())
 
         return header + "\n" + body
+    except DesktopBlocked:
+        raise
     except Exception as e:
         return f"Failed to get clickable elements: {e}"
 
@@ -471,7 +546,7 @@ def _clickable_control_types(auto):
     )
 
 
-def click_element(name, window_title=None):
+def click_element(name, window_title=None, *, exact=False):
     """Clicks the control with this label - a button, menu item, link or tab.
 
     The coordinate route works, but only if the coordinates survive the trip:
@@ -495,7 +570,17 @@ def click_element(name, window_title=None):
         return "Tell me which element to click, by its label."
 
     try:
-        if window_title:
+        execution = active_execution()
+        scan_from = None
+        if execution and execution.window:
+            exact = True
+            if window_title is None:
+                scan_from = execution.scan_handle()
+            else:
+                window_title = window_title or execution.window.title
+        if scan_from:
+            window = auto.ControlFromHandle(scan_from)
+        elif window_title:
             window = system_tasks._find_window(window_title)
             if not window:
                 return (f"No open window matches '{window_title}'. "
@@ -515,6 +600,15 @@ def click_element(name, window_title=None):
         # once the window has agreed to publish them.
         system_tasks._prepare_window_for_scan(window)
 
+        def ocr_target():
+            from assistant.vision import find_text_on_screen
+
+            bounds = _window_bounds(window)
+            if bounds is None or not _window_is_foreground(auto, window):
+                return None
+            matching = {"exact": True} if exact else {}
+            return find_text_on_screen(wanted, within=bounds, **matching)
+
         lowered = wanted.lower()
         alt_words = {
             "0": "zero", "1": "one", "2": "two", "3": "three", "4": "four",
@@ -523,7 +617,7 @@ def click_element(name, window_title=None):
         }
         alt_lowered = alt_words.get(lowered)
 
-        exact, starts, contains = [], [], []
+        matches_exact, starts, contains = [], [], []
         walk_count = 0
         for control, _depth in auto.WalkControl(window, maxDepth=10):
             walk_count += 1
@@ -560,19 +654,18 @@ def click_element(name, window_title=None):
                 logger.debug("ignored failure", exc_info=True)
             found = label.lower()
             if found == lowered or (alt_lowered and found == alt_lowered):
-                exact.append(control)
+                matches_exact.append(control)
             elif found.startswith(lowered) or (alt_lowered and found.startswith(alt_lowered)):
                 starts.append(control)
             elif lowered in found or (alt_lowered and alt_lowered in found):
                 contains.append(control)
 
-        matches = exact or starts or contains
+        matches = matches_exact or ([] if exact else starts or contains)
         if not matches:
             # Fallback to OCR search before giving up
             try:
-                from assistant.vision import find_text_on_screen
-                coords = find_text_on_screen(wanted)
-                if coords:
+                coords = ocr_target()
+                if coords and _window_is_foreground(auto, window):
                     cx, cy = coords
                     logger.info("UIAutomation missed '%s', but OCR found coordinates (%d, %d). Clicking...", wanted, cx, cy)
                     return system_tasks.click_at(cx, cy)
@@ -599,19 +692,18 @@ def click_element(name, window_title=None):
         # control when the page has no such text (genuine toolbar intent).
         if system_tasks._is_chromium_window(window) and system_tasks._is_page_content(target, window) is False:
             try:
-                from assistant.vision import find_text_on_screen
-                rect = window.BoundingRectangle
-                within = (rect.left, rect.top, rect.right, rect.bottom)
-                coords = find_text_on_screen(wanted, within=within)
+                coords = ocr_target()
             except Exception as e:
                 logger.debug("Chrome-guard OCR note: %s", e)
                 coords = None
-            if coords:
+            if coords and _window_is_foreground(auto, window):
                 cx, cy = coords
                 logger.info("UIAutomation matched browser chrome for '%s', but OCR "
                             "found it on the page at (%d, %d). Clicking there...",
                             wanted, cx, cy)
                 return system_tasks.click_at(cx, cy) + " (page text via screenshot OCR)"
+            if execution:
+                return f"Failed: '{wanted}' only matched browser chrome."
 
         try:
             if not target.IsEnabled:
@@ -653,21 +745,25 @@ def click_element(name, window_title=None):
         web_backed = ("chrome" in framework or "electron" in framework
                       or "chrome" in window_class)
 
+        target_name = target.Name or wanted
         invoked = False
-        if web_backed:
-            pyautogui = system_tasks._get_pyautogui()
-            pyautogui.click(x, y)
-        else:
+        if not web_backed:
             try:
                 pattern = target.GetInvokePattern()
                 if pattern:
+                    check_input()
                     pattern.Invoke()
                     invoked = True
+            except DesktopBlocked:
+                raise
             except Exception:
                 invoked = False
-            if not invoked:
-                pyautogui = system_tasks._get_pyautogui()
-                pyautogui.click(x, y)
+        if not invoked:
+            if window_title and not _window_is_foreground(auto, window):
+                return f"Failed: the active window changed while looking in '{window_title}'."
+            pyautogui = system_tasks._get_pyautogui()
+            check_input(x, y)
+            pyautogui.click(x, y)
         kind = target.ControlTypeName.replace("Control", "")
 
         # Closed-loop verification: check if focus switched or state transitioned
@@ -681,7 +777,8 @@ def click_element(name, window_title=None):
             else:
                 state_changed = False
                 try:
-                    if target.BoundingRectangle.width() <= 0 or target.IsOffscreen:
+                    if (target.Name != target_name or target.BoundingRectangle.width() <= 0
+                            or target.IsOffscreen):
                         state_changed = True
                 except Exception:
                     state_changed = True
@@ -694,8 +791,9 @@ def click_element(name, window_title=None):
             verification = " (Action sent; effect unconfirmed)"
 
         invoke_detail = " via InvokePattern" if invoked else f" at ({x}, {y})"
-        target_name = target.Name or wanted
         return f"Clicked '{target_name}' ({kind}){invoke_detail}.{verification}"
+    except (Cancelled, DesktopFocusLost):
+        raise
     except Exception as e:
         return f"Failed to click '{wanted}': {e}"
 
@@ -726,7 +824,7 @@ def _label_match_score(label, wanted):
     return 0
 
 
-def choose_from_list(name, window_title=None):
+def choose_from_list(name, window_title=None, *, exact=False):
     """Clicks the closest single match from a screen full of similar rows.
 
     click_element refuses an ambiguous label and asks which one was meant,
@@ -747,7 +845,20 @@ def choose_from_list(name, window_title=None):
         return "Tell me which item to choose, by its label."
 
     try:
-        if window_title:
+        execution = active_execution()
+        scan_from = None
+        if execution and execution.window:
+            exact = True
+            if window_title is None:
+                # The click may be aimed at the task's own modal dialog
+                # (Notepad's Save As); scan_handle verifies it is that
+                # dialog before any control in it is trusted.
+                scan_from = execution.scan_handle()
+            else:
+                window_title = window_title or execution.window.title
+        if scan_from:
+            window = auto.ControlFromHandle(scan_from)
+        elif window_title:
             window = system_tasks._find_window(window_title)
             if not window:
                 return (f"No open window matches '{window_title}'. "
@@ -758,12 +869,16 @@ def choose_from_list(name, window_title=None):
                 return ("Could not tell which window is in focus. "
                         "Use focus_window first.")
         system_tasks._prepare_window_for_scan(window)
+    except DesktopBlocked:
+        raise
     except Exception as error:
         return f"Could not read the screen: {error}"
 
     scored = []
     try:
-        for control, _depth in auto.WalkControl(window, maxDepth=10):
+        for index, (control, _depth) in enumerate(auto.WalkControl(window, maxDepth=10)):
+            if index >= 800:
+                break
             if control.ControlType not in system_tasks._clickable_control_types(auto):
                 continue
             label = control.Name
@@ -795,14 +910,15 @@ def choose_from_list(name, window_title=None):
                     and system_tasks._is_page_content(control, window) is False):
                 continue
             score = system_tasks._label_match_score(label, wanted)
-            if score:
+            if score and (not exact or score == 100):
                 scored.append((score, len(str(label)), str(label)))
     except Exception as error:
         return f"Could not read the window's controls: {error}"
 
+    matching = {"exact": True} if exact else {}
     if not scored:
         # The same two-tier fallback the plain click uses: UIA first, OCR next.
-        return system_tasks.find_and_click_text(wanted, window_title=window_title)
+        return system_tasks.find_and_click_text(wanted, window_title=window_title, **matching)
 
     scored.sort(key=lambda item: (-item[0], item[1]))
     best_score = scored[0][0]
@@ -824,7 +940,7 @@ def choose_from_list(name, window_title=None):
         return (f"FAILED: did not click - '{wanted}' could be any of {listed}. "
                 f"Say which one, or use click_at with coordinates from "
                 f"get_clickable_elements.")
-    return system_tasks.click_element(best[0], window_title=window_title)
+    return system_tasks.click_element(best[0], window_title=window_title, **matching)
 
 
 _CONSOLE_WINDOW_CLASSES = (
@@ -979,8 +1095,13 @@ def _prepare_window_for_scan(window):
         hwnd = int(getattr(window, "NativeWindowHandle", 0) or 0)
     except Exception:
         hwnd = 0
-    # Chromium suspends the tree for background windows, so look at it first.
-    if hwnd:
+    # A task with a verified window waits for the user to bring it forward.
+    # Unscoped reads still use the existing Chromium activation path.
+    execution = active_execution()
+    if execution and execution.window:
+        if execution.scan_handle() != hwnd:
+            raise DesktopBlocked("The browser scan no longer matches the foreground window.")
+    elif hwnd:
         system_tasks.activate_window(hwnd)
     system_tasks._nudge_accessibility(window)
     # The renderer needs a moment to build the tree. Repeat scans inside one

@@ -161,23 +161,35 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 
 ### 10. 🔥 Desktop Presence
 - **Always-on-top pill**: a small always-on-top window (`gui/overlay.py`) shows what VAVE is doing - standing by, listening, thinking, speaking, or needing attention - while the dashboard is behind other windows.
-- **Tray residency**: the window's X hides the dashboard to the system tray (`gui/tray.py`) instead of ending the session; the tray menu brings it back, toggles the pill, or quits.
+- **Tray residency**: the window's X hides the dashboard and its desktop overlays. The system tray menu brings the dashboard back, toggles the pill, or quits.
 - **Shortcuts**: `Ctrl+Shift+H` shows or hides the pill; the pill itself is draggable (its position is remembered) with a right-click menu for open, hide and quit.
 - **Controls where you are**: the Quick-Ask pill carries three buttons - **Mic** (one press = one listen-and-answer, same as push-to-talk), **25m** (25 minutes of Focus Mode, or back to normal), and **Snap** (move the orb to a corner). The tray menu has the same three, so the orb can be behind everything and still be reachable.
-- **Speak over a reply to stop it**: acoustic barge-in watches the microphone while VAVE is talking and interrupts on a sustained voice-level (`assistant/barge_in.py`). It recognises nothing and never feeds the orb's level meter; `Ctrl+Shift+Space` still does the same thing by hand. It stands aside while the voice loop is listening - one microphone, one owner.
+- **Speak over a reply to stop it**: after a spoken command, acoustic barge-in checks for sustained voice activity during the reply. Dashboard launch and typed replies leave the microphone off. Use the mic button, Start Listening, or push-to-talk to speak a command. `Ctrl+Shift+Space` also interrupts speech.
 - **Settings**: `presence_enabled`, `presence_position`, `presence_hold_seconds`, `close_to_tray`, and for barge-in `barge_in_enabled`, `barge_in_threshold`, `barge_in_confirm_chunks`, `barge_in_cooldown` in `config.json`. Set `presence_enabled` to `false` for the old close-and-exit behaviour.
 
 ### 11. 🎯 Point and Ask
+- **Point to a control**: say or type “point to Send”. The orb glides beside the visible button or label and draws an arrow to it. The arrow stays until you click or press a key on the dashboard (“okay” also works), with `point_hold_ms` as the backstop for walking away; “cancel pointing” clears it at once. Icon-only buttons that OCR cannot read are found by their accessible name instead.
+- **`/point` anything**: type “/point Send” and whatever follows is taken as the label to point at, with no phrasing to remember.
+- **Point it out, or do it**: for a how-to that names an app VAVE can open itself (“how do i open notepad”, “point to how i can open netflix”), VAVE asks once - “point it out” moves the orb to the app's label, “do it” opens it through the normal guard-checked path, and “never mind” drops the question. A longer sentence is offered on its leading app (“open netflix and watch a movie” asks about Netflix); “do it” then re-runs the whole request through the normal route, so nothing after it is dropped. Anything that is not opening a known app - “how do i send this email”, “how do i save as PDF”, “how do i watch a movie on netflix” - is not offered and keeps its existing guidance/model route.
+- **Click what was pointed at**: while the arrow is visible, say “click it”. VAVE checks that the original window and control still match before clicking. Dismissing the arrow clears the target.
+- **When a label is missing**: the answer names the nearby labels it can see (“I can see ‘Save’ and ‘Save all’”) so `/point` with one of those is the next step, instead of only “not found” - and “/point 1” points at the first of them, which is easier to say than a label that was just mis-heard.
+- **Not only apps**: “how do i take a screenshot” is offered too, and says plainly that there is nothing on screen to point at; “do it” still runs it. The same offer covers what VAVE does with no button to point at - the volume, the lock screen, playback, a window, shutdown/restart - so “do it” is still the whole answer.
+- **Said, not only drawn**: a point is written to the System Log, spoken, and raised as the Windows system alert that Narrator and NVDA listen for (`assistant/announce.py`), because an arrow is no answer for someone who cannot see it.
+- **One question at a time**: while an approval is waiting, a point question is not asked, and “do it” answers the approval rather than the pointer (`assistant/questions.py`).
 - **Drag, don't describe**: press `Ctrl+Shift+T`, drag a box around anything on screen (an error, a form, a chart, a paragraph) and VAVE answers about that box only.
 - **Reads, never acts**: the region's text goes through RapidOCR (Tesseract fallback) and the local brain (`assistant/point_at.py`); a region with no text goes to the local vision model (`moondream`). There is no click or type path in this feature at all.
 - **Answer lands in the pill**: spoken, written to the system log, and shown on the presence pill.
-- **Settings**: `point_at_enabled`, `point_at_question` in `config.json`.
+- **Settings**: `point_at_enabled`, `point_at_question`, `point_hold_ms` (the backstop, default 5200), `point_hold_until_dismissed` (arrow waits for a click or key, default on), `point_announce_spoken`, `point_announce_events` in `config.json`. The Ctrl+/ sheet lists the phrases.
 
 ### 12. 🧭 Guided Walkthroughs
 - **Curated, not generated**: "walk me through saving a file" reads a fixed step list from `data/walkthroughs.json` (`assistant/guidance.py`). Because nothing is planned at run time, the steps are the same every time and work with no model running.
 - **One step at a time**: say "next", "back", "repeat" or "stop guidance", or press `Ctrl+Shift+G` to advance. Each step is spoken and written to the System Log.
 - **Points at the control**: when a step names a button, the OCR/UIA search finds it and a ring is drawn around it on screen (`gui/guidance_halo.py`). The halo never takes focus and never clicks.
 - **Safe replay**: deterministic steps (`open_app`, a keyboard shortcut) can run through the normal tools, so they pass the same Guard policy and confirmation gate as any other action. A denied step says so and leaves the action to the user.
+- **A near miss is a question, not a start**: an entry matches only when most of the words in its title or alias appear in the request. “open notepad” no longer matches “Save a file in Notepad” (it used to start it and open Notepad with it); a plausible-but-unclear match is named once - “I have a walkthrough called ‘Save a file in Notepad’. Say ‘start it’ or ‘no’.” - and nothing runs until it is chosen.
+- **Resume where you stopped**: every step is written to `data/guidance_state.json`, so saying “resume” after stopping or quitting picks the procedure back up at that step, and the dashboard's home page shows where you stopped with a **Resume** button.
+- **Teach your own by demonstration**: “/teach Send an invoice”, then each step in order, then “/teach done”. Replay looks up named controls in their recorded app and window. Unnamed clicks and old steps saved as coordinates are shown as manual steps.
+- **Clicks are taught too**: while a recording runs, each left click is noted with its spot and the accessible name of the control under it (“Click ‘Send’”), and replays through the same Guard a model-chosen click uses - so a denied click stays denied. Turn it off with `teach_record_clicks`.
 - **Add your own**: append an entry to `data/walkthroughs.json` with a title, aliases and steps. Settings: `guidance_enabled`, `guidance_highlight`.
 
 ### 13. 📚 Folder Knowledge (opt-in)
@@ -381,6 +393,14 @@ python vave_gui.py
 ```
 *Access the ultra-minimalist, dark-mode ChatGPT-style interface with native in-app overlays, a dynamic conversational chat layout, Live System Log, and single-click task approvals.*
 
+Run the Windows desktop release gate with Ollama running locally and the selected model installed.
+
+```powershell
+.\venv\Scripts\python.exe scripts/run_desktop_gate.py --model qwen2.5:3b
+```
+
+The gate checks window identity and navigation with isolated native controls, replays Netflix phrases against changing screen fixtures, and asks the local model to choose among visible movies. It uses a test catalog account fixture.
+
 #### 🎙️ Launch in Continuous Headless / Voice Mode
 ```bash
 python main.py
@@ -455,6 +475,32 @@ a home-screen-installable app. Files live in `mobile/pwa/` (plain HTML/CSS/JS,
 no build). The service worker caches only the shell, never API data. The
 separately built native app lives alongside in `mobile/`. See
 [`docs/mobile.md`](docs/mobile.md).
+
+On desktop or the phone web app, try `summarize Meeting Notes.md and save the summary`.
+Use a filename or a path in a shared folder. VAVE reads UTF-8 `.txt`, `.md`, or
+`.csv` files up to 16 KB and uses the local Ollama model. It saves a new
+`Meeting Notes - summary.md` beside the source and reports the path after
+reading the result back. On the phone, tap **Preview**, then **Run task**.
+Answer any file permission requests in **Approvals**. Offline goals are saved
+on the phone for review when you reconnect.
+
+Click **Stop task** on the dashboard, or enter `stop this task` through an active
+input channel. VAVE stops before sending its next action and keeps earlier
+activity in the journal.
+
+If you leave Netflix partway through a profile or playback request, VAVE
+pauses the desktop actions. You can ask it for other work, including a file
+summary, while it waits. The floating orb names each step as it starts
+(`Opening Netflix`, `Looking for the 'Sohail' profile`) and says when it
+paused. Say `continue` - or press **Resume** on the paused card in Activity -
+and VAVE brings the saved Netflix window forward itself; a window that closed
+or a tab that moved on is reported with what to do instead, and nothing is
+clicked. If more than one Netflix task is paused, say
+`continue Netflix for <profile>`. The Activity page shows what each paused
+task needs (the window, the tab, or the profile), how long is left, and offers
+**Cancel paused task**, or say `cancel the paused Netflix task`. A cancelled
+task stays cancelled. Paused tasks are kept for 30 minutes in the current VAVE
+session, and one that expires says so in Activity instead of vanishing.
 
 #### 📁 Your Files, From Anywhere
 Share folders with your phone and reach them from a train:
@@ -762,6 +808,8 @@ Natural-language planning still needs a configured local Ollama model.
   - Start-menu listing is warmed in the background at startup, so the first app-aware request does not pay ~1.7s for it.
 - [x] **Phase 17: Installed Apps First, OpenClaw Worker**:
   - An installed desktop app is the only route offered for that service: Netflix, Spotify and friends open in their own app and the browser tools are not given to the model at all. The hint, the tool list and the empty-elements fallback all say the same thing, so a chained request no longer leaves the app for a website halfway through.
+  - “Open Netflix and open my profile” uses your saved name to choose the matching profile from Netflix's profile picker.
+  - Add “and play a new movie” to continue from that profile. VAVE follows visible catalog controls and reports playback once it can identify the movie in the player. It stops with the unverified step if the window loses focus or Netflix's controls are unreadable.
   - Installed-app detection is exact. It used to substring-match any word, so "play lofi hip hop" counted as a desktop app request ("hop" lived inside an unrelated shortcut name) and took the browser away from a web task.
   - When no app is installed the same request keeps its browser route, so "desktop app only" never leaves a service with nowhere to go.
   - `choose_from_list` clicks the closest row on a chooser screen (a profile, a menu), and every click now reports whether the focused window changed, so a dead click reads as dead instead of as progress.

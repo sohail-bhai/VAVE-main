@@ -4,7 +4,9 @@ The timeline records everything; a notification interrupts a person. These
 cover both, and that a broken channel never stops the work.
 """
 
+import logging
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +17,23 @@ from assistant.control.notifier import Notification, Notifier, TelegramChannel
 from assistant.control.service import AGENT_STALE_SECONDS, ControlPlane
 from assistant.control.store import ControlStore
 from assistant.control.models import now
+from assistant.events import EventBus
+from assistant.logging_setup import EventBusHandler
+
+
+class LoggingEventTests(unittest.TestCase):
+    def test_exception_is_delivered_to_the_gui_event_bus(self):
+        bus = EventBus()
+        handler = EventBusHandler(bus)
+        try:
+            raise RuntimeError("tray test failure")
+        except RuntimeError:
+            record = logging.LogRecord("gui.tray", logging.ERROR, __file__, 1,
+                                       "Tray did not start", (), sys.exc_info())
+        handler.emit(record)
+        event = bus.get_nowait()
+        self.assertIn("Tray did not start", event.message)
+        self.assertIn("RuntimeError: tray test failure", event.payload["exc"])
 
 
 class EventTestCase(unittest.TestCase):

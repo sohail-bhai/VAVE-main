@@ -74,16 +74,18 @@ class PrimitivesConsistencyTests(VaveTestCase):
     def test_click_element_falls_back_to_ocr_when_uia_misses(self, mock_find, mock_click_at, mock_ocr):
         from assistant.system_tasks import click_element
 
-        # Mock a window with no matching controls
+        # The requested window is visible and has no matching controls.
         mock_win = mock.MagicMock()
         mock_win.Name = "Test Window"
         mock_win.NativeWindowHandle = None
+        mock_win.BoundingRectangle = mock.Mock(left=0, top=0, right=800, bottom=600)
         mock_find.return_value = mock_win
 
         with mock.patch("assistant.system_tasks._ensure_com"), \
+             mock.patch("uiautomation.GetForegroundControl", return_value=mock_win), \
              mock.patch("uiautomation.WalkControl", return_value=[]):
             result = click_element("Submit", window_title="Test Window")
 
-        mock_ocr.assert_called_once_with("Submit")
+        mock_ocr.assert_called_once_with("Submit", within=(0, 0, 800, 600))
         mock_click_at.assert_called_once_with(400, 300)
         self.assertEqual(result, "Clicked at (400, 300).")

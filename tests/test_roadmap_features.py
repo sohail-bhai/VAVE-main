@@ -26,15 +26,24 @@ class ActivityTests(unittest.TestCase):
             {"ts": 300.0, "request": "new request", "outcome": "error",
              "tools_run": ["press_key"], "step_count": 2, "reason": "boom"},
         ]
+        # One timeline orders all three sources by real time: the journal,
+        # a desktop chain's card, and the control plane's web tasks.
+        chain = [
+            {"ts": 250.0, "chain": "cafe1234", "name": "click 'Sohail'",
+             "status": "verified", "reason": "", "elapsed": 0.5},
+        ]
         with mock.patch("assistant.task_journal.recent_entries",
-                        return_value=list(reversed(journal))):
+                        return_value=list(reversed(journal))), \
+             mock.patch("assistant.task_journal.recent_chain_steps",
+                        return_value=chain):
             items = activity.collect(
                 [{"id": "t1", "query": "web goal", "status": "Completed",
                   "ts": 200.0, "time": "10:00"}])
         self.assertEqual([item["title"] for item in items],
-                         ["new request", "web goal", "old request"])
+                         ["new request", "Desktop chain \u00b7 1 step",
+                          "web goal", "old request"])
         self.assertEqual(items[0]["tone"], "danger")
-        self.assertEqual(items[1]["category"], "Web")
+        self.assertEqual(items[2]["category"], "Web")
 
     def test_zero_timestamp_is_not_midnight_1970(self):
         from assistant import activity

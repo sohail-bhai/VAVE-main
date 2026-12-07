@@ -82,6 +82,7 @@ class BatchFastPathTests(unittest.TestCase):
         import assistant.fast_path as fast_path
         results = iter(execute_results or [])
         with mock.patch.object(fast_path, "enabled", return_value=True), \
+                mock.patch("assistant.desktop_execution.supported", return_value=False), \
                 mock.patch("assistant.fast_path._execute",
                            side_effect=lambda t, a: next(results)):
             return fast_path.run_sequence(instruction)

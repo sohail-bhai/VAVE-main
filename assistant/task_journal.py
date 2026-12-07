@@ -48,6 +48,69 @@ def record_task_attempt(
     return audit.append(entry)
 
 
+def record_chain_step(chain: str, name: str, status: str, reason: str = "",
+                      elapsed: float = 0.0) -> str:
+    """Records one step of a desktop chain as the chain runs.
+
+    The journal is where a person reads to see what a chain actually did, so
+    each step keeps its verified/attempted/blocked status, the reason it
+    earned that status, and how long it took. The chain id groups one run's
+    steps; the steps are written as they happen because a chain that stops
+    never reaches a summary.
+    """
+    entry = {
+        "event": "chain_step",
+        "chain": str(chain or ""),
+        "name": audit.redact(str(name or ""), max_len=120),
+        "status": str(status or ""),
+        "reason": audit.redact(str(reason or ""), max_len=200) if reason else "",
+        "elapsed": round(float(elapsed or 0.0), 2),
+    }
+    return audit.append(entry)
+
+
+def recent_chain_steps(limit: int = 100, max_lines: int = 800) -> List[Dict[str, Any]]:
+    """Newest chain steps, newest first.
+
+    Same tail-reading rules as ``recent_entries``, with backups included so
+    the Activity page can still show a chain that ran before a rotation.
+    """
+    entries: List[Dict[str, Any]] = []
+    path = audit._audit_path
+    if not path or not Path(path).exists():
+        return entries
+
+    wanted = max(1, int(limit))
+    for ledger in _ledger_files(Path(path), include_backups=True):
+        try:
+            with open(ledger, "r", encoding="utf-8") as f:
+                tail = f.readlines()[-max(1, int(max_lines)):]
+        except Exception:
+            continue
+
+        for line in reversed(tail):
+            line = line.strip()
+            if not line or '"chain_step"' not in line:
+                continue
+            try:
+                record = json.loads(line)
+            except Exception:
+                continue
+            if record.get("event") != "chain_step":
+                continue
+            entries.append({
+                "ts": record.get("ts", 0),
+                "chain": record.get("chain", ""),
+                "name": record.get("name", ""),
+                "status": record.get("status", ""),
+                "reason": record.get("reason", ""),
+                "elapsed": float(record.get("elapsed") or 0.0),
+            })
+            if len(entries) >= wanted:
+                return entries
+    return entries
+
+
 def get_weekly_failure_summary(days: int = 7) -> Dict[str, Any]:
     """Parses task_journal records from the audit ledger and aggregates failures."""
     path = audit._audit_path

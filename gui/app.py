@@ -20,14 +20,17 @@ from assistant.events import (
     EVENT_GUIDANCE_END,
     EVENT_GUIDANCE_STEP,
     EVENT_RECOGNIZED_TEXT,
+    EVENT_SCREEN_POINT,
     EVENT_STATE_CHANGED,
+    EVENT_STATUS,
     EVENT_TOOL_CALL,
 )
 from assistant.speech import interrupt_speech
 from assistant.config import get_setting
-from gui import icons, scrolling, theme, ui_queue
+from gui import a11y, icons, scrolling, theme, ui_queue
 from gui.overlay import PresenceOverlay
 from gui.region_select import RegionSelector
+from gui.screen_pointing import ScreenPointer
 from gui.tray import start_tray
 from gui.store import store
 from gui.widgets.sidebar import Sidebar
@@ -113,6 +116,10 @@ class VaveDashboardApp(ctk.CTk):
         self._pending_confirms = set()
         self.presence.start()
         self._sync_focus_orb()
+        self._screen_pointer = ScreenPointer(
+            self, self.presence, lambda text: store.add_system_log(text, "info"))
+        self._closed_to_tray = False
+        self._restore_presence = False
         self.tray = None
         self._start_tray()
         self._register_presence_hotkey()
@@ -302,6 +309,8 @@ class VaveDashboardApp(ctk.CTk):
             return
         if self._selector is not None:
             return
+        self._screen_pointer.cancel()
+        a11y._hide_tooltip()
 
         # The pill sits above the screen, so it would end up inside the crop.
         was_visible = self.presence.visible
@@ -309,7 +318,7 @@ class VaveDashboardApp(ctk.CTk):
 
         def restore():
             self._selector = None
-            if was_visible:
+            if was_visible and not self._closed_to_tray:
                 self.presence.show()
 
         def done(bbox):
@@ -370,6 +379,8 @@ class VaveDashboardApp(ctk.CTk):
         # every step means a slow answer for step 2 cannot ring step 3's spot.
         self._guide_generation += 1
         generation = self._guide_generation
+        if self._closed_to_tray:
+            return
         if not target:
             self._hide_guidance()
             return
@@ -439,6 +450,10 @@ class VaveDashboardApp(ctk.CTk):
             self.deiconify()
             self.lift()
             self.focus_force()
+            if self._closed_to_tray and self._restore_presence:
+                self.presence.show()
+            self._closed_to_tray = False
+            self._restore_presence = False
         except Exception:
             logger.debug("Could not raise the dashboard", exc_info=True)
 
@@ -447,6 +462,7 @@ class VaveDashboardApp(ctk.CTk):
             store.add_system_log("Presence pill is switched off in Settings.",
                                  "info")
             return
+        self._screen_pointer.cancel()
         visible = self.presence.toggle()
         store.add_system_log(
             "Presence pill shown." if visible else "Presence pill hidden.",
@@ -458,6 +474,7 @@ class VaveDashboardApp(ctk.CTk):
         stop = getattr(self, "_listen_stop", None)
         if stop is not None:
             stop.set()
+        self._dismiss_desktop_overlays()
         try:
             if self.tray:
                 self.tray.stop()
@@ -486,7 +503,7 @@ class VaveDashboardApp(ctk.CTk):
                 except Exception:
                     logger.debug("Best-effort timer cancel skipped.", exc_info=True)
                 setattr(self, attr, None)
-        for component in ("presence", "tray", "_selector", "_guide_halo"):
+        for component in ("_screen_pointer", "presence", "tray", "_selector", "_guide_halo"):
             obj = getattr(self, component, None)
             if obj is not None and hasattr(obj, "stop"):
                 try:
@@ -554,13 +571,16 @@ class VaveDashboardApp(ctk.CTk):
             "home": lambda: HomePage(self.page_container,
                                      on_navigate=self.navigate_to,
                                      on_execute_command=self.handle_user_command,
-                                     on_voice_toggle=self.toggle_voice_listening),
+                                     on_voice_toggle=self.toggle_voice_listening,
+                                     on_stop_task=self.controller.stop_current_task),
             "projects": lambda: self._lazy_page("gui.pages.projects_page", "ProjectsPage"),
             "devices": lambda: self._lazy_page("gui.pages.devices_page", "DevicesPage"),
             "files": lambda: self._lazy_page("gui.pages.files_page", "FilesPage"),
             "google": lambda: self._lazy_page("gui.pages.google_page", "GooglePage"),
             "web": lambda: self._lazy_page("gui.pages.web_page", "WebPage"),
-            "activity": lambda: self._lazy_page("gui.pages.activity_page", "ActivityPage"),
+            "activity": lambda: self._lazy_page(
+                "gui.pages.activity_page", "ActivityPage",
+                on_execute_command=self.handle_user_command),
             "settings": lambda: self._lazy_page(
                 "gui.pages.settings_page", "SettingsPage",
                 on_execute_command=self.handle_user_command),
@@ -850,6 +870,19 @@ class VaveDashboardApp(ctk.CTk):
                         store.add_system_log(evt.message, "completed")
                         self.presence.set_message(evt.message)
 
+                elif evt.event_type == EVENT_STATUS and evt.payload.get("progress"):
+                    # A step that is starting now. The orb says what is
+                    # happening while it runs, so one slow step never looks
+                    # like a stuck assistant.
+                    self.presence.set_message(evt.message, 8)
+
+                elif evt.event_type == EVENT_STATUS and evt.payload.get("task_control"):
+                    store.add_system_log(evt.message, "info")
+                    self.presence.set_message(evt.message)
+
+                elif evt.event_type == EVENT_SCREEN_POINT and not self._closed_to_tray:
+                    self._screen_pointer.request(evt.payload.get("target", ""))
+
                 elif evt.event_type == EVENT_ERROR:
                     err = evt.payload.get("error", "An unexpected error occurred.")
                     store.add_system_log(f"Notice: {err}", "waiting")
@@ -870,6 +903,7 @@ class VaveDashboardApp(ctk.CTk):
                         "req_id": req_id,
                         "origin": origin,
                         "on_resolve": lambda _ok, rid=req_id: self._clear_confirm_attention(rid),
+                        "on_stop_task": self.controller.stop_current_task if origin == "desktop" else None,
                     })
 
                 elif evt.event_type == EVENT_CONFIRM_RESOLVED:
@@ -940,10 +974,21 @@ class VaveDashboardApp(ctk.CTk):
         except Exception:
             logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
+    def _dismiss_desktop_overlays(self):
+        a11y._hide_tooltip()
+        self._screen_pointer.cancel()
+        self._hide_guidance()
+        if self._selector is not None:
+            self._selector.cancel()
+        self.presence.hide()
+
     def _on_close(self):
-        # Closing the window is not quitting while a tray icon is alive: the
-        # assistant has a presence that outlives the dashboard.
         if self.tray and get_setting("close_to_tray", True):
+            self._closed_to_tray = True
+            self._restore_presence = self.presence.visible
+            if self.listening_active:
+                self.toggle_voice_listening()
+            self._dismiss_desktop_overlays()
             self.withdraw()
             store.add_system_log(
                 "VAVE is still running. Use the tray icon to bring it back.",

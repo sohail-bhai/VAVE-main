@@ -35,6 +35,31 @@ class FindTextOnScreenTests(unittest.TestCase):
         from assistant import vision
         self.vision = vision
 
+    def test_real_ocr_translates_negative_bounds_and_rejects_duplicate_controls(self):
+        from PIL import Image, ImageDraw, ImageFont
+
+        image = Image.new("RGB", (550, 280), "white")
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.load_default(size=42)
+        draw.text((100, 75), "Send", font=font, fill="black")
+        bounds = (-650, 0, -100, 280)
+        with mock.patch.object(self.vision.ImageGrab, "grab", return_value=image) as grab:
+            unique = self.vision.find_text_on_screen(
+                "Send", within=bounds, exact=True, owns_point=lambda x, y: x < 0,
+            )
+            grab.assert_called_with(bbox=bounds, all_screens=True)
+            self.assertIsNotNone(unique)
+            self.assertLess(unique[0], -450)
+
+            draw.text((350, 160), "Send", font=font, fill="black")
+            self.assertIsNone(self.vision.find_text_on_screen(
+                "Send", within=bounds, exact=True, owns_point=lambda x, y: x < 0,
+            ))
+            uncovered = self.vision.find_text_on_screen(
+                "Send", within=bounds, exact=True, owns_point=lambda x, y: x < -400,
+            )
+            self.assertEqual(uncovered, unique)
+
     @mock.patch("assistant.vision._find_tesseract", return_value=None)
     @mock.patch("assistant.vision.ocr_screen", return_value=_lines(
         ("Profile 1", [[100, 100], [200, 100], [200, 140], [100, 140]], 0.9),
@@ -183,6 +208,7 @@ class FindAndClickTextTests(unittest.TestCase):
         win.NativeWindowHandle = 1234
         rect = mock.MagicMock(left=0, top=0, right=800, bottom=600)
         win.BoundingRectangle = rect
+        auto.GetForegroundControl.return_value = win
         with mock.patch.dict(sys.modules, {"uiautomation": auto}):
             with mock.patch("assistant.system_tasks._ensure_com"):
                 with mock.patch("assistant.system_tasks._find_window", return_value=win):
@@ -193,6 +219,46 @@ class FindAndClickTextTests(unittest.TestCase):
         self.assertEqual(mock_ocr.call_count, 2)
         for call in mock_ocr.call_args_list:
             self.assertEqual(call, mock.call("Sohail", within=(0, 0, 800, 600)))
+
+    @mock.patch("assistant.system_tasks.speak")
+    @mock.patch("assistant.system_tasks.click_at")
+    @mock.patch("assistant.system_tasks.activate_window")
+    def test_window_switch_during_ocr_never_clicks(self, _act, click, _speak):
+        auto, _btn = self._auto_miss()
+        netflix = mock.Mock(NativeWindowHandle=1234)
+        netflix.BoundingRectangle = mock.Mock(left=0, top=0, right=800, bottom=600)
+        other_window = mock.Mock(NativeWindowHandle=5678)
+        auto.GetForegroundControl.side_effect = [netflix, other_window]
+        with mock.patch.dict(sys.modules, {"uiautomation": auto}), \
+             mock.patch("assistant.system_tasks._ensure_com"), \
+             mock.patch("assistant.system_tasks._find_window", return_value=netflix), \
+             mock.patch("assistant.vision.find_text_on_screen", return_value=(360, 220)) as ocr:
+            result = self.st.find_and_click_text("Sohail", window_title="Netflix", exact=True)
+
+        ocr.assert_called_once_with("Sohail", within=(0, 0, 800, 600), exact=True)
+        self.assertIn("active window changed", result)
+        click.assert_not_called()
+
+    @mock.patch("assistant.system_tasks.click_at")
+    @mock.patch("assistant.system_tasks.activate_window")
+    def test_exact_named_click_ignores_matching_browser_chrome(self, _activate, click):
+        auto, button = self._auto_hit()
+        netflix = mock.Mock(NativeWindowHandle=1234)
+        netflix.BoundingRectangle = mock.Mock(left=0, top=0, right=800, bottom=600)
+        button.BoundingRectangle = mock.Mock(left=10, top=10, right=90, bottom=30)
+        auto.GetForegroundControl.return_value = netflix
+        with mock.patch.dict(sys.modules, {"uiautomation": auto}), \
+             mock.patch("assistant.system_tasks._ensure_com"), \
+             mock.patch("assistant.system_tasks._find_window", return_value=netflix), \
+             mock.patch("assistant.system_tasks._is_chromium_window", return_value=True), \
+             mock.patch("assistant.system_tasks._is_page_content", return_value=False), \
+             mock.patch("time.sleep"), \
+             mock.patch("assistant.vision.find_text_on_screen", return_value=None):
+            result = self.st.find_and_click_text("Play", window_title="Netflix", exact=True)
+
+        self.assertFalse(result)
+        button.Click.assert_not_called()
+        click.assert_not_called()
 
 
 if __name__ == "__main__":

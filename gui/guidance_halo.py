@@ -30,10 +30,19 @@ PAD_Y = 8
 GWL_EXSTYLE = -20
 WS_EX_TRANSPARENT = 0x00000020
 WS_EX_TOOLWINDOW = 0x00000080
+WS_EX_NOACTIVATE = 0x08000000
 
 
 def _virtual_bounds(window: tk.Toplevel):
     """Origin and size of the whole desktop, all monitors included."""
+    try:
+        import ctypes
+        metric = ctypes.windll.user32.GetSystemMetrics
+        bounds = tuple(metric(index) for index in (76, 77, 78, 79))
+        if bounds[2] > 0 and bounds[3] > 0:
+            return bounds
+    except (AttributeError, OSError):
+        pass
     try:
         return (window.winfo_vrootx(), window.winfo_vrooty(),
                 window.winfo_vrootwidth(), window.winfo_vrootheight())
@@ -72,7 +81,7 @@ def _make_click_through(window: tk.Toplevel) -> None:
         hwnd = user32.GetParent(window.winfo_id()) or window.winfo_id()
         style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
         user32.SetWindowLongW(hwnd, GWL_EXSTYLE,
-                              style | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW)
+                              style | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
     except Exception:
         logger.debug("Halo click-through unavailable", exc_info=True)
 
@@ -138,6 +147,19 @@ class GuidanceHalo:
             self.canvas = None
 
     # -- drawing -----------------------------------------------------------
+
+    def show_arrow(self, start, point) -> None:
+        if self.window is None and not self._build():
+            return
+        x, y = self._bounds[:2]
+        line = (start[0] - x, start[1] - y, point[0] - x, point[1] - y)
+        self.canvas.delete("all")
+        self.canvas.create_line(*line, fill="#241C14", width=10,
+                                arrow=tk.LAST, arrowshape=(18, 22, 9))
+        self.canvas.create_line(*line, fill=RING_COLOUR, width=5,
+                                arrow=tk.LAST, arrowshape=(15, 19, 7))
+        self.window.deiconify()
+        self.window.lift()
 
     def show(self, text: str, point) -> None:
         """Ring the control at ``point`` (a screen coordinate pair)."""

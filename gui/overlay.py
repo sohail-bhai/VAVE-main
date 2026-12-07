@@ -230,6 +230,7 @@ class PresenceOverlay:
         self._is_expanded = False
         self._pill_on_left_active = False
         self._anchor_x: Optional[int] = None
+        self._pointing = False
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -782,6 +783,8 @@ class PresenceOverlay:
         return bool(self._message and time.monotonic() < self._message_until)
 
     def _expansion_mode(self) -> str:
+        if self._pointing:
+            return "orb"
         if self._quick_ask_open:
             return "quick_ask"
         if self._has_active_message():
@@ -789,6 +792,13 @@ class PresenceOverlay:
         if self._hovered:
             return "hover"
         return "orb"
+
+    def set_pointing(self, active: bool) -> None:
+        self._pointing = active
+        self._hovered = False
+        if active:
+            self.close_quick_ask()
+        self._update_expansion()
 
     def _current_width(self, mode: Optional[str] = None) -> int:
         active = mode or self._expansion_mode()

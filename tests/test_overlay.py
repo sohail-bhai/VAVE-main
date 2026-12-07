@@ -620,6 +620,7 @@ class TrayMenuTests(unittest.TestCase):
     """The tray carries the same controls, for when the orb is out of sight."""
 
     def _start(self, **callbacks):
+        import inspect
         import sys
         import types
         from gui import tray
@@ -632,6 +633,8 @@ class TrayMenuTests(unittest.TestCase):
 
         class FakeMenuItem:
             def __init__(self, text, action=None, default=False):
+                if inspect.isfunction(action) and action.__code__.co_argcount > 2:
+                    raise ValueError(action)
                 self.text = text
                 self.action = action
                 self.default = default
@@ -684,8 +687,9 @@ class TrayMenuTests(unittest.TestCase):
              if getattr(item, "text", "") == "Talk to VAVE (mic)").action()
         next(item for item in menu.items
              if getattr(item, "text", "") == "Focus Mode (25 min)").action()
-        snap.action.items[0].action()
-        self.assertEqual(["mic", "focus", "tl"], calls)
+        for item in snap.action.items:
+            item.action()
+        self.assertEqual(["mic", "focus", "tl", "tr", "bl", "br"], calls)
 
     def test_an_app_with_no_callbacks_keeps_the_old_menu(self):
         menu = self._start()

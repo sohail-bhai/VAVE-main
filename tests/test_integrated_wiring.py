@@ -138,7 +138,9 @@ class SettingsMixinAndTeardownTests(unittest.TestCase):
     def test_controller_stop_shuts_down_watchers(self):
         from assistant.controller import AssistantController
 
-        ctrl = object.__new__(AssistantController)
+        with mock.patch("assistant.controller.set_speech_enabled"), \
+             mock.patch("assistant.wakeword.set_callback"):
+            ctrl = AssistantController(configure_speech_hooks=False, speech_enabled=False)
         ctrl._running = True
         ctrl._background_services_started = True
         watcher = mock.Mock()

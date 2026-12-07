@@ -75,11 +75,12 @@ class NativeAdapter:
 
         # Imported late so the control plane stays importable without the
         # assistant's heavier runtime dependencies.
-        from assistant import ai_brain
+        from assistant import ai_brain, call_context
 
-        return ai_brain.run_task_step(instruction, context=context,
-                                      should_continue=token, authorize=authorize,
-                                      resolve_secrets=resolve_secrets)
+        with call_context.cancellation_scope(token):
+            return ai_brain.run_task_step(instruction, context=context,
+                                          should_continue=token, authorize=authorize,
+                                          resolve_secrets=resolve_secrets)
 
 
 class HttpAdapter:

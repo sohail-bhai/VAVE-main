@@ -41,6 +41,11 @@ def activate_window(hwnd):
     """Brings a window by HWND to the foreground and restores it if minimized."""
     if not hwnd or system_tasks.get_os() != "windows":
         return False
+    from assistant.desktop_execution import active_execution, record_activation, selecting_window
+
+    execution = active_execution()
+    if execution and not selecting_window():
+        return execution.require_foreground().handle == hwnd
     try:
         import ctypes
         user32 = ctypes.windll.user32
@@ -58,7 +63,10 @@ def activate_window(hwnd):
             else:
                 user32.SetForegroundWindow(hwnd)
                 user32.BringWindowToTop(hwnd)
-        return True
+        active = user32.GetForegroundWindow() == hwnd
+        if active:
+            record_activation(hwnd)
+        return active
     except Exception as e:
         logger.debug(f"activate_window failed for hwnd {hwnd}: {e}")
         return False
@@ -319,6 +327,8 @@ def open_app(app_name):
     system_tasks._ensure_com()
     _LAST_OPENED_APP = display_name
 
+    from assistant.desktop_execution import DesktopBlocked, active_execution
+
     try:
         # Tier 1: Built-in known app aliases
         if system == "windows":
@@ -367,6 +377,8 @@ def open_app(app_name):
                         system_tasks.speak(f"Opening {display_name}")
                         system_tasks.activate_window(existing.NativeWindowHandle)
                         return f"Opened {display_name} (switched to existing active window)."
+                except DesktopBlocked:
+                    raise
                 except Exception:
                     logger.debug("ignored failure", exc_info=True)
 
@@ -404,6 +416,8 @@ def open_app(app_name):
                             time.sleep(0.15)
                             verified_win = new_win
                             break
+                    except DesktopBlocked:
+                        raise
                     except Exception:
                         logger.debug("ignored failure", exc_info=True)
                 if verified_win:
@@ -416,6 +430,9 @@ def open_app(app_name):
                     system_tasks.speak(f"Could not open {display_name}.")
                     return (f"Could not open {display_name}. The launch command "
                             f"exited with code {launch_rc}.")
+
+                if query == "netflix" and active_execution():
+                    return "Failed: I could not verify an active Netflix app window."
 
                 # Native app didn't open — fall back to browser if a web URL exists
                 websites = get_setting("websites", {})
@@ -592,6 +609,8 @@ def open_app(app_name):
         webbrowser.open(url)
         return f"Opened {url} in browser. You MUST now use get_clickable_elements() or read_screen() if you need to interact with it."
 
+    except DesktopBlocked:
+        raise
     except Exception as error:
         system_tasks.speak(f"Could not open {display_name}.")
         logger.info("Error:", error)

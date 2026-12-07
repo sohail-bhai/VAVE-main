@@ -212,17 +212,19 @@ def take_screenshot(analyze=True):
     model can "see" it; pass analyze=False for a fast path-only capture.
     """
     try:
-        # On Windows, attach thread to active desktop to prevent capture failures
-        try:
-            import ctypes
-            user32 = ctypes.windll.user32
-            hdesk = user32.OpenInputDesktop(0, False, 0x01FF)
-            if hdesk:
-                user32.SetThreadDesktop(hdesk)
-        except Exception:
-            pass
+        from assistant.desktop_execution import active_execution
 
-        pyautogui = _get_pyautogui()
+        execution = active_execution()
+        # On Windows, attach thread to active desktop to prevent capture failures
+        if not execution:
+            try:
+                import ctypes
+                user32 = ctypes.windll.user32
+                hdesk = user32.OpenInputDesktop(0, False, 0x01FF)
+                if hdesk:
+                    user32.SetThreadDesktop(hdesk)
+            except Exception:
+                pass
         SCREENSHOT_FOLDER.mkdir(parents=True, exist_ok=True)
         
         # Cleanup old screenshots (keep only the last 10)
@@ -237,7 +239,18 @@ def take_screenshot(analyze=True):
         timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
         screenshot_path = SCREENSHOT_FOLDER / f"screenshot_{timestamp}.png"
 
-        screenshot = pyautogui.screenshot()
+        if execution:
+            from PIL import ImageGrab
+
+            execution.require_foreground()
+            bounds = _foreground_window_bounds()
+            if not bounds:
+                return "Failed: I could not read the bounds of the task window."
+            execution.require_foreground()
+            screenshot = ImageGrab.grab(bbox=bounds, all_screens=True)
+            execution.require_foreground()
+        else:
+            screenshot = _get_pyautogui().screenshot()
         screenshot.save(screenshot_path)
 
         speak("Screenshot saved successfully.")

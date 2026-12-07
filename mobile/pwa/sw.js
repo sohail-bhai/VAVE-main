@@ -2,7 +2,7 @@
 
 const SHELL = ["./", "index.html", "styles.css", "app.js",
                "manifest.webmanifest", "icon-192.svg", "icon-512.svg"];
-const CACHE = "vave-shell-v1";
+const CACHE = "vave-shell-v2";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

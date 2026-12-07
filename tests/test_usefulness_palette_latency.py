@@ -206,6 +206,10 @@ class LatencyTests(VaveTestCase):
         self.assertIn("act:tools", self.latency.flagged(budget_seconds=12.0))
         self.assertEqual([], self.latency.flagged(budget_seconds=100.0))
 
+    def test_command_router_can_record_without_a_tool_classification(self):
+        self.latency.record_act(0.5)
+        self.assertEqual(1, self.latency.summary()["act:command"]["count"])
+
     def test_bad_samples_ignored(self):
         self.latency.record_act(-5, used_tools=False)
         self.latency.record_act(None, used_tools=False)
