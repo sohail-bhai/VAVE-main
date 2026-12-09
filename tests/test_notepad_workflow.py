@@ -300,6 +300,11 @@ class NotepadWorkflowTests(unittest.TestCase):
                 fixture.wait(timeout=5)
             except Exception:
                 pass
+            # The pipe is a handle of this process, not of the fixture: left
+            # open, its TextIOWrapper is collected later as an unclosed file
+            # and the gate reports a resource outliving this test.
+            if fixture.stdout is not None:
+                fixture.stdout.close()
             try:
                 system_tasks.close_window("Untitled - Notepad")
             except Exception:
