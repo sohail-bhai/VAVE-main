@@ -13,6 +13,9 @@ from gui.store import store
 class NotificationsModal(ctk.CTkToplevel):
     def __init__(self, parent, on_navigate: Callable[[str], None]):
         super().__init__(parent)
+        # Laid out while still hidden: a light-theme Toplevel that maps
+        # early is a white rectangle in the top-left corner first.
+        self.withdraw()
         self.on_navigate = on_navigate
 
         self.title("Notifications")
@@ -181,3 +184,5 @@ class NotificationsModal(ctk.CTkToplevel):
                 justify="left",
                 anchor="w",
             ).pack(fill="x", padx=10, pady=(0, 8))
+
+        a11y.reveal(self)

@@ -25,6 +25,9 @@ _SUGGESTIONS = [
 class CommandPalette(ctk.CTkToplevel):
     def __init__(self, parent, on_execute: Callable[[str], None]):
         super().__init__(parent)
+        # Laid out while still hidden: a light-theme Toplevel that maps
+        # early is a white rectangle in the top-left corner first.
+        self.withdraw()
         self.on_execute = on_execute
 
         self.title("Ask VAVE")
@@ -138,6 +141,7 @@ class CommandPalette(ctk.CTkToplevel):
 
         self._suggestion_buttons = []
         self._refresh_suggestions()
+        a11y.reveal(self)
 
     def _suggestions(self):
         """Recent commands first, then the fixed examples."""

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import customtkinter as ctk
 
-from gui import theme
+from gui import a11y, theme
 import logging
 
 logger = logging.getLogger(__name__)
@@ -55,6 +55,9 @@ class HelpSheet(ctk.CTkToplevel):
 
     def __init__(self, parent):
         super().__init__(parent)
+        # Laid out while still hidden: a light-theme Toplevel that maps
+        # early is a white rectangle in the top-left corner first.
+        self.withdraw()
         self.title("What VAVE can do")
         self.geometry("640x520")
         self.configure(fg_color=theme.CARD_BG)
@@ -85,6 +88,7 @@ class HelpSheet(ctk.CTkToplevel):
 
         self._rows = []
         self._refresh()
+        a11y.reveal(self)
 
     def _refresh(self):
         for row in self._rows:

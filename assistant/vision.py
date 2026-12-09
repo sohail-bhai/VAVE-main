@@ -301,6 +301,8 @@ def find_text_on_screen(target_text, within=None, *, exact=False,
 
     # Tier 3: UIAutomation element search
     try:
+        from assistant.tasks_common import _ensure_com
+        _ensure_com()
         import uiautomation as auto
         active = auto.GetForegroundControl() or auto.GetRootControl()
         for ctrl, depth in auto.WalkControl(active, maxDepth=6):
@@ -433,6 +435,8 @@ def read_screen_text():
 
     # Tier 2: UIAutomation structural text extraction from active and candidate windows
     try:
+        from assistant.tasks_common import _ensure_com
+        _ensure_com()
         import uiautomation as auto
         import os
         current_pid = os.getpid()

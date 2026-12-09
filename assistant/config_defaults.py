@@ -270,6 +270,10 @@ DEFAULT_CONFIG = {
     # guidance_highlight rings the named control on screen.
     "guidance_enabled": True,
     "guidance_highlight": True,
+    # How long that ring stays. It self-clears even when an end event never
+    # arrives, and a colour-key window is invisible in a screenshot, so a
+    # stuck one looked like a stray overlay on the desktop.
+    "guidance_hold_ms": 15000,
 
     # Darker quiet text for bright rooms and low-quality screens. A display
     # preference, nothing else: it changes only text tones.

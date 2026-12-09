@@ -257,6 +257,9 @@ def _foreground_window_bounds():
     unrelated window while a Netflix task was running.
     """
     try:
+        # The caller is often a worker thread; UIA needs COM on it.
+        from assistant.tasks_common import _ensure_com
+        _ensure_com()
         import uiautomation as auto
         execution = active_execution()
         control = (auto.ControlFromHandle(execution.require_foreground().handle)

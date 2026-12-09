@@ -74,6 +74,7 @@
     "demo_commands_enabled": false,
     "guidance_enabled": true,
     "guidance_highlight": true,
+    "guidance_hold_ms": 15000,
     "high_contrast": false,
     "knowledge_folders": [],
     "knowledge_max_files": 200,

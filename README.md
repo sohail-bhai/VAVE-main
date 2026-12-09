@@ -190,7 +190,7 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - **Resume where you stopped**: every step is written to `data/guidance_state.json`, so saying “resume” after stopping or quitting picks the procedure back up at that step, and the dashboard's home page shows where you stopped with a **Resume** button.
 - **Teach your own by demonstration**: “/teach Send an invoice”, then each step in order, then “/teach done”. Replay looks up named controls in their recorded app and window. Unnamed clicks and old steps saved as coordinates are shown as manual steps.
 - **Clicks are taught too**: while a recording runs, each left click is noted with its spot and the accessible name of the control under it (“Click ‘Send’”), and replays through the same Guard a model-chosen click uses - so a denied click stays denied. Turn it off with `teach_record_clicks`.
-- **Add your own**: append an entry to `data/walkthroughs.json` with a title, aliases and steps. Settings: `guidance_enabled`, `guidance_highlight`.
+- **Add your own**: append an entry to `data/walkthroughs.json` with a title, aliases and steps. Settings: `guidance_enabled`, `guidance_highlight`, `guidance_hold_ms` (how long the ring stays; it also clears when you change page).
 
 ### 13. 📚 Folder Knowledge (opt-in)
 - **Nothing indexed by default**: list a folder in `knowledge_folders` in `config.json`, then say "index my knowledge folders". Text formats only, with a 200-file and 2 MB-per-file cap (`knowledge_max_files`, `knowledge_max_file_bytes`).

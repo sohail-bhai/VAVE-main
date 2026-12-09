@@ -5,7 +5,7 @@ Prompts for permission with plain-English context and clear action buttons.
 from __future__ import annotations
 
 import customtkinter as ctk
-from gui import icons, theme
+from gui import a11y, icons, theme
 from gui.store import store
 import logging
 
@@ -15,6 +15,9 @@ logger = logging.getLogger(__name__)
 class ApprovalModal(ctk.CTkToplevel):
     def __init__(self, parent, approval_data):
         super().__init__(parent)
+        # Laid out while still hidden: a light-theme Toplevel that maps
+        # early is a white rectangle in the top-left corner first.
+        self.withdraw()
         self.approval_data = approval_data
 
         self.title("Approval Required")
@@ -116,6 +119,7 @@ class ApprovalModal(ctk.CTkToplevel):
             height=36,
             command=self._approve,
         ).pack(side="left", expand=True, fill="x", padx=(6, 0))
+        a11y.reveal(self)
 
     def _approve(self):
         self.destroy()

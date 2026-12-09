@@ -45,6 +45,24 @@ from gui.pages.home_page import HomePage
 
 logger = logging.getLogger(__name__)
 
+GUIDANCE_HOLD_MS = 15000
+
+
+def _guidance_hold_ms():
+    """How long a walkthrough ring stays before it clears itself.
+
+    The ring used to have no lifetime at all: a step whose end event never
+    arrived - a stopped walkthrough, a page switch, a failed lookup - left a
+    top-most window on the desktop until the next step or the next run. It is
+    a colour-key window, so it is invisible in a screenshot too.
+    """
+    try:
+        from assistant.config import get_setting
+        value = int(get_setting("guidance_hold_ms", GUIDANCE_HOLD_MS))
+    except Exception:
+        return GUIDANCE_HOLD_MS
+    return max(3000, min(60000, value))
+
 
 class VaveDashboardApp(ctk.CTk):
     def __init__(self, reveal: bool = True, speech_enabled: bool = True):
@@ -129,6 +147,7 @@ class VaveDashboardApp(ctk.CTk):
         self._selector = None
         self._guide_halo = None
         self._guide_generation = 0
+        self._guide_job = None
 
         # 2b. Pick up work left running by a previous process, without
         # freezing window creation while models and planners warm up.
@@ -393,8 +412,14 @@ class VaveDashboardApp(ctk.CTk):
         def locate():
             point = None
             try:
+                from assistant.system_tasks import _foreground_window_bounds
                 from assistant.vision import find_text_on_screen
-                point = find_text_on_screen(target)
+                # Only the window in focus. A whole-desktop scan once turned
+                # a stray word in an unrelated window into a ring pinned to
+                # the screen's edge, which is what a ring at +10+8 meant.
+                bounds = _foreground_window_bounds()
+                if bounds is not None:
+                    point = find_text_on_screen(target, within=bounds)
             except Exception:
                 logger.debug("Guidance target lookup failed", exc_info=True)
             if generation != self._guide_generation:
@@ -432,11 +457,36 @@ class VaveDashboardApp(ctk.CTk):
         halo = self._ensure_guidance_halo()
         if halo is not None:
             halo.show(f"Look for: {target}", point)
+            self._hold_guidance()
+
+    def _hold_guidance(self):
+        """Clear the ring after a while, in case no end event comes."""
+        if self._guide_job is not None:
+            try:
+                self.after_cancel(self._guide_job)
+            except Exception:
+                logger.debug("Guidance timer already gone", exc_info=True)
+            self._guide_job = None
+        try:
+            self._guide_job = self.after(_guidance_hold_ms(),
+                                         self._hide_guidance)
+        except Exception:
+            logger.debug("Guidance ring has no timer", exc_info=True)
 
     def _hide_guidance(self):
-        self._guide_generation += 1
-        if self._guide_halo is not None:
-            self._guide_halo.hide()
+        # Also reachable while the dashboard is still being built, so every
+        # attribute here is read defensively.
+        self._guide_generation = getattr(self, "_guide_generation", 0) + 1
+        job = getattr(self, "_guide_job", None)
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except Exception:
+                logger.debug("Guidance timer already gone", exc_info=True)
+            self._guide_job = None
+        halo = getattr(self, "_guide_halo", None)
+        if halo is not None:
+            halo.hide()
 
     def _register_presence_hotkey(self):
         try:
@@ -630,6 +680,10 @@ class VaveDashboardApp(ctk.CTk):
         if page_id not in self.page_factories:
             return
 
+        # A ring names a control on the page that is being left. Switching
+        # pages left it floating over the new page, near the sidebar.
+        self._hide_guidance()
+
         # Hide current page
         if self.current_page_widget:
             self.current_page_widget.grid_forget()
@@ -805,7 +859,7 @@ class VaveDashboardApp(ctk.CTk):
             self._hide_drawer_widget()
         elif event == "approval_requested":
             self._sync_attention_badge()
-            ApprovalModal(self, data)
+            self._show_approval_modal(data)
         elif event == "approval_resolved":
             self._sync_attention_badge()
 
@@ -897,7 +951,7 @@ class VaveDashboardApp(ctk.CTk):
                         self._pending_confirms.add(req_id)
                     self.presence.set_attention(True, msg or "Needs approval")
                     store.add_system_log(f"Approval required [{origin}]: {msg}", "waiting")
-                    ApprovalModal(self, {
+                    self._show_approval_modal({
                         "title": f"Action Approval ({origin})",
                         "description": msg,
                         "req_id": req_id,
@@ -915,8 +969,30 @@ class VaveDashboardApp(ctk.CTk):
         finally:
             # Reschedule from a finally block: one failing event must never
             # stop the loop and freeze the whole UI.
-            if not getattr(self, "_destroying", False):
-                self._poll_job = self.after(100, self._poll_events)
+            try:
+                if not getattr(self, "_destroying", False):
+                    self._poll_job = self.after(100, self._poll_events)
+            except Exception:
+                # The window was destroyed mid-event. There is no main loop
+                # left to schedule onto, and an unhandled TclError here used
+                # to surface as a crash dialog over a closing app.
+                logger.debug("Event poll stopped with the window",
+                             exc_info=True)
+
+    def _show_approval_modal(self, data):
+        """One approval window at a time.
+
+        The same request can arrive again from the event bus or the health
+        sweep. Each arrival used to build another window, which read as a
+        white dialog flashing over the left of the screen.
+        """
+        current = getattr(self, "_approval_modal", None)
+        try:
+            if current is not None and current.winfo_exists():
+                return
+        except Exception:
+            logger.debug("Approval window already closed", exc_info=True)
+        self._approval_modal = ApprovalModal(self, data)
 
     def _refresh_waiting_badge(self):
         """Keep the sidebar count in step with the Settings card's count."""

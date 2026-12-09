@@ -79,13 +79,33 @@ def _show_tooltip(widget):
     except Exception:
         return
     tip = ctk.CTkToplevel(widget)
+    # Built hidden and sized before it is ever mapped. A CTkToplevel that
+    # maps at once shows its default 200x200 white body for the moment
+    # before the label is laid out - on the left sidebar that is a white
+    # flash over whatever the person is reading.
+    tip.withdraw()
     tip.overrideredirect(True)
     tip.attributes("-topmost", True)
-    tip.geometry(f"+{x}+{y}")
+    tip.configure(fg_color=("#241C14", "#241C14"))
     ctk.CTkLabel(tip, text=name, font=ctk.CTkFont(size=11),
                  fg_color=("#241C14", "#241C14"),
                  text_color=("#FFFFFF", "#FFFFFF"),
                  corner_radius=6, padx=8, pady=4).pack()
+    try:
+        tip.update_idletasks()
+        width = max(1, tip.winfo_reqwidth())
+        height = max(1, tip.winfo_reqheight())
+        # Keep the whole label on screen when the control sits at an edge.
+        screen_w = widget.winfo_screenwidth()
+        screen_h = widget.winfo_screenheight()
+        x = max(0, min(x, screen_w - width - 4))
+        y = max(0, min(y, screen_h - height - 4))
+        tip.geometry(f"{width}x{height}+{x}+{y}")
+        tip.deiconify()
+    except Exception:
+        logger.debug("Tooltip could not be placed", exc_info=True)
+        _hide_tooltip()
+        return
     _show_tooltip.current = tip
 
     def expire():
@@ -94,6 +114,21 @@ def _show_tooltip(widget):
             _hide_tooltip()
 
     tip._expire_id = tip.after(TOOLTIP_MS, expire)
+
+
+def reveal(window):
+    """Show a Toplevel only once its widgets have a layout.
+
+    A light-theme window maps as an empty white rectangle at the top-left
+    until then, which is the white flash over the left of the screen when
+    a dialog opens. Callers build it withdrawn, then call this.
+    """
+    try:
+        window.update_idletasks()
+        window.deiconify()
+        window.lift()
+    except Exception:
+        logger.debug("Window could not be shown", exc_info=True)
 
 
 def _hide_tooltip(_event=None):

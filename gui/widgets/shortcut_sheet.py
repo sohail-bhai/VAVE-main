@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import customtkinter as ctk
 
-from gui import theme
+from gui import a11y, theme
 
 # (what to say or type, what it does). Deliberately short: this is a reminder,
 # not the manual.
@@ -30,6 +30,9 @@ class ShortcutSheet(ctk.CTkToplevel):
 
     def __init__(self, parent):
         super().__init__(parent)
+        # Laid out while still hidden: a light-theme Toplevel that maps
+        # early is a white rectangle in the top-left corner first.
+        self.withdraw()
         self.title("Keyboard shortcuts")
         self.geometry("560x520")
         self.configure(fg_color=theme.CARD_BG)
@@ -57,6 +60,7 @@ class ShortcutSheet(ctk.CTkToplevel):
                      anchor="w").pack(fill="x", padx=20, pady=(12, 2))
         for said, what in PHRASE_ROWS:
             self._row(said, what, accent=False)
+        a11y.reveal(self)
 
     def _row(self, combo, what, accent=True):
         row = ctk.CTkFrame(self, fg_color="transparent")
