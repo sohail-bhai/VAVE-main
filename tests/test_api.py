@@ -1010,5 +1010,28 @@ class HealthRouteTests(unittest.TestCase):
         self.assertIsInstance(payload["ok"], bool)
 
 
+class ServerTelegramBridgeTests(unittest.TestCase):
+    def test_server_main_starts_and_stops_telegram_bridge(self):
+        from unittest import mock
+        from assistant.api import app as api_app
+
+        lease = mock.MagicMock()
+        lease.__enter__ = mock.Mock(return_value=mock.Mock(acquired=True))
+        lease.__exit__ = mock.Mock(return_value=False)
+
+        with mock.patch("assistant.instance_guard.startup_lease", return_value=lease), \
+             mock.patch("assistant.api.app._port_available", return_value=True), \
+             mock.patch("assistant.api.app.create_app", return_value=mock.Mock()), \
+             mock.patch("assistant.bootstrap.warm_start"), \
+             mock.patch("uvicorn.run"), \
+             mock.patch("assistant.telegram_sync.start_telegram_sync") as start_tg, \
+             mock.patch("assistant.telegram_sync.stop_telegram_sync") as stop_tg:
+            rc = api_app.main(["--host", "127.0.0.1", "--port", "8765"])
+
+        self.assertEqual(0, rc)
+        start_tg.assert_called_once()
+        stop_tg.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

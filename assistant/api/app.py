@@ -741,6 +741,8 @@ def _print_welcome(host, port, scheme="http"):
         for address in local_addresses() or [host]:
             print(f"  Enter on your phone:     {scheme}://{address}:{port}/m")
     print(f"  To connect a phone:      python -m assistant.api --pair --port {port}")
+    if get_setting("telegram_bot_token", ""):
+        print("  Telegram remote:         active (works from anywhere)")
     print()
 
 
@@ -836,9 +838,23 @@ def main(argv=None):
 
         app = create_app()
         warm_start()
-        _print_welcome(args.host, args.port, scheme="https" if use_tls else "http")
-        uvicorn.run(app, host=args.host, port=args.port, log_level="info",
-                    log_config=access_log_config(), **ssl_kwargs)
+        stop_tg = None
+        try:
+            from assistant.telegram_sync import start_telegram_sync, stop_telegram_sync
+            start_telegram_sync()
+            stop_tg = stop_telegram_sync
+        except Exception:
+            logger.debug("Telegram bridge could not start", exc_info=True)
+        try:
+            _print_welcome(args.host, args.port, scheme="https" if use_tls else "http")
+            uvicorn.run(app, host=args.host, port=args.port, log_level="info",
+                        log_config=access_log_config(), **ssl_kwargs)
+        finally:
+            if stop_tg is not None:
+                try:
+                    stop_tg()
+                except Exception:
+                    logger.debug("Telegram bridge shutdown note", exc_info=True)
     return 0
 
 
