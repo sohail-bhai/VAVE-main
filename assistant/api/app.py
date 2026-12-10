@@ -739,7 +739,7 @@ def _print_welcome(host, port, scheme="http"):
         print("  To let a phone connect, start it with --host 0.0.0.0")
     else:
         for address in local_addresses() or [host]:
-            print(f"  Enter on your phone:     {scheme}://{address}:{port}")
+            print(f"  Enter on your phone:     {scheme}://{address}:{port}/m")
     print(f"  To connect a phone:      python -m assistant.api --pair --port {port}")
     print()
 

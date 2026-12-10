@@ -136,6 +136,43 @@ function showError(where, message) {
 
 /* ---------------- login ---------------- */
 
+function selectLoginTab(which) {
+  const isPair = which === "pair";
+  $("tab-pair").classList.toggle("active", isPair);
+  $("tab-token").classList.toggle("active", !isPair);
+  $("pane-pair").hidden = !isPair;
+  $("pane-token").hidden = isPair;
+}
+
+function defaultHost() {
+  return window.location && /^https?:$/i.test(window.location.protocol)
+    ? window.location.origin
+    : "";
+}
+
+function normalizeHost(raw) {
+  const clean = String(raw || "").trim().replace(/\/+$/, "");
+  if (!clean) return "";
+  if (/^https?:\/\//i.test(clean)) return clean;
+  const proto = (window.location && /^https?:$/i.test(window.location.protocol))
+    ? window.location.protocol
+    : "http:";
+  return proto + "//" + clean;
+}
+
+function hashPairingCode() {
+  const raw = String(window.location.hash || "").replace(/^#/, "");
+  if (!raw) return "";
+  const params = new URLSearchParams(raw);
+  const code = (params.get("pair") || params.get("code") || "").trim();
+  if (code && window.history && window.history.replaceState) {
+    try {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    } catch (e) { /* read-only history context */ }
+  }
+  return code;
+}
+
 function showLogin() {
   $("view-login").hidden = false;
   $("view-app").hidden = true;
@@ -158,11 +195,15 @@ function logout() {
   draftId = null;
   $("goal-input").value = "";
   store.clear();
+  $("login-host").value = defaultHost();
+  $("login-code").value = "";
+  $("login-token").value = "";
+  selectLoginTab("pair");
   showLogin();
 }
 
 async function boot() {
-  $("login-host").value = store.host;
+  $("login-host").value = store.host || defaultHost();
   $("login-name").value = store.name || "My phone";
   if (store.host && store.token) {
     try {
@@ -172,6 +213,13 @@ async function boot() {
       initPush();
       return;
     } catch (e) { /* fall through to login screen */ }
+  }
+  const hashCode = hashPairingCode();
+  if (hashCode) {
+    $("login-code").value = hashCode;
+    selectLoginTab("pair");
+  } else if (!store.token) {
+    selectLoginTab("pair");
   }
   showLogin();
 }
@@ -548,19 +596,14 @@ document.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("online", () => { setConn(true); refreshVisible(); });
   window.addEventListener("offline", () => setConn(false, "Offline"));
 
-  $("tab-token").addEventListener("click", () => {
-    $("tab-token").classList.add("active"); $("tab-pair").classList.remove("active");
-    $("pane-token").hidden = false; $("pane-pair").hidden = true;
-  });
-  $("tab-pair").addEventListener("click", () => {
-    $("tab-pair").classList.add("active"); $("tab-token").classList.remove("active");
-    $("pane-pair").hidden = false; $("pane-token").hidden = true;
-  });
+  $("tab-token").addEventListener("click", () => selectLoginTab("token"));
+  $("tab-pair").addEventListener("click", () => selectLoginTab("pair"));
 
   $("btn-token").addEventListener("click", async () => {
-    const host = $("login-host").value.trim().replace(/\/+$/, "");
+    const host = normalizeHost($("login-host").value);
     const token = $("login-token").value.trim();
     if (!host || !token) { showError("login-error", "Host and token are both needed."); return; }
+    $("login-host").value = host;
     store.save(host, token, $("login-name").value.trim() || "My phone");
     try {
       await api("/api/status");
@@ -571,10 +614,11 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   $("btn-pair").addEventListener("click", async () => {
-    const host = $("login-host").value.trim().replace(/\/+$/, "");
+    const host = normalizeHost($("login-host").value);
     const code = $("login-code").value.trim();
     const name = $("login-name").value.trim() || "My phone";
     if (!host || !code) { showError("login-error", "Host and pairing code are both needed."); return; }
+    $("login-host").value = host;
     try {
       const res = await fetch(host + "/api/pair", {
         method: "POST",

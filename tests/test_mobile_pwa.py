@@ -139,6 +139,75 @@ class MobilePwaTests(unittest.TestCase):
             self.assertIn("Verified summary saved", detail["steps"][0]["detail"])
             self.assertIn("Demo on Friday.", output.read_text(encoding="utf-8"))
 
+    def test_mobile_pwa_prefills_origin_and_pairs_and_prompts_in_browser(self):
+        import importlib.util
+        import threading
+        import uvicorn
+
+        if importlib.util.find_spec("playwright") is None:
+            self.skipTest("playwright is not installed")
+
+        from playwright.sync_api import sync_playwright
+        from assistant.control.planner import Planner
+
+        planner = Planner(ask=lambda _goal: '[{"label": "Compute answer", "depends_on": []}]')
+        runner = TaskExecutor(
+            plane=self.plane,
+            planner=planner,
+            runner=lambda instruction, _ctx: "The answer is 4.",
+        )
+        app = create_app(control=self.plane, security=self.guard, executor=runner)
+        config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", lifespan="off")
+        server = uvicorn.Server(config)
+        server.install_signal_handlers = lambda: None
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+
+        try:
+            deadline = time.monotonic() + 10.0
+            while not server.started and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(server.started, "uvicorn failed to start")
+            port = server.servers[0].sockets[0].getsockname()[1]
+            base_url = f"http://127.0.0.1:{port}"
+            code = self.guard.issue_pairing_code()["code"]
+
+            with sync_playwright() as p:
+                browser = p.chromium.launch(headless=True)
+                try:
+                    page = browser.new_page()
+                    page.set_default_timeout(5000)
+                    page.goto(f"{base_url}/m/#pair={code}", wait_until="domcontentloaded")
+                    page.wait_for_function(
+                        "() => document.getElementById('login-host').value !== ''"
+                    )
+                    self.assertEqual(base_url, page.input_value("#login-host"))
+                    self.assertFalse(page.is_hidden("#pane-pair"))
+                    self.assertEqual(code, page.input_value("#login-code"))
+                    self.assertNotIn(code, page.url)
+
+                    page.click("#btn-pair")
+                    page.wait_for_selector("#view-app:not([hidden])")
+
+                    page.fill("#goal-input", "what is 2 + 2?")
+                    page.click("#preview-goal")
+                    page.wait_for_selector("#goal-preview:not([hidden])")
+                    page.click("#run-plan")
+
+                    page.wait_for_function(
+                        "() => document.getElementById('task-list').innerText.includes('The answer is 4.')"
+                    )
+
+                    page.click("#btn-logout")
+                    page.wait_for_selector("#view-login:not([hidden])")
+                    self.assertEqual(base_url, page.input_value("#login-host"))
+                    self.assertFalse(page.is_hidden("#pane-pair"))
+                finally:
+                    browser.close()
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
+
 
 if __name__ == "__main__":
     unittest.main()
