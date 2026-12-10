@@ -1,0 +1,248 @@
+"""Remote host inspection and quick-control endpoints for authenticated owners."""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import shutil
+import socket
+import subprocess
+import time
+import urllib.request
+from pathlib import Path
+from typing import Optional
+
+from fastapi import HTTPException, Request, Response
+from pydantic import BaseModel, Field
+
+from assistant import focus_mode, guard
+from assistant.config import get_setting
+
+logger = logging.getLogger(__name__)
+
+
+class FocusToggleRequest(BaseModel):
+    active: Optional[bool] = Field(
+        None,
+        description="True to turn Focus Mode on, False to stop it, None to toggle.",
+    )
+    minutes: float = Field(25.0, ge=1.0, le=1440.0)
+    reason: str = Field("", max_length=160)
+
+
+def _probe_ollama(timeout: float = 0.5) -> dict:
+    base = str(get_setting("ollama_url", "http://127.0.0.1:11434") or "http://127.0.0.1:11434").rstrip("/")
+    result = {"online": False, "models": [], "loaded_models": []}
+    try:
+        with urllib.request.urlopen(f"{base}/api/tags", timeout=timeout) as res:
+            payload = json.loads(res.read().decode("utf-8"))
+        models = [m.get("name") for m in (payload.get("models") or []) if m.get("name")]
+        result["online"] = True
+        result["models"] = models
+    except Exception:
+        return result
+
+    try:
+        with urllib.request.urlopen(f"{base}/api/ps", timeout=timeout) as ps_res:
+            ps_payload = json.loads(ps_res.read().decode("utf-8"))
+        result["loaded_models"] = [m.get("name") for m in (ps_payload.get("models") or []) if m.get("name")]
+    except Exception:
+        logger.debug("Ollama /api/ps probe failed.", exc_info=True)
+    return result
+
+
+def _find_tailscale_exe() -> Optional[str]:
+    for candidate in (
+        Path(r"E:\programs\Tailscale\tailscale.exe"),
+        Path(r"C:\Program Files\Tailscale\tailscale.exe"),
+    ):
+        if candidate.is_file():
+            return str(candidate)
+    return shutil.which("tailscale")
+
+
+def _probe_tailscale(timeout: float = 0.9) -> dict:
+    exe = _find_tailscale_exe()
+    if not exe:
+        return {"installed": False, "connected": False, "ip": "", "dns_name": ""}
+    try:
+        proc = subprocess.run(
+            [exe, "status", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return {"installed": True, "connected": False, "ip": "", "dns_name": ""}
+        data = json.loads(proc.stdout)
+        self_node = data.get("Self") or {}
+        ips = [str(ip) for ip in (self_node.get("TailscaleIPs") or []) if ip]
+        ipv4 = next((ip for ip in ips if "." in ip), ips[0] if ips else "")
+        dns_name = str(self_node.get("DNSName") or "").rstrip(".")
+        state = str(data.get("BackendState") or "")
+        connected = bool(ipv4) and state.lower() in ("running", "connected", "")
+        return {
+            "installed": True,
+            "connected": connected,
+            "ip": ipv4,
+            "dns_name": dns_name,
+            "backend_state": state,
+        }
+    except Exception:
+        return {"installed": True, "connected": False, "ip": "", "dns_name": ""}
+
+
+def _host_metrics() -> dict:
+    info = {
+        "hostname": socket.gethostname(),
+        "uptime_seconds": None,
+        "cpu_percent": None,
+        "memory": None,
+        "battery": None,
+        "disk": None,
+    }
+    try:
+        import psutil
+
+        info["cpu_percent"] = round(float(psutil.cpu_percent(interval=None)), 1)
+        mem = psutil.virtual_memory()
+        gb = 1024 ** 3
+        info["memory"] = {
+            "used_gb": round((mem.total - mem.available) / gb, 2),
+            "available_gb": round(mem.available / gb, 2),
+            "total_gb": round(mem.total / gb, 2),
+            "percent": round(float(mem.percent), 1),
+        }
+        try:
+            info["uptime_seconds"] = max(0, int(time.time() - psutil.boot_time()))
+        except Exception:
+            logger.debug("Host boot_time unavailable.", exc_info=True)
+        try:
+            bat = psutil.sensors_battery()
+            if bat is not None:
+                info["battery"] = {
+                    "percent": round(float(bat.percent), 1),
+                    "plugged": bool(bat.power_plugged),
+                }
+        except Exception:
+            logger.debug("Battery sensor unavailable.", exc_info=True)
+    except Exception:
+        logger.debug("psutil host metrics unavailable.", exc_info=True)
+
+    try:
+        anchor = Path(__file__).resolve().anchor or str(Path.cwd())
+        usage = shutil.disk_usage(anchor)
+        gb = 1024 ** 3
+        info["disk"] = {
+            "drive": anchor,
+            "free_gb": round(usage.free / gb, 1),
+            "total_gb": round(usage.total / gb, 1),
+        }
+    except Exception:
+        logger.debug("Disk usage probe failed.", exc_info=True)
+    return info
+
+
+def capture_screen_png(max_width: int = 1600) -> bytes:
+    """Capture the primary desktop display as a compact PNG image."""
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        hdesk = user32.OpenInputDesktop(0, False, 0x01FF)
+        if hdesk:
+            user32.SetThreadDesktop(hdesk)
+    except Exception:
+        logger.debug("Desktop switch helper skipped.", exc_info=True)
+
+    from PIL import Image, ImageGrab
+
+    image = ImageGrab.grab(all_screens=False)
+    if max_width and image.width > max_width:
+        ratio = max_width / float(image.width)
+        new_height = max(1, int(round(image.height * ratio)))
+        resampling = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
+        image = image.resize((max_width, new_height), resampling)
+    buf = io.BytesIO()
+    image.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
+def _is_system_stopped(plane) -> bool:
+    return bool(guard.is_killed() or plane.is_stopped)
+
+
+def _guard_not_stopped(plane) -> None:
+    if _is_system_stopped(plane):
+        raise HTTPException(
+            status_code=409,
+            detail="VAVE is stopped. Tap Resume before accessing the screen or changing modes.",
+        )
+
+
+def register_system_routes(app, plane, get_setting_fn=get_setting, local_addresses_fn=None):
+    """Mount read-only host overview, remote screenshot, and Focus Mode endpoints."""
+
+    @app.get("/api/system/overview", tags=["system"])
+    def system_overview():
+        metrics = _host_metrics()
+        ollama = _probe_ollama()
+        tailscale = _probe_tailscale()
+        addresses = list(local_addresses_fn() or []) if callable(local_addresses_fn) else []
+        ts_ip = tailscale.get("ip") or ""
+        if ts_ip and ts_ip not in addresses:
+            addresses.insert(0, ts_ip)
+
+        return {
+            **metrics,
+            "stopped": _is_system_stopped(plane),
+            "focus": focus_mode.focus_status(),
+            "ollama": ollama,
+            "tailscale": tailscale,
+            "telegram": {
+                "configured": bool(get_setting_fn("telegram_bot_token", "")),
+            },
+            "integrations": {
+                "home_assistant": bool(get_setting_fn("home_assistant_url", "")),
+                "telegram": bool(get_setting_fn("telegram_bot_token", "")),
+            },
+            "addresses": addresses,
+        }
+
+    @app.get("/api/system/screenshot", tags=["system"])
+    def system_screenshot(request: Request):
+        _guard_not_stopped(plane)
+        if not get_setting_fn("remote_screen_enabled", True):
+            raise HTTPException(
+                status_code=403,
+                detail="Remote screen viewing is disabled on this computer.",
+            )
+        try:
+            png_bytes = capture_screen_png()
+        except Exception as error:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Could not capture desktop screen: {error}",
+            )
+        device = getattr(request.state, "device", None)
+        plane.record(
+            f"Shared screen snapshot with {device.name if device else 'this computer'}."
+        )
+        return Response(
+            content=png_bytes,
+            media_type="image/png",
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/system/focus", tags=["system"])
+    def system_focus(body: FocusToggleRequest):
+        _guard_not_stopped(plane)
+        want_active = (not focus_mode.is_focus_active()) if body.active is None else bool(body.active)
+        if want_active:
+            status = focus_mode.start_focus(minutes=body.minutes, reason=body.reason)
+            plane.record(f"Turned Focus Mode on for {int(round(body.minutes))}m.")
+        else:
+            status = focus_mode.stop_focus()
+            plane.record("Turned Focus Mode off.")
+        return status

@@ -208,6 +208,133 @@ class MobilePwaTests(unittest.TestCase):
             server.should_exit = True
             thread.join(timeout=5)
 
+    def test_mobile_pwa_remote_deck_pc_control_files_and_responsive_layout(self):
+        import base64
+        import importlib.util
+        import threading
+        import uvicorn
+
+        if importlib.util.find_spec("playwright") is None:
+            self.skipTest("playwright is not installed")
+
+        from playwright.sync_api import sync_playwright
+        from assistant import files as files_mod
+        from assistant.control.planner import Planner
+
+        share_dir = Path(self.tempdir).resolve() / "RemoteShare"
+        share_dir.mkdir(parents=True, exist_ok=True)
+        (share_dir / "notes.txt").write_text("Remote test file content", encoding="utf-8")
+        focus_file = Path(self.tempdir) / "focus.json"
+        tiny_png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8fcAAAAASUVORK5CYII="
+        )
+
+        planner = Planner(ask=lambda _goal: '[{"label": "Execute remote prompt", "depends_on": []}]')
+        runner = TaskExecutor(
+            plane=self.plane,
+            planner=planner,
+            runner=lambda instruction, _ctx: f"Done: {instruction}",
+        )
+        app = create_app(control=self.plane, security=self.guard, executor=runner)
+        config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", lifespan="off")
+        server = uvicorn.Server(config)
+        server.install_signal_handlers = lambda: None
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+
+        console_errors = []
+        page_errors = []
+
+        try:
+            deadline = time.monotonic() + 10.0
+            while not server.started and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(server.started, "uvicorn failed to start")
+            port = server.servers[0].sockets[0].getsockname()[1]
+            base_url = f"http://127.0.0.1:{port}"
+            code = self.guard.issue_pairing_code()["code"]
+
+            with mock.patch.object(files_mod, "shares", return_value=[share_dir]), \
+                 mock.patch("assistant.api.routes_system.capture_screen_png", return_value=tiny_png), \
+                 mock.patch("assistant.api.routes_system._probe_ollama",
+                            return_value={"online": True, "models": ["qwen3:4b"], "loaded_models": []}), \
+                 mock.patch("assistant.api.routes_system._probe_tailscale",
+                            return_value={"installed": True, "connected": True,
+                                          "ip": "100.88.1.2", "dns_name": "sohail-pc.tail.ts.net"}), \
+                 mock.patch("assistant.focus_mode._state_path", return_value=focus_file):
+                with sync_playwright() as p:
+                    browser = p.chromium.launch(headless=True)
+                    try:
+                        page = browser.new_page(viewport={"width": 390, "height": 844})
+                        page.set_default_timeout(5000)
+                        page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+                        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+                        page.goto(f"{base_url}/m/#pair={code}", wait_until="domcontentloaded")
+                        page.wait_for_function("() => document.getElementById('login-host').value !== ''")
+                        page.click("#btn-pair")
+                        page.wait_for_selector("#view-app:not([hidden])")
+
+                        # 1. Direct Run without extra preview click
+                        page.fill("#goal-input", "run direct prompt")
+                        page.click("#run-now")
+                        page.wait_for_function(
+                            "() => document.getElementById('task-list').innerText.includes('Done:')"
+                        )
+
+                        # 2. Custom Shortcut saved and reusable
+                        page.click("#toggle-shortcuts")
+                        page.fill("#shortcut-trigger", "morning")
+                        page.fill("#shortcut-expansion", "summarize inbox and calendar")
+                        page.click("#btn-add-shortcut")
+                        page.wait_for_function(
+                            "() => document.getElementById('shortcut-chips').innerText.includes('morning')"
+                        )
+
+                        # 3. PC tab: system vitals, Tailscale IP, Focus toggle, Live Screen view, Emergency Stop
+                        page.click('.tabs .tab[data-tab="control"]')
+                        page.wait_for_selector("#tab-control:not([hidden])")
+                        page.wait_for_function(
+                            "() => document.getElementById('pc-overview').innerText.includes('100.88.1.2')"
+                        )
+                        page.click("#btn-focus")
+                        page.wait_for_function(
+                            "() => document.getElementById('pc-overview').innerText.includes('Focus')"
+                        )
+                        page.click("#btn-screen")
+                        page.wait_for_selector("#screen-img:not([hidden])")
+                        page.wait_for_function(
+                            "() => document.getElementById('screen-img').src.startsWith('blob:')"
+                        )
+                        page.click("#btn-estop")
+                        page.wait_for_selector("#btn-resume:not([hidden])")
+                        page.click("#btn-resume")
+                        page.wait_for_selector("#btn-estop:not([hidden])")
+
+                        # 4. Files tab: shared directory listing and folder creation
+                        page.click('.tabs .tab[data-tab="files"]')
+                        page.wait_for_selector("#tab-files:not([hidden])")
+                        page.wait_for_function(
+                            "() => document.getElementById('file-list').innerText.includes('notes.txt')"
+                        )
+
+                        # 5. Activity & Alerts tab + mobile overflow check
+                        page.click('.tabs .tab[data-tab="alerts"]')
+                        page.wait_for_selector("#tab-alerts:not([hidden])")
+                        overflow = page.evaluate(
+                            "() => document.documentElement.scrollWidth > window.innerWidth"
+                        )
+                        self.assertFalse(overflow, "Mobile viewport overflowed horizontally")
+                    finally:
+                        browser.close()
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
+
+        self.assertEqual([], page_errors)
+        self.assertEqual([], console_errors)
+
+
 
 if __name__ == "__main__":
     unittest.main()

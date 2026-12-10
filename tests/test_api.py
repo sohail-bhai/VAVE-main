@@ -1024,6 +1024,8 @@ class ServerTelegramBridgeTests(unittest.TestCase):
              mock.patch("assistant.api.app.create_app", return_value=mock.Mock()), \
              mock.patch("assistant.bootstrap.warm_start"), \
              mock.patch("uvicorn.run"), \
+             mock.patch("assistant.idle_unload.start_idle_watcher") as start_idle, \
+             mock.patch("assistant.idle_unload.stop_idle_watcher") as stop_idle, \
              mock.patch("assistant.telegram_sync.start_telegram_sync") as start_tg, \
              mock.patch("assistant.telegram_sync.stop_telegram_sync") as stop_tg:
             rc = api_app.main(["--host", "127.0.0.1", "--port", "8765"])
@@ -1031,6 +1033,58 @@ class ServerTelegramBridgeTests(unittest.TestCase):
         self.assertEqual(0, rc)
         start_tg.assert_called_once()
         stop_tg.assert_called_once()
+        start_idle.assert_called_once()
+        stop_idle.assert_called_once()
+
+
+class SystemRemoteControlTests(ApiTestCase):
+    def test_system_overview_returns_host_summary(self):
+        from unittest import mock
+
+        with mock.patch("assistant.api.routes_system._probe_ollama",
+                        return_value={"online": True, "models": ["qwen3:4b"]}), \
+             mock.patch("assistant.api.routes_system._probe_tailscale",
+                        return_value={"installed": True, "connected": True,
+                                      "ip": "100.64.0.9", "dns_name": "pc.tail.ts.net"}):
+            res = self.client.get("/api/system/overview")
+
+        self.assertEqual(200, res.status_code)
+        body = res.json()
+        self.assertIn("hostname", body)
+        self.assertIn("memory", body)
+        self.assertIn("focus", body)
+        self.assertTrue(body["ollama"]["online"])
+        self.assertEqual(["qwen3:4b"], body["ollama"]["models"])
+        self.assertEqual("100.64.0.9", body["tailscale"]["ip"])
+        self.assertIn("100.64.0.9", body["addresses"])
+
+    def test_system_focus_starts_and_stops(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            focus_file = Path(tmp) / "focus.json"
+            from unittest import mock
+            with mock.patch("assistant.focus_mode._state_path", return_value=focus_file):
+                on = self.client.post("/api/system/focus", json={"active": True, "minutes": 15})
+                self.assertEqual(200, on.status_code)
+                self.assertTrue(on.json()["active"])
+
+                off = self.client.post("/api/system/focus", json={"active": False})
+                self.assertEqual(200, off.status_code)
+                self.assertFalse(off.json()["active"])
+
+    def test_system_screenshot_returns_png_and_respects_emergency_stop(self):
+        from unittest import mock
+
+        with mock.patch("assistant.api.routes_system.capture_screen_png",
+                        return_value=b"\x89PNG\r\n\x1a\nfakepng"):
+            ok = self.client.get("/api/system/screenshot")
+        self.assertEqual(200, ok.status_code)
+        self.assertEqual("image/png", ok.headers["content-type"])
+        self.assertTrue(ok.content.startswith(b"\x89PNG"))
+
+        self.client.post("/api/emergency-stop")
+        blocked = self.client.get("/api/system/screenshot")
+        self.assertEqual(409, blocked.status_code)
+        self.client.post("/api/resume")
 
 
 if __name__ == "__main__":

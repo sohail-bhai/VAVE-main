@@ -1,97 +1,298 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#FBF7F2">
-  <title>VAVE Mobile</title>
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" type="image/svg+xml" href="icon-192.svg">
-  <link rel="apple-touch-icon" href="icon-192.svg">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FBF7F2">
+<title>VAVE Mobile</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand"><span class="bolt">&#9889;</span> VAVE</div>
-    <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">Offline</span></div>
+
+<div id="view-login" class="wrap login-wrap" hidden>
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 8l11 16L27 8"/>
+        <path d="M11 8l5 7 5-7" opacity="0.55"/>
+      </svg>
+    </div>
+    <div>
+      <h1>VAVE</h1>
+      <p class="subtitle">Remote control for your PC over Wi-Fi or Tailscale.</p>
+    </div>
+  </div>
+
+  <div class="panel">
+    <label for="login-host">Computer address</label>
+    <input id="login-host" type="url" placeholder="http://100.x.x.x:8765" autocomplete="url" spellcheck="false">
+    <p class="hint">Pre-filled when opened from this computer. Use your Tailscale IP to reach home from anywhere.</p>
+
+    <label for="login-name">This phone's name</label>
+    <input id="login-name" type="text" placeholder="My phone">
+
+    <div class="login-tabs" role="tablist" aria-label="Sign in method">
+      <button id="tab-pair" type="button" class="active" role="tab">Pair new device</button>
+      <button id="tab-token" type="button" role="tab">Device token</button>
+    </div>
+
+    <div id="pane-pair">
+      <label for="login-code">Pairing code</label>
+      <input id="login-code" type="text" inputmode="numeric" placeholder="6-digit code from VAVE" autocomplete="one-time-code">
+      <button id="btn-pair" type="button" class="primary full">Pair device</button>
+    </div>
+
+    <div id="pane-token" hidden>
+      <label for="login-token">Device token</label>
+      <input id="login-token" type="password" placeholder="Paste saved device token" autocomplete="current-password">
+      <button id="btn-token" type="button" class="primary full">Connect</button>
+    </div>
+
+    <p id="login-error" class="error-banner" hidden></p>
+  </div>
+</div>
+
+<div id="view-app" class="app-shell" hidden>
+  <header class="top">
+    <div class="top-left">
+      <div class="conn">
+        <span id="conn" class="dot"></span>
+        <span id="conn-text">Connecting</span>
+      </div>
+      <span id="top-host-pill" class="state-pill" hidden></span>
+    </div>
+    <div class="top-right">
+      <button id="top-stop-pill" type="button" class="pill-danger" hidden>Stopped</button>
+      <button id="btn-logout" type="button" class="ghost sm">Sign out</button>
+    </div>
   </header>
 
-  <main id="view-login" class="view">
-    <section class="card">
-      <h1>Connect to VAVE</h1>
-      <p class="muted">Enter this computer's address, then sign in with a
-        device token or a one-time pairing code.</p>
-      <label>Server host
-        <input id="login-host" type="text" inputmode="url" placeholder="http://192.168.1.20:8765" autocomplete="off">
-      </label>
-      <label>Device name (for new pairings)
-        <input id="login-name" type="text" placeholder="My phone" autocomplete="off">
-      </label>
-      <div class="tabs-mini">
-        <button class="tab-mini active" id="tab-token">I have a token</button>
-        <button class="tab-mini" id="tab-pair">Pair new device</button>
-      </div>
-      <div id="pane-token">
-        <label>Device token
-          <input id="login-token" type="password" placeholder="Paste the token" autocomplete="off">
-        </label>
-        <button class="primary" id="btn-token">Connect</button>
-      </div>
-      <div id="pane-pair" hidden>
-        <label>Pairing code (from <span class="code">python -m assistant.api --pair</span>)
-          <input id="login-code" type="text" inputmode="numeric" placeholder="6-digit code" autocomplete="off">
-        </label>
-        <button class="primary" id="btn-pair">Pair this phone</button>
-      </div>
-      <p class="error" id="login-error" hidden></p>
-    </section>
-  </main>
-
-  <main id="view-app" class="view" hidden>
-    <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="tasks" role="tab">Tasks <span class="badge" id="badge-tasks" hidden></span></button>
-      <button class="tab" data-tab="approvals" role="tab">Approvals <span class="badge" id="badge-approvals" hidden></span></button>
-      <button class="tab" data-tab="alerts" role="tab">Alerts <span class="badge" id="badge-alerts" hidden></span></button>
-    </nav>
-
-    <section id="tab-tasks" class="pane">
-      <form id="goal-form" class="card goal">
-        <input id="goal-input" type="text" placeholder="Ask VAVE something&hellip;" autocomplete="off">
-        <button id="preview-goal" class="primary" type="submit">Preview</button>
+  <main class="wrap main-content">
+    <!-- TAB 1: RUN / TASKS -->
+    <section id="tab-tasks" class="view-section">
+      <form id="goal-form" class="composer" autocomplete="off">
+        <label class="sr-only" for="goal-input">Prompt or task</label>
+        <textarea id="goal-input" rows="2" placeholder="Ask VAVE to run a task, check files, or search your PC..."></textarea>
+        <div class="composer-actions">
+          <div class="composer-left">
+            <button id="btn-voice" type="button" class="ghost sm" hidden title="Dictate prompt">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+              <span>Voice</span>
+            </button>
+            <button id="preview-goal" type="button" class="ghost sm">Preview steps</button>
+          </div>
+          <button id="run-now" type="submit" class="primary">Run</button>
+        </div>
       </form>
-      <div id="goal-message" class="note" role="status"></div>
-      <div id="goal-preview" class="card" hidden>
-        <ol id="goal-steps"></ol>
-        <div class="approval-btns">
-          <button id="edit-plan" class="deny" type="button">Edit goal</button>
-          <button id="run-plan" class="approve" type="button">Run task</button>
+      <p id="goal-message" class="hint" role="status"></p>
+
+      <div id="goal-preview" class="preview panel" hidden>
+        <div class="row-between">
+          <strong>Planned steps</strong>
+          <span class="badge-soft">Review</span>
+        </div>
+        <ol id="goal-steps" class="preview-steps"></ol>
+        <div class="preview-actions">
+          <button id="edit-plan" type="button" class="ghost">Edit</button>
+          <button id="run-plan" type="button" class="primary">Start plan</button>
         </div>
       </div>
+
       <div id="offline-queue" hidden></div>
+
+      <div class="block-head">
+        <span class="section-title">Quick prompts & shortcuts</span>
+        <button id="toggle-shortcuts" type="button" class="ghost sm">Manage</button>
+      </div>
+      <div id="shortcut-chips" class="chip-row"></div>
+      <div id="frequent-chips" class="chip-row"></div>
+
+      <div id="shortcuts-drawer" class="panel compact" hidden>
+        <div class="stack">
+          <label for="shortcut-trigger">Shortcut trigger</label>
+          <input id="shortcut-trigger" type="text" placeholder="e.g. morning">
+          <label for="shortcut-expansion">Runs prompt</label>
+          <input id="shortcut-expansion" type="text" placeholder="e.g. summarize inbox and today's calendar">
+          <button id="btn-add-shortcut" type="button" class="primary sm">Save shortcut</button>
+        </div>
+        <div id="shortcut-manage-list" class="manage-list"></div>
+      </div>
+
+      <div class="block-head">
+        <span class="section-title">Tasks</span>
+        <button id="btn-resume-tasks" type="button" class="ghost sm" hidden>Resume unfinished</button>
+      </div>
       <div id="task-list"></div>
     </section>
 
-    <section id="tab-approvals" class="pane" hidden>
+    <!-- TAB 2: PC REMOTE & WORKSPACE -->
+    <section id="tab-control" class="view-section" hidden>
+      <div class="panel">
+        <div class="row-between">
+          <div>
+            <strong>Remote Screen</strong>
+            <p id="screen-meta" class="hint">On-demand primary display capture over authenticated link.</p>
+          </div>
+          <div class="row-gap">
+            <button id="btn-screen" type="button" class="primary sm">View screen</button>
+          </div>
+        </div>
+        <div id="screen-frame" class="screen-frame" hidden>
+          <img id="screen-img" alt="PC desktop screen snapshot" hidden>
+          <div class="screen-toolbar">
+            <button id="btn-screen-zoom" type="button" class="ghost sm">Toggle zoom</button>
+            <button id="btn-screen-clear" type="button" class="ghost sm">Hide</button>
+          </div>
+        </div>
+        <p id="screen-error" class="error-banner" hidden></p>
+      </div>
+
+      <div class="block-head">
+        <span class="section-title">PC Overview & Safety</span>
+        <button id="btn-refresh-pc" type="button" class="ghost sm">Refresh</button>
+      </div>
+      <div id="pc-overview" class="panel"></div>
+
+      <div class="action-grid">
+        <button id="btn-focus" type="button" class="action-btn">
+          <span class="action-label">Focus Mode</span>
+          <span id="focus-sub" class="action-sub">25 min DND</span>
+        </button>
+        <button id="btn-estop" type="button" class="action-btn danger">
+          <span class="action-label">Emergency Stop</span>
+          <span class="action-sub">Halt all actions</span>
+        </button>
+        <button id="btn-resume" type="button" class="action-btn safe" hidden>
+          <span class="action-label">Resume VAVE</span>
+          <span class="action-sub">Clear emergency stop</span>
+        </button>
+      </div>
+
+      <div id="workspace-section">
+        <div class="block-head">
+          <span class="section-title">Workspace</span>
+          <button id="btn-refresh-workspace" type="button" class="ghost sm">Sync</button>
+        </div>
+        <div id="workspace-box" class="panel"></div>
+      </div>
+
+      <div id="home-section">
+        <div class="block-head">
+          <span class="section-title">Smart Home</span>
+        </div>
+        <div id="home-box" class="panel"></div>
+      </div>
+
+      <div class="block-head">
+        <span class="section-title">Security & Devices</span>
+        <button id="btn-rotate-token" type="button" class="ghost sm">Rotate token</button>
+      </div>
+      <p id="security-feedback" class="hint" hidden></p>
+      <div id="devices-box" class="panel"></div>
+
+      <div class="block-head">
+        <span class="section-title">Helpers & Agents</span>
+      </div>
+      <div id="agents-box" class="panel"></div>
+    </section>
+
+    <!-- TAB 3: FILES -->
+    <section id="tab-files" class="view-section" hidden>
+      <div id="share-chips" class="chip-row"></div>
+      <div class="panel compact">
+        <div class="file-controls">
+          <input id="file-search" type="search" placeholder="Search shared files...">
+          <button id="btn-upload-trigger" type="button" class="ghost sm">Upload</button>
+          <button id="btn-new-folder" type="button" class="ghost sm">New folder</button>
+          <input id="file-upload" type="file" hidden>
+        </div>
+        <div id="new-folder-bar" class="inline-row" hidden>
+          <input id="new-folder-name" type="text" placeholder="Folder name">
+          <button id="btn-create-folder" type="button" class="primary sm">Create</button>
+          <button id="btn-cancel-folder" type="button" class="ghost sm">Cancel</button>
+        </div>
+        <p id="files-feedback" class="hint" hidden></p>
+        <div id="file-breadcrumbs" class="breadcrumbs"></div>
+      </div>
+
+      <div id="file-preview" class="panel" hidden>
+        <div class="row-between">
+          <strong id="file-preview-name">Preview</strong>
+          <div class="row-gap">
+            <button id="btn-preview-save" type="button" class="primary sm">Download</button>
+            <button id="btn-preview-close" type="button" class="ghost sm">Close</button>
+          </div>
+        </div>
+        <div id="file-preview-body" class="file-preview-body"></div>
+      </div>
+
+      <div id="file-list"></div>
+    </section>
+
+    <!-- TAB 4: APPROVALS -->
+    <section id="tab-approvals" class="view-section" hidden>
+      <div class="block-head">
+        <span class="section-title">Waiting for your decision</span>
+      </div>
       <div id="approval-list"></div>
     </section>
 
-    <section id="tab-alerts" class="pane" hidden>
+    <!-- TAB 5: ACTIVITY & ALERTS -->
+    <section id="tab-alerts" class="view-section" hidden>
+      <div class="panel compact row-between push-bar">
+        <div>
+          <strong>Phone alerts</strong>
+          <p id="push-status-text" class="hint">Checking notification status...</p>
+        </div>
+        <button id="btn-enable-push" type="button" class="ghost sm" hidden>Enable</button>
+      </div>
+
       <div class="row-between">
-        <span class="muted" id="alerts-hint">Newest first</span>
-        <button class="ghost" id="btn-read-all">Mark all read</button>
+        <span class="section-title">Notifications</span>
+        <button id="btn-read-all" type="button" class="ghost sm">Mark all read</button>
       </div>
       <div id="alert-list"></div>
+
+      <div class="block-head">
+        <span class="section-title">Live PC Timeline</span>
+      </div>
+      <div id="activity-list"></div>
     </section>
 
-    <footer class="foot">
-      <span class="muted" id="device-line"></span>
-      <span class="muted" id="sync-line"></span>
-      <button class="ghost" id="btn-logout">Log out</button>
-    </footer>
+    <div class="foot">
+      <span id="device-line" class="hint"></span>
+      <span id="sync-line" class="hint"></span>
+    </div>
   </main>
 
-  <script src="app.js"></script>
+  <nav class="tabs" role="tablist" aria-label="Remote sections">
+    <button type="button" class="tab active" data-tab="tasks">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+      <span>Run</span>
+    </button>
+    <button type="button" class="tab" data-tab="control">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+      <span>PC</span>
+    </button>
+    <button type="button" class="tab" data-tab="files">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      <span>Files</span>
+    </button>
+    <button type="button" class="tab" data-tab="approvals">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      <span>Approve</span>
+      <span id="badge-approvals" class="badge" hidden>0</span>
+    </button>
+    <button type="button" class="tab" data-tab="alerts">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      <span>Activity</span>
+      <span id="badge-alerts" class="badge" hidden>0</span>
+    </button>
+  </nav>
+</div>
+
+<script src="app.js"></script>
 </body>
 </html>

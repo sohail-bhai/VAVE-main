@@ -641,6 +641,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     from assistant.api.routes_activity import register_activity_routes
     from assistant.api.routes_events import register_event_routes
     from assistant.api.routes_agents import register_agent_routes
+    from assistant.api.routes_system import register_system_routes
 
     # Registered in the order the routes were written: FastAPI matches in
     # registration order, and a wide pattern must not shadow a narrow one.
@@ -650,6 +651,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     register_workspace_routes(app, plane)
     register_agent_routes(app, plane)
     register_activity_routes(app, plane, alerts)
+    register_system_routes(app, plane, get_setting_fn=get_setting, local_addresses_fn=local_addresses)
     register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
 
     # -- mobile PWA client ---------------------------------------------------
@@ -839,6 +841,7 @@ def main(argv=None):
         app = create_app()
         warm_start()
         stop_tg = None
+        stop_idle = None
         try:
             from assistant.telegram_sync import start_telegram_sync, stop_telegram_sync
             start_telegram_sync()
@@ -846,10 +849,21 @@ def main(argv=None):
         except Exception:
             logger.debug("Telegram bridge could not start", exc_info=True)
         try:
+            from assistant import idle_unload
+            idle_unload.start_idle_watcher()
+            stop_idle = idle_unload.stop_idle_watcher
+        except Exception:
+            logger.debug("Idle model unloader could not start", exc_info=True)
+        try:
             _print_welcome(args.host, args.port, scheme="https" if use_tls else "http")
             uvicorn.run(app, host=args.host, port=args.port, log_level="info",
                         log_config=access_log_config(), **ssl_kwargs)
         finally:
+            if stop_idle is not None:
+                try:
+                    stop_idle()
+                except Exception:
+                    logger.debug("Idle model unloader shutdown note", exc_info=True)
             if stop_tg is not None:
                 try:
                     stop_tg()
