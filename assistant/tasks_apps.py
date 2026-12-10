@@ -540,8 +540,7 @@ def open_app(app_name):
                 subprocess.Popen(["open", app_path])
             else:
                 subprocess.Popen([app_path])
-                
-            import time
+
             active_title = ""
             for _ in range(15):  # up to 3.0 seconds polling
                 time.sleep(0.2)
