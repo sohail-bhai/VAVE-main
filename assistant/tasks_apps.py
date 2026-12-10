@@ -126,7 +126,6 @@ def warm_app_index():
 def _get_windows_start_apps():
     """Cache and return all registered Windows Store & desktop applications."""
     global _STARTAPPS_CACHE, _STARTAPPS_CACHE_TIME
-    import time
     now = time.time()
     if _STARTAPPS_CACHE is not None and (now - _STARTAPPS_CACHE_TIME) < 300:
         return _STARTAPPS_CACHE
@@ -371,7 +370,6 @@ def open_app(app_name):
             if query in win32_apps or query in store_apps:
                 # If window is already open, activate it instead of launching a duplicate blank window
                 try:
-                    import time
                     existing = system_tasks._find_window(display_name) or system_tasks._find_window(query)
                     if existing and getattr(existing, "NativeWindowHandle", None):
                         system_tasks.speak(f"Opening {display_name}")

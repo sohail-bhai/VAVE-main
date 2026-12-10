@@ -147,6 +147,42 @@ class TicketScopeTests(unittest.TestCase):
         self.assertEqual(401, other.get(
             f"/api/events/stream?ticket={ticket}&limit=1").status_code)
 
+    def test_stream_ticket_requests_are_rate_limited(self):
+        from fastapi.testclient import TestClient
+        from assistant.api.app import create_app
+        from assistant.api.auth import ApiSecurity
+
+        limited = ApiSecurity(self.store, require_auth=True, trust_local=False,
+                              trusted_hosts=(), rate_limit_per_minute=3)
+        client = TestClient(create_app(control=self.plane, security=limited))
+
+        statuses = [
+            client.get(f"/api/events/stream?ticket=guess-{i}").status_code
+            for i in range(6)
+        ]
+
+        self.assertIn(429, statuses)
+        resp = client.get("/api/events/stream?ticket=guess-final")
+        self.assertEqual(429, resp.status_code)
+        self.assertEqual("rate_limited", resp.json()["error"]["kind"])
+        self.assertIn("retry-after", {k.lower() for k in resp.headers})
+
+    def test_unauthenticated_auth_failures_hit_rate_limit(self):
+        from fastapi.testclient import TestClient
+        from assistant.api.app import create_app
+        from assistant.api.auth import ApiSecurity
+
+        limited = ApiSecurity(self.store, require_auth=True, trust_local=False,
+                              trusted_hosts=(), rate_limit_per_minute=3)
+        client = TestClient(create_app(control=self.plane, security=limited))
+
+        statuses = [
+            client.get("/api/status", headers={"Authorization": f"Bearer bad-{i}"}).status_code
+            for i in range(6)
+        ]
+
+        self.assertIn(429, statuses)
+
 
 if __name__ == "__main__":
     unittest.main()

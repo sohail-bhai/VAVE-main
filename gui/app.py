@@ -845,12 +845,12 @@ class VaveDashboardApp(ctk.CTk):
         active = bool(self._pending_confirms or store.pending_approval)
         if hasattr(self, "presence") and self.presence is not None:
             self.presence.set_attention(active, label if active else "")
+        self._refresh_waiting_badge()
 
     def _clear_confirm_attention(self, req_id: str = "") -> None:
         if req_id:
             self._pending_confirms.discard(req_id)
         self._sync_attention_badge()
-        self._refresh_waiting_badge()
 
     def _on_store_event(self, event: str, data: any):
         if event == "drawer_opened":
@@ -862,6 +862,8 @@ class VaveDashboardApp(ctk.CTk):
             self._show_approval_modal(data)
         elif event == "approval_resolved":
             self._sync_attention_badge()
+        elif event == "focus_changed":
+            self._sync_focus_orb()
 
     def _poll_events(self):
         """Poll the event bus from the main UI thread."""
@@ -895,7 +897,7 @@ class VaveDashboardApp(ctk.CTk):
                 elif evt.event_type == EVENT_TOOL_CALL:
                     self.presence.set_activity_detail(evt.payload.get("tool", ""))
 
-                if evt.event_type == EVENT_RECOGNIZED_TEXT:
+                elif evt.event_type == EVENT_RECOGNIZED_TEXT:
                     text = evt.payload.get("text", "")
                     if text:
                         store.add_system_log(f"Heard: \"{text}\"", "info")
@@ -949,7 +951,7 @@ class VaveDashboardApp(ctk.CTk):
                     origin = evt.payload.get("origin", "system")
                     if req_id:
                         self._pending_confirms.add(req_id)
-                    self.presence.set_attention(True, msg or "Needs approval")
+                    self._sync_attention_badge(msg or "Needs approval")
                     store.add_system_log(f"Approval required [{origin}]: {msg}", "waiting")
                     self._show_approval_modal({
                         "title": f"Action Approval ({origin})",
@@ -998,10 +1000,12 @@ class VaveDashboardApp(ctk.CTk):
         """Keep the sidebar count in step with the Settings card's count."""
         try:
             from gui.pages.settings_page import actions_waiting
-            count = actions_waiting(1 if store.pending_approval else 0)
+            local_waiting = len(self._pending_confirms) + (1 if store.pending_approval else 0)
+            count = actions_waiting(local_waiting)
         except Exception:
             count = 0
-        self.sidebar.update_waiting_badge(count)
+        if hasattr(self, "sidebar") and self.sidebar is not None:
+            self.sidebar.update_waiting_badge(count)
 
     def _open_crash_dialog(self, report_text: str):
         """Calm, copyable crash dialog. Must never itself raise."""

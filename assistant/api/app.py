@@ -250,7 +250,6 @@ def create_app(control=None, executor=None, security=None, notifier=None):
             return (str(error), None)
         if agent_id:
             try:
-                from assistant.control.models import EventType
                 plane.record(
                     f"Verified a signed request from agent {agent_id}.",
                     EventType.NOTE, agent_id=agent_id, result="verified")
@@ -259,16 +258,30 @@ def create_app(control=None, executor=None, security=None, notifier=None):
                              exc_info=True)
         return None, agent_id
 
+    def _rate_limit_error(caller: str) -> Optional[JSONResponse]:
+        try:
+            guard.check_rate(caller)
+        except RateLimited as error:
+            return JSONResponse(
+                status_code=429,
+                content=error_body(429, "Too many requests. Slow down."),
+                headers={"Retry-After": str(error.retry_after)})
+        return None
+
     @app.middleware("http")
     async def authenticate_and_limit(request: Request, call_next):
         """Every call names a device, and no device may flood the API."""
         path = request.url.path
         client_host = request.client.host if request.client else ""
+        host_caller = client_host or "local"
 
         # Who says they are asking, proved by signature if they claim an
         # agent identity. Checked before anything else believes the request.
         signature_error, signed_agent = await _check_signature(request)
         if signature_error is not None:
+            limited = _rate_limit_error(host_caller)
+            if limited is not None:
+                return limited
             return JSONResponse(status_code=401,
                                 content=error_body(401, signature_error))
         request.state.signed_agent = signed_agent
@@ -279,6 +292,9 @@ def create_app(control=None, executor=None, security=None, notifier=None):
             try:
                 guard.check_same_origin(request)
             except PermissionError as error:
+                limited = _rate_limit_error(host_caller)
+                if limited is not None:
+                    return limited
                 return JSONResponse(status_code=403,
                                     content=error_body(403, str(error)))
 
@@ -290,6 +306,9 @@ def create_app(control=None, executor=None, security=None, notifier=None):
                 try:
                     guard.check_same_origin(request)
                 except PermissionError as error:
+                    limited = _rate_limit_error(host_caller)
+                    if limited is not None:
+                        return limited
                     return JSONResponse(status_code=403,
                                         content=error_body(403, str(error)))
 
@@ -298,8 +317,12 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         # Referer headers, so the browser is given a single-use ticket instead
         # (POST /api/events/ticket): 30 seconds, one connection, and useless on
         # any other path. `api_sse_query_token` keeps the old `?token=` form
-        # working for a client that cannot be updated yet.
+        # working for a client that cannot be updated yet. Rate-limit before
+        # ticket redemption so brute-force or connection floods are capped.
         if path == "/api/events/stream" and request.query_params.get("ticket"):
+            limited = _rate_limit_error(host_caller)
+            if limited is not None:
+                return limited
             if not redeem_ticket(request.query_params["ticket"]):
                 return JSONResponse(
                     status_code=401,
@@ -333,6 +356,9 @@ def create_app(control=None, executor=None, security=None, notifier=None):
                 if token and guard.device_for_token(token) is None:
                     agent = plane.authenticate_agent(token)
                 if agent is None:
+                    limited = _rate_limit_error(host_caller)
+                    if limited is not None:
+                        return limited
                     return JSONResponse(status_code=401,
                                         content=error_body(401, str(error)))
                 device = None
@@ -342,20 +368,19 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         # own heartbeat, and asking for a capability. Everything else is the
         # owner's, and stays behind a device token.
         if agent is not None and not _agent_path_allowed(path, request.method):
+            limited = _rate_limit_error(agent["agent_id"])
+            if limited is not None:
+                return limited
             return JSONResponse(
                 status_code=403,
                 content=error_body(
                     403, "An agent token reaches agent endpoints only."))
 
-        try:
-            caller = (device.id if device is not None
-                      else agent["agent_id"] if agent else client_host or "local")
-            guard.check_rate(caller)
-        except RateLimited as error:
-            return JSONResponse(
-                status_code=429,
-                content=error_body(429, "Too many requests. Slow down."),
-                headers={"Retry-After": str(error.retry_after)})
+        caller = (device.id if device is not None
+                  else agent["agent_id"] if agent else host_caller)
+        limited = _rate_limit_error(caller)
+        if limited is not None:
+            return limited
 
         request.state.device = device
         request.state.agent = agent

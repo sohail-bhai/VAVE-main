@@ -241,6 +241,59 @@ class TestVaveGUI(unittest.TestCase):
             app.destroy()
         self.assertNotIn(app._on_store_event, store._listeners)
 
+    def test_settings_focus_toggle_immediately_syncs_orb_via_store(self):
+        import os
+        import tempfile
+        from assistant import focus_mode
+        from gui.store import store
+
+        app = VaveDashboardApp(reveal=False)
+        try:
+            self.assertEqual(3, len(app.presence._pill_buttons))
+            app.navigate_to("settings")
+            settings_page = app.pages["settings"]
+            with tempfile.TemporaryDirectory() as tmp:
+                with mock.patch.dict(os.environ, {"VAVE_DATA_DIR": tmp}), \
+                     mock.patch.object(settings_page, "_render_content"):
+                    self.assertFalse(app.presence._focus_active)
+                    settings_page._toggle_focus_mode()
+                    self.assertTrue(focus_mode.is_focus_active())
+                    self.assertTrue(app.presence._focus_active)
+
+                    settings_page._toggle_focus_mode()
+                    self.assertFalse(focus_mode.is_focus_active())
+                    self.assertFalse(app.presence._focus_active)
+        finally:
+            app.destroy()
+        self.assertNotIn(app._on_store_event, store._listeners)
+
+    def test_refresh_waiting_badge_counts_pending_confirms(self):
+        from assistant import events
+
+        app = VaveDashboardApp(reveal=False)
+        try:
+            with mock.patch.object(app.sidebar, "update_waiting_badge") as badge_spy, \
+                 mock.patch("gui.pages.settings_page.headless_waiting", return_value=[]):
+                app.event_bus.emit(
+                    events.EVENT_CONFIRM_REQUEST,
+                    "Allow action?",
+                    req_id="req-badge-1",
+                    origin="desktop",
+                )
+                app._poll_events()
+                self.assertGreaterEqual(badge_spy.call_args_list[-1].args[0], 1)
+
+                app.event_bus.emit(
+                    events.EVENT_CONFIRM_RESOLVED,
+                    "Approved",
+                    req_id="req-badge-1",
+                    approved=True,
+                )
+                app._poll_events()
+                self.assertEqual(0, badge_spy.call_args_list[-1].args[0])
+        finally:
+            app.destroy()
+
 
 if __name__ == "__main__":
     unittest.main()

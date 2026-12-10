@@ -311,3 +311,22 @@ class UpdateSchemeTests(unittest.TestCase):
                 result = update_check.check_for_update()
             self.assertEqual("error", result["status"])
             self.assertIn("refusing", result["detail"])
+
+
+class BrowserEngineCheckTests(unittest.TestCase):
+    """Browser doctor checks must honor PLAYWRIGHT_BROWSERS_PATH overrides."""
+
+    def test_browser_engine_respects_playwright_browsers_path_env(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "chromium-1200").mkdir()
+            empty_home = Path(tmp, "home")
+            empty_home.mkdir()
+            with mock.patch.dict(os.environ, {"PLAYWRIGHT_BROWSERS_PATH": tmp,
+                                              "LOCALAPPDATA": str(empty_home)}), \
+                 mock.patch("assistant.doctor_brain.Path.home", return_value=empty_home), \
+                 mock.patch("importlib.util.find_spec", return_value=object()):
+                result = doctor.check_browser_engine()
+        self.assertEqual(doctor.OK, result["status"])
+        self.assertIn(tmp, result["detail"])

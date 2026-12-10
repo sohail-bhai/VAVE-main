@@ -616,6 +616,36 @@ class PillControlsTests(unittest.TestCase):
                          [orb.canvas.items[key].get("state")
                           for key in orb._pill_button_ids])
 
+    def test_hover_leave_does_not_collapse_when_moving_onto_pill_button(self):
+        orb = self._orb()
+        pill_button = object()
+        orb._pill_buttons = [pill_button]
+        orb._hovered = True
+        orb.window.winfo_containing = lambda _x, _y: pill_button
+        event = mock.Mock(x_root=10, y_root=10)
+
+        orb._on_leave(event)
+
+        self.assertTrue(orb._hovered)
+
+    def test_mic_and_focus_pill_actions_close_quick_ask(self):
+        mic, focus = [], []
+        orb = self._orb(on_mic_trigger=lambda: mic.append(True),
+                        on_toggle_focus=lambda: focus.append(True))
+
+        with mock.patch("gui.overlay.update_setting"):
+            orb.open_quick_ask()
+            self.assertTrue(orb._quick_ask_open)
+            orb._on_pill_action("mic")
+            self.assertFalse(orb._quick_ask_open)
+            self.assertEqual([True], mic)
+
+            orb.open_quick_ask()
+            self.assertTrue(orb._quick_ask_open)
+            orb._on_pill_action("focus")
+            self.assertFalse(orb._quick_ask_open)
+            self.assertEqual([True], focus)
+
 class TrayMenuTests(unittest.TestCase):
     """The tray carries the same controls, for when the orb is out of sight."""
 

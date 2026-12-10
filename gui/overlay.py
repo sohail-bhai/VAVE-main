@@ -198,6 +198,7 @@ class PresenceOverlay:
         self._entry_window_id = None
         self._ask_entry: Optional[tk.Entry] = None
         self._pill_button_ids: List[int] = []
+        self._pill_buttons: List[tk.Widget] = []
         self._corner_menu = None
         self._menu = None
         self._reduced_motion_var = None
@@ -272,6 +273,7 @@ class PresenceOverlay:
         self._fx_arc_b_id = None
         self._fx_badge_id = None
         self._pill_button_ids = []
+        self._pill_buttons = []
         self._corner_menu = None
         self._entry_window_id = None
         self._visible = False
@@ -496,10 +498,12 @@ class PresenceOverlay:
     def _on_pill_action(self, key: str) -> None:
         """One of the pill's controls: mic, Focus Mode, or snap to a corner."""
         if key == "mic":
+            self.close_quick_ask()
             if self.on_mic_trigger is not None:
                 self.on_mic_trigger()
             return
         if key == "focus":
+            self.close_quick_ask()
             if self.on_toggle_focus is not None:
                 self.on_toggle_focus()
             return
@@ -665,6 +669,7 @@ class PresenceOverlay:
         # minutes, and snapping the orb out of the way. They live inside the
         # pill and appear and vanish with it.
         self._pill_button_ids = []
+        self._pill_buttons = []
         button_x = TEXT_X + 6 + entry_width + PILL_ACTION_GAP
         for key, label in PILL_ACTIONS:
             button = tk.Button(
@@ -674,6 +679,7 @@ class PresenceOverlay:
                 activebackground=CARD_OUTER, activeforeground=TITLE_COLOUR,
                 relief="flat", bd=0, highlightthickness=0,
                 font=SUBTITLE_FONT, cursor="hand2", takefocus=0)
+            self._pill_buttons.append(button)
             self._pill_button_ids.append(canvas.create_window(
                 button_x, HEIGHT / 2, anchor="w",
                 width=PILL_ACTION_WIDTH, height=24,
@@ -1377,12 +1383,15 @@ class PresenceOverlay:
     def _on_leave(self, event=None) -> None:
         if not self._hovered:
             return
-        # Ignore pointer transitions moving into the child Quick-Ask Entry inside window.
+        # Ignore pointer transitions moving into child widgets inside the pill.
         if event is not None and hasattr(self.window, "winfo_containing"):
             try:
                 target = self.window.winfo_containing(event.x_root, event.y_root)
                 if target is not None and (
-                    target is self.canvas or target is self._ask_entry or target is self.window
+                    target is self.canvas
+                    or target is self._ask_entry
+                    or target is self.window
+                    or target in self._pill_buttons
                 ):
                     return
             except Exception:

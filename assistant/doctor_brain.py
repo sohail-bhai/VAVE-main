@@ -148,6 +148,9 @@ def check_browser_engine() -> Dict[str, str]:
                        "pip install playwright && python -m playwright install chromium")
 
     candidates = []
+    env_browsers_path = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
+    if env_browsers_path and env_browsers_path != "0":
+        candidates.append(Path(env_browsers_path))
     local_app_data = os.environ.get("LOCALAPPDATA")
     if local_app_data:
         candidates.append(Path(local_app_data) / "ms-playwright")

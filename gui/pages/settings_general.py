@@ -206,6 +206,7 @@ class SettingsGeneralMixin:
         else:
             focus_mode.start_focus(minutes=25.0, reason="Settings toggle")
             store.add_system_log("Focus mode enabled for 25 minutes.", "completed")
+        store.notify_focus_changed(focus_mode.is_focus_active())
         self._render_content()
 
     def _render_idle_unload_row(self, card):

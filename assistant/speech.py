@@ -307,7 +307,26 @@ _speech_queue = queue.Queue()
 _speech_thread = None
 _speech_stop_event = None
 _speech_lock = threading.RLock()
+_pygame_lock = threading.Lock()
 _edge_breaker = None
+
+
+def _stop_pygame_mixer() -> None:
+    """Stop active pygame music under a lock shared with the playback worker."""
+    with _pygame_lock:
+        import pygame
+
+        if pygame.mixer.get_init():
+            pygame.mixer.music.stop()
+
+
+def _quit_pygame_mixer() -> None:
+    """Tear down pygame mixer under a lock shared with interrupt_speech()."""
+    with _pygame_lock:
+        import pygame
+
+        if pygame.mixer.get_init():
+            pygame.mixer.quit()
 
 
 def _get_edge_breaker():
@@ -370,9 +389,10 @@ def _audio_worker(worker_queue=None, stop_event=None):
                 continue
 
             envelope = extract_audio_envelope(temp_audio, step_ms=50)
-            pygame.mixer.init()
-            pygame.mixer.music.load(temp_audio)
-            pygame.mixer.music.play()
+            with _pygame_lock:
+                pygame.mixer.init()
+                pygame.mixer.music.load(temp_audio)
+                pygame.mixer.music.play()
             env_stop = threading.Event()
             env_thread = None
             start_cb(text)
@@ -387,7 +407,11 @@ def _audio_worker(worker_queue=None, stop_event=None):
                 env_thread.start()
             try:
                 tick_idx = 0
-                while pygame.mixer.music.get_busy():
+                while True:
+                    with _pygame_lock:
+                        busy = bool(pygame.mixer.get_init() and pygame.mixer.music.get_busy())
+                    if not busy:
+                        break
                     if env_thread is None and _audio_level_callback is not None:
                         # Fallback pulse if compressed audio envelope could not be decoded.
                         pulse = 0.45 + 0.35 * abs(math.sin(tick_idx * 0.7))
@@ -399,7 +423,7 @@ def _audio_worker(worker_queue=None, stop_event=None):
                 if env_thread is not None:
                     env_thread.join(timeout=0.3)
             breaker.record_success()
-            pygame.mixer.quit()
+            _quit_pygame_mixer()
         except Exception as e:
             try:
                 from assistant.reliability.circuit_breaker import CircuitOpen
@@ -499,10 +523,7 @@ def _audio_worker(worker_queue=None, stop_event=None):
 
         finally:
             try:
-                import pygame
-
-                if pygame.mixer.get_init():
-                    pygame.mixer.quit()
+                _quit_pygame_mixer()
             except Exception:
                 logger.debug("Best-effort step failed; continuing.", exc_info=True)
             for path in (temp_audio, temp_wav):
@@ -536,15 +557,38 @@ def start_speech_thread():
                 logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 
+def _drain_speech_queue(target_queue):
+    """Pop pending items without running external callbacks inside _speech_lock."""
+    drained = []
+    while True:
+        try:
+            queued = target_queue.get_nowait()
+        except queue.Empty:
+            break
+        drained.append(queued)
+    return drained
+
+
+def _finalize_drained_speech(target_queue, drained):
+    """Notify end callbacks and balance task_done outside _speech_lock."""
+    for queued in drained:
+        if queued is not None:
+            try:
+                _, _, end_cb = queued
+                end_cb(queued[0])
+            except Exception:
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
+        target_queue.task_done()
+
+
 def stop_speech_thread():
     """Interrupt, stop, and join speech worker."""
     global _speech_thread, _speech_stop_event, _speech_queue
     with _speech_lock:
-        interrupt_speech()
-        _barge_in("stop")
         thread, _speech_thread = _speech_thread, None
         stop_event, _speech_stop_event = _speech_stop_event, None
         retired_queue = _speech_queue
+        drained = _drain_speech_queue(retired_queue)
         # Swap in a clean queue so even if a timed-out old worker finishes
         # later, a fresh start_speech_thread() never contends on its sentinel.
         _speech_queue = queue.Queue()
@@ -552,6 +596,9 @@ def stop_speech_thread():
             stop_event.set()
         if thread is not None and thread.is_alive():
             retired_queue.put(None)
+    _finalize_drained_speech(retired_queue, drained)
+    interrupt_speech()
+    _barge_in("stop")
     if thread is not None and thread.is_alive() and thread is not threading.current_thread():
         thread.join(timeout=5)
     try:
@@ -563,28 +610,15 @@ def stop_speech_thread():
 
 def interrupt_speech():
     """Instantly clears the speech queue and stops any currently playing audio."""
-    # 1. Clear queued speech while keeping Queue.task_done accounting valid.
+    # 1. Clear queued speech under _speech_lock, then run callbacks outside it.
     with _speech_lock:
         active_queue = _speech_queue
-        while True:
-            try:
-                queued = active_queue.get_nowait()
-            except queue.Empty:
-                break
-            if queued is not None:
-                try:
-                    _, _, end_cb = queued
-                    end_cb(queued[0])
-                except Exception:
-                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
-            active_queue.task_done()
-        
+        drained = _drain_speech_queue(active_queue)
+    _finalize_drained_speech(active_queue, drained)
+
     # 2. Stop playing audio
     try:
-        import pygame
-
-        if pygame.mixer.get_init():
-            pygame.mixer.music.stop()
+        _stop_pygame_mixer()
     except Exception:
         logger.debug("Best-effort step failed; continuing.", exc_info=True)
 

@@ -122,6 +122,10 @@ class AppStore:
         self.current_page = page_name
         self._notify("page_changed", page_name)
 
+    def notify_focus_changed(self, active: bool):
+        """Broadcast an immediate Focus Mode transition to desktop listeners."""
+        self._notify("focus_changed", {"active": bool(active)})
+
     def open_drawer(self, drawer_type: str, data: Any):
         self.active_drawer = {"type": drawer_type, "data": data}
         self._notify("drawer_opened", self.active_drawer)

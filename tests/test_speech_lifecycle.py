@@ -105,6 +105,47 @@ class SpeechStateLifecycleTests(unittest.TestCase):
             speech._set_active_pyttsx3(None)
         fake_engine.stop.assert_called_once()
 
+    def test_interrupt_speech_runs_queued_callbacks_outside_speech_lock(self):
+        pending = queue.Queue()
+        probe_results = []
+
+        def end_cb(_text):
+            def _probe():
+                acquired = speech._speech_lock.acquire(blocking=False)
+                if acquired:
+                    speech._speech_lock.release()
+                probe_results.append(acquired)
+
+            probe = threading.Thread(target=_probe)
+            probe.start()
+            probe.join(timeout=1.0)
+
+        pending.put(("queued line", lambda _t: None, end_cb))
+        with mock.patch.object(speech, "_speech_queue", pending), \
+             mock.patch.object(speech, "_barge_in"):
+            speech.interrupt_speech()
+
+        self.assertEqual([True], probe_results)
+
+    def test_interrupt_speech_uses_pygame_lock_against_mixer_teardown(self):
+        self.assertTrue(hasattr(speech, "_pygame_lock"))
+        fake_pygame = mock.MagicMock()
+        fake_pygame.mixer.get_init.return_value = (22050, -16, 2)
+        held_inside_stop = []
+
+        def check_lock():
+            can_acquire = speech._pygame_lock.acquire(blocking=False)
+            if can_acquire:
+                speech._pygame_lock.release()
+            held_inside_stop.append(not can_acquire)
+
+        fake_pygame.mixer.music.stop.side_effect = check_lock
+        with mock.patch.dict("sys.modules", {"pygame": fake_pygame}), \
+             mock.patch.object(speech, "_barge_in"):
+            speech.interrupt_speech()
+
+        self.assertEqual([True], held_inside_stop)
+
 
 class OfflineSpeechEnvelopeTests(unittest.TestCase):
     def _write_test_wav(self, path: str, sample_rate: int = 16000) -> None:

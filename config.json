@@ -37,10 +37,10 @@
     "ollama_url": "http://localhost:11434",
     "ollama_num_gpu": null,
     "llm_timeout_seconds": 300,
-    "email_address": "shaikaohail2@gmail.com",
+    "email_address": "",
     "api_require_auth": true,
     "api_trust_localhost": true,
-    "api_host": "0.0.0.0",
+    "api_host": "127.0.0.1",
     "api_port": 8765,
     "api_rate_limit_per_minute": 120,
     "api_cors_origins": [],
@@ -216,6 +216,5 @@
                 "pattern": "exact"
             }
         ]
-    },
-    "test_key": true
+    }
 }
