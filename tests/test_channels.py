@@ -11,6 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from assistant import chat_memory, reminders
 from assistant.channels import base, sms_twilio, whatsapp
 
 
@@ -32,6 +33,19 @@ def _settings(**overrides):
 
 
 class RouterTests(unittest.TestCase):
+
+    def setUp(self):
+        # The router really remembers the message and really stores the
+        # reminder. Point both stores at this test's own folder, or a run
+        # writes the user's data/chat_memory.json and data/reminders.json.
+        self.tempdir = tempfile.mkdtemp(prefix="vave-channels-router-")
+        self.addCleanup(shutil.rmtree, self.tempdir, True)
+        for module, name in ((chat_memory, "chat_memory.json"),
+                             (reminders, "reminders.json")):
+            patcher = mock.patch.object(module, "DATA_PATH",
+                                        str(Path(self.tempdir) / name))
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def test_a_guest_gets_words_and_nothing_else(self):
         with mock.patch.object(base, "peers_for",
@@ -66,6 +80,8 @@ class RouterTests(unittest.TestCase):
             reply = base.route_text("whatsapp", "+100",
                                     "remind me in 10 minutes drink water")
         self.assertIn("Reminder set", reply)
+        # Stored in this test's folder, not in the real data folder.
+        self.assertEqual(1, len(reminders.pending("whatsapp:+100")))
 
     def test_unknown_senders_are_guests(self):
         with mock.patch("assistant.config.get_setting", _settings()):

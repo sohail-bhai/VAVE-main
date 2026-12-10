@@ -59,6 +59,7 @@ Primary user-facing capabilities:
 - `assistant/capability_sheet.py`: generates `docs/capabilities.md` from the capability catalog and the tool map (`--write`, `--check`); the doctor warns when the committed sheet drifts, and an unmapped capability prints as `unmapped` instead of vanishing.
 - `assistant/data_backup.py`: zips the whole data folder (`python -m assistant.data_backup`), snapshotting live SQLite through the backup API and keeping the newest five archives.
 - `scripts/lock_requirements.py`: writes/checks `requirements.lock` from the installed environment.
+- `scripts/land.sh <branch> [--dry-run]`: fast-forwards `main` to a branch in whichever worktree holds `main`, then pushes. Plain `git branch -f main` fails when another worktree has `main` checked out, so this script does the merge there instead. It refuses a diverged branch: a real merge is a decision, not a script.
 - `scripts/coverage_report.py`: stdlib `trace` line coverage of `assistant/` into `data/coverage.json` (`--fast` skips the slow modules). Named modules carry a per-module `FLOORS` promise; the script exits non-zero when one is missed or its file is gone, and the doctor warns.
 - `scripts/tool_usage_report.py`: read-only counts of which tools the audit ledger shows being called, which schema tools never are, and which recorded names the schema no longer offers - the input to shrinking the tool surface.
 - `scripts/wakeword_report.py`: detection and false-accept rate from `data/wakeword.jsonl`, so `wakeword_threshold` is chosen from a number instead of a guess.
@@ -237,11 +238,13 @@ Ollama models must be kept off the system drive (C:); any other drive (D:, E:, F
 There are small standard-library tests under `tests/`, plus a safe smoke-test CLI mode.
 
 `python scripts/run_tests.py --fast` runs everything except the modules that open windows, bind ports, launch Chromium or call a model (a few minutes); plain
-`python scripts/run_tests.py` is the full six-minute set and the one that gates a release.
+`python scripts/run_tests.py` is the full set (about ten minutes measured on this machine) and the one that gates a release. A machine-wide lock (`vave-test-run.lock` in the temp folder, `VAVE_TEST_RUN_LOCK` to move it) stops two runs from closing each other's real windows; `--strict-warnings` turns an unclosed file or socket into a failure.
 Both reuse the project `venv` automatically when a global Python was used by
 mistake, record each run in `data/test_history.json` (the doctor reports a test
 that failed before and passes now), and note any file a run added to the real
 `data/` folder.
+
+The runner reports two kinds of data leak at the end of a run: a file a test *added* to the real `data/` folder, and a store it *rewrote*. The second kind hid the phone chat log and the reminder store for weeks, because a name-only check never sees a write to a file that was already there.
 
 Two gate rules that keep a green run honest: a failure listed in
 `data/test_quarantine.json` (reason and date required) is run and printed but
@@ -390,6 +393,7 @@ keep a merge cheap:
 - Use `assistant.controller.AssistantController` as the integration point for assistant loops.
 - Use `assistant.commands.execute_command()` as the main integration point for new voice command behavior.
 - Keep platform-specific behavior isolated in `assistant/system_tasks.py`.
+- A module that writes under `data/` must resolve the folder through `assistant.paths.data_dir()` (pinned module attribute for tests, resolver for real use). A fixed `os.path.join(os.path.dirname(__file__), "..", "data", ...)` ignores `VAVE_DATA_DIR` and a configured profile, and lets a test write the user's real stores. `tests/test_data_dir_guard.py` fails when a module does that.
 - Update `README.md` when user-facing commands, setup steps, or config keys change.
 
 <!-- caveman-begin -->

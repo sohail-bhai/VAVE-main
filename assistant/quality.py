@@ -20,6 +20,9 @@ logger = logging.getLogger(__name__)
 
 LOG_PATH = os.path.join(os.path.dirname(__file__), "..", "data",
                         "quality_log.json")
+# Legacy location, kept as a module attribute because callers (and tests)
+# pin it. `_path()` below is what actually decides where the log lives.
+_LEGACY_LOG_PATH = LOG_PATH
 
 # A pass-rate drop bigger than this is a regression worth saying out loud.
 REGRESSION_DROP = 0.15
@@ -72,9 +75,23 @@ def summarise(entry):
     return f"{line}. Previous run: {previous:.0%}."
 
 
+def _path():
+    """The quality log, in the data folder this machine really uses.
+
+    A fixed path relative to the package wrote into the program folder on an
+    installed copy and ignored a profile set by VAVE_DATA_DIR or
+    `vave_data_dir`. A pinned LOG_PATH still wins, which is how the tests
+    isolate it.
+    """
+    if LOG_PATH != _LEGACY_LOG_PATH:
+        return LOG_PATH
+    from assistant import paths
+    return str(paths.data_dir() / "quality_log.json")
+
+
 def _read(path=None):
     try:
-        with open(path or LOG_PATH, "r", encoding="utf-8") as handle:
+        with open(path or _path(), "r", encoding="utf-8") as handle:
             data = json.load(handle)
         return [e for e in data if isinstance(e, dict)]
     except Exception:
@@ -82,7 +99,7 @@ def _read(path=None):
 
 
 def _write(entries, path=None):
-    path = path or LOG_PATH
+    path = path or _path()
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as handle:

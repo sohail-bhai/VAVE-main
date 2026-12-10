@@ -108,8 +108,26 @@ def _download_telegram_file(token, file_id, timeout=25):
 
 # Documents the phone may hand over land here, size-capped.
 INBOX_DIR = os.path.join(os.path.dirname(__file__), "..", "data", "inbox")
+# Legacy location, kept as a module attribute because callers (and tests)
+# pin it. `inbox_dir()` below is what actually decides where files land.
+_LEGACY_INBOX_DIR = INBOX_DIR
 MAX_INBOX_BYTES = 25 * 1024 * 1024
 MAX_SEND_BYTES = 50 * 1024 * 1024
+
+
+def inbox_dir():
+    """The inbox folder, in the data folder this machine really uses.
+
+    A fixed path relative to the package wrote into the program folder on an
+    installed copy and ignored a profile set by VAVE_DATA_DIR or
+    `vave_data_dir`. A pinned INBOX_DIR still wins: the tests set it on the
+    telegram_sync namespace, which is where the handler used to read it.
+    """
+    pinned = getattr(telegram_sync, "INBOX_DIR", INBOX_DIR)
+    if pinned != _LEGACY_INBOX_DIR:
+        return pinned
+    from assistant import paths
+    return str(paths.data_dir() / "inbox")
 
 
 def _handle_incoming_document(token, chat_id, document):
@@ -127,12 +145,13 @@ def _handle_incoming_document(token, chat_id, document):
     if len(data) > telegram_sync.MAX_INBOX_BYTES:
         return "That document is over the 25 MB limit, so I did not save it."
     try:
-        os.makedirs(telegram_sync.INBOX_DIR, exist_ok=True)
-        target = os.path.join(telegram_sync.INBOX_DIR, safe)
+        folder = inbox_dir()
+        os.makedirs(folder, exist_ok=True)
+        target = os.path.join(folder, safe)
         stem, ext = os.path.splitext(safe)
         counter = 1
         while os.path.exists(target):
-            target = os.path.join(telegram_sync.INBOX_DIR, f"{stem} ({counter}){ext}")
+            target = os.path.join(folder, f"{stem} ({counter}){ext}")
             counter += 1
         with open(target, "wb") as handle:
             handle.write(data)

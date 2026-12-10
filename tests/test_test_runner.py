@@ -8,7 +8,6 @@ missing, and run again under the venv when there is one.
 import contextlib
 import io
 import os
-import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -217,6 +216,39 @@ class DataFolderReportTests(VaveTestCase):
         leaked = run_tests.unexpected_new_files(set(), {"chroma_db/"})
 
         self.assertEqual(["chroma_db/"], leaked)
+
+    def test_a_rewritten_store_is_reported(self):
+        # The phone chat log and the reminder store leaked this way: the file
+        # was already there, so a name-only snapshot never saw the write.
+        before = {"reminders.json": (10, 1), "site_notes.json": (5, 1)}
+        after = {"reminders.json": (20, 2), "site_notes.json": (5, 1)}
+
+        self.assertEqual(["reminders.json"],
+                         run_tests.unexpected_changed_files(before, after))
+
+    def test_an_untouched_store_is_not_reported(self):
+        before = {"reminders.json": (10, 1)}
+
+        self.assertEqual([], run_tests.unexpected_changed_files(before, before))
+
+    def test_new_files_and_folder_times_are_left_to_the_other_report(self):
+        before = {"chroma_db/": (0, 1)}
+        after = {"chroma_db/": (0, 2), "site_notes.json": (3, 9)}
+
+        self.assertEqual([], run_tests.unexpected_changed_files(before, after))
+
+    def test_the_runner_records_its_own_files_as_expected(self):
+        before = {"startup.json": (10, 1)}
+        after = {"startup.json": (12, 2)}
+
+        self.assertEqual([], run_tests.unexpected_changed_files(before, after))
+
+    def test_the_run_lock_follows_an_override(self):
+        with mock.patch.dict(os.environ, {"VAVE_TEST_RUN_LOCK": "C:/tmp/x.lock"}):
+            self.assertEqual(Path("C:/tmp/x.lock"), run_tests.run_lock_path())
+        with mock.patch.dict(os.environ, {"VAVE_TEST_RUN_LOCK": ""}):
+            self.assertEqual("vave-test-run.lock",
+                             run_tests.run_lock_path().name)
 
     def test_failure_ids_are_read_from_unittest_output(self):
         lines = [

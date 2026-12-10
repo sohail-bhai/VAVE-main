@@ -83,6 +83,11 @@ vave.egg-info/
 # Crash residue from the writability probe in assistant/paths.py.
 .vave-write-probe
 
+# User state VAVE writes at runtime. It used to be tracked, so a person's
+# notes would be committed and pushed with the source.
+data/notes.txt
+data/memory.json
+
 # Phone/chat runtime state
 data/chat_memory.json
 data/notify_digest.json

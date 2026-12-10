@@ -14,11 +14,13 @@ there is nothing to keep in sync when a test is added.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -194,6 +196,84 @@ def unexpected_new_files(before, after) -> list:
     )
 
 
+def data_state(directory=None) -> dict:
+    """Name -> (size, mtime) for every entry in the real data folder.
+
+    A name-only snapshot misses the leak that a test overwrites a store the
+    user already had: the file was there before, so it never shows up as new.
+    Two leakers (the phone chat log and the reminder store) hid exactly that
+    way, so a run now compares content size and time as well as the name.
+    """
+    folder = Path(directory) if directory else data_dir()
+    state = {}
+    try:
+        for path in folder.iterdir():
+            name = path.name + ("/" if path.is_dir() else "")
+            try:
+                info = path.stat()
+                state[name] = (info.st_size, info.st_mtime_ns)
+            except OSError:
+                state[name] = None
+    except OSError:
+        return {}
+    return state
+
+
+def unexpected_changed_files(before, after) -> list:
+    """Files in the data folder that existed before and a run rewrote.
+
+    Folders are skipped: a folder's own time moves whenever a child changes,
+    and the child is the thing worth naming.
+    """
+    changed = []
+    for name, state in sorted(after.items()):
+        if name.endswith("/") or state is None:
+            continue
+        if name in before and before[name] == state:
+            continue
+        if name in ALLOWED_DATA_NAMES or name.endswith(ALLOWED_DATA_SUFFIXES):
+            continue
+        if name not in before and state is not None:
+            continue  # a new file is reported by unexpected_new_files
+        changed.append(name)
+    return changed
+
+
+def run_lock_path() -> Path:
+    """The one lock that keeps two suite runs off this machine at once."""
+    override = os.environ.get("VAVE_TEST_RUN_LOCK", "").strip()
+    if override:
+        return Path(override)
+    return Path(tempfile.gettempdir()) / "vave-test-run.lock"
+
+
+@contextlib.contextmanager
+def test_run_lock(timeout: float = 1800.0):
+    """Hold the machine-wide test-run lock for one run.
+
+    The suite opens real windows, binds ports and launches Chromium. Two runs
+    at the same time, for example from two checkouts, close each other's
+    windows and fail tests for reasons that read as flakiness. The lock is the
+    same OS-held file lock the runtime stores use, so a killed run releases it.
+    When it cannot be taken, the run continues as before rather than refusing
+    to test: a possible clash is better than no result at all.
+    """
+    try:
+        from assistant.filelock import hold
+    except Exception:
+        yield
+        return
+    try:
+        with hold(run_lock_path(), timeout=timeout):
+            yield
+    except TimeoutError:
+        print("[tests] note: another run held the test lock for "
+              f"{int(timeout)}s; running anyway", flush=True)
+        yield
+    except OSError:
+        yield
+
+
 def failed_test_ids(lines) -> list:
     """The failing test ids from unittest's output, as `module.Class.test`."""
     found = set()
@@ -319,7 +399,7 @@ def teardown_noise(lines) -> list:
     return found
 
 
-def run_suite(command):
+def run_suite(command, env=None):
     """Run unittest, echo its output, and return (status, output lines)."""
     # Console code pages cannot hold every character a test prints; a
     # replaced character must not take the whole run's output down.
@@ -330,7 +410,7 @@ def run_suite(command):
         pass
     process = subprocess.Popen(
         command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, encoding="utf-8", errors="replace", bufsize=1,
+        text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
     )
     lines = []
     stream = process.stdout
@@ -354,6 +434,9 @@ def main(argv=None) -> int:
                         help="skip GUI, API, browser and model modules")
     parser.add_argument("--allow-teardown-noise", action="store_true",
                         help="do not fail the gate on leaked threads/sockets")
+    parser.add_argument("--strict-warnings", action="store_true",
+                        help="fail the run on an unclosed file or socket "
+                             "warning (PYTHONWARNINGS=error::ResourceWarning)")
     parser.add_argument("extra", nargs="*",
                         help="extra arguments passed to unittest")
     args = parser.parse_args(argv)
@@ -366,9 +449,16 @@ def main(argv=None) -> int:
     print(f"[tests] {label}: {len(chosen)} modules", flush=True)
     command = [sys.executable, "-m", "unittest", *chosen, *args.extra]
 
+    child_env = dict(os.environ)
+    if args.strict_warnings:
+        child_env["PYTHONWARNINGS"] = "error::ResourceWarning"
+
     before = data_snapshot()
-    status, lines = run_suite(command)
+    before_state = data_state()
+    with test_run_lock():
+        status, lines = run_suite(command, env=child_env)
     after = data_snapshot()
+    after_state = data_state()
 
     leaked = unexpected_new_files(before, after)
     if leaked:
@@ -376,6 +466,13 @@ def main(argv=None) -> int:
               + ", ".join(leaked), flush=True)
         print("[tests]       expected only sidecar locks; a live VAVE writes its "
               "own stores, a test writing them is a leak", flush=True)
+
+    rewritten = unexpected_changed_files(before_state, after_state)
+    if rewritten:
+        print("[tests] note: this run rewrote files in the real data folder: "
+              + ", ".join(rewritten), flush=True)
+        print("[tests]       a store that was already there was changed, so the "
+              "run used the user's data instead of its own folder", flush=True)
 
     ran = tests_run(lines)
     failed = failed_test_ids(lines)

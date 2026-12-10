@@ -18,6 +18,9 @@ logger = logging.getLogger(__name__)
 
 DATA_PATH = os.path.join(os.path.dirname(__file__), "..", "data",
                          "chat_memory.json")
+# The legacy location, kept as a module attribute because callers (and tests)
+# pin it. `_path()` below is what actually decides where the log lives.
+_LEGACY_DATA_PATH = DATA_PATH
 
 TURNS_PER_CHAT = 40
 _lock = threading.Lock()
@@ -97,9 +100,23 @@ def context(chat_id):
     return "\n".join(lines)
 
 
+def _path():
+    """The chat log, in the data folder this machine really uses.
+
+    It used to be a fixed path relative to the package, so an installed copy
+    wrote into the program folder and a profile set by VAVE_DATA_DIR or
+    `vave_data_dir` kept its chat log somewhere else. A pinned DATA_PATH still
+    wins, which is how the tests isolate it.
+    """
+    if DATA_PATH != _LEGACY_DATA_PATH:
+        return DATA_PATH
+    from assistant import paths
+    return str(paths.data_dir() / "chat_memory.json")
+
+
 def _read():
     try:
-        with open(DATA_PATH, "r", encoding="utf-8") as handle:
+        with open(_path(), "r", encoding="utf-8") as handle:
             data = json.load(handle)
         return data if isinstance(data, dict) else {}
     except Exception:
@@ -108,10 +125,11 @@ def _read():
 
 def _write(data):
     try:
-        os.makedirs(os.path.dirname(os.path.abspath(DATA_PATH)), exist_ok=True)
-        tmp = f"{DATA_PATH}.{os.getpid()}.tmp"
+        path = _path()
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as handle:
             json.dump(data, handle, ensure_ascii=False)
-        os.replace(tmp, DATA_PATH)
+        os.replace(tmp, path)
     except Exception:
         logger.debug("Could not write chat memory", exc_info=True)
