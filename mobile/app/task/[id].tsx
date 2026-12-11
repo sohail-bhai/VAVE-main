@@ -1,29 +1,21 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
+import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, typography, spacing, borderRadius, shadows } from '../../src/theme';
-import { ProgressBar } from '../../src/components/ProgressBar';
-import { tasksService } from '../../src/services/tasks';
-import { openEventStream } from '../../src/api/live';
-import { Task, TaskStep } from '../../src/services/types';
 
-function getStepIcon(status: TaskStep['status']): { name: string; color: string } {
-  switch (status) {
-    case 'completed':
-      return { name: 'checkmark-circle', color: colors.success };
-    case 'running':
-      return { name: 'sync-circle', color: colors.primary };
-    case 'failed':
-      return { name: 'close-circle', color: colors.error };
-    default:
-      return { name: 'ellipse-outline', color: colors.textTertiary };
-  }
-}
+import { openEventStream } from '../../src/api/live';
+import { ProgressBar } from '../../src/components/ProgressBar';
+import { SpringPressable } from '../../src/components/SpringPressable';
+import { StatusBadge } from '../../src/components/StatusBadge';
+import { haptics } from '../../src/services/haptics';
+import { tasksService } from '../../src/services/tasks';
+import { Task, TaskStep } from '../../src/services/types';
+import { borderRadius, spacing, typography, useTheme } from '../../src/theme';
 
 export default function TaskDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const router = useRouter();
+  const { colors } = useTheme();
   const [task, setTask] = useState<Task | null>(null);
   const [problem, setProblem] = useState('');
 
@@ -34,23 +26,14 @@ export default function TaskDetailScreen() {
       if (data) setTask(data);
       setProblem('');
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : 'Could not reach your computer.');
+      setProblem(error instanceof Error ? error.message : 'Could not reach your PC.');
     }
   }, [id]);
 
   useEffect(() => {
     loadTask();
-
-    // Follow this one task as the computer works it, rather than asking the
-    // computer for it twice a second.
-    const close = openEventStream({
-      taskId: id,
-      onEvent: () => loadTask(),
-    });
-
-    // A slow reload covers whatever the socket missed while the phone slept.
-    const interval = setInterval(loadTask, 20000);
-
+    const close = openEventStream({ taskId: id, onEvent: () => loadTask() });
+    const interval = setInterval(loadTask, 15000);
     return () => {
       close();
       clearInterval(interval);
@@ -61,31 +44,66 @@ export default function TaskDetailScreen() {
     if (!id) return;
     try {
       await tasksService.cancelTask(id);
+      haptics.warning();
     } catch (error) {
+      haptics.error();
       setProblem(error instanceof Error ? error.message : 'Could not stop the task.');
     }
-    // Show what the computer actually did, not what was asked for.
     loadTask();
   };
 
   if (!task) {
     return (
-      <View style={styles.pending}>
-        <Text style={styles.pendingText}>
+      <View style={[styles.pending, { backgroundColor: colors.background }]}>
+        <Text style={[styles.pendingText, { color: colors.textSecondary }]}>
           {problem || 'Loading this task...'}
         </Text>
       </View>
     );
   }
 
-  const isActive = task.status === 'running' || task.status === 'pending' || task.status === 'waiting_approval';
+  const isActive = ['running', 'pending', 'waiting_approval'].includes(task.status);
+
+  const stepIcon = (status: TaskStep['status']) => {
+    switch (status) {
+      case 'completed':
+        return { name: 'checkmark-circle', color: colors.success };
+      case 'running':
+        return { name: 'sync-circle', color: colors.primary };
+      case 'failed':
+        return { name: 'close-circle', color: colors.error };
+      default:
+        return { name: 'ellipse-outline', color: colors.textTertiary };
+    }
+  };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Task Header */}
-      <View style={styles.headerCard}>
-        <Text style={styles.taskTitle}>{task.title}</Text>
-        <Text style={styles.taskDescription}>{task.description}</Text>
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.surface }]}
+      contentContainerStyle={styles.content}
+    >
+      <Animated.View
+        entering={FadeInDown.springify()}
+        style={[styles.headerCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+      >
+        <View style={styles.topRow}>
+          <StatusBadge
+            label={task.status.replace(/_/g, ' ')}
+            variant={
+              task.status === 'completed'
+                ? 'success'
+                : task.status === 'failed'
+                ? 'error'
+                : task.status === 'waiting_approval'
+                ? 'warning'
+                : 'info'
+            }
+          />
+        </View>
+        <Text style={[styles.taskTitle, { color: colors.textPrimary }]}>{task.title}</Text>
+        <Text style={[styles.taskDescription, { color: colors.textSecondary }]}>
+          {task.description}
+        </Text>
 
         {isActive && (
           <View style={styles.progressSection}>
@@ -94,76 +112,80 @@ export default function TaskDetailScreen() {
         )}
 
         {task.status === 'completed' && task.result && (
-          <View style={styles.resultBanner}>
+          <View style={[styles.resultBanner, { backgroundColor: colors.successLight }]}>
             <Ionicons name="checkmark-circle" size={20} color={colors.success} />
-            <Text style={styles.resultText}>{task.result}</Text>
+            <Text style={[styles.resultText, { color: colors.success }]}>{task.result}</Text>
           </View>
         )}
 
         {task.status === 'cancelled' && (
-          <View style={styles.cancelledBanner}>
+          <View
+            style={[
+              styles.cancelledBanner,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
             <Ionicons name="ban-outline" size={20} color={colors.textSecondary} />
-            <Text style={styles.cancelledText}>{task.error || 'This task was cancelled by user.'}</Text>
+            <Text style={[styles.cancelledText, { color: colors.textSecondary }]}>
+              {task.error || 'Cancelled.'}
+            </Text>
           </View>
         )}
 
         {task.status === 'failed' && task.error && (
-          <View style={styles.errorBanner}>
+          <View style={[styles.errorBanner, { backgroundColor: colors.errorLight }]}>
             <Ionicons name="close-circle" size={20} color={colors.error} />
-            <Text style={styles.errorText}>{task.error}</Text>
+            <Text style={[styles.errorText, { color: colors.error }]}>{task.error}</Text>
           </View>
         )}
-      </View>
+      </Animated.View>
 
-      {/* Steps Timeline */}
       {task.steps.length > 0 && (
-        <View style={styles.stepsSection}>
-          <Text style={styles.stepsTitle}>Progress</Text>
+        <Animated.View
+          entering={FadeInDown.delay(65).springify()}
+          style={[styles.stepsSection, { backgroundColor: colors.card, borderColor: colors.border }]}
+        >
+          <Text style={[styles.stepsTitle, { color: colors.textPrimary }]}>Steps</Text>
           {task.steps.map((step, index) => {
-            const icon = getStepIcon(step.status);
+            const icon = stepIcon(step.status);
             const isLast = index === task.steps.length - 1;
-
             return (
               <View key={step.id} style={styles.stepRow}>
-                {/* Timeline line */}
                 <View style={styles.stepTimeline}>
                   <Ionicons name={icon.name as any} size={22} color={icon.color} />
-                  {!isLast && <View style={styles.timelineLine} />}
+                  {!isLast && <View style={[styles.timelineLine, { backgroundColor: colors.border }]} />}
                 </View>
-
-                {/* Step content */}
                 <View style={styles.stepContent}>
-                  <Text style={[
-                    styles.stepTitle,
-                    step.status === 'pending' && styles.stepTitlePending,
-                  ]}>
+                  <Text
+                    style={[
+                      styles.stepTitle,
+                      { color: step.status === 'pending' ? colors.textTertiary : colors.textPrimary },
+                    ]}
+                  >
                     {step.title}
                   </Text>
-                  {step.agentName && (
-                    <Text style={styles.stepAgent}>{step.agentName}</Text>
-                  )}
-                  {step.completedAt && (
-                    <Text style={styles.stepTime}>{step.completedAt}</Text>
-                  )}
+                  {step.detail ? (
+                    <Text style={[styles.stepAgent, { color: colors.textSecondary }]}>
+                      {step.detail}
+                    </Text>
+                  ) : null}
                 </View>
               </View>
             );
           })}
-        </View>
+        </Animated.View>
       )}
 
-      {/* Actions */}
       {isActive && (
         <View style={styles.actionsSection}>
-          <TouchableOpacity
-            style={styles.cancelButton}
+          <SpringPressable
+            haptic="medium"
+            style={[styles.cancelButton, { backgroundColor: colors.card, borderColor: colors.error }]}
             onPress={handleCancel}
-            activeOpacity={0.6}
-            hitSlop={{ top: 20, bottom: 20, left: 30, right: 30 }}
           >
             <Ionicons name="stop-circle-outline" size={20} color={colors.error} />
-            <Text style={styles.cancelText}>Cancel Task</Text>
-          </TouchableOpacity>
+            <Text style={[styles.cancelText, { color: colors.error }]}>Cancel Task</Text>
+          </SpringPressable>
         </View>
       )}
     </ScrollView>
@@ -171,156 +193,61 @@ export default function TaskDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  pending: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-    backgroundColor: colors.background,
-  },
-  pendingText: {
-    ...typography.body,
-    color: colors.textSecondary,
-    textAlign: 'center',
-  },
-  container: {
-    flex: 1,
-    backgroundColor: colors.surface,
-  },
-  content: {
-    padding: spacing.lg,
-    gap: spacing.base,
-    paddingBottom: spacing['4xl'],
-  },
-  headerCard: {
-    backgroundColor: colors.card,
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    ...shadows.sm,
-  },
-  taskTitle: {
-    ...typography.title,
-    color: colors.textPrimary,
-  },
-  taskDescription: {
-    ...typography.body,
-    color: colors.textSecondary,
-    marginTop: spacing.xs,
-  },
-  progressSection: {
-    marginTop: spacing.base,
-  },
+  pending: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl },
+  pendingText: { ...typography.body, textAlign: 'center' },
+  container: { flex: 1 },
+  content: { padding: spacing.lg, gap: spacing.base, paddingBottom: spacing['4xl'] },
+  headerCard: { borderRadius: borderRadius.xl, borderWidth: 1, padding: spacing.lg },
+  topRow: { flexDirection: 'row', marginBottom: spacing.sm },
+  taskTitle: { ...typography.title },
+  taskDescription: { ...typography.body, marginTop: spacing.xs },
+  progressSection: { marginTop: spacing.base },
   resultBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.successLight,
     padding: spacing.md,
     borderRadius: borderRadius.md,
     marginTop: spacing.base,
     gap: spacing.sm,
   },
-  resultText: {
-    ...typography.body,
-    color: colors.success,
-    flex: 1,
-  },
+  resultText: { ...typography.body, flex: 1 },
   cancelledBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
     padding: spacing.md,
     borderRadius: borderRadius.md,
     marginTop: spacing.base,
     gap: spacing.sm,
     borderWidth: 1,
-    borderColor: colors.border,
   },
-  cancelledText: {
-    ...typography.body,
-    color: colors.textSecondary,
-    flex: 1,
-  },
+  cancelledText: { ...typography.body, flex: 1 },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.errorLight,
     padding: spacing.md,
     borderRadius: borderRadius.md,
     marginTop: spacing.base,
     gap: spacing.sm,
   },
-  errorText: {
-    ...typography.body,
-    color: colors.error,
-    flex: 1,
-  },
-  stepsSection: {
-    backgroundColor: colors.card,
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    ...shadows.sm,
-  },
-  stepsTitle: {
-    ...typography.subtitle,
-    color: colors.textPrimary,
-    marginBottom: spacing.base,
-  },
-  stepRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-  },
-  stepTimeline: {
-    alignItems: 'center',
-    width: 24,
-  },
-  timelineLine: {
-    width: 2,
-    flex: 1,
-    backgroundColor: colors.border,
-    marginVertical: 4,
-    minHeight: 24,
-  },
-  stepContent: {
-    flex: 1,
-    paddingBottom: spacing.base,
-  },
-  stepTitle: {
-    ...typography.bodyMedium,
-    color: colors.textPrimary,
-  },
-  stepTitlePending: {
-    color: colors.textTertiary,
-  },
-  stepAgent: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  stepTime: {
-    ...typography.caption,
-    color: colors.textTertiary,
-    marginTop: 1,
-  },
-  actionsSection: {
-    alignItems: 'center',
-    paddingTop: spacing.base,
-  },
+  errorText: { ...typography.body, flex: 1 },
+  stepsSection: { borderRadius: borderRadius.xl, borderWidth: 1, padding: spacing.lg },
+  stepsTitle: { ...typography.subtitle, marginBottom: spacing.base },
+  stepRow: { flexDirection: 'row', gap: spacing.md },
+  stepTimeline: { alignItems: 'center', width: 24 },
+  timelineLine: { width: 2, flex: 1, marginVertical: 4, minHeight: 22 },
+  stepContent: { flex: 1, paddingBottom: spacing.base },
+  stepTitle: { ...typography.bodyMedium },
+  stepAgent: { ...typography.caption, marginTop: 2 },
+  actionsSection: { alignItems: 'center', paddingTop: spacing.sm },
   cancelButton: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: spacing.sm,
-    paddingVertical: spacing.md,
+    minHeight: 48,
     paddingHorizontal: spacing.xl,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.errorLight,
-    backgroundColor: colors.card,
+    borderRadius: borderRadius.full,
+    borderWidth: 1.5,
   },
-  pressed: {
-    opacity: 0.7,
-  },
-  cancelText: {
-    ...typography.label,
-    color: colors.error,
-  },
+  cancelText: { ...typography.label },
 });

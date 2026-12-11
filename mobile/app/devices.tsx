@@ -1,15 +1,20 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList, Pressable, Modal, Alert } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { colors, typography, spacing, borderRadius, shadows } from '../src/theme';
+
 import { DeviceItemComponent } from '../src/components/DeviceItem';
+import { SpringPressable } from '../src/components/SpringPressable';
 import { devicesService } from '../src/services/devices';
+import { haptics } from '../src/services/haptics';
 import { Device } from '../src/services/types';
+import { borderRadius, spacing, typography, useTheme } from '../src/theme';
 
 export default function DevicesScreen() {
   const router = useRouter();
+  const { colors } = useTheme();
   const [devices, setDevices] = useState<Device[]>([]);
   const [selectedDevice, setSelectedDevice] = useState<Device | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
@@ -24,66 +29,56 @@ export default function DevicesScreen() {
     } catch (error) {
       setDevices([]);
       Alert.alert(
-        'Could not reach JARVIS',
-        error instanceof Error ? error.message : 'Your computer did not answer.',
+        'Could not reach VAVE',
+        error instanceof Error ? error.message : 'Your PC did not answer.',
       );
     }
   };
 
   const handleDevicePress = (device: Device) => {
+    haptics.light();
     setSelectedDevice(device);
     setModalVisible(true);
   };
 
-  const handleAction = async (action: string) => {
+  const handleUnpair = async () => {
     if (!selectedDevice) return;
+    const target = selectedDevice;
     setModalVisible(false);
-    if (action === 'Send task') {
-      router.push(`/(tabs)?prompt=Send task to ${selectedDevice.name}`);
-    } else if (action === 'Send file') {
-      router.push('/(tabs)/files');
-    } else if (action === 'View status') {
-      Alert.alert(
-        `${selectedDevice.name} Status`,
-        `OS: ${selectedDevice.os}\nStatus: ${selectedDevice.status}\nCapabilities: ${(selectedDevice.capabilities || []).join(', ')}`
-      );
-    } else {
-      // Nothing behind this yet, so it must not claim the action happened.
-      Alert.alert(
-        action,
-        `JARVIS cannot do this on ${selectedDevice.name} yet.`,
-      );
+    try {
+      await devicesService.unpair(target.id);
+      haptics.warning();
+      Alert.alert('Revoked', `${target.name} has been unpaired.`);
+      loadDevices();
+    } catch (error) {
+      haptics.error();
+      Alert.alert('Revoke Failed', error instanceof Error ? error.message : 'Try again.');
     }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      {/* Header matching Screen 9 */}
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       <View style={styles.header}>
-        <Pressable style={styles.backButton} onPress={() => router.back()} hitSlop={8}>
+        <SpringPressable style={styles.backButton} onPress={() => router.back()} hitSlop={8}>
           <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
-        </Pressable>
-        <Text style={styles.headerTitle}>My Devices</Text>
-        <Pressable
-          style={styles.addButton}
-          onPress={() => Alert.alert('Add Device', 'Searching for local JARVIS agents & devices on your Wi-Fi network...')}
-          hitSlop={8}
-        >
+        </SpringPressable>
+        <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>My Devices</Text>
+        <SpringPressable style={styles.addButton} onPress={() => router.push('/connect')} hitSlop={8}>
           <Ionicons name="add" size={24} color={colors.primary} />
-        </Pressable>
+        </SpringPressable>
       </View>
 
-      {/* Device List */}
-      <FlatList
+      <Animated.FlatList
         data={devices}
         keyExtractor={item => item.id}
-        renderItem={({ item }) => (
-          <DeviceItemComponent device={item} onPress={() => handleDevicePress(item)} />
+        renderItem={({ item, index }) => (
+          <Animated.View entering={FadeInDown.delay(index * 40).springify()}>
+            <DeviceItemComponent device={item} onPress={() => handleDevicePress(item)} />
+          </Animated.View>
         )}
         contentContainerStyle={styles.list}
       />
 
-      {/* Device Actions Modal */}
       {selectedDevice && (
         <Modal
           visible={modalVisible}
@@ -91,39 +86,70 @@ export default function DevicesScreen() {
           animationType="fade"
           onRequestClose={() => setModalVisible(false)}
         >
-          <Pressable style={styles.overlay} onPress={() => setModalVisible(false)}>
-            <Pressable style={styles.modalCard} onPress={e => e.stopPropagation()}>
+          <Pressable
+            style={[styles.overlay, { backgroundColor: colors.overlay }]}
+            onPress={() => setModalVisible(false)}
+          >
+            <Pressable
+              style={[styles.modalCard, { backgroundColor: colors.cardElevated, borderColor: colors.border }]}
+              onPress={e => e.stopPropagation()}
+            >
               <View style={styles.modalHeader}>
                 <Ionicons
-                  name={selectedDevice.type === 'laptop' ? 'laptop-outline' : selectedDevice.type === 'phone' ? 'phone-portrait-outline' : 'desktop-outline'}
+                  name={
+                    selectedDevice.type === 'laptop'
+                      ? 'laptop-outline'
+                      : selectedDevice.type === 'phone'
+                      ? 'phone-portrait-outline'
+                      : 'desktop-outline'
+                  }
                   size={24}
                   color={colors.primary}
                 />
                 <View style={styles.modalTitleBox}>
-                  <Text style={styles.modalTitle}>{selectedDevice.name}</Text>
-                  <Text style={styles.modalSub}>{selectedDevice.os} · {selectedDevice.status.toUpperCase()}</Text>
+                  <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>{selectedDevice.name}</Text>
+                  <Text style={[styles.modalSub, { color: colors.textSecondary }]}>
+                    {selectedDevice.os || selectedDevice.type} · {selectedDevice.status.toUpperCase()}
+                  </Text>
                 </View>
-                <Pressable onPress={() => setModalVisible(false)}>
+                <SpringPressable onPress={() => setModalVisible(false)}>
                   <Ionicons name="close" size={20} color={colors.textSecondary} />
-                </Pressable>
+                </SpringPressable>
               </View>
 
-              <View style={styles.divider} />
+              <View style={[styles.divider, { backgroundColor: colors.divider }]} />
 
-              <Pressable style={styles.actionRow} onPress={() => handleAction('Send task')}>
-                <Ionicons name="flash-outline" size={18} color={colors.primary} />
-                <Text style={styles.actionText}>Send task to device</Text>
-              </Pressable>
+              <SpringPressable
+                style={styles.actionRow}
+                onPress={() => {
+                  setModalVisible(false);
+                  router.push('/(tabs)/files');
+                }}
+              >
+                <Ionicons name="folder-open-outline" size={18} color={colors.primary} />
+                <Text style={[styles.actionText, { color: colors.textPrimary }]}>Browse shared PC files</Text>
+              </SpringPressable>
 
-              <Pressable style={styles.actionRow} onPress={() => handleAction('Send file')}>
-                <Ionicons name="document-text-outline" size={18} color={colors.textPrimary} />
-                <Text style={styles.actionText}>Send file to device</Text>
-              </Pressable>
-
-              <Pressable style={styles.actionRow} onPress={() => handleAction('View status')}>
+              <SpringPressable
+                style={styles.actionRow}
+                onPress={() => {
+                  setModalVisible(false);
+                  Alert.alert(
+                    `${selectedDevice.name} Capabilities`,
+                    `Status: ${selectedDevice.status}\nCapabilities: ${(selectedDevice.capabilities || []).join(', ') || 'Standard'}`,
+                  );
+                }}
+              >
                 <Ionicons name="information-circle-outline" size={18} color={colors.textPrimary} />
-                <Text style={styles.actionText}>View hardware capabilities</Text>
-              </Pressable>
+                <Text style={[styles.actionText, { color: colors.textPrimary }]}>View details</Text>
+              </SpringPressable>
+
+              {selectedDevice.type === 'phone' || selectedDevice.type === 'tablet' ? (
+                <SpringPressable style={styles.actionRow} onPress={handleUnpair}>
+                  <Ionicons name="trash-outline" size={18} color={colors.error} />
+                  <Text style={[styles.actionText, { color: colors.error }]}>Revoke device access</Text>
+                </SpringPressable>
+              ) : null}
             </Pressable>
           </Pressable>
         </Modal>
@@ -133,10 +159,7 @@ export default function DevicesScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
+  safeArea: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -144,63 +167,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
-  backButton: {
-    padding: spacing.xs,
-  },
-  headerTitle: {
-    ...typography.title,
-    color: colors.textPrimary,
-  },
-  addButton: {
-    padding: spacing.xs,
-  },
-  list: {
-    flexGrow: 1,
-  },
-  overlay: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.xl,
-  },
-  modalCard: {
-    width: '100%',
-    backgroundColor: colors.card,
-    borderRadius: borderRadius.xl,
-    padding: spacing.xl,
-    ...shadows.xl,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-  },
-  modalTitleBox: {
-    flex: 1,
-  },
-  modalTitle: {
-    ...typography.subtitle,
-    color: colors.textPrimary,
-  },
-  modalSub: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.divider,
-    marginVertical: spacing.md,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-    gap: spacing.md,
-  },
-  actionText: {
-    ...typography.bodyMedium,
-    color: colors.textPrimary,
-  },
+  backButton: { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
+  headerTitle: { ...typography.title },
+  addButton: { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
+  list: { flexGrow: 1 },
+  overlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.xl },
+  modalCard: { width: '100%', borderRadius: borderRadius.xl, borderWidth: 1, padding: spacing.xl },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  modalTitleBox: { flex: 1 },
+  modalTitle: { ...typography.subtitle },
+  modalSub: { ...typography.caption, marginTop: 2 },
+  divider: { height: 1, marginVertical: spacing.md },
+  actionRow: { flexDirection: 'row', alignItems: 'center', minHeight: 46, gap: spacing.md },
+  actionText: { ...typography.bodyMedium },
 });

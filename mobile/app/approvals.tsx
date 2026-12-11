@@ -1,15 +1,20 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { colors, typography, spacing, borderRadius, shadows } from '../src/theme';
+
+import { SpringPressable } from '../src/components/SpringPressable';
 import { approvalsService } from '../src/services/approvals';
-import { useAppState } from '../src/store/AppContext';
+import { haptics } from '../src/services/haptics';
 import { ApprovalRequest } from '../src/services/types';
+import { useAppState } from '../src/store/AppContext';
+import { borderRadius, spacing, typography, useTheme } from '../src/theme';
 
 export default function ApprovalsScreen() {
   const router = useRouter();
+  const { colors } = useTheme();
   const { dispatch } = useAppState();
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [loading, setLoading] = useState(false);
@@ -28,8 +33,8 @@ export default function ApprovalsScreen() {
       });
     } catch (error) {
       Alert.alert(
-        'Could not reach JARVIS',
-        error instanceof Error ? error.message : 'Your computer did not answer.',
+        'Could not reach VAVE',
+        error instanceof Error ? error.message : 'Your PC did not answer.',
       );
     }
   };
@@ -40,15 +45,12 @@ export default function ApprovalsScreen() {
     setLoading(true);
     try {
       await approvalsService.approve(id);
+      haptics.success();
       await loadApprovals();
-      // Approving releases the access and lets the work continue. It has not
-      // happened yet, so this must not say that it has.
-      Alert.alert('Approved', `JARVIS is carrying on with "${title}".`);
+      Alert.alert('Approved', `VAVE is continuing with "${title}".`);
     } catch (error) {
-      Alert.alert(
-        'Could not approve',
-        error instanceof Error ? error.message : 'Your computer did not answer.',
-      );
+      haptics.error();
+      Alert.alert('Could not approve', error instanceof Error ? error.message : 'Try again.');
     } finally {
       setLoading(false);
     }
@@ -58,99 +60,86 @@ export default function ApprovalsScreen() {
     setLoading(true);
     try {
       await approvalsService.deny(id);
+      haptics.warning();
       await loadApprovals();
     } catch (error) {
-      Alert.alert(
-        'Could not decline',
-        error instanceof Error ? error.message : 'Your computer did not answer.',
-      );
+      haptics.error();
+      Alert.alert('Could not decline', error instanceof Error ? error.message : 'Try again.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      {/* Header */}
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       <View style={styles.header}>
-        <Pressable style={styles.backButton} onPress={() => router.back()} hitSlop={8}>
+        <SpringPressable style={styles.backButton} onPress={() => router.back()} hitSlop={8}>
           <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Approvals</Text>
+        </SpringPressable>
+        <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>Approvals</Text>
       </View>
 
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
         {pendingApprovals.length === 0 ? (
-          <View style={styles.emptyCard}>
+          <Animated.View
+            entering={FadeInDown.springify()}
+            style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
             <Ionicons name="shield-checkmark" size={48} color={colors.success} />
-            <Text style={styles.emptyTitle}>All Approvals Cleared</Text>
-            <Text style={styles.emptySub}>JARVIS is working safely within established permissions.</Text>
-          </View>
+            <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>All Approvals Cleared</Text>
+            <Text style={[styles.emptySub, { color: colors.textSecondary }]}>
+              Consequential PC actions wait here for your permission first.
+            </Text>
+          </Animated.View>
         ) : (
-          pendingApprovals.map((approval) => (
-            <View key={approval.id} style={styles.approvalCard}>
-              {/* Shield Icon & Header matching Screen 8 */}
-              <View style={styles.iconCircle}>
-                <Ionicons name="shield-outline" size={28} color={colors.primary} />
+          pendingApprovals.map((approval, index) => (
+            <Animated.View
+              key={approval.id}
+              entering={FadeInDown.delay(index * 45).springify()}
+              layout={LinearTransition.springify()}
+              style={[styles.approvalCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <View style={[styles.iconCircle, { backgroundColor: colors.primaryLight }]}>
+                <Ionicons name="shield-outline" size={26} color={colors.primary} />
               </View>
 
-              <Text style={styles.title}>JARVIS needs your approval</Text>
-              <Text style={styles.subtitle}>{approval.description}</Text>
+              <Text style={[styles.title, { color: colors.textPrimary }]}>
+                {approval.title || 'VAVE needs your approval'}
+              </Text>
+              <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+                {approval.description}
+              </Text>
 
-              {/* Detail Metadata Card */}
-              <View style={styles.metadataBox}>
-                <View style={styles.metaRow}>
-                  <View style={styles.metaLabelGroup}>
-                    <Ionicons name="laptop-outline" size={18} color={colors.textSecondary} />
-                    <Text style={styles.metaLabel}>Repository</Text>
-                  </View>
-                  <Text style={styles.metaValue}>
-                    {approval.metadata['Repository'] || approval.metadata['Document'] || 'Hackwave'}
-                  </Text>
+              {Object.keys(approval.metadata).length > 0 && (
+                <View style={[styles.metadataBox, { backgroundColor: colors.surface }]}>
+                  {Object.entries(approval.metadata).map(([k, v]) => (
+                    <View key={k} style={styles.metaRow}>
+                      <Text style={[styles.metaLabel, { color: colors.textSecondary }]}>{k}</Text>
+                      <Text style={[styles.metaValue, { color: colors.textPrimary }]}>{String(v)}</Text>
+                    </View>
+                  ))}
                 </View>
+              )}
 
-                <View style={styles.metaRow}>
-                  <View style={styles.metaLabelGroup}>
-                    <Ionicons name="checkmark-circle-outline" size={18} color={colors.success} />
-                    <Text style={styles.metaLabel}>Tests</Text>
-                  </View>
-                  <Text style={[styles.metaValue, { color: colors.success }]}>
-                    {approval.metadata['Tests'] || '142 passed'}
-                  </Text>
-                </View>
-
-                <View style={styles.metaRow}>
-                  <View style={styles.metaLabelGroup}>
-                    <Ionicons name="document-text-outline" size={18} color={colors.textSecondary} />
-                    <Text style={styles.metaLabel}>Files changed</Text>
-                  </View>
-                  <Text style={styles.metaValue}>
-                    {approval.metadata['Files changed'] || approval.metadata['Changes'] || '8 files'}
-                  </Text>
-                </View>
-              </View>
-
-              <Text style={styles.footerNote}>This will make the changes live.</Text>
-
-              {/* Action Buttons matching Screen 8 */}
               <View style={styles.actionButtons}>
-                <Pressable
-                  style={({ pressed }) => [styles.notNowButton, pressed && styles.pressed]}
+                <SpringPressable
+                  style={[styles.notNowButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
                   onPress={() => handleDeny(approval.id)}
                   disabled={loading}
                 >
-                  <Text style={styles.notNowText}>Not Now</Text>
-                </Pressable>
+                  <Text style={[styles.notNowText, { color: colors.textSecondary }]}>Deny</Text>
+                </SpringPressable>
 
-                <Pressable
-                  style={({ pressed }) => [styles.approveButton, pressed && styles.pressed]}
+                <SpringPressable
+                  haptic="medium"
+                  style={[styles.approveButton, { backgroundColor: colors.success }]}
                   onPress={() => handleApprove(approval.id, approval.title)}
                   disabled={loading}
                 >
                   <Text style={styles.approveText}>Approve</Text>
-                </Pressable>
+                </SpringPressable>
               </View>
-            </View>
+            </Animated.View>
           ))
         )}
       </ScrollView>
@@ -159,10 +148,7 @@ export default function ApprovalsScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
+  safeArea: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -170,133 +156,62 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     gap: spacing.md,
   },
-  backButton: {
-    padding: spacing.xs,
-  },
-  headerTitle: {
-    ...typography.title,
-    color: colors.textPrimary,
-  },
-  container: {
-    flex: 1,
-  },
-  content: {
-    padding: spacing.lg,
-  },
+  backButton: { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
+  headerTitle: { ...typography.title },
+  container: { flex: 1 },
+  content: { padding: spacing.lg, gap: spacing.base },
   emptyCard: {
-    backgroundColor: colors.card,
     borderRadius: borderRadius.xl,
     padding: spacing['2xl'],
     alignItems: 'center',
     gap: spacing.md,
     marginTop: spacing['2xl'],
     borderWidth: 1,
-    borderColor: colors.border,
-    ...shadows.sm,
   },
-  emptyTitle: {
-    ...typography.subtitle,
-    color: colors.textPrimary,
-  },
-  emptySub: {
-    ...typography.caption,
-    color: colors.textSecondary,
-    textAlign: 'center',
-  },
+  emptyTitle: { ...typography.subtitle },
+  emptySub: { ...typography.caption, textAlign: 'center' },
   approvalCard: {
-    backgroundColor: colors.card,
-    borderRadius: borderRadius['2xl'],
-    padding: spacing.xl,
-    alignItems: 'center',
+    borderRadius: borderRadius.xl,
+    padding: spacing.lg,
     borderWidth: 1,
-    borderColor: colors.border,
-    ...shadows.md,
+    alignItems: 'center',
   },
   iconCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: colors.primaryLight,
-    justifyContent: 'center',
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: spacing.md,
   },
-  title: {
-    ...typography.title,
-    color: colors.textPrimary,
-    textAlign: 'center',
-  },
-  subtitle: {
-    ...typography.body,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: spacing.xs,
-    marginBottom: spacing.lg,
-  },
+  title: { ...typography.title, textAlign: 'center' },
+  subtitle: { ...typography.body, textAlign: 'center', marginTop: spacing.xs, marginBottom: spacing.lg },
   metadataBox: {
     width: '100%',
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.xl,
+    borderRadius: borderRadius.lg,
     padding: spacing.base,
-    gap: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  metaLabelGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: spacing.sm,
-  },
-  metaLabel: {
-    ...typography.captionMedium,
-    color: colors.textSecondary,
-  },
-  metaValue: {
-    ...typography.bodyMedium,
-    color: colors.textPrimary,
-  },
-  footerNote: {
-    ...typography.caption,
-    color: colors.textTertiary,
-    marginTop: spacing.md,
     marginBottom: spacing.lg,
   },
-  actionButtons: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    width: '100%',
-  },
+  metaRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
+  metaLabel: { ...typography.caption },
+  metaValue: { ...typography.label, flexShrink: 1, textAlign: 'right' },
+  actionButtons: { flexDirection: 'row', gap: spacing.md, width: '100%' },
   notNowButton: {
     flex: 1,
-    paddingVertical: spacing.base,
+    minHeight: 48,
     borderRadius: borderRadius.lg,
-    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   approveButton: {
     flex: 1,
-    paddingVertical: spacing.base,
+    minHeight: 48,
     borderRadius: borderRadius.lg,
-    backgroundColor: colors.primary,
     alignItems: 'center',
-    ...shadows.sm,
+    justifyContent: 'center',
   },
-  pressed: {
-    opacity: 0.85,
-  },
-  notNowText: {
-    ...typography.button,
-    color: colors.textSecondary,
-  },
-  approveText: {
-    ...typography.button,
-    color: colors.textInverse,
-  },
+  notNowText: { ...typography.button },
+  approveText: { ...typography.button, color: '#FFFFFF' },
 });

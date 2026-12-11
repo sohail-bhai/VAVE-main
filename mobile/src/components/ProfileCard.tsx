@@ -1,6 +1,7 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { colors, typography, spacing, borderRadius } from '../theme';
+import { StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { spacing, typography, useTheme } from '../theme';
 
 interface ProfileCardProps {
   name: string;
@@ -9,14 +10,21 @@ interface ProfileCardProps {
 }
 
 export function ProfileCard({ name, initials, workspace }: ProfileCardProps) {
+  const { colors } = useTheme();
+
   return (
     <View style={styles.container}>
-      <View style={styles.avatar}>
+      <LinearGradient
+        colors={['#E5892D', '#B86A1E']}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.avatar}
+      >
         <Text style={styles.initials}>{initials}</Text>
-      </View>
+      </LinearGradient>
       <View style={styles.info}>
-        <Text style={styles.name}>{name}</Text>
-        <Text style={styles.workspace}>{workspace}</Text>
+        <Text style={[styles.name, { color: colors.textPrimary }]}>{name}</Text>
+        <Text style={[styles.workspace, { color: colors.textSecondary }]}>{workspace}</Text>
       </View>
     </View>
   );
@@ -34,13 +42,12 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: colors.avatarBackground,
     justifyContent: 'center',
     alignItems: 'center',
   },
   initials: {
     ...typography.title,
-    color: colors.textInverse,
+    color: '#FFFFFF',
     fontSize: 22,
   },
   info: {
@@ -48,11 +55,9 @@ const styles = StyleSheet.create({
   },
   name: {
     ...typography.title,
-    color: colors.textPrimary,
   },
   workspace: {
     ...typography.caption,
-    color: colors.textSecondary,
     marginTop: 2,
   },
 });

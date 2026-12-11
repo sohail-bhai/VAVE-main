@@ -1,8 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable, Modal, Dimensions } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeIn, SlideInDown } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, typography, spacing, borderRadius, shadows } from '../theme';
+import { SpringPressable } from './SpringPressable';
 import { ApprovalRequest } from '../services/types';
+import { haptics } from '../services/haptics';
+import { borderRadius, spacing, typography, useTheme } from '../theme';
 
 interface ApprovalSheetProps {
   approval: ApprovalRequest | null;
@@ -13,58 +16,68 @@ interface ApprovalSheetProps {
 }
 
 export function ApprovalSheet({ approval, visible, onApprove, onDeny, onClose }: ApprovalSheetProps) {
+  const { colors } = useTheme();
   if (!approval) return null;
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable style={styles.sheet} onPress={e => e.stopPropagation()}>
-          {/* Handle bar */}
-          <View style={styles.handleBar} />
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
+      <Animated.View entering={FadeIn.duration(180)} style={[styles.overlay, { backgroundColor: colors.overlay }]}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Animated.View
+          entering={SlideInDown.springify().damping(18).stiffness(210)}
+          style={[styles.sheet, { backgroundColor: colors.cardElevated }]}
+        >
+          <View style={[styles.handleBar, { backgroundColor: colors.border }]} />
 
-          {/* Header */}
           <View style={styles.header}>
-            <View style={styles.iconCircle}>
-              <Ionicons name="shield-checkmark" size={24} color={colors.primary} />
+            <View style={[styles.iconCircle, { backgroundColor: colors.primaryLight }]}>
+              <Ionicons name="shield-checkmark" size={26} color={colors.primary} />
             </View>
-            <Text style={styles.headerTitle}>JARVIS needs your approval</Text>
+            <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
+              VAVE needs your approval
+            </Text>
           </View>
 
-          {/* Description */}
-          <Text style={styles.description}>{approval.description}</Text>
+          <Text style={[styles.description, { color: colors.textSecondary }]}>
+            {approval.description}
+          </Text>
 
-          {/* Metadata */}
-          <View style={styles.metadataContainer}>
+          <View style={[styles.metadataContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             {Object.entries(approval.metadata).map(([key, value]) => (
               <View key={key} style={styles.metadataRow}>
-                <Text style={styles.metadataKey}>{key}</Text>
-                <Text style={styles.metadataValue}>{String(value)}</Text>
+                <Text style={[styles.metadataKey, { color: colors.textSecondary }]}>{key}</Text>
+                <Text style={[styles.metadataValue, { color: colors.textPrimary }]}>{String(value)}</Text>
               </View>
             ))}
           </View>
 
-          {/* Actions */}
           <View style={styles.actions}>
-            <Pressable
-              style={({ pressed }) => [styles.denyButton, pressed && styles.buttonPressed]}
-              onPress={onDeny}
+            <SpringPressable
+              haptic="medium"
+              style={[
+                styles.denyButton,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+              onPress={() => {
+                haptics.warning();
+                onDeny();
+              }}
             >
-              <Text style={styles.denyText}>Not Now</Text>
-            </Pressable>
-            <Pressable
-              style={({ pressed }) => [styles.approveButton, pressed && styles.buttonPressed]}
-              onPress={onApprove}
+              <Text style={[styles.denyText, { color: colors.textSecondary }]}>Not Now</Text>
+            </SpringPressable>
+            <SpringPressable
+              haptic="medium"
+              style={[styles.approveButton, { backgroundColor: colors.success }]}
+              onPress={() => {
+                haptics.success();
+                onApprove();
+              }}
             >
               <Text style={styles.approveText}>Approve</Text>
-            </Pressable>
+            </SpringPressable>
           </View>
-        </Pressable>
-      </Pressable>
+        </Animated.View>
+      </Animated.View>
     </Modal>
   );
 }
@@ -72,53 +85,50 @@ export function ApprovalSheet({ approval, visible, onApprove, onDeny, onClose }:
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: colors.overlay,
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: colors.background,
     borderTopLeftRadius: borderRadius['2xl'],
     borderTopRightRadius: borderRadius['2xl'],
     padding: spacing.xl,
     paddingBottom: spacing['3xl'],
-    ...shadows.xl,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.2,
+    shadowRadius: 20,
+    elevation: 16,
   },
   handleBar: {
-    width: 36,
+    width: 38,
     height: 4,
-    backgroundColor: colors.border,
     borderRadius: 2,
     alignSelf: 'center',
     marginBottom: spacing.xl,
   },
   header: {
     alignItems: 'center',
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
   },
   iconCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: colors.primaryLight,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: spacing.md,
   },
   headerTitle: {
     ...typography.title,
-    color: colors.textPrimary,
     textAlign: 'center',
   },
   description: {
     ...typography.body,
-    color: colors.textSecondary,
     textAlign: 'center',
     marginBottom: spacing.xl,
-    lineHeight: 22,
   },
   metadataContainer: {
-    backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
+    borderWidth: 1,
     padding: spacing.base,
     marginBottom: spacing.xl,
     gap: spacing.md,
@@ -130,11 +140,9 @@ const styles = StyleSheet.create({
   },
   metadataKey: {
     ...typography.caption,
-    color: colors.textSecondary,
   },
   metadataValue: {
     ...typography.label,
-    color: colors.textPrimary,
   },
   actions: {
     flexDirection: 'row',
@@ -142,29 +150,24 @@ const styles = StyleSheet.create({
   },
   denyButton: {
     flex: 1,
-    paddingVertical: spacing.base,
-    borderRadius: borderRadius.lg,
-    backgroundColor: colors.surface,
+    minHeight: 48,
+    justifyContent: 'center',
     alignItems: 'center',
+    borderRadius: borderRadius.lg,
     borderWidth: 1,
-    borderColor: colors.border,
   },
   approveButton: {
     flex: 1,
-    paddingVertical: spacing.base,
-    borderRadius: borderRadius.lg,
-    backgroundColor: colors.primary,
+    minHeight: 48,
+    justifyContent: 'center',
     alignItems: 'center',
-  },
-  buttonPressed: {
-    opacity: 0.8,
+    borderRadius: borderRadius.lg,
   },
   denyText: {
     ...typography.button,
-    color: colors.textSecondary,
   },
   approveText: {
     ...typography.button,
-    color: colors.textInverse,
+    color: '#FFFFFF',
   },
 });

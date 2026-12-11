@@ -1,6 +1,13 @@
-import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
-import { colors, typography, spacing, borderRadius } from '../theme';
+import React, { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+import { haptics } from '../services/haptics';
+import { borderRadius, spacing, typography, useTheme } from '../theme';
 
 interface TabSelectorProps {
   tabs: string[];
@@ -9,17 +16,69 @@ interface TabSelectorProps {
 }
 
 export function TabSelector({ tabs, activeTab, onTabChange }: TabSelectorProps) {
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const [width, setWidth] = useState(0);
+  const pad = 4;
+  const slotWidth = width > 0 ? (width - pad * 2) / Math.max(tabs.length, 1) : 0;
+  const activeIdx = Math.max(0, tabs.indexOf(activeTab));
+
+  const pillX = useSharedValue(0);
+
+  useEffect(() => {
+    if (slotWidth <= 0) return;
+    const target = activeIdx * slotWidth;
+    pillX.value = reduced
+      ? target
+      : withSpring(target, { damping: 18, stiffness: 280, mass: 0.7 });
+  }, [activeIdx, slotWidth, reduced]);
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: pillX.value }],
+  }));
+
   return (
-    <View style={styles.container}>
-      {tabs.map(tab => {
+    <View
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={[
+        styles.container,
+        { backgroundColor: colors.surface, borderColor: colors.border },
+      ]}
+    >
+      {slotWidth > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.activePill,
+            {
+              left: pad,
+              width: slotWidth,
+              backgroundColor: colors.cardElevated,
+            },
+            indicatorStyle,
+          ]}
+        />
+      )}
+
+      {tabs.map((tab) => {
         const isActive = tab === activeTab;
         return (
           <Pressable
             key={tab}
-            style={[styles.tab, isActive && styles.activeTab]}
-            onPress={() => onTabChange(tab)}
+            style={styles.tab}
+            onPress={() => {
+              haptics.selection();
+              onTabChange(tab);
+            }}
           >
-            <Text style={[styles.tabText, isActive && styles.activeTabText]}>{tab}</Text>
+            <Text
+              style={[
+                styles.tabText,
+                { color: isActive ? colors.primary : colors.textSecondary },
+              ]}
+            >
+              {tab}
+            </Text>
           </Pressable>
         );
       })}
@@ -32,30 +91,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     marginHorizontal: spacing.lg,
     marginVertical: spacing.md,
-    backgroundColor: colors.surface,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    padding: 4,
+    position: 'relative',
+  },
+  activePill: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
     borderRadius: borderRadius.md,
-    padding: 3,
-    gap: 2,
+    shadowColor: '#201812',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 3,
+    elevation: 2,
   },
   tab: {
     flex: 1,
-    paddingVertical: spacing.sm,
+    minHeight: 40,
     alignItems: 'center',
-    borderRadius: borderRadius.sm,
-  },
-  activeTab: {
-    backgroundColor: colors.background,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
-    shadowRadius: 2,
-    elevation: 1,
+    justifyContent: 'center',
   },
   tabText: {
     ...typography.label,
-    color: colors.textSecondary,
-  },
-  activeTabText: {
-    color: colors.primary,
   },
 });

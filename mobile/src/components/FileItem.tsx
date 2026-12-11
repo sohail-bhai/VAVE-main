@@ -1,9 +1,9 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, typography, spacing, borderRadius } from '../theme';
+import { SpringPressable } from './SpringPressable';
 import { FileItem as FileItemType } from '../services/types';
-import { filesService } from '../services/files';
+import { borderRadius, spacing, typography, useTheme } from '../theme';
 
 interface FileItemProps {
   file: FileItemType;
@@ -11,49 +11,56 @@ interface FileItemProps {
   onMore?: () => void;
 }
 
-function getFileIcon(type: FileItemType['type']): { name: string; bg: string; color: string } {
-  switch (type) {
-    case 'presentation':
-      return { name: 'easel', bg: '#FDEEEC', color: '#E85D4A' };
-    case 'pdf':
-      return { name: 'document-text', bg: '#FDEEEC', color: '#E85D4A' };
-    case 'document':
-      return { name: 'document', bg: '#EBF2FC', color: '#3B7DDD' };
-    case 'spreadsheet':
-      return { name: 'grid', bg: '#EDF7F0', color: '#4CAF6E' };
-    case 'archive':
-      return { name: 'archive', bg: '#F0F2F5', color: '#6B7B94' };
-    case 'image':
-      return { name: 'image', bg: '#FEF6E8', color: '#F5A623' };
-    case 'code':
-      return { name: 'code-slash', bg: '#F3EEFA', color: '#8B5CF6' };
-    default:
-      return { name: 'document-outline', bg: '#F0F2F5', color: '#6B7B94' };
-  }
-}
-
 export function FileItemComponent({ file, onPress, onMore }: FileItemProps) {
-  const icon = getFileIcon(file.type);
+  const { colors } = useTheme();
+
+  const icon = (() => {
+    switch (file.type) {
+      case 'folder':
+        return { name: 'folder', bg: colors.primaryLight, color: colors.primary };
+      case 'presentation':
+        return { name: 'easel', bg: colors.errorLight, color: colors.filePresentation };
+      case 'pdf':
+        return { name: 'document-text', bg: colors.errorLight, color: colors.filePdf };
+      case 'document':
+        return { name: 'document', bg: colors.infoLight, color: colors.fileDocument };
+      case 'spreadsheet':
+        return { name: 'grid', bg: colors.successLight, color: colors.fileSpreadsheet };
+      case 'archive':
+        return { name: 'archive', bg: colors.surface, color: colors.fileArchive };
+      case 'image':
+        return { name: 'image', bg: colors.warningLight, color: colors.fileImage };
+      case 'code':
+        return { name: 'code-slash', bg: colors.primaryLight, color: colors.primary };
+      default:
+        return { name: 'document-outline', bg: colors.surface, color: colors.textSecondary };
+    }
+  })();
 
   return (
-    <Pressable
-      style={({ pressed }) => [styles.container, pressed && styles.pressed]}
+    <SpringPressable
+      scaleTo={0.985}
+      style={[styles.container, { borderBottomColor: colors.divider }]}
       onPress={onPress}
     >
       <View style={[styles.iconContainer, { backgroundColor: icon.bg }]}>
         <Ionicons name={icon.name as any} size={20} color={icon.color} />
       </View>
       <View style={styles.content}>
-        <Text style={styles.name} numberOfLines={1}>{file.name}</Text>
-        <Text style={styles.meta} numberOfLines={1}>
-          {file.sourcePath ? `${file.sourcePath}` : file.source}
+        <Text style={[styles.name, { color: colors.textPrimary }]} numberOfLines={1}>
+          {file.name}
+        </Text>
+        <Text style={[styles.meta, { color: colors.textSecondary }, typography.tabular]} numberOfLines={1}>
+          {file.type === 'folder' ? 'Folder' : file.size || file.source}
           {file.modifiedRelative ? ` · ${file.modifiedRelative}` : ''}
         </Text>
       </View>
-      <Pressable onPress={onMore} style={styles.moreButton} hitSlop={8}>
-        <Ionicons name="ellipsis-horizontal" size={18} color={colors.textTertiary} />
-      </Pressable>
-    </Pressable>
+      {file.type !== 'folder' && (
+        <SpringPressable onPress={onMore} style={styles.moreButton} hitSlop={10} scaleTo={0.85}>
+          <Ionicons name="ellipsis-horizontal" size={18} color={colors.textTertiary} />
+        </SpringPressable>
+      )}
+    </SpringPressable>
   );
 }
 
@@ -63,16 +70,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
+    minHeight: 60,
     gap: spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: colors.divider,
-  },
-  pressed: {
-    backgroundColor: colors.surfaceHover,
   },
   iconContainer: {
-    width: 40,
-    height: 40,
+    width: 42,
+    height: 42,
     borderRadius: borderRadius.md,
     justifyContent: 'center',
     alignItems: 'center',
@@ -82,14 +86,15 @@ const styles = StyleSheet.create({
   },
   name: {
     ...typography.bodyMedium,
-    color: colors.textPrimary,
   },
   meta: {
     ...typography.caption,
-    color: colors.textSecondary,
     marginTop: 2,
   },
   moreButton: {
-    padding: spacing.xs,
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

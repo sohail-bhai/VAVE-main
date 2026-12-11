@@ -1,75 +1,113 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Switch, Pressable, Alert } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { colors, typography, spacing, borderRadius, shadows } from '../src/theme';
+import { LinearGradient } from 'expo-linear-gradient';
+
+import { SpringPressable } from '../src/components/SpringPressable';
+import { haptics } from '../src/services/haptics';
+import { jarvisService } from '../src/services/jarvis';
+import { borderRadius, spacing, typography, useTheme } from '../src/theme';
 
 interface AwayOption {
   id: string;
   label: string;
+  prompt: string;
   icon: string;
   enabled: boolean;
 }
 
 export default function WhileAwayScreen() {
   const router = useRouter();
+  const { colors } = useTheme();
   const [options, setOptions] = useState<AwayOption[]>([
-    { id: 'opt-1', label: 'Continue my project', icon: 'code-slash-outline', enabled: true },
-    { id: 'opt-2', label: 'Check my emails', icon: 'mail-outline', enabled: true },
-    { id: 'opt-3', label: 'Research my topic', icon: 'search-outline', enabled: true },
-    { id: 'opt-4', label: 'Organize my files', icon: 'folder-outline', enabled: false },
-    { id: 'opt-5', label: 'Run scheduled tasks', icon: 'time-outline', enabled: false },
+    {
+      id: 'opt-1',
+      label: 'Continue active project',
+      prompt: 'Check status of my active project and summarize any blockers',
+      icon: 'code-slash-outline',
+      enabled: true,
+    },
+    {
+      id: 'opt-2',
+      label: 'Summarize important emails',
+      prompt: 'Check my unread emails and summarize anything urgent',
+      icon: 'mail-outline',
+      enabled: true,
+    },
+    {
+      id: 'opt-3',
+      label: 'Check today calendar agenda',
+      prompt: 'Summarize my upcoming calendar schedule for today',
+      icon: 'calendar-outline',
+      enabled: false,
+    },
+    {
+      id: 'opt-4',
+      label: 'Run PC health & disk report',
+      prompt: 'Check disk space and background services health on my PC',
+      icon: 'pulse-outline',
+      enabled: false,
+    },
   ]);
-  const [isWorking, setIsWorking] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const toggleOption = (id: string) => {
-    setOptions(prev => prev.map(opt => opt.id === id ? { ...opt, enabled: !opt.enabled } : opt));
+    haptics.selection();
+    setOptions(prev => prev.map(opt => (opt.id === id ? { ...opt, enabled: !opt.enabled } : opt)));
   };
 
-  const handleStartWorking = () => {
-    const activeCount = options.filter(o => o.enabled).length;
-    if (activeCount === 0) {
-      Alert.alert('Select Tasks', 'Please enable at least one task for JARVIS to perform while you are away.');
+  const handleStartWorking = async () => {
+    const chosen = options.filter(o => o.enabled);
+    if (chosen.length === 0) {
+      Alert.alert('Select Tasks', 'Enable at least one check for VAVE to start.');
       return;
     }
-    setIsWorking(true);
-    Alert.alert(
-      'JARVIS Working Mode Activated',
-      `JARVIS will autonomously handle ${activeCount} task(s) while you are away and notify you when approvals or results are ready.`,
-      [{ text: 'OK', onPress: () => router.back() }]
-    );
+    setBusy(true);
+    try {
+      const combined = chosen.map(c => c.prompt).join('; ');
+      const task = await jarvisService.processCommand(combined);
+      haptics.success();
+      router.replace(`/task/${task.id}`);
+    } catch (error) {
+      haptics.error();
+      Alert.alert('Could not start', error instanceof Error ? error.message : 'Your PC did not answer.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      {/* Header */}
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       <View style={styles.header}>
-        <Pressable style={styles.backButton} onPress={() => router.back()} hitSlop={8}>
+        <SpringPressable style={styles.backButton} onPress={() => router.back()} hitSlop={8}>
           <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
-        </Pressable>
+        </SpringPressable>
         <Ionicons name="airplane-outline" size={22} color={colors.primary} />
       </View>
 
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-        {/* Title Section */}
-        <View style={styles.titleSection}>
-          <Text style={styles.title}>While I'm Away</Text>
-          <Text style={styles.subtitle}>
-            Let JARVIS keep working while you're out. I'll notify you when it's done or needs you.
+        <Animated.View entering={FadeInDown.springify()} style={styles.titleSection}>
+          <Text style={[styles.title, { color: colors.textPrimary }]}>While I'm Away</Text>
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+            Queue background checks on your PC and follow real-time progress from your phone.
           </Text>
-        </View>
+        </Animated.View>
 
-        {/* Options List */}
-        <View style={styles.optionsCard}>
+        <Animated.View
+          entering={FadeInDown.delay(55).springify()}
+          style={[styles.optionsCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+        >
           {options.map((opt, idx) => (
             <React.Fragment key={opt.id}>
-              {idx > 0 && <View style={styles.divider} />}
+              {idx > 0 && <View style={[styles.divider, { backgroundColor: colors.divider }]} />}
               <View style={styles.optionRow}>
-                <View style={styles.iconBox}>
+                <View style={[styles.iconBox, { backgroundColor: colors.surface }]}>
                   <Ionicons name={opt.icon as any} size={20} color={colors.primary} />
                 </View>
-                <Text style={styles.optionLabel}>{opt.label}</Text>
+                <Text style={[styles.optionLabel, { color: colors.textPrimary }]}>{opt.label}</Text>
                 <Switch
                   value={opt.enabled}
                   onValueChange={() => toggleOption(opt.id)}
@@ -79,28 +117,26 @@ export default function WhileAwayScreen() {
               </View>
             </React.Fragment>
           ))}
-        </View>
+        </Animated.View>
 
-        {/* Action Button */}
-        <Pressable
-          style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-          onPress={handleStartWorking}
-        >
-          <Ionicons name="play" size={18} color={colors.textInverse} />
-          <Text style={styles.primaryButtonText}>
-            {isWorking ? 'Update Working Mode' : 'Start Working'}
-          </Text>
-        </Pressable>
+        <SpringPressable haptic="medium" disabled={busy} onPress={handleStartWorking}>
+          <LinearGradient
+            colors={['#E5892D', '#B86A1E']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.primaryButton}
+          >
+            <Ionicons name="play" size={18} color="#FFFFFF" />
+            <Text style={styles.primaryButtonText}>{busy ? 'Starting...' : 'Run Selected Checks'}</Text>
+          </LinearGradient>
+        </SpringPressable>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
+  safeArea: { flex: 1 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -108,36 +144,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
-  backButton: {
-    padding: spacing.xs,
-  },
-  container: {
-    flex: 1,
-  },
-  content: {
-    padding: spacing.lg,
-    gap: spacing.xl,
-  },
-  titleSection: {
-    gap: spacing.xs,
-  },
-  title: {
-    ...typography.titleLarge,
-    color: colors.textPrimary,
-  },
-  subtitle: {
-    ...typography.body,
-    color: colors.textSecondary,
-    lineHeight: 22,
-  },
-  optionsCard: {
-    backgroundColor: colors.card,
-    borderRadius: borderRadius.xl,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    ...shadows.sm,
-  },
+  backButton: { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
+  container: { flex: 1 },
+  content: { padding: spacing.lg, gap: spacing.xl },
+  titleSection: { gap: spacing.xs },
+  title: { ...typography.titleLarge },
+  subtitle: { ...typography.body },
+  optionsCard: { borderRadius: borderRadius.xl, padding: spacing.md, borderWidth: 1 },
   optionRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -145,39 +158,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     gap: spacing.md,
   },
-  iconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surface,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  optionLabel: {
-    ...typography.bodyMedium,
-    color: colors.textPrimary,
-    flex: 1,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.divider,
-  },
+  iconBox: { width: 38, height: 38, borderRadius: borderRadius.md, justifyContent: 'center', alignItems: 'center' },
+  optionLabel: { ...typography.bodyMedium, flex: 1 },
+  divider: { height: 1 },
   primaryButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.primary,
-    paddingVertical: spacing.base,
-    borderRadius: borderRadius.lg,
+    minHeight: 54,
+    borderRadius: borderRadius.xl,
     gap: spacing.sm,
-    marginTop: spacing.md,
-    ...shadows.sm,
   },
-  pressed: {
-    opacity: 0.85,
-  },
-  primaryButtonText: {
-    ...typography.button,
-    color: colors.textInverse,
-  },
+  primaryButtonText: { ...typography.button, color: '#FFFFFF' },
 });

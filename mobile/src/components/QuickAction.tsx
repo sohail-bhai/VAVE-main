@@ -1,7 +1,8 @@
 import React from 'react';
-import { Text, StyleSheet, Pressable } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, typography, spacing, borderRadius } from '../theme';
+import { SpringPressable } from './SpringPressable';
+import { borderRadius, spacing, typography, useTheme } from '../theme';
 
 interface QuickActionProps {
   label: string;
@@ -10,14 +11,26 @@ interface QuickActionProps {
 }
 
 export function QuickAction({ label, icon, onPress }: QuickActionProps) {
+  const { colors } = useTheme();
+
   return (
-    <Pressable
-      style={({ pressed }) => [styles.container, pressed && styles.pressed]}
+    <SpringPressable
+      scaleTo={0.94}
+      haptic="light"
+      style={[
+        styles.container,
+        {
+          backgroundColor: colors.primaryLight,
+          borderColor: colors.border,
+        },
+      ]}
       onPress={onPress}
     >
       <Ionicons name={icon as any} size={16} color={colors.primary} />
-      <Text style={styles.label} numberOfLines={1}>{label}</Text>
-    </Pressable>
+      <Text style={[styles.label, { color: colors.primaryDark }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </SpringPressable>
   );
 }
 
@@ -25,20 +38,14 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.primaryLight,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
+    minHeight: 40,
     borderRadius: borderRadius.full,
-    gap: spacing.sm,
+    gap: spacing.xs,
     borderWidth: 1,
-    borderColor: 'rgba(59, 125, 221, 0.12)',
-  },
-  pressed: {
-    opacity: 0.7,
-    transform: [{ scale: 0.96 }],
   },
   label: {
     ...typography.label,
-    color: colors.primary,
   },
 });

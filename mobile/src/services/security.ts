@@ -5,7 +5,7 @@
  * everything from the phone stops it everywhere - the desktop app sees the
  * same latch.
  */
-import { request } from '../api/client';
+import { getDeviceId, request, setCredentials } from '../api/client';
 import { RawEvent, RawPermission, RawStatus, toPermission, toIso } from '../api/mappers';
 import { Permission, SecurityEvent } from './types';
 
@@ -71,6 +71,15 @@ export const securityService = {
     await request('/api/resume', { method: 'POST' });
   },
 
+  async rotateToken(): Promise<{ token: string; expires_at?: number }> {
+    const res = await request<{ device: { id: string }; token: string; expires_at?: number }>(
+      '/api/auth/rotate',
+      { method: 'POST' },
+    );
+    await setCredentials(res.token, res.device?.id ?? getDeviceId() ?? 'phone');
+    return { token: res.token, expires_at: res.expires_at };
+  },
+
   async getStatus(): Promise<RawStatus> {
     return request<RawStatus>('/api/status');
   },
@@ -85,8 +94,6 @@ export const securityService = {
   }> {
     const status = await this.getStatus();
 
-    // An emergency stop is not a failure, but it is the most important thing
-    // on the screen while it is latched.
     const level = status.stopped
       ? 'critical'
       : status.agents_quarantined > 0
@@ -94,9 +101,9 @@ export const securityService = {
         : 'protected';
 
     const message = status.stopped
-      ? 'Everything is stopped. JARVIS will not start new work.'
+      ? 'Everything is stopped. VAVE will not start new work.'
       : status.agents_quarantined > 0
-        ? `${status.agents_quarantined} helper is stopped and being kept aside.`
+        ? `${status.agents_quarantined} helper is isolated.`
         : "You're protected";
 
     return {

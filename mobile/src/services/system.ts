@@ -1,0 +1,86 @@
+import { request, requestDataUri } from '../api/client';
+
+export interface SystemOverview {
+  hostname: string;
+  uptime_seconds: number | null;
+  cpu_percent: number | null;
+  memory: {
+    used_gb: number;
+    available_gb: number;
+    total_gb: number;
+    percent: number;
+  } | null;
+  battery: {
+    percent: number;
+    plugged: boolean;
+  } | null;
+  disk: {
+    drive: string;
+    free_gb: number;
+    total_gb: number;
+  } | null;
+  stopped: boolean;
+  focus: {
+    active: boolean;
+    minutes?: number;
+    remaining_seconds?: number;
+    reason?: string;
+    until?: number;
+  };
+  ollama: {
+    online: boolean;
+    models: string[];
+    loaded_models: string[];
+  };
+  tailscale: {
+    installed: boolean;
+    connected: boolean;
+    ip: string;
+    dns_name: string;
+  };
+  telegram?: { configured: boolean };
+  integrations?: { home_assistant?: boolean; telegram?: boolean };
+  addresses: string[];
+}
+
+export const systemService = {
+  async getOverview(): Promise<SystemOverview> {
+    return request<SystemOverview>('/api/system/overview');
+  },
+
+  async captureScreenDataUri(): Promise<string> {
+    return requestDataUri('/api/system/screenshot');
+  },
+
+  async toggleFocus(active?: boolean, minutes = 25, reason = ''): Promise<SystemOverview['focus']> {
+    return request<SystemOverview['focus']>('/api/system/focus', {
+      method: 'POST',
+      body: {
+        active: active === undefined ? null : active,
+        minutes,
+        reason,
+      },
+    });
+  },
+
+  async getFrequentCommands(limit = 6): Promise<string[]> {
+    const res = await request<{ commands: Array<string | { pattern?: string; command?: string; goal?: string }> }>(
+      `/api/commands/frequent?limit=${limit}`,
+    );
+    return (res.commands || [])
+      .map(item => (typeof item === 'string' ? item : (item.pattern || item.command || item.goal || '')))
+      .filter(Boolean);
+  },
+
+  async getShortcuts(): Promise<Array<{ trigger: string; expansion: string }>> {
+    const res = await request<{ shortcuts: Array<{ trigger: string; expansion: string }> }>('/api/commands/shortcuts');
+    return res.shortcuts || [];
+  },
+
+  async saveShortcut(trigger: string, expansion: string): Promise<void> {
+    await request('/api/commands/shortcuts', {
+      method: 'POST',
+      body: { trigger, expansion },
+    });
+  },
+};

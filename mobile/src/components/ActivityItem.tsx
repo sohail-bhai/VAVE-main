@@ -1,42 +1,49 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, typography, spacing } from '../theme';
+import { SpringPressable } from './SpringPressable';
 import { ActivityEntry } from '../services/types';
+import { spacing, typography, useTheme } from '../theme';
 
 interface ActivityItemProps {
   entry: ActivityEntry;
 }
 
-function getActivityIcon(type: ActivityEntry['type']): { name: string; color: string } {
-  switch (type) {
-    case 'success':
-      return { name: 'checkmark-circle', color: colors.success };
-    case 'warning':
-      return { name: 'warning', color: colors.warning };
-    case 'error':
-      return { name: 'close-circle', color: colors.error };
-    case 'approval':
-      return { name: 'shield-checkmark', color: colors.primary };
-    default:
-      return { name: 'information-circle', color: colors.primary };
-  }
-}
-
 export function ActivityItemComponent({ entry }: ActivityItemProps) {
-  const icon = getActivityIcon(entry.type);
+  const { colors } = useTheme();
+
+  const icon = (() => {
+    switch (entry.type) {
+      case 'success':
+        return { name: 'checkmark-circle', color: colors.success, bg: colors.successLight };
+      case 'warning':
+        return { name: 'warning', color: colors.warning, bg: colors.warningLight };
+      case 'error':
+        return { name: 'close-circle', color: colors.error, bg: colors.errorLight };
+      case 'approval':
+        return { name: 'shield-checkmark', color: colors.primary, bg: colors.primaryLight };
+      default:
+        return { name: 'pulse', color: colors.primary, bg: colors.primaryLight };
+    }
+  })();
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.time}>{entry.timeLabel}</Text>
-      <Ionicons name={icon.name as any} size={22} color={icon.color} style={styles.icon} />
+    <SpringPressable scaleTo={0.99} haptic="none" style={styles.container}>
+      <Text style={[styles.time, { color: colors.textTertiary }, typography.tabular]}>
+        {entry.timeLabel}
+      </Text>
+      <View style={[styles.iconBox, { backgroundColor: icon.bg }]}>
+        <Ionicons name={icon.name as any} size={16} color={icon.color} />
+      </View>
       <View style={styles.content}>
-        <Text style={styles.title}>{entry.title}</Text>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>{entry.title}</Text>
         {entry.description ? (
-          <Text style={styles.description}>{entry.description}</Text>
+          <Text style={[styles.description, { color: colors.textSecondary }]}>
+            {entry.description}
+          </Text>
         ) : null}
       </View>
-    </View>
+    </SpringPressable>
   );
 }
 
@@ -50,23 +57,25 @@ const styles = StyleSheet.create({
   },
   time: {
     ...typography.caption,
-    color: colors.textTertiary,
-    width: 60,
-    paddingTop: 2,
+    width: 58,
+    paddingTop: 5,
   },
-  icon: {
-    marginTop: 1,
+  iconBox: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   content: {
     flex: 1,
   },
   title: {
     ...typography.body,
-    color: colors.textPrimary,
+    fontSize: 15,
   },
   description: {
     ...typography.caption,
-    color: colors.textSecondary,
     marginTop: 2,
   },
 });

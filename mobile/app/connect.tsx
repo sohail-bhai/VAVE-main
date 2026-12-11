@@ -1,12 +1,5 @@
-/**
- * Connecting this phone to your computer.
- *
- * Two steps, in the order a person can actually do them: say where the
- * computer is, then type the code it shows. Reaching the computer and being
- * allowed to use it are separate things, so the address is checked first and a
- * typo is reported as a wrong address rather than as a wrong code.
- */
 import { Ionicons } from '@expo/vector-icons';
+import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
@@ -17,41 +10,82 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import Animated, { FadeInDown, FadeInLeft, FadeInRight } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 
 import { ApiError, getHost } from '../src/api/client';
 import { sessionService } from '../src/api/session';
-import { borderRadius, colors, spacing, typography } from '../src/theme';
+import { SpringPressable } from '../src/components/SpringPressable';
+import { VaveOrb } from '../src/components/VaveOrb';
+import { haptics } from '../src/services/haptics';
+import { borderRadius, spacing, typography, useTheme } from '../src/theme';
 
 type Step = 'address' | 'code';
 
+function parseHostOrPairLink(raw: string): { host: string; code?: string } {
+  const trimmed = raw.trim();
+  const hashMatch = trimmed.match(/#pair=([A-Za-z0-9-]+)/);
+  const queryCodeMatch = trimmed.match(/[?&]code=([A-Za-z0-9-]+)/);
+  const code = hashMatch?.[1] || queryCodeMatch?.[1];
+  const cleanedHost = trimmed
+    .replace(/#.*$/, '')
+    .replace(/\/m\/?$/, '')
+    .replace(/^vave:\/\/pair\?host=/i, '');
+  try {
+    if (/^https?:\/\//i.test(cleanedHost)) {
+      const parsed = new URL(cleanedHost);
+      return { host: `${parsed.protocol}//${parsed.host}`, code };
+    }
+  } catch {}
+  return { host: cleanedHost, code };
+}
+
 export default function ConnectScreen() {
+  const { colors } = useTheme();
   const [step, setStep] = useState<Step>('address');
   const [address, setAddress] = useState('');
   const [code, setCode] = useState('');
-  const [name, setName] = useState('My phone');
+  const [name, setName] = useState('OnePlus 12R');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
 
   useEffect(() => {
-    // Offer the last address back, so reconnecting is one tap.
-    sessionService.load().then(state => setAddress(state.host || getHost()));
+    sessionService.load().then(state => {
+      if (state.host) setAddress(state.host);
+    });
+
+    const handleUrl = (url: string | null) => {
+      if (!url) return;
+      const parsed = parseHostOrPairLink(url);
+      if (parsed.host) setAddress(parsed.host);
+      if (parsed.code) setCode(parsed.code);
+    };
+
+    Linking.getInitialURL().then(handleUrl);
+    const sub = Linking.addEventListener('url', (ev) => handleUrl(ev.url));
+    return () => sub.remove();
   }, []);
 
   const checkAddress = async () => {
+    const parsed = parseHostOrPairLink(address);
+    const targetHost = parsed.host || address;
+    if (parsed.code) setCode(parsed.code);
     setBusy(true);
     setProblem('');
     try {
-      await sessionService.checkHost(address);
+      await sessionService.checkHost(targetHost);
+      setAddress(targetHost);
+      haptics.success();
       setStep('code');
     } catch (error) {
+      haptics.error();
       setProblem(
         error instanceof ApiError
-          ? `${error.message} Check the computer is on and JARVIS is running.`
-          : 'Could not reach that address.',
+          ? `${error.message} Confirm VAVE is running on your PC.`
+          : 'Could not reach that computer address.',
       );
     } finally {
       setBusy(false);
@@ -63,14 +97,16 @@ export default function ConnectScreen() {
     setProblem('');
     try {
       await sessionService.pair(code, name);
+      haptics.success();
       router.replace('/(tabs)');
     } catch (error) {
+      haptics.error();
       setProblem(
         error instanceof ApiError
           ? error.status === 403
-            ? 'That code was wrong or has expired. Ask the computer for a new one.'
+            ? 'Code wrong or expired. Mint a new pairing code on your PC.'
             : error.message
-          : 'Could not connect.',
+          : 'Could not complete pairing.',
       );
     } finally {
       setBusy(false);
@@ -78,46 +114,74 @@ export default function ConnectScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <View style={styles.badge}>
-            <Ionicons name="hardware-chip-outline" size={26} color={colors.primary} />
-          </View>
+          <Animated.View entering={FadeInDown.duration(400)} style={styles.orbRow}>
+            <VaveOrb
+              mode={busy ? 'working' : problem ? 'stopped' : 'idle'}
+              size={98}
+              statusLabel={step === 'address' ? 'Ready to pair' : 'Enter 6-digit code'}
+            />
+          </Animated.View>
 
-          <Text style={styles.title}>Connect to your computer</Text>
-          <Text style={styles.subtitle}>
-            JARVIS runs on your computer. This phone asks it to do things, and shows you
-            what it did.
-          </Text>
+          <Animated.View entering={FadeInDown.delay(70).springify()}>
+            <Text style={[styles.title, { color: colors.textPrimary }]}>Connect to VAVE</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+              Run prompts, view your PC screen, approve actions, and share files securely from your phone.
+            </Text>
+          </Animated.View>
 
           {step === 'address' ? (
-            <View style={styles.card}>
-              <Text style={styles.label}>Where is your computer?</Text>
+            <Animated.View
+              key="step-addr"
+              entering={FadeInLeft.springify().damping(18)}
+              style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <Text style={[styles.label, { color: colors.textPrimary }]}>PC Address or Pairing URL</Text>
               <TextInput
-                style={styles.input}
+                style={[
+                  styles.input,
+                  {
+                    color: colors.textPrimary,
+                    backgroundColor: colors.background,
+                    borderColor: colors.border,
+                  },
+                ]}
                 value={address}
                 onChangeText={setAddress}
-                placeholder="192.168.1.20:8765"
+                placeholder="192.168.1.6:8765 or 100.x.x.x:8765"
                 placeholderTextColor={colors.textTertiary}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="url"
                 editable={!busy}
               />
-              <Text style={styles.hint}>
-                Its address on your network, or its Tailscale name if you use one. The
-                computer shows this when JARVIS starts.
+              <Text style={[styles.hint, { color: colors.textSecondary }]}>
+                Use Wi-Fi IP at home or Tailscale IP anywhere. You can also paste the full `#pair=...` link.
               </Text>
-            </View>
+            </Animated.View>
           ) : (
-            <View style={styles.card}>
-              <Text style={styles.label}>Enter the code from your computer</Text>
+            <Animated.View
+              key="step-code"
+              entering={FadeInRight.springify().damping(18)}
+              style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <Text style={[styles.label, { color: colors.textPrimary }]}>6-Digit Pairing Code</Text>
               <TextInput
-                style={[styles.input, styles.codeInput]}
+                style={[
+                  styles.input,
+                  styles.codeInput,
+                  typography.tabular,
+                  {
+                    color: colors.textPrimary,
+                    backgroundColor: colors.background,
+                    borderColor: colors.border,
+                  },
+                ]}
                 value={code}
                 onChangeText={setCode}
                 placeholder="000000"
@@ -126,48 +190,72 @@ export default function ConnectScreen() {
                 maxLength={6}
                 editable={!busy}
               />
-              <Text style={styles.hint}>
-                On the computer, open Settings and choose Connect a phone. The code lasts
-                ten minutes.
+              <Text style={[styles.hint, { color: colors.textSecondary }]}>
+                Run `python -m assistant.api --pair --port 8765` on your PC if needed.
               </Text>
 
-              <Text style={[styles.label, styles.spaced]}>What should JARVIS call this phone?</Text>
+              <Text style={[styles.label, styles.spaced, { color: colors.textPrimary }]}>Phone Name</Text>
               <TextInput
-                style={styles.input}
+                style={[
+                  styles.input,
+                  {
+                    color: colors.textPrimary,
+                    backgroundColor: colors.background,
+                    borderColor: colors.border,
+                  },
+                ]}
                 value={name}
                 onChangeText={setName}
-                placeholder="My phone"
+                placeholder="OnePlus 12R"
                 placeholderTextColor={colors.textTertiary}
                 editable={!busy}
               />
-            </View>
+            </Animated.View>
           )}
 
           {problem ? (
-            <View style={styles.problem}>
+            <View style={[styles.problem, { backgroundColor: colors.errorLight }]}>
               <Ionicons name="alert-circle-outline" size={18} color={colors.error} />
-              <Text style={styles.problemText}>{problem}</Text>
+              <Text style={[styles.problemText, { color: colors.error }]}>{problem}</Text>
             </View>
           ) : null}
 
-          <TouchableOpacity
-            style={[styles.button, busy && styles.buttonBusy]}
+          <SpringPressable
             onPress={step === 'address' ? checkAddress : pair}
             disabled={busy || (step === 'address' ? !address.trim() : code.trim().length < 4)}
+            haptic="medium"
+            style={styles.btnWrap}
           >
-            {busy ? (
-              <ActivityIndicator color={colors.textInverse} />
-            ) : (
-              <Text style={styles.buttonText}>
-                {step === 'address' ? 'Continue' : 'Connect'}
-              </Text>
-            )}
-          </TouchableOpacity>
+            <LinearGradient
+              colors={['#E5892D', '#B86A1E']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={[
+                styles.button,
+                (busy || (step === 'address' ? !address.trim() : code.trim().length < 4)) &&
+                  styles.buttonBusy,
+              ]}
+            >
+              {busy ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.buttonText}>
+                  {step === 'address' ? 'Continue' : 'Pair & Launch'}
+                </Text>
+              )}
+            </LinearGradient>
+          </SpringPressable>
 
           {step === 'code' ? (
-            <TouchableOpacity onPress={() => { setStep('address'); setProblem(''); }}>
-              <Text style={styles.back}>Use a different address</Text>
-            </TouchableOpacity>
+            <SpringPressable
+              onPress={() => {
+                setStep('address');
+                setProblem('');
+              }}
+              style={styles.backWrap}
+            >
+              <Text style={[styles.back, { color: colors.primary }]}>Use a different PC address</Text>
+            </SpringPressable>
           ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -176,69 +264,51 @@ export default function ConnectScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
+  screen: { flex: 1 },
   flex: { flex: 1 },
-  content: { padding: spacing.xl, paddingTop: spacing['3xl'] },
-  badge: {
-    width: 52,
-    height: 52,
-    borderRadius: borderRadius.lg,
-    backgroundColor: colors.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.lg,
-  },
-  title: { ...typography.titleLarge, color: colors.textPrimary },
+  content: { padding: spacing.xl, paddingTop: spacing.xl },
+  orbRow: { alignItems: 'center', marginBottom: spacing.xl },
+  title: { ...typography.display, textAlign: 'center' },
   subtitle: {
     ...typography.body,
-    color: colors.textSecondary,
-    marginTop: spacing.sm,
+    textAlign: 'center',
+    marginTop: spacing.xs,
     marginBottom: spacing.xl,
   },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.lg,
+    borderRadius: borderRadius.xl,
     borderWidth: 1,
-    borderColor: colors.border,
     padding: spacing.lg,
   },
-  label: { ...typography.label, color: colors.textPrimary, marginBottom: spacing.sm },
+  label: { ...typography.label, marginBottom: spacing.sm },
   spaced: { marginTop: spacing.lg },
   input: {
     ...typography.body,
-    color: colors.textPrimary,
-    backgroundColor: colors.background,
     borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: borderRadius.md,
     paddingHorizontal: spacing.base,
     paddingVertical: spacing.md,
   },
-  codeInput: { fontSize: 24, letterSpacing: 8, textAlign: 'center' },
-  hint: { ...typography.caption, color: colors.textSecondary, marginTop: spacing.sm },
+  codeInput: { fontSize: 26, letterSpacing: 10, textAlign: 'center', fontWeight: '700' },
+  hint: { ...typography.caption, marginTop: spacing.sm },
   problem: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.sm,
-    backgroundColor: colors.errorLight,
     borderRadius: borderRadius.md,
     padding: spacing.base,
     marginTop: spacing.base,
   },
-  problemText: { ...typography.caption, color: colors.error, flex: 1 },
+  problemText: { ...typography.caption, flex: 1 },
+  btnWrap: { marginTop: spacing.xl },
   button: {
-    backgroundColor: colors.primary,
-    borderRadius: borderRadius.md,
-    paddingVertical: spacing.base,
+    borderRadius: borderRadius.xl,
+    minHeight: 54,
     alignItems: 'center',
-    marginTop: spacing.xl,
+    justifyContent: 'center',
   },
-  buttonBusy: { opacity: 0.7 },
-  buttonText: { ...typography.button, color: colors.textInverse },
-  back: {
-    ...typography.caption,
-    color: colors.primary,
-    textAlign: 'center',
-    marginTop: spacing.base,
-  },
+  buttonBusy: { opacity: 0.55 },
+  buttonText: { ...typography.button, color: '#FFFFFF' },
+  backWrap: { marginTop: spacing.base, minHeight: 44, justifyContent: 'center' },
+  back: { ...typography.captionMedium, textAlign: 'center' },
 });

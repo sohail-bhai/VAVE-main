@@ -1,9 +1,20 @@
-import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import React, { useEffect } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, typography, spacing, borderRadius, shadows } from '../theme';
 import { ProgressBar } from './ProgressBar';
+import { SpringPressable } from './SpringPressable';
+import { StatusBadge } from './StatusBadge';
 import { Task } from '../services/types';
+import { borderRadius, spacing, typography, useTheme } from '../theme';
 
 interface TaskCardProps {
   task: Task;
@@ -11,66 +22,116 @@ interface TaskCardProps {
   onPress?: () => void;
 }
 
-function getStatusIcon(status: Task['status']): { name: string; color: string } {
-  switch (status) {
-    case 'running':
-      return { name: 'sync-circle', color: colors.primary };
-    case 'completed':
-      return { name: 'checkmark-circle', color: colors.success };
-    case 'failed':
-      return { name: 'close-circle', color: colors.error };
-    case 'cancelled':
-      return { name: 'ban', color: colors.textTertiary };
-    case 'waiting_approval':
-      return { name: 'time', color: colors.warning };
-    default:
-      return { name: 'ellipse-outline', color: colors.textTertiary };
-  }
-}
-
 export function TaskCard({ task, compact = false, onPress }: TaskCardProps) {
-  const statusIcon = getStatusIcon(task.status);
+  const { colors } = useTheme();
+  const reduced = useReducedMotion();
+  const spin = useSharedValue(0);
+
+  useEffect(() => {
+    if (task.status === 'running' && !reduced) {
+      spin.value = withRepeat(
+        withTiming(360, { duration: 1800, easing: Easing.linear }),
+        -1,
+        false,
+      );
+    } else {
+      cancelAnimation(spin);
+      spin.value = 0;
+    }
+  }, [task.status, reduced]);
+
+  const spinStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${spin.value}deg` }],
+  }));
+
+  const iconSpec = (() => {
+    switch (task.status) {
+      case 'running':
+        return { name: 'sync-circle', color: colors.primary };
+      case 'completed':
+        return { name: 'checkmark-circle', color: colors.success };
+      case 'failed':
+        return { name: 'close-circle', color: colors.error };
+      case 'cancelled':
+        return { name: 'ban', color: colors.textTertiary };
+      case 'waiting_approval':
+        return { name: 'time', color: colors.warning };
+      default:
+        return { name: 'ellipse-outline', color: colors.textTertiary };
+    }
+  })();
 
   if (compact) {
     return (
-      <Pressable
-        style={({ pressed }) => [styles.compactContainer, pressed && styles.pressed]}
+      <SpringPressable
+        scaleTo={0.975}
+        style={[
+          styles.compactContainer,
+          { backgroundColor: colors.cardElevated, borderColor: colors.border },
+        ]}
         onPress={onPress}
       >
         <View style={styles.compactHeader}>
-          <Text style={styles.compactLabel}>Currently working</Text>
-          <View style={styles.inProgressBadge}>
-            <View style={styles.inProgressDot} />
-            <Text style={styles.inProgressText}>In progress</Text>
-          </View>
+          <Text style={[styles.compactLabel, { color: colors.textSecondary }]}>Currently working</Text>
+          <StatusBadge label="In progress" variant="info" />
         </View>
-        <Text style={styles.compactTitle} numberOfLines={1}>{task.title}</Text>
-        <Text style={styles.compactDescription} numberOfLines={1}>{task.description}</Text>
+        <Text style={[styles.compactTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+          {task.title}
+        </Text>
+        <Text style={[styles.compactDescription, { color: colors.textSecondary }]} numberOfLines={1}>
+          {task.description}
+        </Text>
         <View style={styles.compactProgress}>
           <ProgressBar progress={task.progress} showLabel />
         </View>
-      </Pressable>
+      </SpringPressable>
     );
   }
 
   return (
-    <Pressable
-      style={({ pressed }) => [styles.container, pressed && styles.pressed]}
+    <SpringPressable
+      scaleTo={0.985}
+      style={[
+        styles.container,
+        { backgroundColor: colors.card, borderBottomColor: colors.divider },
+      ]}
       onPress={onPress}
     >
       <View style={styles.row}>
-        <Ionicons name={statusIcon.name as any} size={24} color={statusIcon.color} />
+        <Animated.View style={task.status === 'running' ? spinStyle : undefined}>
+          <Ionicons name={iconSpec.name as any} size={24} color={iconSpec.color} />
+        </Animated.View>
         <View style={styles.content}>
           <View style={styles.titleRow}>
-            <Text style={styles.title} numberOfLines={1}>{task.title}</Text>
+            <Text style={[styles.title, { color: colors.textPrimary }]} numberOfLines={1}>
+              {task.title}
+            </Text>
             {task.status === 'running' && (
-              <Text style={styles.percentage}>{task.progress}%</Text>
+              <Text style={[styles.percentage, { color: colors.primary }, typography.tabular]}>
+                {Math.round(task.progress)}%
+              </Text>
+            )}
+            {task.status === 'waiting_approval' && (
+              <StatusBadge label="Approval" variant="warning" />
             )}
             {task.status === 'cancelled' && (
-              <Text style={styles.cancelledLabel}>Cancelled</Text>
+              <Text
+                style={[
+                  styles.cancelledLabel,
+                  {
+                    color: colors.textTertiary,
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                Cancelled
+              </Text>
             )}
           </View>
-          <Text style={styles.description} numberOfLines={1}>{task.description}</Text>
+          <Text style={[styles.description, { color: colors.textSecondary }]} numberOfLines={2}>
+            {task.description}
+          </Text>
           {task.status === 'running' && (
             <View style={styles.progressContainer}>
               <ProgressBar progress={task.progress} />
@@ -78,23 +139,19 @@ export function TaskCard({ task, compact = false, onPress }: TaskCardProps) {
           )}
         </View>
       </View>
-    </Pressable>
+    </SpringPressable>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: colors.card,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.base,
     borderBottomWidth: 1,
-    borderBottomColor: colors.divider,
-  },
-  pressed: {
-    backgroundColor: colors.surfaceHover,
   },
   row: {
     flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: spacing.md,
   },
   content: {
@@ -104,45 +161,38 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: spacing.sm,
   },
   title: {
     ...typography.bodyMedium,
-    color: colors.textPrimary,
     flex: 1,
   },
   percentage: {
     ...typography.label,
-    color: colors.primary,
-    marginLeft: spacing.sm,
   },
   cancelledLabel: {
     ...typography.labelSmall,
-    color: colors.textTertiary,
-    backgroundColor: colors.surface,
     paddingHorizontal: spacing.sm,
     paddingVertical: 2,
     borderRadius: borderRadius.sm,
     borderWidth: 1,
-    borderColor: colors.border,
-    marginLeft: spacing.sm,
   },
   description: {
     ...typography.caption,
-    color: colors.textSecondary,
     marginTop: 2,
   },
   progressContainer: {
     marginTop: spacing.sm,
   },
-
-  // Compact variant (Home screen)
   compactContainer: {
-    backgroundColor: colors.card,
-    borderRadius: borderRadius.lg,
+    borderRadius: borderRadius.xl,
     padding: spacing.base,
     borderWidth: 1,
-    borderColor: colors.border,
-    ...shadows.sm,
+    shadowColor: '#201812',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 2,
   },
   compactHeader: {
     flexDirection: 'row',
@@ -152,34 +202,12 @@ const styles = StyleSheet.create({
   },
   compactLabel: {
     ...typography.captionMedium,
-    color: colors.textSecondary,
-  },
-  inProgressBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.primaryLight,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 3,
-    borderRadius: borderRadius.full,
-    gap: 4,
-  },
-  inProgressDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.primary,
-  },
-  inProgressText: {
-    ...typography.labelSmall,
-    color: colors.primary,
   },
   compactTitle: {
     ...typography.subtitle,
-    color: colors.textPrimary,
   },
   compactDescription: {
     ...typography.caption,
-    color: colors.textSecondary,
     marginTop: 2,
   },
   compactProgress: {

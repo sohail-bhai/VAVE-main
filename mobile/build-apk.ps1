@@ -1,45 +1,89 @@
-# Builds a standalone JARVIS APK on Windows.
-#
-# Release, not debug. The debug variant is listed in `debuggableVariants`, so
-# Gradle does not bundle the JavaScript into it and the app looks for a Metro
-# dev server when it starts. The release variant embeds the bundle, so the file
-# below runs on any phone with nothing else running.
-#
-# It is signed with the debug keystore that ships with the Android project, so
-# there is nothing to generate. That is fine for sideloading and for a demo; it
-# is not the key to publish to Play with.
+# Builds a standalone VAVE APK on Windows (keeping SDK/Gradle/C++/npm caches off C:
+# and routing CMake .cxx staging directories to a short path to avoid Windows MAX_PATH limits).
+param(
+    [string]$Architectures = "arm64-v8a"
+)
 
 $ErrorActionPreference = "Stop"
 
 Write-Host "==========================================" -ForegroundColor Cyan
-Write-Host " Building JARVIS Standalone Android APK   " -ForegroundColor Cyan
+Write-Host " Building VAVE Standalone Android APK     " -ForegroundColor Cyan
 Write-Host "==========================================" -ForegroundColor Cyan
 
 $MobileDir = $PSScriptRoot
+
+if (-not $env:JAVA_HOME -and (Test-Path "D:\Android\Android Studio\jbr")) {
+    $env:JAVA_HOME = "D:\Android\Android Studio\jbr"
+}
+if (-not $env:ANDROID_HOME -and (Test-Path "E:\Android\Sdk")) {
+    $env:ANDROID_HOME = "E:\Android\Sdk"
+}
+if (-not $env:GRADLE_USER_HOME) {
+    $env:GRADLE_USER_HOME = if (Test-Path "F:\sohail\DevCaches") { "F:\sohail\DevCaches\.gradle" } else { "$MobileDir\.gradle" }
+}
+if (-not $env:npm_config_cache -and (Test-Path "E:\programs\.npm-cache")) {
+    $env:npm_config_cache = "E:\programs\.npm-cache"
+}
+
+$CxxStagingRoot = if (Test-Path "F:\sohail\DevCaches") { "F:/sohail/DevCaches/cxx" } else { ($MobileDir -replace '\\', '/') + "/.cxx" }
+$InitScriptPath = Join-Path $env:GRADLE_USER_HOME "vave-short-cxx.init.gradle"
+New-Item -ItemType Directory -Force -Path $env:GRADLE_USER_HOME | Out-Null
+$InitScriptContent = @"
+allprojects { proj ->
+    def applyShortCxx = {
+        def androidExt = proj.extensions.findByName("android")
+        if (androidExt != null && androidExt.hasProperty("externalNativeBuild")) {
+            def dirName = proj.name.replaceAll(/[^A-Za-z0-9._-]/, "_")
+            androidExt.externalNativeBuild.cmake.buildStagingDirectory = new File("$CxxStagingRoot/`${dirName}")
+        }
+    }
+    proj.plugins.withId("com.android.application") { applyShortCxx() }
+    proj.plugins.withId("com.android.library") { applyShortCxx() }
+    proj.afterEvaluate { applyShortCxx() }
+}
+"@
+[System.IO.File]::WriteAllText($InitScriptPath, $InitScriptContent, [System.Text.UTF8Encoding]::new($false))
+
 Set-Location $MobileDir
 
 Write-Host "`n1. Running Expo Prebuild..." -ForegroundColor Yellow
-# Native modules are added in JS but need native code generated for them, so
-# this has to run whenever a dependency with a native part changes.
-npx expo prebuild --platform android
+$prevPref = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+& npx expo prebuild --platform android --no-install
+$prebuildCode = $LASTEXITCODE
+$ErrorActionPreference = $prevPref
+if ($prebuildCode -ne 0) {
+    throw "Expo prebuild failed with exit code $prebuildCode"
+}
 
-Write-Host "`n2. Compiling Standalone Android APK via Gradle..." -ForegroundColor Yellow
+# Remove any leftover in-tree .cxx folders that used long paths
+Get-ChildItem "$MobileDir\node_modules", "$MobileDir\android" -Directory -Recurse -Filter ".cxx" -ErrorAction SilentlyContinue |
+    Where-Object { $_.FullName -notmatch 'build\\intermediates' } |
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Host "`n2. Compiling Standalone Android APK ($Architectures) via Gradle..." -ForegroundColor Yellow
 Set-Location "$MobileDir\android"
-.\gradlew.bat assembleRelease
+$gradleArgs = @("--init-script", $InitScriptPath, "assembleRelease", "--no-daemon")
+if ($Architectures) {
+    $gradleArgs += "-PreactNativeArchitectures=$Architectures"
+}
+$ErrorActionPreference = "Continue"
+& .\gradlew.bat @gradleArgs
+$gradleCode = $LASTEXITCODE
+$ErrorActionPreference = $prevPref
+if ($gradleCode -ne 0) {
+    throw "Gradle build failed with exit code $gradleCode"
+}
 
 $BuiltApk = "$MobileDir\android\app\build\outputs\apk\release\app-release.apk"
-$OutputApk = "$MobileDir\JARVIS.apk"
+$VaveApk = "$MobileDir\VAVE.apk"
 
 if (Test-Path $BuiltApk) {
-    Copy-Item -Path $BuiltApk -Destination $OutputApk -Force
+    Copy-Item -Path $BuiltApk -Destination $VaveApk -Force
     Write-Host "`n==========================================" -ForegroundColor Green
     Write-Host " SUCCESS! Standalone APK built." -ForegroundColor Green
-    Write-Host " APK: $OutputApk" -ForegroundColor Green
+    Write-Host " APK: $VaveApk" -ForegroundColor Green
     Write-Host "==========================================" -ForegroundColor Green
-    Write-Host "`nCopy JARVIS.apk to any Android phone and install it. No USB" -ForegroundColor White
-    Write-Host "debugging, no Expo Go, no dev server. The phone only needs to reach" -ForegroundColor White
-    Write-Host "your computer's address on the same Wi-Fi." -ForegroundColor White
 } else {
-    Write-Host "`n[ERROR] Build finished but no APK at $BuiltApk" -ForegroundColor Red
-    exit 1
+    throw "Build finished but no APK at $BuiltApk"
 }

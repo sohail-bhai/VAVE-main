@@ -1,8 +1,9 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, typography, spacing } from '../theme';
+import { SpringPressable } from './SpringPressable';
 import { Device } from '../services/types';
+import { spacing, typography, useTheme } from '../theme';
 
 interface DeviceItemProps {
   device: Device;
@@ -20,39 +21,36 @@ function getDeviceIcon(type: Device['type']): string {
   }
 }
 
-function getStatusColor(status: Device['status']): string {
-  switch (status) {
-    case 'online': return colors.success;
-    case 'connected': return colors.primary;
-    case 'offline': return colors.textTertiary;
-    default: return colors.textTertiary;
-  }
-}
-
-function getStatusLabel(status: Device['status']): string {
-  switch (status) {
-    case 'online': return 'Online';
-    case 'connected': return 'Connected';
-    case 'offline': return 'Offline';
-    default: return status;
-  }
-}
-
 export function DeviceItemComponent({ device, onPress }: DeviceItemProps) {
-  const statusColor = getStatusColor(device.status);
+  const { colors } = useTheme();
+
+  const statusColor =
+    device.status === 'online'
+      ? colors.success
+      : device.status === 'connected'
+      ? colors.primary
+      : colors.textTertiary;
+
+  const statusLabel =
+    device.status === 'online'
+      ? 'Online'
+      : device.status === 'connected'
+      ? 'Connected'
+      : 'Offline';
 
   return (
-    <Pressable
-      style={({ pressed }) => [styles.container, pressed && styles.pressed]}
+    <SpringPressable
+      scaleTo={0.985}
+      style={[styles.container, { borderBottomColor: colors.divider }]}
       onPress={onPress}
     >
       <Ionicons name={getDeviceIcon(device.type) as any} size={22} color={colors.textSecondary} />
-      <Text style={styles.name}>{device.name}</Text>
+      <Text style={[styles.name, { color: colors.textPrimary }]}>{device.name}</Text>
       <View style={styles.statusContainer}>
         <View style={[styles.dot, { backgroundColor: statusColor }]} />
-        <Text style={[styles.status, { color: statusColor }]}>{getStatusLabel(device.status)}</Text>
+        <Text style={[styles.status, { color: statusColor }]}>{statusLabel}</Text>
       </View>
-    </Pressable>
+    </SpringPressable>
   );
 }
 
@@ -62,16 +60,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.base,
+    minHeight: 56,
     gap: spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: colors.divider,
-  },
-  pressed: {
-    backgroundColor: colors.surfaceHover,
   },
   name: {
     ...typography.body,
-    color: colors.textPrimary,
     flex: 1,
   },
   statusContainer: {
@@ -85,6 +79,6 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   status: {
-    ...typography.caption,
+    ...typography.captionMedium,
   },
 });

@@ -1,45 +1,48 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, FlatList, Pressable, Modal, TextInput, Alert } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { colors, typography, spacing, borderRadius, shadows } from '../../src/theme';
+
+import { openEventStream } from '../../src/api/live';
+import { SpringPressable } from '../../src/components/SpringPressable';
 import { TabSelector } from '../../src/components/TabSelector';
 import { TaskCard } from '../../src/components/TaskCard';
-import { tasksService } from '../../src/services/tasks';
+import { haptics } from '../../src/services/haptics';
 import { jarvisService } from '../../src/services/jarvis';
-import { openEventStream } from '../../src/api/live';
-import { useAppState } from '../../src/store/AppContext';
+import { tasksService } from '../../src/services/tasks';
 import { Task } from '../../src/services/types';
+import { useAppState } from '../../src/store/AppContext';
+import { borderRadius, spacing, typography, useTheme } from '../../src/theme';
 
 export default function TasksScreen() {
   const router = useRouter();
+  const { colors } = useTheme();
   const { dispatch } = useAppState();
   const [activeTab, setActiveTab] = useState('Active');
   const [tasks, setTasks] = useState<Task[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
-
   const [problem, setProblem] = useState('');
 
   const loadTasks = useCallback(async () => {
     try {
-      setTasks(activeTab === 'Active'
-        ? await tasksService.getActiveTasks()
-        : await tasksService.getCompletedTasks());
+      setTasks(
+        activeTab === 'Active'
+          ? await tasksService.getActiveTasks()
+          : await tasksService.getCompletedTasks(),
+      );
       setProblem('');
     } catch (error) {
       setTasks([]);
-      setProblem(error instanceof Error ? error.message : 'Could not reach your computer.');
+      setProblem(error instanceof Error ? error.message : 'Could not reach your PC.');
     }
   }, [activeTab]);
 
   useEffect(() => {
     loadTasks();
-
-    // The computer says when a task changed, so the list follows the work
-    // instead of asking about it constantly.
     const close = openEventStream({
       types: [
         'task_created', 'task_started', 'task_completed', 'task_failed',
@@ -47,9 +50,7 @@ export default function TasksScreen() {
       ],
       onEvent: () => loadTasks(),
     });
-
-    const interval = setInterval(loadTasks, 30000);
-
+    const interval = setInterval(loadTasks, 25000);
     return () => {
       close();
       clearInterval(interval);
@@ -64,54 +65,59 @@ export default function TasksScreen() {
 
   const handleCreateTask = async () => {
     if (!newTaskTitle.trim()) {
-      Alert.alert('Empty Command', 'Please enter a task description.');
+      Alert.alert('Empty Command', 'Enter a task description for VAVE.');
       return;
     }
     try {
       const task = await jarvisService.processCommand(newTaskTitle);
       dispatch({ type: 'ADD_TASK', payload: task });
+      haptics.success();
       setCreateModalVisible(false);
       setNewTaskTitle('');
       loadTasks();
       router.push(`/task/${task.id}`);
     } catch (error) {
+      haptics.error();
       Alert.alert(
-        'JARVIS could not start that',
-        error instanceof Error ? error.message : 'Your computer did not answer.',
+        'VAVE could not start that',
+        error instanceof Error ? error.message : 'Your PC did not answer.',
       );
     }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      {/* Header */}
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.title}>Tasks</Text>
-        <Pressable
-          style={styles.addButton}
+        <Text style={[styles.title, { color: colors.textPrimary }]}>Tasks</Text>
+        <SpringPressable
+          style={[styles.addButton, { backgroundColor: colors.primaryLight }]}
           onPress={() => setCreateModalVisible(true)}
           hitSlop={8}
         >
-          <Ionicons name="add" size={24} color={colors.primary} />
-        </Pressable>
+          <Ionicons name="add" size={22} color={colors.primary} />
+        </SpringPressable>
       </View>
 
-      {/* Tab Selector matching Screen 2 */}
       <TabSelector
         tabs={['Active', 'Completed']}
         activeTab={activeTab}
         onTabChange={setActiveTab}
       />
 
-      {/* Task List */}
-      <FlatList
+      {problem ? (
+        <View style={[styles.problemBar, { backgroundColor: colors.errorLight }]}>
+          <Text style={[styles.problemText, { color: colors.error }]}>{problem}</Text>
+        </View>
+      ) : null}
+
+      <Animated.FlatList
         data={tasks}
         keyExtractor={item => item.id}
-        renderItem={({ item }) => (
-          <TaskCard
-            task={item}
-            onPress={() => router.push(`/task/${item.id}`)}
-          />
+        itemLayoutAnimation={LinearTransition.springify().damping(18)}
+        renderItem={({ item, index }) => (
+          <Animated.View entering={FadeInDown.delay(Math.min(index, 6) * 35).springify()}>
+            <TaskCard task={item} onPress={() => router.push(`/task/${item.id}`)} />
+          </Animated.View>
         )}
         refreshing={refreshing}
         onRefresh={handleRefresh}
@@ -119,35 +125,44 @@ export default function TasksScreen() {
         ListEmptyComponent={
           <View style={styles.empty}>
             <Ionicons name="checkmark-done-circle-outline" size={48} color={colors.textTertiary} />
-            <Text style={styles.emptyText}>
+            <Text style={[styles.emptyText, { color: colors.textPrimary }]}>
               {activeTab === 'Active' ? 'No active tasks' : 'No completed tasks'}
             </Text>
-            <Text style={styles.emptySubtext}>
-              {activeTab === 'Active' ? 'Ask JARVIS to do something!' : 'Tasks will appear here when finished.'}
+            <Text style={[styles.emptySubtext, { color: colors.textSecondary }]}>
+              {activeTab === 'Active' ? 'Tap + or ask VAVE from Home.' : 'Finished tasks will appear here.'}
             </Text>
           </View>
         }
       />
 
-      {/* Create Task Modal */}
       <Modal
         visible={createModalVisible}
         transparent
-        animationType="slide"
+        animationType="fade"
         onRequestClose={() => setCreateModalVisible(false)}
       >
-        <Pressable style={styles.overlay} onPress={() => setCreateModalVisible(false)}>
-          <Pressable style={styles.modalCard} onPress={e => e.stopPropagation()}>
+        <Pressable style={[styles.overlay, { backgroundColor: colors.overlay }]} onPress={() => setCreateModalVisible(false)}>
+          <Pressable
+            style={[styles.modalCard, { backgroundColor: colors.cardElevated, borderColor: colors.border }]}
+            onPress={e => e.stopPropagation()}
+          >
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>New JARVIS Task</Text>
-              <Pressable onPress={() => setCreateModalVisible(false)}>
+              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>New VAVE Task</Text>
+              <SpringPressable onPress={() => setCreateModalVisible(false)} hitSlop={8}>
                 <Ionicons name="close" size={20} color={colors.textSecondary} />
-              </Pressable>
+              </SpringPressable>
             </View>
 
             <TextInput
-              style={styles.taskInput}
-              placeholder="What would you like JARVIS to do?"
+              style={[
+                styles.taskInput,
+                {
+                  color: colors.textPrimary,
+                  backgroundColor: colors.background,
+                  borderColor: colors.border,
+                },
+              ]}
+              placeholder="What would you like VAVE to run on your PC?"
               placeholderTextColor={colors.textTertiary}
               value={newTaskTitle}
               onChangeText={setNewTaskTitle}
@@ -155,18 +170,19 @@ export default function TasksScreen() {
             />
 
             <View style={styles.modalActions}>
-              <Pressable
-                style={styles.cancelBtn}
+              <SpringPressable
+                style={[styles.cancelBtn, { backgroundColor: colors.surface }]}
                 onPress={() => setCreateModalVisible(false)}
               >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={styles.submitBtn}
+                <Text style={[styles.cancelBtnText, { color: colors.textSecondary }]}>Cancel</Text>
+              </SpringPressable>
+              <SpringPressable
+                haptic="medium"
+                style={[styles.submitBtn, { backgroundColor: colors.primary }]}
                 onPress={handleCreateTask}
               >
-                <Text style={styles.submitBtnText}>Start Task</Text>
-              </Pressable>
+                <Text style={styles.submitBtnText}>Run Task</Text>
+              </SpringPressable>
             </View>
           </Pressable>
         </Pressable>
@@ -176,101 +192,74 @@ export default function TasksScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
+  safeArea: { flex: 1 },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.base,
-    paddingBottom: spacing.sm,
+    paddingBottom: spacing.xs,
   },
-  title: {
-    ...typography.titleLarge,
-    color: colors.textPrimary,
-  },
+  title: { ...typography.titleLarge },
   addButton: {
-    padding: spacing.xs,
-  },
-  list: {
-    flexGrow: 1,
-  },
-  empty: {
-    flex: 1,
-    justifyContent: 'center',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
-    paddingTop: 80,
-    gap: spacing.sm,
+    justifyContent: 'center',
   },
-  emptyText: {
-    ...typography.subtitle,
-    color: colors.textSecondary,
+  problemBar: {
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.sm,
+    padding: spacing.md,
+    borderRadius: borderRadius.md,
   },
-  emptySubtext: {
-    ...typography.caption,
-    color: colors.textTertiary,
-  },
-  overlay: {
-    flex: 1,
-    backgroundColor: colors.overlay,
-    justifyContent: 'flex-end',
-  },
+  problemText: { ...typography.caption },
+  list: { flexGrow: 1, paddingBottom: spacing['2xl'] },
+  empty: { alignItems: 'center', paddingTop: 80, paddingHorizontal: spacing.xl, gap: 6 },
+  emptyText: { ...typography.subtitle, marginTop: 8 },
+  emptySubtext: { ...typography.caption, textAlign: 'center' },
+  overlay: { flex: 1, justifyContent: 'center', padding: spacing.xl },
   modalCard: {
-    backgroundColor: colors.background,
-    borderTopLeftRadius: borderRadius['2xl'],
-    borderTopRightRadius: borderRadius['2xl'],
+    borderRadius: borderRadius['2xl'],
+    borderWidth: 1,
     padding: spacing.xl,
-    gap: spacing.md,
-    ...shadows.xl,
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginBottom: spacing.md,
   },
-  modalTitle: {
-    ...typography.title,
-    color: colors.textPrimary,
-  },
+  modalTitle: { ...typography.title },
   taskInput: {
-    backgroundColor: colors.surface,
-    borderRadius: borderRadius.lg,
-    padding: spacing.base,
     ...typography.body,
-    color: colors.textPrimary,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderRadius: borderRadius.md,
+    padding: spacing.base,
+    minHeight: 80,
+    textAlignVertical: 'top',
   },
   modalActions: {
     flexDirection: 'row',
     gap: spacing.md,
-    marginTop: spacing.sm,
+    marginTop: spacing.lg,
   },
   cancelBtn: {
     flex: 1,
-    paddingVertical: spacing.base,
+    minHeight: 46,
     borderRadius: borderRadius.lg,
-    backgroundColor: colors.surface,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
+    justifyContent: 'center',
   },
+  cancelBtnText: { ...typography.button },
   submitBtn: {
     flex: 1,
-    paddingVertical: spacing.base,
+    minHeight: 46,
     borderRadius: borderRadius.lg,
-    backgroundColor: colors.primary,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  cancelBtnText: {
-    ...typography.button,
-    color: colors.textSecondary,
-  },
-  submitBtnText: {
-    ...typography.button,
-    color: colors.textInverse,
-  },
+  submitBtnText: { ...typography.button, color: '#FFFFFF' },
 });

@@ -1,16 +1,24 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Alert } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, typography, spacing, borderRadius, shadows } from '../src/theme';
-import { MenuItem } from '../src/components/MenuItem';
+
+import { SpringPressable } from '../src/components/SpringPressable';
 import { StatusBadge } from '../src/components/StatusBadge';
+import { haptics } from '../src/services/haptics';
 import { securityService } from '../src/services/security';
 import { Permission, SecurityEvent } from '../src/services/types';
+import { borderRadius, spacing, typography, useTheme } from '../src/theme';
 
 export default function SecurityScreen() {
+  const { colors } = useTheme();
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [events, setEvents] = useState<SecurityEvent[]>([]);
-  const [securityStatus, setSecurityStatus] = useState<{ status: string; message: string }>({ status: 'protected', message: '' });
+  const [rotating, setRotating] = useState(false);
+  const [securityStatus, setSecurityStatus] = useState<{ status: string; message: string }>({
+    status: 'protected',
+    message: '',
+  });
 
   useEffect(() => {
     loadData();
@@ -22,14 +30,11 @@ export default function SecurityScreen() {
       setEvents(await securityService.getSecurityEvents());
       setSecurityStatus(await securityService.getSecurityStatus());
     } catch (error) {
-      // Never show a reassuring security screen built on no information.
       setPermissions([]);
       setEvents([]);
       setSecurityStatus({
         status: 'warning',
-        message: error instanceof Error
-          ? `Cannot check: ${error.message}`
-          : 'Cannot reach your computer to check.',
+        message: error instanceof Error ? `Cannot check: ${error.message}` : 'Cannot reach PC.',
       });
     }
   };
@@ -37,7 +42,7 @@ export default function SecurityScreen() {
   const handleEmergencyStop = () => {
     Alert.alert(
       'Emergency Stop',
-      'This will immediately stop all JARVIS operations. Are you sure?',
+      'This will immediately stop all VAVE operations on your PC. Continue?',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -45,221 +50,220 @@ export default function SecurityScreen() {
           style: 'destructive',
           onPress: async () => {
             await securityService.emergencyStop();
+            haptics.error();
             loadData();
           },
         },
-      ]
+      ],
     );
   };
 
+  const handleRotateToken = async () => {
+    setRotating(true);
+    try {
+      await securityService.rotateToken();
+      haptics.success();
+      Alert.alert('Token Rotated', 'Issued a fresh device credential and invalidated the old one.');
+      loadData();
+    } catch (error) {
+      haptics.error();
+      Alert.alert('Rotation Failed', error instanceof Error ? error.message : 'Try again.');
+    } finally {
+      setRotating(false);
+    }
+  };
+
+  const isProtected = securityStatus.status === 'protected';
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Security Status */}
-      <View style={styles.statusCard}>
-        <View style={[
-          styles.statusIcon,
-          securityStatus.status !== 'protected' && { backgroundColor: colors.errorLight }
-        ]}>
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.surface }]}
+      contentContainerStyle={styles.content}
+    >
+      <Animated.View
+        entering={FadeInDown.springify()}
+        style={[styles.statusCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+      >
+        <View
+          style={[
+            styles.statusIcon,
+            { backgroundColor: isProtected ? colors.successLight : colors.errorLight },
+          ]}
+        >
           <Ionicons
-            name={securityStatus.status === 'protected' ? 'shield-checkmark' : 'hand-left'}
+            name={isProtected ? 'shield-checkmark' : 'hand-left'}
             size={32}
-            color={securityStatus.status === 'protected' ? colors.success : colors.error}
+            color={isProtected ? colors.success : colors.error}
           />
         </View>
-        <Text style={styles.statusTitle}>
-          {securityStatus.status === 'protected' ? 'All Systems Secure' : 'Emergency Stop Active'}
+        <Text style={[styles.statusTitle, { color: colors.textPrimary }]}>
+          {isProtected ? 'All Systems Secure' : 'Emergency Stop Active'}
         </Text>
         <StatusBadge
-          label={securityStatus.status === 'protected' ? 'Protected' : 'Stopped'}
-          variant={securityStatus.status === 'protected' ? 'success' : 'error'}
+          label={isProtected ? 'Protected' : 'Stopped'}
+          variant={isProtected ? 'success' : 'error'}
         />
-        {securityStatus.status !== 'protected' && (
-          <Pressable
-            style={styles.resumeButton}
+        {!isProtected && (
+          <SpringPressable
+            style={[styles.resumeButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
             onPress={async () => {
               await securityService.resumeFromEmergency();
+              haptics.success();
               loadData();
-              Alert.alert('Operations Resumed', 'JARVIS security status returned to Protected.');
+              Alert.alert('Resumed', 'VAVE security status returned to Protected.');
             }}
           >
-            <Text style={styles.resumeText}>Resume Normal Operations</Text>
-          </Pressable>
+            <Text style={[styles.resumeText, { color: colors.primary }]}>Resume Normal Operations</Text>
+          </SpringPressable>
         )}
-      </View>
+      </Animated.View>
 
-      {/* Active Permissions */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Active Permissions</Text>
-        {permissions.map(perm => (
-          <View key={perm.id} style={styles.permRow}>
-            <View style={styles.permInfo}>
-              <Text style={styles.permService}>{perm.service}</Text>
-              <Text style={styles.permScope}>{perm.scope}</Text>
-              {perm.isTemporary && (
-                <StatusBadge label="Temporary" variant="warning" dot={false} />
-              )}
-            </View>
-            <Pressable
-              onPress={async () => {
-                await securityService.revokePermission(perm.id);
-                loadData();
-              }}
-            >
-              <Text style={styles.revokeText}>Revoke</Text>
-            </Pressable>
+      <Animated.View
+        entering={FadeInDown.delay(45).springify()}
+        style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}
+      >
+        <View style={styles.rotateRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.permService, { color: colors.textPrimary }]}>Device Credential</Text>
+            <Text style={[styles.permScope, { color: colors.textSecondary }]}>
+              Rotate bearer token stored on this phone
+            </Text>
           </View>
-        ))}
-      </View>
+          <SpringPressable
+            onPress={handleRotateToken}
+            disabled={rotating}
+            style={[styles.rotateBtn, { backgroundColor: colors.primaryLight }]}
+          >
+            <Text style={[styles.rotateText, { color: colors.primaryDark }]}>
+              {rotating ? 'Rotating...' : 'Rotate Key'}
+            </Text>
+          </SpringPressable>
+        </View>
+      </Animated.View>
 
-      {/* Recent Events */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Recent Security Events</Text>
-        {events.map(event => (
-          <View key={event.id} style={styles.eventRow}>
-            <Ionicons
-              name={
-                event.type === 'access_granted' ? 'key-outline' :
-                event.type === 'access_revoked' ? 'lock-closed-outline' :
-                event.type === 'sensitive_action' ? 'eye-outline' :
-                'time-outline'
-              }
-              size={18}
-              color={event.severity === 'high' ? colors.error : colors.textSecondary}
-            />
-            <View style={styles.eventContent}>
-              <Text style={styles.eventText}>{event.description}</Text>
-              <Text style={styles.eventTime}>
-                {new Date(event.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-              </Text>
+      <Animated.View
+        entering={FadeInDown.delay(85).springify()}
+        style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}
+      >
+        <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Active Permissions</Text>
+        {permissions.length === 0 ? (
+          <Text style={[styles.permScope, { color: colors.textSecondary }]}>
+            No temporary elevated permissions active.
+          </Text>
+        ) : (
+          permissions.map(perm => (
+            <View key={perm.id} style={[styles.permRow, { borderBottomColor: colors.divider }]}>
+              <View style={styles.permInfo}>
+                <Text style={[styles.permService, { color: colors.textPrimary }]}>{perm.service}</Text>
+                <Text style={[styles.permScope, { color: colors.textSecondary }]}>{perm.scope}</Text>
+              </View>
+              <SpringPressable
+                onPress={async () => {
+                  await securityService.revokePermission(perm.id);
+                  haptics.warning();
+                  loadData();
+                }}
+              >
+                <Text style={[styles.revokeText, { color: colors.error }]}>Revoke</Text>
+              </SpringPressable>
             </View>
-          </View>
-        ))}
-      </View>
+          ))
+        )}
+      </Animated.View>
 
-      {/* Emergency Stop */}
-      <Pressable
-        style={({ pressed }) => [styles.emergencyButton, pressed && styles.emergencyPressed]}
+      <Animated.View
+        entering={FadeInDown.delay(125).springify()}
+        style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}
+      >
+        <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Recent Security Events</Text>
+        {events.length === 0 ? (
+          <Text style={[styles.permScope, { color: colors.textSecondary }]}>No recent security events.</Text>
+        ) : (
+          events.map(event => (
+            <View key={event.id} style={styles.eventRow}>
+              <Ionicons
+                name={
+                  event.type === 'access_granted'
+                    ? 'key-outline'
+                    : event.type === 'access_revoked'
+                    ? 'lock-closed-outline'
+                    : 'eye-outline'
+                }
+                size={18}
+                color={event.severity === 'high' ? colors.error : colors.textSecondary}
+              />
+              <View style={styles.eventContent}>
+                <Text style={[styles.eventText, { color: colors.textPrimary }]}>{event.description}</Text>
+                <Text style={[styles.eventTime, { color: colors.textTertiary }, typography.tabular]}>
+                  {new Date(event.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                </Text>
+              </View>
+            </View>
+          ))
+        )}
+      </Animated.View>
+
+      <SpringPressable
+        haptic="medium"
+        style={[styles.emergencyButton, { backgroundColor: colors.killSwitch }]}
         onPress={handleEmergencyStop}
       >
-        <Ionicons name="hand-left" size={20} color={colors.textInverse} />
+        <Ionicons name="hand-left" size={20} color="#FFFFFF" />
         <Text style={styles.emergencyText}>Stop Everything</Text>
-      </Pressable>
+      </SpringPressable>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.surface,
-  },
-  content: {
-    padding: spacing.lg,
-    gap: spacing.base,
-    paddingBottom: spacing['4xl'],
-  },
+  container: { flex: 1 },
+  content: { padding: spacing.lg, gap: spacing.base, paddingBottom: spacing['4xl'] },
   statusCard: {
-    backgroundColor: colors.card,
-    borderRadius: borderRadius.lg,
+    borderRadius: borderRadius.xl,
+    borderWidth: 1,
     padding: spacing.xl,
     alignItems: 'center',
     gap: spacing.sm,
-    ...shadows.sm,
   },
-  statusIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: colors.successLight,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  statusTitle: {
-    ...typography.subtitle,
-    color: colors.textPrimary,
-  },
+  statusIcon: { width: 56, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center' },
+  statusTitle: { ...typography.subtitle },
   resumeButton: {
     marginTop: spacing.sm,
-    paddingVertical: spacing.sm,
+    minHeight: 42,
     paddingHorizontal: spacing.md,
     borderRadius: borderRadius.md,
-    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    justifyContent: 'center',
   },
-  resumeText: {
-    ...typography.captionMedium,
-    color: colors.primary,
-  },
-  section: {
-    backgroundColor: colors.card,
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    ...shadows.sm,
-  },
-  sectionTitle: {
-    ...typography.subtitle,
-    color: colors.textPrimary,
-    marginBottom: spacing.md,
-  },
+  resumeText: { ...typography.captionMedium },
+  section: { borderRadius: borderRadius.xl, borderWidth: 1, padding: spacing.lg },
+  sectionTitle: { ...typography.subtitle, marginBottom: spacing.md },
+  rotateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  rotateBtn: { paddingHorizontal: 14, minHeight: 40, borderRadius: borderRadius.full, justifyContent: 'center' },
+  rotateText: { ...typography.label },
   permRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: colors.divider,
   },
-  permInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  permService: {
-    ...typography.bodyMedium,
-    color: colors.textPrimary,
-  },
-  permScope: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  revokeText: {
-    ...typography.label,
-    color: colors.error,
-  },
-  eventRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  eventContent: {
-    flex: 1,
-  },
-  eventText: {
-    ...typography.body,
-    color: colors.textPrimary,
-    fontSize: 14,
-  },
-  eventTime: {
-    ...typography.caption,
-    color: colors.textTertiary,
-    marginTop: 2,
-  },
+  permInfo: { flex: 1, gap: 2 },
+  permService: { ...typography.bodyMedium },
+  permScope: { ...typography.caption },
+  revokeText: { ...typography.label },
+  eventRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, paddingVertical: spacing.sm },
+  eventContent: { flex: 1 },
+  eventText: { ...typography.body, fontSize: 14 },
+  eventTime: { ...typography.caption, marginTop: 2 },
   emergencyButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
-    backgroundColor: colors.killSwitch,
-    paddingVertical: spacing.base,
-    borderRadius: borderRadius.lg,
-    marginTop: spacing.md,
+    minHeight: 54,
+    borderRadius: borderRadius.xl,
+    marginTop: spacing.xs,
   },
-  emergencyPressed: {
-    opacity: 0.85,
-  },
-  emergencyText: {
-    ...typography.button,
-    color: colors.textInverse,
-  },
+  emergencyText: { ...typography.button, color: '#FFFFFF' },
 });

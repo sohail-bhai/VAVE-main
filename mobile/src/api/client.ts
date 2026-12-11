@@ -120,7 +120,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   await loadConnection();
 
   if (!host) {
-    throw new ApiError('JARVIS is not connected to a computer yet.', 0, 'unreachable');
+    throw new ApiError('VAVE is not connected to a computer yet.', 0, 'unreachable');
   }
 
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -139,9 +139,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       signal: controller.signal,
     });
   } catch {
-    // Wrong address, computer asleep, or the phone left the network. The
-    // caller only needs to know the computer could not be reached.
-    throw new ApiError(`Could not reach JARVIS at ${host}.`, 0, 'unreachable');
+    throw new ApiError(`Could not reach VAVE at ${host}.`, 0, 'unreachable');
   } finally {
     clearTimeout(timer);
   }
@@ -159,16 +157,66 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   if (!response.ok) {
-    // The control plane answers every failure with one envelope.
     const envelope = payload?.error ?? {};
     throw new ApiError(
-      envelope.message ?? payload?.detail ?? `JARVIS returned ${response.status}.`,
+      envelope.message ?? payload?.detail ?? `VAVE returned ${response.status}.`,
       response.status,
       (envelope.kind as ErrorKind) ?? kindFromStatus(response.status),
     );
   }
 
   return payload as T;
+}
+
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const has1 = i + 1 < bytes.length;
+    const has2 = i + 2 < bytes.length;
+    const b1 = has1 ? bytes[i + 1] : 0;
+    const b2 = has2 ? bytes[i + 2] : 0;
+    out += B64_CHARS[b0 >> 2];
+    out += B64_CHARS[((b0 & 3) << 4) | (b1 >> 4)];
+    out += has1 ? B64_CHARS[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+    out += has2 ? B64_CHARS[b2 & 63] : '=';
+  }
+  return out;
+}
+
+export async function requestDataUri(path: string, timeoutMs = 15000): Promise<string> {
+  await loadConnection();
+  if (!host) {
+    throw new ApiError('VAVE is not connected to a computer yet.', 0, 'unreachable');
+  }
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response;
+  try {
+    response = await fetch(`${host}${path}`, { headers, signal: controller.signal });
+  } catch {
+    throw new ApiError(`Could not reach VAVE at ${host}.`, 0, 'unreachable');
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!response.ok) {
+    let message = `VAVE returned ${response.status}.`;
+    try {
+      const errBody = await response.json();
+      message = errBody?.detail ?? errBody?.error?.message ?? message;
+    } catch {}
+    throw new ApiError(message, response.status, kindFromStatus(response.status));
+  }
+
+  const mime = response.headers.get('content-type') || 'image/png';
+  const buf = await response.arrayBuffer();
+  return `data:${mime};base64,${bytesToBase64(new Uint8Array(buf))}`;
 }
 
 function kindFromStatus(status: number): ErrorKind {

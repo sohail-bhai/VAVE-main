@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, typography, spacing } from '../theme';
+import { SpringPressable } from './SpringPressable';
+import { spacing, typography, useTheme } from '../theme';
 
 interface MenuItemProps {
   icon: string;
@@ -13,10 +14,21 @@ interface MenuItemProps {
   destructive?: boolean;
 }
 
-export function MenuItem({ icon, iconColor, label, value, badge, onPress, destructive }: MenuItemProps) {
+export function MenuItem({
+  icon,
+  iconColor,
+  label,
+  value,
+  badge,
+  onPress,
+  destructive,
+}: MenuItemProps) {
+  const { colors } = useTheme();
+
   return (
-    <Pressable
-      style={({ pressed }) => [styles.container, pressed && styles.pressed]}
+    <SpringPressable
+      scaleTo={0.985}
+      style={[styles.container, { borderBottomColor: colors.divider }]}
       onPress={onPress}
     >
       <Ionicons
@@ -24,17 +36,19 @@ export function MenuItem({ icon, iconColor, label, value, badge, onPress, destru
         size={20}
         color={destructive ? colors.error : (iconColor || colors.textSecondary)}
       />
-      <Text style={[styles.label, destructive && styles.destructiveLabel]}>{label}</Text>
+      <Text style={[styles.label, { color: destructive ? colors.error : colors.textPrimary }]}>
+        {label}
+      </Text>
       <View style={styles.right}>
-        {value ? <Text style={styles.value}>{value}</Text> : null}
+        {value ? <Text style={[styles.value, { color: colors.textSecondary }]}>{value}</Text> : null}
         {badge !== undefined && badge > 0 ? (
-          <View style={styles.badge}>
+          <View style={[styles.badge, { backgroundColor: colors.notificationBadge }]}>
             <Text style={styles.badgeText}>{badge}</Text>
           </View>
         ) : null}
         <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
       </View>
-    </Pressable>
+    </SpringPressable>
   );
 }
 
@@ -44,20 +58,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.base,
+    minHeight: 54,
     gap: spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: colors.divider,
-  },
-  pressed: {
-    backgroundColor: colors.surfaceHover,
   },
   label: {
     ...typography.body,
-    color: colors.textPrimary,
     flex: 1,
-  },
-  destructiveLabel: {
-    color: colors.error,
   },
   right: {
     flexDirection: 'row',
@@ -66,10 +73,8 @@ const styles = StyleSheet.create({
   },
   value: {
     ...typography.caption,
-    color: colors.textSecondary,
   },
   badge: {
-    backgroundColor: colors.notificationBadge,
     minWidth: 20,
     height: 20,
     borderRadius: 10,
@@ -78,8 +83,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   badgeText: {
-    ...typography.labelSmall,
-    color: colors.textInverse,
+    color: '#FFFFFF',
     fontSize: 11,
+    fontWeight: '700',
   },
 });

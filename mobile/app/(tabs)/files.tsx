@@ -1,22 +1,30 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, typography, spacing, borderRadius } from '../../src/theme';
-import { FileItemComponent } from '../../src/components/FileItem';
+
 import { FileActionsModal } from '../../src/components/FileActionsModal';
+import { FileItemComponent } from '../../src/components/FileItem';
+import { SpringPressable } from '../../src/components/SpringPressable';
 import { filesService } from '../../src/services/files';
+import { haptics } from '../../src/services/haptics';
 import { jarvisService } from '../../src/services/jarvis';
 import { FileItem } from '../../src/services/types';
+import { borderRadius, spacing, typography, useTheme } from '../../src/theme';
 
 export default function FilesScreen() {
+  const { colors } = useTheme();
   const [searchQuery, setSearchQuery] = useState('');
   const [files, setFiles] = useState<FileItem[]>([]);
-  // Empty is the top level: the folders the computer agreed to share.
   const [folder, setFolder] = useState('');
-  // The folder above this one, as the computer names it. The server decides
-  // this rather than the phone, so a share boundary is never crossed by
-  // trimming a path locally.
   const [parent, setParent] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -33,7 +41,7 @@ export default function FilesScreen() {
     } catch (error) {
       setFiles([]);
       setParent('');
-      setProblem(error instanceof Error ? error.message : 'Could not read your files.');
+      setProblem(error instanceof Error ? error.message : 'Could not read your PC files.');
     }
   }, [folder]);
 
@@ -63,7 +71,7 @@ export default function FilesScreen() {
   };
 
   const handleFilePress = (file: FileItem) => {
-    // A folder opens; anything else offers what you can do with it.
+    haptics.light();
     if (file.type === 'folder') {
       setSearchQuery('');
       setFolder(file.sourcePath ?? '');
@@ -74,22 +82,26 @@ export default function FilesScreen() {
   };
 
   const goUp = () => {
+    haptics.light();
     setSearchQuery('');
     setFolder(parent);
   };
 
-  /** Send something from the phone to the folder currently open. */
   const handleUpload = async () => {
     setBusy(true);
     try {
       const saved = await filesService.uploadFromPhone(folder);
       if (saved) {
-        Alert.alert('Sent to your computer', `${saved.name} is now in ${folder || 'your shared folders'}.`);
+        haptics.success();
+        Alert.alert('Sent to PC', `${saved.name} saved to ${folder || 'shared folders'}.`);
         await loadFiles();
       }
     } catch (error) {
-      Alert.alert('Could not send it',
-        error instanceof Error ? error.message : 'Your computer refused the file.');
+      haptics.error();
+      Alert.alert(
+        'Upload failed',
+        error instanceof Error ? error.message : 'Your PC refused the upload.',
+      );
     } finally {
       setBusy(false);
     }
@@ -102,72 +114,84 @@ export default function FilesScreen() {
         await filesService.openOnPhone(file);
       } else if (action === 'Download') {
         await filesService.download(file);
-        Alert.alert('Saved to this phone', `${file.name} was copied from your computer.`);
+        haptics.success();
+        Alert.alert('Saved to phone', `${file.name} copied from your PC.`);
       } else if (action === 'Delete') {
         await filesService.remove(file);
-        Alert.alert('Deleted', `${file.name} is gone from your computer.`);
+        haptics.warning();
+        Alert.alert('Deleted', `${file.name} was deleted from your PC.`);
         await loadFiles();
-      } else if (action.startsWith('Ask JARVIS')) {
+      } else if (action.startsWith('Ask')) {
         await jarvisService.processCommand(`Tell me about the file ${file.sourcePath ?? file.name}`);
-        Alert.alert('JARVIS is on it', `Follow it on the Tasks tab.`);
+        haptics.success();
+        Alert.alert('VAVE is on it', 'Check the Tasks tab for progress.');
       }
     } catch (error) {
-      Alert.alert(action, error instanceof Error ? error.message
-        : 'Your computer could not do that.');
+      haptics.error();
+      Alert.alert(action, error instanceof Error ? error.message : 'PC action failed.');
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      {/* Header matching Screen 3 */}
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.title}>Files</Text>
-        <TouchableOpacity style={styles.uploadButton} onPress={handleUpload} disabled={busy}>
-          {busy
-            ? <ActivityIndicator size="small" color={colors.primary} />
-            : <Ionicons name="cloud-upload-outline" size={20} color={colors.primary} />}
-          <Text style={styles.uploadLabel}>Send</Text>
-        </TouchableOpacity>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>Files</Text>
+        <SpringPressable
+          style={[styles.uploadButton, { backgroundColor: colors.primaryLight, borderColor: colors.border }]}
+          onPress={handleUpload}
+          disabled={busy}
+        >
+          {busy ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Ionicons name="cloud-upload-outline" size={19} color={colors.primary} />
+          )}
+          <Text style={[styles.uploadLabel, { color: colors.primaryDark }]}>Upload</Text>
+        </SpringPressable>
       </View>
 
-      {/* Search Bar with Filter Icon */}
-      <View style={styles.searchContainer}>
+      <View style={[styles.searchContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Ionicons name="search-outline" size={18} color={colors.textTertiary} />
         <TextInput
-          style={styles.searchInput}
-          placeholder="Search your files..."
+          style={[styles.searchInput, { color: colors.textPrimary }]}
+          placeholder="Search shared PC files..."
           placeholderTextColor={colors.textTertiary}
           value={searchQuery}
           onChangeText={handleSearch}
           returnKeyType="search"
         />
-        <Ionicons name="options-outline" size={18} color={colors.textSecondary} />
+        {searchQuery ? (
+          <SpringPressable onPress={() => handleSearch('')} hitSlop={8}>
+            <Ionicons name="close-circle" size={18} color={colors.textTertiary} />
+          </SpringPressable>
+        ) : null}
       </View>
 
-      {/* Where you are, and the way back out of it */}
       {folder && !searchQuery ? (
-        <TouchableOpacity style={styles.crumb} onPress={goUp} disabled={!parent}>
+        <SpringPressable style={styles.crumb} onPress={goUp} disabled={!parent}>
           <Ionicons name="chevron-back" size={16} color={colors.primary} />
-          <Text style={styles.crumbText} numberOfLines={1}>
+          <Text style={[styles.crumbText, { color: colors.primary }]} numberOfLines={1}>
             {folder}
           </Text>
-        </TouchableOpacity>
+        </SpringPressable>
       ) : null}
 
-      {problem ? <Text style={styles.problem}>{problem}</Text> : null}
+      {problem ? <Text style={[styles.problem, { color: colors.error }]}>{problem}</Text> : null}
 
-      {/* File List */}
-      <FlatList
+      <Animated.FlatList
         data={files}
         keyExtractor={item => item.id}
-        renderItem={({ item }) => (
-          <FileItemComponent
-            file={item}
-            onPress={() => handleFilePress(item)}
-            onMore={() => handleFilePress(item)}
-          />
+        itemLayoutAnimation={LinearTransition.springify().damping(18)}
+        renderItem={({ item, index }) => (
+          <Animated.View entering={FadeInDown.delay(Math.min(index, 8) * 28).springify()}>
+            <FileItemComponent
+              file={item}
+              onPress={() => handleFilePress(item)}
+              onMore={() => handleFilePress(item)}
+            />
+          </Animated.View>
         )}
         refreshing={refreshing}
         onRefresh={handleRefresh}
@@ -175,17 +199,16 @@ export default function FilesScreen() {
         ListEmptyComponent={
           <View style={styles.empty}>
             <Ionicons name="folder-open-outline" size={48} color={colors.textTertiary} />
-            <Text style={styles.emptyText}>Nothing here</Text>
-            <Text style={styles.emptySubtext}>
+            <Text style={[styles.emptyText, { color: colors.textPrimary }]}>Nothing shared here</Text>
+            <Text style={[styles.emptySubtext, { color: colors.textSecondary }]}>
               {searchQuery
                 ? 'No file matches that name.'
-                : 'Your computer shares folders with JARVIS. Add some in its settings.'}
+                : 'Add folders to file_shares on your PC to browse them here.'}
             </Text>
           </View>
         }
       />
 
-      {/* File Actions Modal matching Screen 7 */}
       <FileActionsModal
         file={selectedFile}
         visible={modalVisible}
@@ -197,10 +220,7 @@ export default function FilesScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
+  safeArea: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -209,44 +229,29 @@ const styles = StyleSheet.create({
     paddingTop: spacing.base,
     paddingBottom: spacing.sm,
   },
+  title: { ...typography.titleLarge },
   uploadButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
+    minHeight: 38,
     borderRadius: borderRadius.full,
-    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
   },
-  uploadLabel: {
-    ...typography.caption,
-    color: colors.primary,
-    fontWeight: '600',
-  },
-  title: {
-    ...typography.titleLarge,
-    color: colors.textPrimary,
-  },
+  uploadLabel: { ...typography.label },
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
     marginHorizontal: spacing.lg,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.md,
+    minHeight: 46,
+    borderRadius: borderRadius.lg,
     borderWidth: 1,
-    borderColor: colors.border,
     gap: spacing.sm,
+    marginBottom: spacing.xs,
   },
-  searchInput: {
-    flex: 1,
-    ...typography.body,
-    color: colors.textPrimary,
-    padding: 0,
-  },
+  searchInput: { ...typography.body, flex: 1, paddingVertical: 6 },
   crumb: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -254,33 +259,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
-  crumbText: {
-    ...typography.caption,
-    color: colors.primary,
-    flex: 1,
-  },
-  problem: {
-    ...typography.caption,
-    color: colors.error,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-  },
-  list: {
-    flexGrow: 1,
-  },
-  empty: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingTop: 80,
-    gap: spacing.sm,
-  },
-  emptyText: {
-    ...typography.subtitle,
-    color: colors.textSecondary,
-  },
-  emptySubtext: {
-    ...typography.caption,
-    color: colors.textTertiary,
-  },
+  crumbText: { ...typography.captionMedium, flex: 1 },
+  problem: { ...typography.caption, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
+  list: { flexGrow: 1, paddingBottom: spacing['2xl'] },
+  empty: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingTop: 90, paddingHorizontal: spacing.xl, gap: 6 },
+  emptyText: { ...typography.subtitle, marginTop: 8 },
+  emptySubtext: { ...typography.caption, textAlign: 'center' },
 });
