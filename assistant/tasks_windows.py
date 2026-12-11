@@ -437,6 +437,13 @@ _WINDOW_ALIASES = {
     "calc": {"calculator"}, "calculator": {"calc"},
     "notepad": {"untitled - notepad"},
     "netflix": {"home - netflix", "movies - netflix", "netflix - microsoft edge"},
+    "chatgpt": {
+        "chatgpt - brave",
+        "chatgpt - google chrome",
+        "chatgpt - microsoft edge",
+        "chatgpt - mozilla firefox",
+        "chatgpt - opera",
+    },
     "edge": {"microsoft edge"}, "chrome": {"google chrome"},
     "brave": {"brave browser"},
     "explorer": {"file explorer"}, "file_explorer": {"file explorer"},
