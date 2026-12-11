@@ -116,6 +116,7 @@ approval.
 | `find_and_click_text` | `system.input.control` | high |
 | `find_local_path` | `filesystem.read` | medium |
 | `find_shared_file` | `filesystem.read` | medium |
+| `focus_browser_tab` | `system.window.manage` | low |
 | `focus_window` | `system.window.manage` | low |
 | `get_clickable_elements` | `system.screen.read` | medium |
 | `get_device_state` | `home.read` | medium |
@@ -212,4 +213,4 @@ approval.
 | `write_file` | `filesystem.write` | high |
 | `write_to_screen_line` | `system.input.control` | high |
 
-52 capabilities, 142 tools.
+52 capabilities, 143 tools.

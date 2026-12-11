@@ -69,7 +69,7 @@ TOOL_GROUPS = {
         ("open_app", "close_app", "tell_battery", "tell_time", "tell_date",
          "set_volume", "mute_volume", "take_screenshot",
          "type_text", "press_key", "press_hotkey",
-         "focus_window", "list_windows", "close_window",
+         "focus_window", "focus_browser_tab", "list_windows", "close_window",
          "read_screen", "analyze_screen", "get_clickable_elements", "click_element",
          "scroll", "double_click_at", "right_click_at", "drag_and_drop", "find_and_click_text",
          "wait", "find_local_path", "compress_to_zip", "copy_file_to_clipboard",
@@ -241,13 +241,17 @@ SEMANTIC_TOOL_ALIASES = (
                 r"\b(?:files|folders|folder|directory|directories)\b"),
      ("list_directory",)),
     (re.compile(r"\b(search|google for|look up online|find online)\b"), ("search_web", "browse")),
-    (re.compile(r"\b(window|windows|switch window|minimize)\b"), ("list_windows", "focus_window", "close_window")),
+    (re.compile(r"\b(window|windows|switch window|minimize|tab)\b"), ("focus_browser_tab", "list_windows", "focus_window", "close_window")),
     (re.compile(r"\b(email|mail|inbox|gmail)\b"), ("read_unread_emails", "send_email", "summarize_gmail_inbox")),
     (re.compile(r"\b(calendar|meeting|schedule)\b"), ("get_schedule", "schedule_meeting", "create_google_calendar_event")),
     (re.compile(r"\b(screenshots?|screen|read screen|see screen|analyze screen|what is on my screen|wht is on my screen|describe screen|look at screen)\b"), ("analyze_screen", "read_screen", "list_windows", "take_screenshot")),
     (re.compile(r"\b(screenshot.*telegram|telegram.*screenshot|screenshot to phone|send me a screenshot)\b"), ("send_telegram_screenshot", "take_screenshot")),
     (re.compile(r"\b(telegram|message)\b"), ("send_telegram_update",)),
-    (re.compile(r"\b(?:notify|alert|ping|tell)\s+(?:me\s+)?when\b|\bwatch\s+(?:the\s+|this\s+|my\s+)?(?:app|window|chatgpt|codex|claude|terminal|powershell|vscode|build)\b"), ("watch_app_until_done", "list_windows")),
+    (re.compile(
+        r"\b(?:notify|alert|ping|tell)\s+(?:me\s+)?when\b"
+        r"|\bwatch\s+(?:the\s+|this\s+|my\s+)?(?:app|window|chatgpt|codex|claude|terminal|powershell|vscode|build|brave)\b"
+        r"|\bwait(?:ing)?\s+(?:for|until)\b[^\n]{0,60}?\b(?:response|reply|answer|output|finish|done|ready|chatgpt|codex|claude|gemini|brave)\b"
+    ), ("watch_app_until_done", "list_windows")),
     (re.compile(r"\b(notify|notification|alert me|show a notification)\b"), ("notify_user", "watch_app_until_done")),
     (re.compile(r"\b(pause|resume|next track|skip song|previous track|play song|media)\b"), ("media_control",)),
     (re.compile(r"\b(snap|snap window|maximize|minimize|center window|split screen|tile|organize workspace|side by side)\b"), ("snap_window", "organize_workspace", "list_windows")),
@@ -278,7 +282,7 @@ CORE_TOOL_NAMES = (
 # typing into whatever window happens to be focused. type_text and press_key
 # belong here too: the browser has browser_type and browser_press.
 DESKTOP_ONLY_TOOLS = frozenset({
-    "open_app", "close_app", "focus_window", "list_windows", "close_window",
+    "open_app", "close_app", "focus_window", "focus_browser_tab", "list_windows", "close_window",
     "get_clickable_elements", "click_element", "click_at", "double_click_at",
     "right_click_at", "move_mouse", "drag_and_drop", "find_and_click_text",
     "choose_from_list",

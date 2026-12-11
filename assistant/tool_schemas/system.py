@@ -135,6 +135,21 @@ SYSTEM_TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "focus_browser_tab",
+            "description": "Focuses an already-open desktop browser (e.g. Brave, Chrome, Edge) and switches directly to a tab by its visible tab title or site name.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "tab_name": {"type": "string", "description": "Tab title or site fragment to activate (e.g. 'ChatGPT', 'WhatsApp', 'Brainstorm')."},
+                    "browser": {"type": "string", "description": "Browser window name (defaults to 'brave')."}
+                },
+                "required": ["tab_name"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "close_window",
             "description": "Closes a window by title, or the window currently in focus when no title is given. This closes a window, unlike close_app which terminates the whole process.",
             "parameters": {

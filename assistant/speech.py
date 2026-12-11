@@ -660,15 +660,18 @@ def speak(text):
     # Automatically send response back to Telegram if command originated from Telegram.
     # This must never stall the caller: a slow api.telegram.org once froze the
     # whole voice/UI loop for the full network timeout. Fire and forget.
+    origin = "voice"
     try:
         from assistant import call_context
-        if call_context.get_origin() == "telegram":
+        origin = call_context.get_origin()
+        if origin == "telegram":
             call_context.spawn_thread(_forward_to_telegram, args=(text,),
                                       name="vave-telegram-forward")
     except Exception as e:
         logger.debug(f"Telegram speech forward note: {e}")
 
-    if not _speech_enabled:
+    # Do not play audio out loud on laptop speakers for remote phone/Telegram tasks.
+    if origin in ("mobile", "telegram") or not _speech_enabled:
         return
 
     with _speech_lock:

@@ -516,6 +516,8 @@ def _identity_matches(wanted, window, alias_titles):
     if wanted in _CONSOLE_ALIASES:
         return _is_console_window(window) or proc in _TERMINAL_PROCESSES
     if proc in _BROWSER_PROCESSES and wanted not in _BROWSER_WANTEDS:
+        if any(re.search(rf"\b{re.escape(b)}\b", wanted) for b in _BROWSER_WANTEDS):
+            return True
         browser_anchored = (
             name == wanted
             or name in alias_titles
@@ -563,15 +565,13 @@ def _class_matches(wanted, window):
     return False
 
 
-def _pick_window(wanted, windows, alias_titles):
+def _pick_window(wanted, windows, alias_titles, hint_fn=None):
     """The one window a name means, or a question when it means several.
 
     Matching is tiered the way a person reads: the exact name, then the
     known alternate titles for the app, then its window class, then a
-    substring. The first tier with a candidate wins, so an exact name is
-    never outranked by a looser one - and when that tier holds two windows,
-    asking beats guessing. Candidates below are already app-verified by
-    _eligible.
+    substring, then Chromium URL/page hints when available. Candidates below
+    are already app-verified by _eligible.
     """
     plausible = [w for w in windows if _eligible(wanted, w, alias_titles)]
     tiers = (
@@ -589,6 +589,27 @@ def _pick_window(wanted, windows, alias_titles):
             raise AmbiguousWindow(wanted, matches)
         if matches:
             return matches[0]
+
+    if hint_fn is not None:
+        from assistant.app_watcher import _score_browser_candidate
+        scored = []
+        for w in windows:
+            title_text = (w.Name or "").strip()
+            if not title_text:
+                continue
+            proc = (_process_name(w) or "").lower()
+            if proc and proc not in _BROWSER_PROCESSES and w not in plausible:
+                continue
+            hints = hint_fn(w) or ""
+            score = _score_browser_candidate(wanted, title_text, hints)
+            if score > 0:
+                scored.append((score, w))
+        if scored:
+            top = max(item[0] for item in scored)
+            top_matches = [item[1] for item in scored if item[0] == top]
+            if len(top_matches) > 1:
+                raise AmbiguousWindow(wanted, top_matches)
+            return top_matches[0]
     return None
 
 
@@ -612,7 +633,9 @@ def _find_window(title):
         for handle in desktop_window_handles():
             name = str(window_title(handle) or "").lower()
             if win32gui.IsWindowVisible(handle) and name and (
-                wanted in name or wanted in {"calc", "calculator", "notepad", "explorer", "file explorer", "file_explorer", "brave", "brave browser"}
+                wanted in name
+                or wanted in {"calc", "calculator", "notepad", "explorer", "file explorer", "file_explorer", "brave", "brave browser"}
+                or any(b in name for b in ("brave", "chrome", "edge"))
             ):
                 try:
                     control = probe_control(handle)
@@ -630,7 +653,13 @@ def _find_window(title):
     # and two plausible windows ask which one to use instead of picking for
     # the user (AmbiguousWindow).
     alias_titles = {wanted, *_WINDOW_ALIASES.get(wanted, set())}
-    return _pick_window(wanted, windows, alias_titles)
+    from assistant.app_watcher import _browser_window_hints
+    return _pick_window(
+        wanted,
+        windows,
+        alias_titles,
+        hint_fn=lambda w: _browser_window_hints(auto, w),
+    )
 
 
 def _focus_window_macos(title):
@@ -756,6 +785,111 @@ def focus_window(title):
         return str(e)
     except Exception as e:
         return f"Failed to focus window: {e}"
+
+
+def focus_browser_tab(tab_name: str, browser: str = "brave"):
+    """Focus an open browser window and switch to a tab matching `tab_name` via UIA tabs."""
+    needle = str(tab_name or "").strip().lower()
+    if not needle:
+        return "FAILED: Specify which browser tab to focus."
+    if system_tasks.get_os() != "windows":
+        return system_tasks.focus_window(browser or tab_name)
+
+    system_tasks._ensure_com()
+    try:
+        import uiautomation as auto
+    except ImportError:
+        return "ERROR: The 'uiautomation' module is missing."
+
+    target_browser = str(browser or "").strip() or "brave"
+    win = None
+    for candidate_browser in ([target_browser] if browser else ["brave", "chrome", "edge"]):
+        try:
+            win = system_tasks._find_window(candidate_browser)
+            if win:
+                break
+        except AmbiguousWindow as err:
+            return str(err)
+    if not win:
+        return f"FAILED: No open '{target_browser}' browser window was found."
+
+    if getattr(win, "NativeWindowHandle", None):
+        system_tasks.activate_window(win.NativeWindowHandle)
+        time.sleep(0.25)
+
+    tab_candidates = []
+    tab_names = []
+    try:
+        tab_type = auto.ControlType.TabItemControl
+        needle_words = [w for w in re.findall(r"[a-z0-9]+", needle) if len(w) > 1]
+        for idx, (ctrl, _depth) in enumerate(auto.WalkControl(win, maxDepth=7)):
+            if idx > 140:
+                break
+            if getattr(ctrl, "ControlType", None) != tab_type:
+                continue
+            tname = str(getattr(ctrl, "Name", "") or "").strip()
+            if not tname:
+                continue
+            tab_names.append(tname)
+            low = tname.lower()
+            score = 0
+            if low == needle:
+                score = 100
+            elif needle in low:
+                score = 80
+            elif needle_words and all(w in low for w in needle_words):
+                score = 60
+            if score > 0:
+                tab_candidates.append((score, tname, ctrl))
+    except Exception as err:
+        return f"FAILED: Could not scan tabs in '{win.Name}': {err}"
+
+    if not tab_candidates:
+        from assistant.app_watcher import _browser_window_hints
+        hints = (_browser_window_hints(auto, win) or "").lower()
+        if needle in hints:
+            return f"Browser window '{win.Name}' is already on tab/site matching '{tab_name}'."
+        listed = ", ".join(tab_names[:6]) or "none detected"
+        return f"FAILED: No tab matching '{tab_name}' found in '{win.Name}'. Open tabs: {listed}"
+
+    tab_candidates.sort(key=lambda item: item[0], reverse=True)
+    _, matched_name, target_ctrl = tab_candidates[0]
+
+    switched = False
+    try:
+        sel = target_ctrl.GetSelectionItemPattern()
+        if sel is not None and hasattr(sel, "Select"):
+            sel.Select()
+            switched = True
+    except Exception:
+        pass
+    if not switched:
+        try:
+            inv = target_ctrl.GetInvokePattern()
+            if inv is not None and hasattr(inv, "Invoke"):
+                inv.Invoke()
+                switched = True
+        except Exception:
+            pass
+    if not switched:
+        try:
+            rect = target_ctrl.BoundingRectangle
+            if rect.width() > 0 and rect.height() > 0:
+                cx = rect.left + rect.width() // 2
+                cy = rect.top + rect.height() // 2
+                check_input(cx, cy)
+                system_tasks._get_pyautogui().click(x=int(cx), y=int(cy))
+                switched = True
+        except DesktopBlocked:
+            raise
+        except Exception:
+            pass
+
+    if not switched:
+        return f"FAILED: Found tab '{matched_name}' in '{win.Name}', but could not switch to it."
+    time.sleep(0.25)
+    record_activation(getattr(win, "NativeWindowHandle", None))
+    return f"Switched to tab '{matched_name}' in '{win.Name}'."
 
 
 

@@ -233,6 +233,7 @@ TOOL_CAPABILITIES = {
     "close_app": "system.power",
     "close_window": "system.window.close",
     "focus_window": "system.window.manage",
+    "focus_browser_tab": "system.window.manage",
     "list_windows": "system.window.manage",
     "watch_app_until_done": "system.window.watch",
     "press_hotkey": "system.input.control",

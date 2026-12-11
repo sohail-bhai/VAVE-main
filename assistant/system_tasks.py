@@ -55,6 +55,7 @@ from assistant.tasks_windows import (  # noqa: E402,F401
     double_click_at,
     drag_and_drop,
     find_and_click_text,
+    focus_browser_tab,
     focus_window,
     get_active_window_title,
     get_clickable_elements,

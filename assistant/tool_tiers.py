@@ -57,7 +57,7 @@ SENSITIVE_TOOLS = [
 SAFE_TOOLS = [
     "tell_time", "tell_date", "tell_battery", "read_notes", "list_windows",
     "recall_memories",
-    "focus_window", "snap_window", "organize_workspace", "get_clickable_elements", "read_screen", "analyze_screen",
+    "focus_window", "focus_browser_tab", "snap_window", "organize_workspace", "get_clickable_elements", "read_screen", "analyze_screen",
     "list_directory", "find_local_path", "analyse_file", "list_shared_files", "find_shared_file",
     "shared_folders", "read_clipboard", "wait", "browser_read",
     "browser_elements", "browser_screenshot", "browser_tabs",

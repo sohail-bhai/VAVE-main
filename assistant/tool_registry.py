@@ -164,6 +164,7 @@ def _build_available_functions():
     "wait": system_tasks.wait,
     "list_windows": system_tasks.list_windows,
     "focus_window": system_tasks.focus_window,
+    "focus_browser_tab": system_tasks.focus_browser_tab,
     "close_window": system_tasks.close_window,
     "remember_fact": memory.remember_fact,
     "recall_memories": memory.recall_memories,
@@ -589,12 +590,11 @@ def _site_hint(text):
                 "OPEN DESKTOP BROWSER WINDOW: The user wants you to work inside "
                 "their already-open browser window (such as Brave, Chrome, or Edge), "
                 "not a fresh Playwright session. NEVER call `browse()`. First call "
-                "`list_windows()` and `focus_window('Brave')` (or `'ChatGPT'`). "
-                "If another tab is active, call `find_and_click_text('ChatGPT', "
-                "window_title='Brave')`. To paste/upload a file or .zip, call "
-                "`copy_file_to_clipboard(file_path)` first, focus the prompt input "
-                "(`find_and_click_text`), call `press_key('ctrl+v')`, wait(1), "
-                "`type_text(...)`, and `press_key('enter')`."
+                "`focus_browser_tab(tab_name='ChatGPT', browser='Brave')` or "
+                "`list_windows()` and `focus_window('Brave')`. To paste/upload a "
+                "file or .zip, call `copy_file_to_clipboard(file_path)` first, focus "
+                "the prompt input (`find_and_click_text`), call `press_key('ctrl+v')`, "
+                "`wait(1)`, `type_text(...)`, and `press_key('enter')`."
             ),
         }
 
@@ -739,7 +739,7 @@ def select_tools(instruction, tools=None):
         is_desktop = False
 
     desktop_primitives = (
-        "list_windows", "focus_window", "find_and_click_text",
+        "list_windows", "focus_window", "focus_browser_tab", "find_and_click_text",
         "get_clickable_elements", "click_element", "type_text", "press_key",
         "read_screen", "wait", "close_window", "click_at", "choose_from_list",
         "scroll",
@@ -879,7 +879,8 @@ def select_tools(instruction, tools=None):
 
     if re.search(
         r"\b(?:(?:notify|alert|ping|tell)\s+(?:me\s+)?when\b[^\n]{0,60}?\b(?:done|finish(?:es|ed)?|ready|complete(?:s|d)?)\b"
-        r"|watch\s+(?:the\s+|this\s+|my\s+)?(?:app|window|chatgpt|codex|claude|terminal|powershell|vscode|build)\b)",
+        r"|watch\s+(?:the\s+|this\s+|my\s+)?(?:app|window|chatgpt|codex|claude|terminal|powershell|vscode|build)\b"
+        r"|wait(?:ing)?\s+(?:for|until)\b[^\n]{0,60}?\b(?:response|reply|answer|output|finish|done|ready|chatgpt|codex|claude|gemini|brave)\b)",
         text,
     ):
         wanted = ["watch_app_until_done", "list_windows"]

@@ -69,6 +69,7 @@ _SINGLE_READ_QUERY_RE = re.compile(
     r"|(?:read|check)\s+(?:my\s+)?(?:notes|clipboard|schedule|unread\s+emails?)"
     r"|(?:(?:notify|alert|ping|tell)\s+(?:me\s+)?when\b[^\n]{0,60}?\b(?:done|finish(?:es|ed)?|ready|complete(?:s|d)?))"
     r"|(?:watch\s+(?:the\s+|this\s+|my\s+)?(?:app|window|chatgpt|codex|claude|terminal|powershell|vscode|build))"
+    r"|(?:wait(?:ing)?\s+(?:for|until)\b[^\n]{0,60}?\b(?:response|reply|answer|output|finish|done|ready|chatgpt|codex|claude|gemini|brave))"
     r")\b",
     re.IGNORECASE,
 )
