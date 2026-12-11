@@ -1,5 +1,19 @@
 import { request, requestDataUri } from '../api/client';
 
+export interface AppWatchItem {
+  id: string;
+  target: string;
+  matched_title: string;
+  note: string;
+  status: 'watching' | 'completed' | 'cancelled' | 'missing' | 'failed';
+  busy: boolean;
+  busy_reason: string;
+  polls: number;
+  summary: string;
+  created_at: number;
+  finished_at: number | null;
+}
+
 export interface SystemOverview {
   hostname: string;
   uptime_seconds: number | null;
@@ -81,6 +95,30 @@ export const systemService = {
     await request('/api/commands/shortcuts', {
       method: 'POST',
       body: { trigger, expansion },
+    });
+  },
+
+  async getWatchers(): Promise<AppWatchItem[]> {
+    const res = await request<{ watchers: AppWatchItem[] }>('/api/system/watchers');
+    return res.watchers || [];
+  },
+
+  async startWatcher(target: string, note = ''): Promise<AppWatchItem> {
+    return request<AppWatchItem>('/api/system/watchers', {
+      method: 'POST',
+      body: { target, note },
+    });
+  },
+
+  async cancelWatcher(watchId: string): Promise<AppWatchItem> {
+    return request<AppWatchItem>(`/api/system/watchers/${encodeURIComponent(watchId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async sendTestNotification(): Promise<{ sent: boolean; id: string; message: string }> {
+    return request<{ sent: boolean; id: string; message: string }>('/api/system/notify-test', {
+      method: 'POST',
     });
   },
 };

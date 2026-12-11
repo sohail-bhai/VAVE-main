@@ -24,8 +24,14 @@ from pydantic import BaseModel, Field
 
 from assistant import focus_mode, guard
 from assistant.config import get_setting
+from assistant.control.models import EventType
 
 logger = logging.getLogger(__name__)
+
+
+class WatchRequest(BaseModel):
+    target: str = Field(..., min_length=1, max_length=120)
+    note: str = Field("", max_length=160)
 
 
 class FocusToggleRequest(BaseModel):
@@ -211,8 +217,14 @@ def _guard_not_stopped(plane) -> None:
         )
 
 
-def register_system_routes(app, plane, get_setting_fn=get_setting, local_addresses_fn=None):
-    """Mount read-only host overview, remote screenshot, and Focus Mode endpoints."""
+def register_system_routes(app, plane, get_setting_fn=get_setting, local_addresses_fn=None, app_watcher=None):
+    """Mount read-only host overview, remote screenshot, Focus Mode, and App Watchers."""
+    from assistant.app_watcher import AppWatchManager, get_app_watcher
+
+    watcher = app_watcher or getattr(app.state, "app_watcher", None)
+    if watcher is None:
+        watcher = get_app_watcher(plane)
+        app.state.app_watcher = watcher
     cache_lock = threading.Lock()
     overview_cache = {"expires_at": 0.0, "payload": None}
 
@@ -309,3 +321,33 @@ def register_system_routes(app, plane, get_setting_fn=get_setting, local_address
             status = focus_mode.stop_focus()
             plane.record("Turned Focus Mode off.")
         return status
+
+    @app.get("/api/system/watchers", tags=["system"])
+    def list_watchers():
+        return watcher.list_watches()
+
+    @app.post("/api/system/watchers", status_code=201, tags=["system"])
+    def create_watcher(body: WatchRequest):
+        _guard_not_stopped(plane)
+        try:
+            return watcher.start_watch(body.target, note=body.note)
+        except ValueError as error:
+            raise HTTPException(status_code=404, detail=str(error))
+
+    @app.delete("/api/system/watchers/{watch_id}", tags=["system"])
+    def cancel_watcher(watch_id: str):
+        cancelled = watcher.cancel_watch(watch_id)
+        if cancelled is None:
+            raise HTTPException(status_code=404, detail="No such watcher.")
+        return cancelled
+
+    @app.post("/api/system/notify-test", tags=["system"])
+    def send_test_notification(request: Request):
+        device = getattr(request.state, "device", None)
+        who = device.name if device else "your phone"
+        event = plane.record(
+            f"Test alert delivered to {who} — VAVE notifications are working.",
+            event_type=EventType.APP_WATCH_FINISHED,
+            actor="VAVE",
+        )
+        return {"sent": True, "id": event.id, "message": event.message}

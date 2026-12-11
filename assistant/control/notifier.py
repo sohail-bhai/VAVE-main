@@ -29,6 +29,7 @@ NOTIFY_ON = {
     EventType.AGENT_QUARANTINED: "security",
     EventType.DEVICE_DISCONNECTED: "problem",
     EventType.EMERGENCY_STOP: "security",
+    EventType.APP_WATCH_FINISHED: "done",
 }
 
 # The most recent notifications a client can catch up on after reconnecting.

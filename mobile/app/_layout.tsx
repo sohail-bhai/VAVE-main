@@ -1,5 +1,5 @@
 import { useFonts } from 'expo-font';
-import { Stack, router } from 'expo-router';
+import { Stack, router, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
@@ -7,8 +7,15 @@ import { LogBox } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
+import { isConnected, request } from '../src/api/client';
 import { sessionService } from '../src/api/session';
-import { AppProvider } from '../src/store/AppContext';
+import {
+  initNotifications,
+  presentLocalNotification,
+  startNotificationBridge,
+  subscribeNotificationResponses,
+} from '../src/services/notifications';
+import { AppProvider, useAppState } from '../src/store/AppContext';
 import { useTheme } from '../src/theme';
 
 LogBox.ignoreLogs([
@@ -25,6 +32,51 @@ export const unstable_settings = {
 };
 
 SplashScreen.preventAutoHideAsync();
+
+function NotificationMonitor({ checked }: { checked: boolean }) {
+  const pathname = usePathname();
+  const { dispatch } = useAppState();
+  const [connected, setConnected] = useState(false);
+
+  useEffect(() => {
+    if (!checked) return;
+    const nowConnected = isConnected();
+    if (nowConnected !== connected) {
+      setConnected(nowConnected);
+    }
+  }, [checked, pathname, connected]);
+
+  useEffect(() => {
+    if (!connected) return;
+    void initNotifications();
+
+    const stopBridge = startNotificationBridge({
+      onNotification: item => {
+        void presentLocalNotification(item);
+        if (item.type === 'approval_requested') {
+          void request<{ approvals?: unknown[] }>('/api/approvals')
+            .then(res => {
+              if (Array.isArray(res.approvals)) {
+                dispatch({ type: 'SET_APPROVAL_COUNT', payload: res.approvals.length });
+              }
+            })
+            .catch(() => {});
+        }
+      },
+    });
+
+    const stopResponses = subscribeNotificationResponses(route => {
+      router.push(route as never);
+    });
+
+    return () => {
+      stopBridge();
+      stopResponses();
+    };
+  }, [connected, dispatch]);
+
+  return null;
+}
 
 export default function RootLayout() {
   const { isDark, colors } = useTheme();
@@ -65,6 +117,7 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.background }}>
       <AppProvider>
+        <NotificationMonitor checked={checked} />
         <StatusBar style={isDark ? 'light' : 'dark'} />
         <Stack
           screenOptions={{

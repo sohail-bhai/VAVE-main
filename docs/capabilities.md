@@ -60,6 +60,7 @@ approval.
 | `system.shell.run` | critical | Run terminal commands |
 | `system.window.close` | high | Close a window on this computer |
 | `system.window.manage` | low | Resize, reposition or snap application windows |
+| `system.window.watch` | low | Watch an open window and notify when it finishes |
 | `web.api.read` | medium | Read from a service's API as you |
 | `web.api.write` | high | Change something through a service's API |
 | `web.search` | low | Search the web |
@@ -201,10 +202,11 @@ approval.
 | `update_setting` | `system.settings.write` | medium |
 | `upload_google_drive_file` | `google.drive.write` | high |
 | `wait` | `system.action` | low |
+| `watch_app_until_done` | `system.window.watch` | low |
 | `web_api_call` | `web.api.write` | high |
 | `web_api_get` | `web.api.read` | medium |
 | `write_clipboard` | `system.input.control` | high |
 | `write_file` | `filesystem.write` | high |
 | `write_to_screen_line` | `system.input.control` | high |
 
-51 capabilities, 138 tools.
+52 capabilities, 139 tools.

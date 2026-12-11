@@ -49,6 +49,7 @@ CATALOG = {
     "system.action": (RiskLevel.LOW, "Trigger multimedia or system events"),
     "system.app.launch": (RiskLevel.MEDIUM, "Launch an application on this computer"),
     "system.window.manage": (RiskLevel.LOW, "Resize, reposition or snap application windows"),
+    "system.window.watch": (RiskLevel.LOW, "Watch an open window and notify when it finishes"),
     "system.window.close": (RiskLevel.HIGH, "Close a window on this computer"),
 
     # -- Agent workers ----------------------------------------------------
@@ -230,6 +231,7 @@ TOOL_CAPABILITIES = {
     "close_window": "system.window.close",
     "focus_window": "system.window.manage",
     "list_windows": "system.window.manage",
+    "watch_app_until_done": "system.window.watch",
     "press_hotkey": "system.input.control",
     "write_to_screen_line": "system.input.control",
     "create_google_slides": "google.drive.write",

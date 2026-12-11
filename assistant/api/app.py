@@ -152,11 +152,15 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     from assistant.bootstrap import bootstrap_safety
     bootstrap_safety()
 
+    from assistant.app_watcher import AppWatchManager, get_app_watcher
+
+    is_shared_plane = control is None
     plane = control or get_control_plane()
     runner = executor or get_executor(plane=plane)
     guard = security if security is not None else ApiSecurity(plane.store)
     alerts = notifier if notifier is not None else Notifier(
         plane, channels=[TelegramChannel(), WebPushChannel()])
+    app_watcher = get_app_watcher(plane) if is_shared_plane else AppWatchManager(plane=plane)
         # The channel is always attached so held-back notifications reach the
         # phone's /digest pull. Whether anything is ever *pushed* is decided
         # inside the channel (notify_telegram master switch + policy).
@@ -174,6 +178,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
             threading.Thread(target=_auto_resume, daemon=True, name="api-task-auto-resume").start()
         yield
+        app_watcher.stop_all()
 
     app = FastAPI(
         title="VAVE Control Plane",
@@ -201,6 +206,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     app.state.executor = runner
     app.state.security = guard
     app.state.notifier = alerts
+    app.state.app_watcher = app_watcher
 
     install_error_handlers(app)
 
@@ -651,7 +657,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     register_workspace_routes(app, plane)
     register_agent_routes(app, plane)
     register_activity_routes(app, plane, alerts)
-    register_system_routes(app, plane, get_setting_fn=get_setting, local_addresses_fn=local_addresses)
+    register_system_routes(app, plane, get_setting_fn=get_setting, local_addresses_fn=local_addresses, app_watcher=app_watcher)
     register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
 
     # -- mobile PWA client ---------------------------------------------------

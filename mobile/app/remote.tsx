@@ -10,6 +10,7 @@ import {
   Share,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import Animated, { FadeIn, FadeInDown, FadeInUp } from 'react-native-reanimated';
@@ -21,8 +22,9 @@ import { ProgressBar } from '../src/components/ProgressBar';
 import { SpringPressable } from '../src/components/SpringPressable';
 import { StatusBadge } from '../src/components/StatusBadge';
 import { haptics } from '../src/services/haptics';
+import { hasNotificationPermission, initNotifications } from '../src/services/notifications';
 import { securityService } from '../src/services/security';
-import { SystemOverview, systemService } from '../src/services/system';
+import { AppWatchItem, SystemOverview, systemService } from '../src/services/system';
 import { borderRadius, spacing, typography, useTheme } from '../src/theme';
 
 export default function RemoteControlScreen() {
@@ -37,6 +39,11 @@ export default function RemoteControlScreen() {
   const [liveWatch, setLiveWatch] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [busyFocus, setBusyFocus] = useState(false);
+  const [watchers, setWatchers] = useState<AppWatchItem[]>([]);
+  const [watchTargetInput, setWatchTargetInput] = useState('');
+  const [busyWatchTarget, setBusyWatchTarget] = useState<string | null>(null);
+  const [busyTestAlert, setBusyTestAlert] = useState(false);
+  const [alertsGranted, setAlertsGranted] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const captureInFlightRef = useRef(false);
 
@@ -50,15 +57,34 @@ export default function RemoteControlScreen() {
     }
   }, []);
 
+  const loadWatchers = useCallback(async () => {
+    try {
+      const items = await systemService.getWatchers();
+      setWatchers(items);
+    } catch {
+      // Non-fatal if endpoint temporarily busy.
+    }
+  }, []);
+
   useEffect(() => {
     loadOverview();
+    loadWatchers();
+    hasNotificationPermission().then(setAlertsGranted);
     const timer = setInterval(() => loadOverview(), 12000);
     return () => clearInterval(timer);
-  }, [loadOverview]);
+  }, [loadOverview, loadWatchers]);
+
+  const hasActiveWatch = watchers.some(item => item.status === 'watching');
+
+  useEffect(() => {
+    if (!hasActiveWatch) return;
+    const timer = setInterval(() => loadWatchers(), 4000);
+    return () => clearInterval(timer);
+  }, [hasActiveWatch, loadWatchers]);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadOverview(true);
+    await Promise.all([loadOverview(true), loadWatchers()]);
     setRefreshing(false);
   };
 
@@ -138,6 +164,75 @@ export default function RemoteControlScreen() {
   const shareAddress = async (url: string) => {
     haptics.light();
     await Share.share({ message: url }).catch(() => {});
+  };
+
+  const handleEnableAlerts = async () => {
+    const granted = await initNotifications();
+    setAlertsGranted(granted);
+    if (!granted) {
+      Alert.alert(
+        'Enable Notifications',
+        'Allow notifications for VAVE in Android App Info so you see alerts when watched PC apps finish.',
+      );
+    } else {
+      haptics.success();
+    }
+  };
+
+  const handleStartWatch = async (rawTarget: string, fromInput = false) => {
+    const target = rawTarget.trim();
+    if (!target || busyWatchTarget) return;
+    setBusyWatchTarget(target);
+    try {
+      if (!alertsGranted) {
+        const granted = await initNotifications();
+        setAlertsGranted(granted);
+      }
+      const created = await systemService.startWatcher(target);
+      setWatchers(prev => [created, ...prev.filter(item => item.id !== created.id)].slice(0, 8));
+      if (fromInput) setWatchTargetInput('');
+      haptics.success();
+    } catch (error) {
+      haptics.error();
+      Alert.alert(
+        'App Watch Failed',
+        error instanceof Error ? error.message : `Could not watch "${target}" on your PC.`,
+      );
+    } finally {
+      setBusyWatchTarget(null);
+    }
+  };
+
+  const handleCancelWatch = async (watchId: string) => {
+    try {
+      const updated = await systemService.cancelWatcher(watchId);
+      setWatchers(prev => prev.map(item => (item.id === watchId ? updated : item)));
+      haptics.light();
+    } catch (error) {
+      Alert.alert('Cancel Watch', error instanceof Error ? error.message : 'Could not cancel watch.');
+    }
+  };
+
+  const handleSendTestAlert = async () => {
+    if (busyTestAlert) return;
+    setBusyTestAlert(true);
+    try {
+      const granted = await initNotifications();
+      setAlertsGranted(granted);
+      await systemService.sendTestNotification();
+      haptics.success();
+      if (!granted) {
+        Alert.alert(
+          'Notification Permission Needed',
+          'PC sent the test alert, but Android notification permission is turned off for VAVE.',
+        );
+      }
+    } catch (error) {
+      haptics.error();
+      Alert.alert('Test Alert Failed', error instanceof Error ? error.message : 'PC did not respond.');
+    } finally {
+      setBusyTestAlert(false);
+    }
   };
 
   const focusRemaining = overview?.focus?.active
@@ -326,6 +421,180 @@ export default function RemoteControlScreen() {
               <Text style={[styles.tacticalSub, { color: colors.error }]}>Halt PC actions</Text>
             </SpringPressable>
           )}
+        </Animated.View>
+
+        {/* PC App Completion Watchers */}
+        <Animated.View
+          entering={FadeInDown.delay(115).springify().damping(18)}
+          style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+        >
+          <View style={styles.cardHeader}>
+            <View style={styles.headerMeta}>
+              <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>App Watch & Alerts</Text>
+              <Text style={[styles.cardSub, { color: colors.textSecondary }]}>
+                Ping this phone when ChatGPT or a PC app finishes
+              </Text>
+            </View>
+            <View style={styles.watchHeaderActions}>
+              {!alertsGranted ? (
+                <SpringPressable
+                  onPress={handleEnableAlerts}
+                  style={[styles.smallPillBtn, { backgroundColor: colors.warningLight, borderColor: colors.warning }]}
+                >
+                  <Ionicons name="notifications-off-outline" size={14} color={colors.warning} />
+                  <Text style={[styles.smallPillText, { color: colors.warning }]}>Allow</Text>
+                </SpringPressable>
+              ) : null}
+              <SpringPressable
+                onPress={handleSendTestAlert}
+                disabled={busyTestAlert}
+                style={[styles.smallPillBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              >
+                {busyTestAlert ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : (
+                  <>
+                    <Ionicons name="notifications-outline" size={14} color={colors.primary} />
+                    <Text style={[styles.smallPillText, { color: colors.textPrimary }]}>Test Alert</Text>
+                  </>
+                )}
+              </SpringPressable>
+            </View>
+          </View>
+
+          <View style={styles.presetRow}>
+            {['ChatGPT', 'Codex', 'PowerShell'].map(appName => {
+              const activeForPreset = watchers.some(
+                w => w.status === 'watching' && w.target.toLowerCase() === appName.toLowerCase(),
+              );
+              const isStarting = busyWatchTarget === appName;
+              return (
+                <SpringPressable
+                  key={appName}
+                  onPress={() => handleStartWatch(appName)}
+                  disabled={Boolean(busyWatchTarget)}
+                  haptic="light"
+                  style={[
+                    styles.presetChip,
+                    {
+                      backgroundColor: activeForPreset ? colors.primaryLight : colors.surface,
+                      borderColor: activeForPreset ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  {isStarting ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <Ionicons
+                      name={activeForPreset ? 'radio-button-on' : 'eye-outline'}
+                      size={14}
+                      color={activeForPreset ? colors.primaryDark : colors.primary}
+                    />
+                  )}
+                  <Text
+                    style={[
+                      styles.presetChipText,
+                      { color: activeForPreset ? colors.primaryDark : colors.textPrimary },
+                    ]}
+                  >
+                    {activeForPreset ? `Watching ${appName}` : `Watch ${appName}`}
+                  </Text>
+                </SpringPressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.customWatchRow}>
+            <TextInput
+              value={watchTargetInput}
+              onChangeText={setWatchTargetInput}
+              placeholder="Or any open window title (e.g. Brave, Claude)"
+              placeholderTextColor={colors.textTertiary}
+              returnKeyType="done"
+              onSubmitEditing={() => handleStartWatch(watchTargetInput, true)}
+              style={[
+                styles.watchInput,
+                {
+                  color: colors.textPrimary,
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                },
+              ]}
+            />
+            <SpringPressable
+              onPress={() => handleStartWatch(watchTargetInput, true)}
+              disabled={!watchTargetInput.trim() || Boolean(busyWatchTarget)}
+              style={[
+                styles.watchAddBtn,
+                {
+                  backgroundColor: watchTargetInput.trim() ? colors.primary : colors.surface,
+                  borderColor: watchTargetInput.trim() ? colors.primary : colors.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.watchAddText,
+                  { color: watchTargetInput.trim() ? '#FFFFFF' : colors.textTertiary },
+                ]}
+              >
+                Watch
+              </Text>
+            </SpringPressable>
+          </View>
+
+          {watchers.length > 0 ? (
+            <View style={styles.watchList}>
+              {watchers.slice(0, 4).map(item => {
+                const variant =
+                  item.status === 'completed'
+                    ? 'success'
+                    : item.status === 'watching'
+                      ? 'warning'
+                      : item.status === 'failed' || item.status === 'missing'
+                        ? 'error'
+                        : 'default';
+                const statusLabel =
+                  item.status === 'watching'
+                    ? item.busy
+                      ? 'Working'
+                      : 'Watching'
+                    : item.status === 'completed'
+                      ? 'Done'
+                      : item.status;
+                return (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.watchItem,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={styles.watchItemMeta}>
+                      <View style={styles.watchItemTop}>
+                        <Text style={[styles.watchItemTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+                          {item.matched_title || item.target}
+                        </Text>
+                        <StatusBadge label={statusLabel} variant={variant} />
+                      </View>
+                      <Text style={[styles.watchItemSub, { color: colors.textSecondary }]} numberOfLines={2}>
+                        {item.summary || item.busy_reason || 'Checking window output automatically'}
+                      </Text>
+                    </View>
+                    {item.status === 'watching' ? (
+                      <Pressable
+                        onPress={() => handleCancelWatch(item.id)}
+                        hitSlop={10}
+                        style={styles.cancelWatchBtn}
+                      >
+                        <Ionicons name="close-circle-outline" size={20} color={colors.textSecondary} />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
         </Animated.View>
 
         {/* PC Vitals Telemetry */}
@@ -576,6 +845,87 @@ const styles = StyleSheet.create({
   },
   tacticalLabel: { ...typography.bodyMedium, marginTop: 4 },
   tacticalSub: { ...typography.caption },
+  watchHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  smallPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    minHeight: 34,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+  },
+  smallPillText: { ...typography.captionMedium },
+  presetRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  presetChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    minHeight: 38,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+  },
+  presetChipText: { ...typography.captionMedium },
+  customWatchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  watchInput: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    ...typography.caption,
+    fontSize: 13.5,
+  },
+  watchAddBtn: {
+    minHeight: 42,
+    paddingHorizontal: 16,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  watchAddText: { ...typography.label },
+  watchList: {
+    marginTop: spacing.md,
+    gap: spacing.xs,
+  },
+  watchItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+  },
+  watchItemMeta: { flex: 1, gap: 3 },
+  watchItemTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+  },
+  watchItemTitle: { ...typography.captionMedium, flex: 1 },
+  watchItemSub: { ...typography.caption },
+  cancelWatchBtn: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   vitalGroup: { gap: spacing.xs, marginBottom: spacing.md },
   vitalRow: { flexDirection: 'row', justifyContent: 'space-between' },
   vitalLabel: { ...typography.captionMedium },

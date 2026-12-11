@@ -72,7 +72,7 @@ SAFE_TOOLS = [
     "github_list_issues", "github_read_issue", "github_find_file",
     "github_read_file",
     "list_home_devices", "get_device_state",
-    "notify_user",
+    "notify_user", "watch_app_until_done",
     "list_coding_agents", "coding_workflow_stats", "list_opencode_models", "record_capability_gap", "list_capability_gaps",
     "start_focus_mode", "stop_focus_mode", "recall_clipboard_history", "daily_digest",
 ]

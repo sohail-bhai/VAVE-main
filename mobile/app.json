@@ -37,6 +37,14 @@
       ],
       "expo-sharing",
       [
+        "expo-notifications",
+        {
+          "color": "#B86A1E",
+          "defaultChannel": "vave-alerts",
+          "enableRemoteNotifications": false
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {

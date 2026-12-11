@@ -218,6 +218,7 @@ def _build_available_functions():
     "stop_overwatch": __import__('assistant.overwatch', fromlist=['']).stop_overwatch,
     "send_telegram_update": system_tasks.send_telegram_update,
     "notify_user": system_tasks.notify_user,
+    "watch_app_until_done": __import__('assistant.app_watcher', fromlist=['']).watch_app_until_done,
     "send_telegram_screenshot": lambda **kwargs: __import__('assistant.telegram_sync', fromlist=['']).send_telegram_screenshot(**kwargs),
     "write_to_screen_line": system_tasks.write_to_screen_line,
     "media_control": system_tasks.media_control,
@@ -839,6 +840,13 @@ def select_tools(instruction, tools=None):
         )
     ):
         wanted = ["analyze_screen", "read_screen", "list_windows", "take_screenshot"]
+
+    if re.search(
+        r"\b(?:(?:notify|alert|ping|tell)\s+(?:me\s+)?when\b[^\n]{0,60}?\b(?:done|finish(?:es|ed)?|ready|complete(?:s|d)?)\b"
+        r"|watch\s+(?:the\s+|this\s+|my\s+)?(?:app|window|chatgpt|codex|claude|terminal|powershell|vscode|build)\b)",
+        text,
+    ):
+        wanted = ["watch_app_until_done", "list_windows"]
 
     chosen, seen = [], set()
 

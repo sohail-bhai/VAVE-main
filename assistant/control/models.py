@@ -118,6 +118,7 @@ class EventType(str, Enum):
     DEVICE_CONNECTED = "device_connected"
     DEVICE_DISCONNECTED = "device_disconnected"
     EMERGENCY_STOP = "emergency_stop"
+    APP_WATCH_FINISHED = "app_watch_finished"
     NOTE = "note"
 
 

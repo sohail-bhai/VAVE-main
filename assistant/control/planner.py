@@ -56,6 +56,8 @@ _SINGLE_READ_QUERY_RE = re.compile(
     r"|what\s+time\s+is\s+it|what(?:'s|\s+is)\s+today(?:'s)?\s+date"
     r"|(?:list|what)\s+(?:are\s+the\s+)?open\s+windows"
     r"|(?:read|check)\s+(?:my\s+)?(?:notes|clipboard|schedule|unread\s+emails?)"
+    r"|(?:(?:notify|alert|ping|tell)\s+(?:me\s+)?when\b[^\n]{0,60}?\b(?:done|finish(?:es|ed)?|ready|complete(?:s|d)?))"
+    r"|(?:watch\s+(?:the\s+|this\s+|my\s+)?(?:app|window|chatgpt|codex|claude|terminal|powershell|vscode|build))"
     r")\b",
     re.IGNORECASE,
 )

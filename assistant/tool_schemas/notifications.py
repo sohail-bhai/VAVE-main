@@ -45,6 +45,27 @@ NOTIFICATION_TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "watch_app_until_done",
+            "description": "Watches an open desktop app or window (e.g. ChatGPT, Codex, PowerShell) in the background and sends a phone notification as soon as it finishes working.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "app_name": {
+                        "type": "string",
+                        "description": "Partial or full title of the open window to monitor (e.g. 'ChatGPT')."
+                    },
+                    "note": {
+                        "type": "string",
+                        "description": "Optional short reminder note to include in the completion alert."
+                    }
+                },
+                "required": ["app_name"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "send_telegram_screenshot",
             "description": "Takes a live screenshot of the desktop and sends it directly as a photo to the user's paired Telegram phone.",
             "parameters": {
