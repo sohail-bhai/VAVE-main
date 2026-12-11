@@ -235,6 +235,42 @@ def check_phone_port(host: str = "127.0.0.1", port: int = 8765) -> Dict[str, str
     return _result("Phone port", OK, f"{host}:{port} is in use (VAVE server may be running)")
 
 
+def check_tailscale() -> Dict[str, str]:
+    """Read-only Tailscale mesh & DERP relay diagnostic (never blocks if absent)."""
+    from assistant.api.routes_system import _probe_tailscale
+
+    info = _probe_tailscale()
+    if not info.get("installed"):
+        return _result("Tailscale", OK, "not installed (optional for remote 5G access)")
+    if not info.get("connected"):
+        state = info.get("backend_state") or "disconnected"
+        return _result(
+            "Tailscale",
+            WARN,
+            f"installed, {state}",
+            "Open Tailscale and sign in to reach VAVE over 5G/remote networks.",
+        )
+
+    ip = info.get("ip") or "no IP"
+    peers_online = int(info.get("peers_online") or 0)
+    relay_only = int(info.get("relay_only_peers") or 0)
+    relays = [str(r) for r in (info.get("relays") or []) if r]
+    if peers_online > 0 and relay_only == peers_online and relays:
+        return _result(
+            "Tailscale",
+            OK,
+            f"connected ({ip}), {peers_online} peer(s) online via DERP relay {', '.join(relays)}",
+        )
+    if peers_online > 0:
+        return _result(
+            "Tailscale",
+            OK,
+            f"connected ({ip}), P2P direct ({peers_online} peer(s) online)",
+        )
+    suffix = f" (relay {', '.join(relays)})" if relays else ""
+    return _result("Tailscale", OK, f"connected ({ip}), no peers online{suffix}")
+
+
 def check_knowledge_folders() -> Dict[str, str]:
     from assistant.config import get_setting
 

@@ -61,6 +61,13 @@ FLOORS = {
     "assistant/tasks_files.py": 60.0,
     "assistant/approvals.py": 53.0,
     "assistant/web_api.py": 44.0,
+    # Safety-core modules pinned so a test gap here never hides inside an average.
+    "assistant/control/policy.py": 45.0,
+    "assistant/guard.py": 45.0,
+    "assistant/notify_policy.py": 48.0,
+    "assistant/control/executor.py": 40.0,
+    "assistant/shell_guard.py": 40.0,
+    "assistant/api/auth.py": 30.0,
 }
 
 

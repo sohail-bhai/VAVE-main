@@ -9,7 +9,7 @@
  * change of network - so dropping is normal and reconnecting is automatic.
  * The socket carries the same token as the REST calls.
  */
-import { getToken, socketUrl } from './client';
+import { getToken, openTicketSocketUrl } from './client';
 import { RawEvent } from './mappers';
 
 type EventHandler = (event: RawEvent) => void;
@@ -38,7 +38,7 @@ export function openEventStream(options: LiveOptions): () => void {
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let closed = false;
 
-  const connect = () => {
+  const connect = async () => {
     if (closed) return;
     if (!getToken()) {
       // Not paired yet. Nothing to listen to, and the server would refuse.
@@ -51,7 +51,9 @@ export function openEventStream(options: LiveOptions): () => void {
     if (options.taskId) params.task_id = options.taskId;
 
     try {
-      socket = new WebSocket(socketUrl('/ws/events', params));
+      const wsUrl = await openTicketSocketUrl('/ws/events', params);
+      if (closed) return;
+      socket = new WebSocket(wsUrl);
     } catch {
       scheduleRetry();
       return;

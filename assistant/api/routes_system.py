@@ -174,15 +174,43 @@ def _probe_tailscale(timeout: float = 0.9) -> dict:
         dns_name = str(self_node.get("DNSName") or "").rstrip(".")
         state = str(data.get("BackendState") or "")
         connected = bool(ipv4) and state.lower() in ("running", "connected", "")
+        peers = list((data.get("Peer") or {}).values()) if isinstance(data.get("Peer"), dict) else []
+        peers_online = sum(1 for p in peers if isinstance(p, dict) and p.get("Online"))
+        relay_only_peers = sum(
+            1
+            for p in peers
+            if isinstance(p, dict)
+            and p.get("Online")
+            and not str(p.get("CurAddr") or "").strip()
+            and str(p.get("Relay") or "").strip()
+        )
+        relays = sorted(
+            {
+                str(p.get("Relay") or "").strip()
+                for p in peers
+                if isinstance(p, dict) and str(p.get("Relay") or "").strip()
+            }
+        )
         return {
             "installed": True,
             "connected": connected,
             "ip": ipv4,
             "dns_name": dns_name,
             "backend_state": state,
+            "peers_online": peers_online,
+            "relay_only_peers": relay_only_peers,
+            "relays": relays,
         }
     except Exception:
-        return {"installed": True, "connected": False, "ip": "", "dns_name": ""}
+        return {
+            "installed": True,
+            "connected": False,
+            "ip": "",
+            "dns_name": "",
+            "peers_online": 0,
+            "relay_only_peers": 0,
+            "relays": [],
+        }
 
 
 def _host_metrics() -> dict:

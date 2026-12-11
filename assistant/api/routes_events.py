@@ -59,6 +59,36 @@ def make_ticket_store():
 
 
 def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket):
+    async def _authenticate_ws(websocket: WebSocket, token: str = "", ticket: str = "") -> bool:
+        """Authenticate a WebSocket using a single-use stream ticket or bearer token."""
+        if ticket:
+            try:
+                guard.check_websocket_origin(websocket, ticket)
+                caller = websocket.client.host if websocket.client else "local"
+                guard.check_rate(caller)
+            except Exception:
+                await websocket.close(code=1008)
+                return False
+            if not redeem_ticket(ticket):
+                await websocket.close(code=1008)
+                return False
+            return True
+
+        try:
+            guard.check_websocket_origin(websocket, token)
+        except PermissionError:
+            await websocket.close(code=1008)
+            return False
+        try:
+            guard.authenticate(
+                token or bearer_token(websocket.headers.get("authorization")),
+                websocket.client.host if websocket.client else "",
+            )
+        except PermissionError:
+            await websocket.close(code=1008)
+            return False
+        return True
+
     # -- live activity stream ----------------------------------------------
 
     @app.post("/api/events/ticket", tags=["activity"])
@@ -139,32 +169,22 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
         )
 
     @app.websocket("/ws/events")
-    async def event_stream(websocket: WebSocket, token: str = "", types: str = "",
-                           task_id: str = ""):
+    async def event_stream(websocket: WebSocket, token: str = "", ticket: str = "",
+                           types: str = "", task_id: str = ""):
         """Every event as it happens, optionally filtered.
 
         /ws/activity carries the same events for older clients; this one adds
         filtering and the fields a client groups on.
         """
         wanted = {item.strip() for item in types.split(",") if item.strip()}
-        await _stream(websocket, token,
+        await _stream(websocket, token, ticket,
                       keep=lambda event: ((not wanted or event.type.value in wanted)
                                           and (not task_id or event.task_id == task_id)))
 
     @app.websocket("/ws/notifications")
-    async def notification_stream(websocket: WebSocket, token: str = ""):
+    async def notification_stream(websocket: WebSocket, token: str = "", ticket: str = ""):
         """Only what is worth interrupting a person for."""
-        try:
-            guard.check_websocket_origin(websocket, token)
-        except PermissionError:
-            await websocket.close(code=1008)
-            return
-        try:
-            guard.authenticate(
-                token or bearer_token(websocket.headers.get("authorization")),
-                websocket.client.host if websocket.client else "")
-        except PermissionError:
-            await websocket.close(code=1008)
+        if not await _authenticate_ws(websocket, token, ticket):
             return
 
         await websocket.accept()
@@ -201,23 +221,13 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
             alerts.remove_channel(channel)
 
     @app.websocket("/ws/activity")
-    async def activity_stream(websocket: WebSocket, token: str = ""):
+    async def activity_stream(websocket: WebSocket, token: str = "", ticket: str = ""):
         """Pushes activity events to a client as they happen.
 
         A socket carries the same authority as the REST API, so it is
-        authenticated the same way - by token, or by being local.
+        authenticated by single-use stream ticket, bearer token, or being local.
         """
-        try:
-            guard.check_websocket_origin(websocket, token)
-        except PermissionError:
-            await websocket.close(code=1008)
-            return
-        try:
-            guard.authenticate(
-                token or bearer_token(websocket.headers.get("authorization")),
-                websocket.client.host if websocket.client else "")
-        except PermissionError:
-            await websocket.close(code=1008)
+        if not await _authenticate_ws(websocket, token, ticket):
             return
 
         await websocket.accept()
@@ -255,19 +265,9 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
         finally:
             unsubscribe()
 
-    async def _stream(websocket, token, keep):
+    async def _stream(websocket, token, ticket, keep):
         """Shared plumbing for the event sockets."""
-        try:
-            guard.check_websocket_origin(websocket, token)
-        except PermissionError:
-            await websocket.close(code=1008)
-            return
-        try:
-            guard.authenticate(
-                token or bearer_token(websocket.headers.get("authorization")),
-                websocket.client.host if websocket.client else "")
-        except PermissionError:
-            await websocket.close(code=1008)
+        if not await _authenticate_ws(websocket, token, ticket):
             return
 
         await websocket.accept()

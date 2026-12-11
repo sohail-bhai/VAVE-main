@@ -973,7 +973,15 @@ export default function RemoteControlScreen() {
               </Text>
             </View>
             <StatusBadge
-              label={overview?.tailscale?.connected ? 'Tailscale On' : 'LAN'}
+              label={
+                overview?.tailscale?.connected
+                  ? overview.tailscale.relay_only_peers && overview.tailscale.relays?.length
+                    ? `Relay · ${overview.tailscale.relays[0]}`
+                    : overview.tailscale.peers_online
+                      ? 'Tailscale Direct'
+                      : 'Tailscale On'
+                  : 'LAN'
+              }
               variant={overview?.tailscale?.connected ? 'success' : 'info'}
             />
           </View>

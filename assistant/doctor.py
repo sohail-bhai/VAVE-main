@@ -52,6 +52,7 @@ from assistant.doctor_system import (  # noqa: E402,F401
     check_python,
     check_secret_key,
     check_speech_engine,
+    check_tailscale,
     check_update,
     check_venv,
 )
@@ -112,6 +113,7 @@ CHECKS = [
     check_web_push,
     check_openclaw,
     check_phone_port,
+    check_tailscale,
     check_knowledge_folders,
     check_update,
 ]
@@ -179,8 +181,9 @@ def format_report(results: List[Dict[str, str]]) -> str:
         if item.get("fix") and item["status"] != OK:
             lines.append(f"        fix: {item['fix']}")
     counts = summarize(results)
+    verdict = "FAILED" if counts[FAIL] else "DEGRADED" if counts[WARN] else "HEALTHY"
     lines.append("")
-    lines.append(f"{counts[OK]} ok, {counts[WARN]} warnings, {counts[FAIL]} failures")
+    lines.append(f"{counts[OK]} ok, {counts[WARN]} warnings, {counts[FAIL]} failures ({verdict})")
     return "\n".join(lines)
 
 

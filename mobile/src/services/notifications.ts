@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import { AppState, AppStateStatus, Platform } from 'react-native';
 
-import { getHost, getToken, request, socketUrl } from '../api/client';
+import { getHost, getToken, openTicketSocketUrl, request } from '../api/client';
 import { readValue, writeValue } from '../api/storage';
 
 export const ALERT_CHANNEL_ID = 'vave-alerts';
@@ -260,7 +260,7 @@ export function startNotificationBridge(options: NotificationBridgeOptions): () 
     retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
   };
 
-  const connectSocket = () => {
+  const connectSocket = async () => {
     if (closed || !getToken() || !getHost()) {
       options.onStatus?.(false);
       return;
@@ -270,7 +270,9 @@ export function startNotificationBridge(options: NotificationBridgeOptions): () 
     }
 
     try {
-      socket = new WebSocket(socketUrl('/ws/notifications'));
+      const wsUrl = await openTicketSocketUrl('/ws/notifications');
+      if (closed || (socket && socket.readyState !== WebSocket.CLOSED)) return;
+      socket = new WebSocket(wsUrl);
     } catch {
       options.onStatus?.(false);
       scheduleReconnect();

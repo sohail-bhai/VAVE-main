@@ -231,9 +231,37 @@ function kindFromStatus(status: number): ErrorKind {
   return 'internal_error';
 }
 
-/** The WebSocket address for a live stream, carrying the token as a query. */
+/** The WebSocket address for a live stream, carrying explicit query params (legacy token fallback). */
 export function socketUrl(path: string, params: Record<string, string> = {}): string {
   const base = host.replace(/^http/i, 'ws');
   const query = new URLSearchParams({ ...params, ...(token ? { token } : {}) });
   return `${base}${path}?${query.toString()}`;
+}
+
+/** Mint a 30-second single-use stream ticket over authenticated HTTP POST. */
+export async function mintStreamTicket(): Promise<string> {
+  const res = await request<{ ticket: string; expires_in?: number }>('/api/events/ticket', {
+    method: 'POST',
+    timeoutMs: 8000,
+  });
+  return res.ticket;
+}
+
+/** Build a WebSocket URL authenticated with a short-lived ticket instead of a 30-day device bearer token. */
+export async function openTicketSocketUrl(
+  path: string,
+  params: Record<string, string> = {},
+): Promise<string> {
+  try {
+    const ticket = await mintStreamTicket();
+    const base = host.replace(/^http/i, 'ws');
+    const query = new URLSearchParams({ ...params, ticket });
+    return `${base}${path}?${query.toString()}`;
+  } catch (error) {
+    // Only fall back to legacy query token if the host is an older build lacking /api/events/ticket.
+    if (error instanceof ApiError && error.status === 404) {
+      return socketUrl(path, params);
+    }
+    throw error;
+  }
 }

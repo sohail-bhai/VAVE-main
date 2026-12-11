@@ -52,6 +52,9 @@ export interface SystemOverview {
     connected: boolean;
     ip: string;
     dns_name: string;
+    peers_online?: number;
+    relay_only_peers?: number;
+    relays?: string[];
   };
   google?: {
     state: string;
