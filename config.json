@@ -18,7 +18,7 @@
     "fast_path_enabled": true,
     "llm_model_fast": "qwen2.5:3b",
     "llm_model_smart": "qwen3:4b",
-    "llm_model_deep": "",
+    "llm_model_deep": "qwen3.5:9b",
     "model_escalation_enabled": true,
     "model_routing_enabled": true,
     "model_route_simple": "",

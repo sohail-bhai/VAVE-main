@@ -791,15 +791,65 @@ class RedactTokenFilter(logging.Filter):
 
 
 def access_log_config():
-    """uvicorn's own logging config, plus the token redaction on its access log."""
+    """uvicorn's own logging config, plus token redaction and UTF-8 rotating file logs."""
     from uvicorn.config import LOGGING_CONFIG
+    from assistant import paths as _paths
+
+    log_dir = _paths.log_root()
+    log_dir.mkdir(parents=True, exist_ok=True)
+    remote_log = str(log_dir / "remote-host.log")
+
     config = copy.deepcopy(LOGGING_CONFIG)
     config["filters"] = {"redact_token": {"()": RedactTokenFilter}}
+    config["formatters"]["remote_default"] = {
+        "()": "uvicorn.logging.DefaultFormatter",
+        "fmt": "%(asctime)s %(levelprefix)s %(message)s",
+        "use_colors": False,
+    }
+    config["formatters"]["remote_access"] = {
+        "()": "uvicorn.logging.AccessFormatter",
+        "fmt": '%(asctime)s %(levelprefix)s %(client_addr)s - "%(request_line)s" %(status_code)s',
+        "use_colors": False,
+    }
+    config["handlers"]["remote_default_file"] = {
+        "class": "logging.handlers.RotatingFileHandler",
+        "formatter": "remote_default",
+        "filename": remote_log,
+        "maxBytes": 2_000_000,
+        "backupCount": 3,
+        "encoding": "utf-8",
+        "delay": True,
+    }
+    config["handlers"]["remote_file"] = {
+        "class": "logging.handlers.RotatingFileHandler",
+        "formatter": "remote_access",
+        "filename": remote_log,
+        "maxBytes": 2_000_000,
+        "backupCount": 3,
+        "encoding": "utf-8",
+        "delay": True,
+    }
+    uvicorn_handlers = list(config["loggers"]["uvicorn"].get("handlers") or ["default"])
+    if "remote_default_file" not in uvicorn_handlers:
+        uvicorn_handlers.append("remote_default_file")
+    config["loggers"]["uvicorn"]["handlers"] = uvicorn_handlers
+
+    access_handlers = list(config["loggers"]["uvicorn.access"].get("handlers") or ["access"])
+    if "remote_file" not in access_handlers:
+        access_handlers.append("remote_file")
+    config["loggers"]["uvicorn.access"]["handlers"] = access_handlers
     config["loggers"]["uvicorn.access"]["filters"] = ["redact_token"]
     return config
 
 
 def main(argv=None):
+    import sys
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     parser = argparse.ArgumentParser(description="Run the VAVE control plane API.")
     parser.add_argument("--host", default="127.0.0.1",
                         help="Bind address. Use 0.0.0.0 to allow phone access.")

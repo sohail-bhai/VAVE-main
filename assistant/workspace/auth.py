@@ -256,7 +256,7 @@ def _write_token(creds) -> None:
         pass
 
 
-def connection_state() -> Dict[str, str]:
+def connection_state() -> Dict[str, object]:
     """What Google access this machine actually has, in one call.
 
     Cheap enough to call from a screen refresh: it reads files and, at most,
@@ -265,6 +265,7 @@ def connection_state() -> Dict[str, str]:
     if not google_libraries_available():
         return {
             "state": NOT_CONFIGURED,
+            "revoked": False,
             "detail": "Google libraries are not installed. "
                       "Run: pip install -r requirements.txt",
         }
@@ -272,15 +273,29 @@ def connection_state() -> Dict[str, str]:
     if not has_client_secrets() and not has_token():
         return {
             "state": NOT_CONFIGURED,
+            "revoked": False,
             "detail": "Add credentials.json from the Google Cloud Console to "
                       "the VAVE folder, then connect.",
         }
 
     if load_saved_credentials() is not None:
-        return {"state": LIVE, "detail": "Connected to your Google account."}
+        return {
+            "state": LIVE,
+            "revoked": False,
+            "detail": "Connected to your Google account.",
+        }
+
+    if _refresh_permanent_failure:
+        return {
+            "state": NEEDS_AUTHORIZATION,
+            "revoked": True,
+            "reason": "invalid_grant",
+            "detail": "Google access expired or was revoked. Reconnect Google to sign in again.",
+        }
 
     return {
         "state": NEEDS_AUTHORIZATION,
+        "revoked": False,
         "detail": "Sign in to Google once to finish connecting.",
     }
 

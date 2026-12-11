@@ -85,9 +85,35 @@ class ControlStore:
         with self._lock:
             self._migrate()
 
+    def checkpoint(self, mode: str = "TRUNCATE"):
+        """Flush SQLite WAL pages back into the main database file."""
+        normalized = str(mode or "TRUNCATE").strip().upper()
+        if normalized not in ("PASSIVE", "FULL", "RESTART", "TRUNCATE"):
+            raise ValueError(f"Unsupported WAL checkpoint mode: {mode}")
+        with self._lock:
+            if not self._connection:
+                return None
+            row = self._connection.execute(f"PRAGMA wal_checkpoint({normalized})").fetchone()
+            return tuple(row) if row is not None else None
+
+    def maybe_checkpoint(self, max_wal_bytes: int = 1_048_576) -> bool:
+        """Truncate the WAL only when it exceeds ``max_wal_bytes``."""
+        wal_path = Path(f"{self.db_path}-wal")
+        try:
+            if not wal_path.exists() or wal_path.stat().st_size <= max_wal_bytes:
+                return False
+        except OSError:
+            return False
+        self.checkpoint("TRUNCATE")
+        return True
+
     def close(self):
         with self._lock:
             if self._connection:
+                try:
+                    self._connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                except Exception:
+                    logger.debug("Best-effort WAL checkpoint on close skipped.", exc_info=True)
                 try:
                     self._connection.close()
                 except Exception:

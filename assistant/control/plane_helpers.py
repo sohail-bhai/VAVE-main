@@ -198,6 +198,12 @@ class HelperMethods:
                             metadata={"device_id": device.id})
                 gone.append(device)
 
+        try:
+            if hasattr(self.store, "maybe_checkpoint"):
+                self.store.maybe_checkpoint()
+        except Exception:
+            logger.debug("Best-effort WAL checkpoint skipped.", exc_info=True)
+
         return gone
 
     def agent_health(self):

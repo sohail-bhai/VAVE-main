@@ -70,10 +70,9 @@ def force_model(name: str = "") -> str:
     _FORCED_MODEL = str(name or "")
     return previous
 
-# What Ollama actually has, asked for once. A model named in config but never
-# pulled - qwen3.5:9b is the current default and does not exist - otherwise
-# costs a full generation timeout on the first escalated request before the
-# fallback notices.
+# What Ollama actually has, asked for once. A model named in config that has
+# not been pulled yet otherwise costs a full generation timeout on the first
+# escalated request before the fallback notices.
 _installed_models = None
 _inventory_retry_after = {}
 _INVENTORY_RETRY_SECONDS = 10
@@ -399,5 +398,30 @@ def next_stronger_model(current):
         if _can_use(candidate, complex_model) and not _unfit(candidate):
             return candidate
     return None
+
+
+def available_model_inventory() -> dict:
+    """Summarize configured tiers alongside the models actually pulled in Ollama."""
+    simple, standard, complex_model = _tier_models()
+    vision = str(get_setting("llm_model_vision", "") or "").strip()
+    installed = installed_models()
+    installed_list = sorted(name for name in (installed or ()) if name)
+
+    tiers = {"simple": simple, "standard": standard, "complex": complex_model}
+    assigned = {m for m in (*tiers.values(), vision) if m}
+    missing_tiers = []
+    if installed is not None:
+        for tier_name, model_name in tiers.items():
+            if model_name and not _is_installed(model_name):
+                missing_tiers.append(tier_name)
+
+    unassigned = [name for name in installed_list if name not in assigned]
+    return {
+        "ollama_reachable": installed is not None,
+        "tiers": tiers,
+        "installed": installed_list,
+        "missing_tiers": missing_tiers,
+        "unassigned_installed": unassigned,
+    }
 
 

@@ -45,7 +45,15 @@ class FocusToggleRequest(BaseModel):
 
 def _probe_ollama(timeout: float = 0.5) -> dict:
     base = str(get_setting("ollama_url", "http://127.0.0.1:11434") or "http://127.0.0.1:11434").rstrip("/")
-    result = {"online": False, "models": [], "loaded_models": []}
+    tiers = {"simple": "", "standard": "", "complex": ""}
+    try:
+        from assistant import model_selection
+
+        simple, standard, complex_model = model_selection._tier_models()
+        tiers = {"simple": simple, "standard": standard, "complex": complex_model}
+    except Exception:
+        logger.debug("Model tier lookup failed.", exc_info=True)
+    result = {"online": False, "models": [], "loaded_models": [], "tiers": tiers}
     try:
         with urllib.request.urlopen(f"{base}/api/tags", timeout=timeout) as res:
             payload = json.loads(res.read().decode("utf-8"))
@@ -62,6 +70,20 @@ def _probe_ollama(timeout: float = 0.5) -> dict:
     except Exception:
         logger.debug("Ollama /api/ps probe failed.", exc_info=True)
     return result
+
+
+def _probe_google() -> dict:
+    """Read-only Google Workspace OAuth status (never starts a browser flow)."""
+    try:
+        from assistant.workspace import auth as workspace_auth
+
+        state = workspace_auth.connection_state()
+        if isinstance(state, dict):
+            return dict(state)
+    except Exception as error:
+        logger.debug("Google OAuth state probe failed.", exc_info=True)
+        return {"state": "unknown", "revoked": False, "detail": str(error)}
+    return {"state": "unknown", "revoked": False, "detail": "Google status unavailable."}
 
 
 def _find_tailscale_exe() -> Optional[str]:
@@ -229,13 +251,15 @@ def register_system_routes(app, plane, get_setting_fn=get_setting, local_address
     overview_cache = {"expires_at": 0.0, "payload": None}
 
     def _collect_slow_probes() -> dict:
-        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="sysprobe") as pool:
+        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="sysprobe") as pool:
             f_metrics = pool.submit(_host_metrics)
             f_ollama = pool.submit(_probe_ollama)
             f_tailscale = pool.submit(_probe_tailscale)
+            f_google = pool.submit(_probe_google)
             metrics = f_metrics.result()
             ollama = f_ollama.result()
             tailscale = f_tailscale.result()
+            google = f_google.result()
 
         addresses = list(local_addresses_fn() or []) if callable(local_addresses_fn) else []
         ts_ip = tailscale.get("ip") or ""
@@ -245,6 +269,7 @@ def register_system_routes(app, plane, get_setting_fn=get_setting, local_address
             **metrics,
             "ollama": ollama,
             "tailscale": tailscale,
+            "google": google,
             "addresses": addresses,
         }
 
@@ -260,6 +285,7 @@ def register_system_routes(app, plane, get_setting_fn=get_setting, local_address
                 overview_cache["payload"] = cached
                 overview_cache["expires_at"] = time.monotonic() + _OVERVIEW_CACHE_TTL
 
+        google_state = cached.get("google") or {"state": "unknown", "revoked": False, "detail": ""}
         return {
             **cached,
             "stopped": _is_system_stopped(plane),
@@ -270,6 +296,7 @@ def register_system_routes(app, plane, get_setting_fn=get_setting, local_address
             "integrations": {
                 "home_assistant": bool(get_setting_fn("home_assistant_url", "")),
                 "telegram": bool(get_setting_fn("telegram_bot_token", "")),
+                "google": google_state.get("state") == "live",
             },
         }
 
