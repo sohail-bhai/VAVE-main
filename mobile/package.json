@@ -5,8 +5,10 @@
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
     "expo": "~57.0.20",
+    "expo-audio": "~57.0.0",
     "expo-blur": "~57.0.2",
     "expo-build-properties": "~57.0.17",
+    "expo-clipboard": "~57.0.0",
     "expo-constants": "~57.0.17",
     "expo-document-picker": "~57.0.1",
     "expo-font": "~57.0.3",

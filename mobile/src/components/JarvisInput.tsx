@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, TextInput } from 'react-native';
 import Animated, {
   interpolateColor,
   useAnimatedStyle,
@@ -9,9 +9,16 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioRecorder,
+} from 'expo-audio';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SpringPressable } from './SpringPressable';
 import { haptics } from '../services/haptics';
+import { systemService } from '../services/system';
 import { borderRadius, spacing, typography, useTheme } from '../theme';
 
 interface JarvisInputProps {
@@ -24,6 +31,9 @@ export function JarvisInput({ onSubmit, placeholder = 'Ask VAVE anything…' }: 
   const reduced = useReducedMotion();
   const [text, setText] = useState('');
   const [isFocused, setIsFocused] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
   const focusAnim = useSharedValue(0);
   const sendPop = useSharedValue(0);
@@ -58,6 +68,62 @@ export function JarvisInput({ onSubmit, placeholder = 'Ask VAVE anything…' }: 
     }
   };
 
+  const handleMicToggle = async () => {
+    if (transcribing) return;
+    if (!recording) {
+      try {
+        const perm = await requestRecordingPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert(
+            'Microphone Permission',
+            'Allow microphone access so VAVE can transcribe your voice command on your PC.',
+          );
+          return;
+        }
+        await setAudioModeAsync({
+          allowsRecording: true,
+          playsInSilentMode: true,
+        });
+        await recorder.prepareToRecordAsync();
+        recorder.record();
+        setRecording(true);
+        haptics.medium();
+      } catch (error) {
+        haptics.error();
+        Alert.alert('Mic unavailable', error instanceof Error ? error.message : 'Could not start recording.');
+      }
+      return;
+    }
+
+    setRecording(false);
+    setTranscribing(true);
+    try {
+      await recorder.stop();
+      await setAudioModeAsync({ allowsRecording: false });
+      const uri = recorder.uri;
+      if (!uri) {
+        Alert.alert('Voice Command', 'No audio was captured.');
+        return;
+      }
+      const res = await systemService.transcribeVoice(uri, 'voice.m4a', 'audio/mp4');
+      const transcript = (res.text || '').trim();
+      if (!transcript) {
+        Alert.alert('Voice Command', 'Could not hear any speech clearly.');
+        return;
+      }
+      haptics.success();
+      setText(prev => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+    } catch (error) {
+      haptics.error();
+      Alert.alert(
+        'Voice Transcription Failed',
+        error instanceof Error ? error.message : 'PC could not transcribe that audio.',
+      );
+    } finally {
+      setTranscribing(false);
+    }
+  };
+
   const hasText = text.trim().length > 0;
 
   return (
@@ -71,13 +137,19 @@ export function JarvisInput({ onSubmit, placeholder = 'Ask VAVE anything…' }: 
       <Ionicons
         name="sparkles-outline"
         size={19}
-        color={isFocused ? colors.primary : colors.textTertiary}
+        color={recording ? colors.error : isFocused ? colors.primary : colors.textTertiary}
         style={styles.icon}
       />
       <TextInput
         style={[styles.input, { color: colors.textPrimary }]}
-        placeholder={placeholder}
-        placeholderTextColor={colors.textTertiary}
+        placeholder={
+          recording
+            ? 'Listening… tap stop when done'
+            : transcribing
+              ? 'Transcribing on PC…'
+              : placeholder
+        }
+        placeholderTextColor={recording ? colors.error : colors.textTertiary}
         value={text}
         onChangeText={setText}
         onFocus={() => setIsFocused(true)}
@@ -86,26 +158,38 @@ export function JarvisInput({ onSubmit, placeholder = 'Ask VAVE anything…' }: 
         multiline={false}
         numberOfLines={1}
         returnKeyType="send"
+        editable={!recording && !transcribing}
       />
       <Animated.View style={sendBtnStyle}>
         <SpringPressable
-          onPress={handleSubmit}
+          onPress={hasText ? handleSubmit : () => void handleMicToggle()}
+          disabled={transcribing}
           scaleTo={0.9}
-          haptic={hasText ? 'medium' : 'light'}
+          haptic={hasText || recording ? 'medium' : 'light'}
           style={styles.sendWrap}
-          accessibilityLabel={hasText ? 'Run command' : 'Command'}
+          accessibilityLabel={hasText ? 'Run command' : recording ? 'Stop recording' : 'Record voice command'}
         >
           <LinearGradient
-            colors={hasText ? ['#E5892D', '#B86A1E'] : [colors.surface, colors.surface]}
+            colors={
+              recording
+                ? ['#DC2626', '#991B1B']
+                : hasText
+                  ? ['#E5892D', '#B86A1E']
+                  : [colors.surface, colors.surface]
+            }
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={styles.sendPill}
           >
-            <Ionicons
-              name={hasText ? 'arrow-up' : 'mic-outline'}
-              size={18}
-              color={hasText ? '#FFFFFF' : colors.textSecondary}
-            />
+            {transcribing ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Ionicons
+                name={recording ? 'stop' : hasText ? 'arrow-up' : 'mic-outline'}
+                size={18}
+                color={recording || hasText ? '#FFFFFF' : colors.textSecondary}
+              />
+            )}
           </LinearGradient>
         </SpringPressable>
       </Animated.View>

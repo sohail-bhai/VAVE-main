@@ -1,4 +1,4 @@
-import { request, requestDataUri } from '../api/client';
+import { request, requestDataUri, requestUpload } from '../api/client';
 
 export interface AppWatchItem {
   id: string;
@@ -68,11 +68,27 @@ export interface SystemOverview {
 }
 
 export interface RemoteInputPayload {
-  action: 'click' | 'double_click' | 'right_click' | 'key' | 'type';
+  action: 'click' | 'double_click' | 'right_click' | 'drag' | 'scroll' | 'key' | 'type';
   x_ratio?: number;
   y_ratio?: number;
+  end_x_ratio?: number;
+  end_y_ratio?: number;
+  clicks?: number;
   key?: string;
   text?: string;
+}
+
+export interface RemoteClipboardState {
+  ok: boolean;
+  text: string;
+  redacted: boolean;
+  reason?: string;
+}
+
+export interface VoiceTranscriptResult {
+  ok: boolean;
+  text: string;
+  engine: string;
 }
 
 export interface RemoteInputResult {
@@ -155,5 +171,24 @@ export const systemService = {
       method: 'POST',
       body: payload,
     });
+  },
+
+  async getPcClipboard(): Promise<RemoteClipboardState> {
+    return request<RemoteClipboardState>('/api/system/clipboard');
+  },
+
+  async setPcClipboard(text: string, paste = false): Promise<{ ok: boolean; pasted: boolean; detail: string }> {
+    return request<{ ok: boolean; pasted: boolean; detail: string }>('/api/system/clipboard', {
+      method: 'POST',
+      body: { text, paste },
+    });
+  },
+
+  async transcribeVoice(
+    fileUri: string,
+    filename = 'voice.m4a',
+    mimeType = 'audio/mp4',
+  ): Promise<VoiceTranscriptResult> {
+    return requestUpload<VoiceTranscriptResult>('/api/system/voice', fileUri, filename, mimeType);
   },
 };

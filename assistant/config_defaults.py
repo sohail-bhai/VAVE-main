@@ -199,6 +199,11 @@ DEFAULT_CONFIG = {
     "web_push_vapid_public": "",
     "web_push_vapid_private": "",
     "web_push_vapid_subject": "mailto:vave@localhost",
+    # Optional ntfy push relay (assistant/control/notifier.py NtfyChannel) for
+    # instant Android lock-screen wakeups even if OS kills background sockets.
+    "ntfy_enabled": False,
+    "ntfy_topic": "",
+    "ntfy_server": "https://ntfy.sh",
 
     # Web work is many small tool calls, so one task step gets a longer loop.
     "agent_max_steps": 15,

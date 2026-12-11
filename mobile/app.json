@@ -37,6 +37,12 @@
       ],
       "expo-sharing",
       [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow VAVE to record short voice commands for your PC."
+        }
+      ],
+      [
         "expo-notifications",
         {
           "color": "#B86A1E",

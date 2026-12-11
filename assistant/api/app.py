@@ -50,7 +50,7 @@ from assistant.api.errors import error_body, install_error_handlers
 from assistant.api.routes_events import make_ticket_store  # noqa: E402
 from assistant.control.capabilities import catalog
 from assistant.control.models import EventType
-from assistant.control.notifier import Notifier, TelegramChannel
+from assistant.control.notifier import Notifier, NtfyChannel, TelegramChannel
 from assistant.web_push import WebPushChannel
 from assistant.config import get_setting
 from assistant.control.executor import get_executor
@@ -159,7 +159,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     runner = executor or get_executor(plane=plane)
     guard = security if security is not None else ApiSecurity(plane.store)
     alerts = notifier if notifier is not None else Notifier(
-        plane, channels=[TelegramChannel(), WebPushChannel()])
+        plane, channels=[TelegramChannel(), WebPushChannel(), NtfyChannel()])
     app_watcher = get_app_watcher(plane) if is_shared_plane else AppWatchManager(plane=plane)
         # The channel is always attached so held-back notifications reach the
         # phone's /digest pull. Whether anything is ever *pushed* is decided

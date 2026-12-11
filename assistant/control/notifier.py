@@ -114,6 +114,56 @@ class TelegramChannel:
         send_telegram_message(token, chat_id, notification.as_text())
 
 
+class NtfyChannel:
+    """Sends lightweight HTTP push notifications to an ntfy topic for phone wakeups.
+
+    Zero external dependencies; obeys `notify_policy.decide` and does nothing unless
+    both `ntfy_enabled` (or explicit `enabled=True`) and `ntfy_topic` are set.
+    """
+
+    name = "ntfy"
+
+    def __init__(self, send=None, topic=None, server=None, enabled=None):
+        self._send = send
+        self._topic = topic
+        self._server = server
+        self._enabled = enabled
+
+    def deliver(self, notification):
+        from assistant.config import get_setting
+        from assistant import notify_policy
+
+        is_enabled = bool(get_setting("ntfy_enabled", False)) if self._enabled is None else bool(self._enabled)
+        topic = str((self._topic if self._topic is not None else get_setting("ntfy_topic", "")) or "").strip().strip("/")
+        if not is_enabled or not topic:
+            return
+
+        if notify_policy.decide(notification.urgency) != "send":
+            notify_policy.digest_add(notification.as_text(), notification.urgency)
+            return
+
+        server = str((self._server if self._server is not None else get_setting("ntfy_server", "https://ntfy.sh")) or "https://ntfy.sh").rstrip("/")
+        url = f"{server}/{topic}"
+        priority = "4" if notification.urgency in ("action", "problem", "security") else "3"
+        headers = {
+            "Title": "VAVE Alert",
+            "Priority": priority,
+            "Tags": "robot" if notification.urgency == "done" else "warning",
+            "Content-Type": "text/plain; charset=utf-8",
+        }
+        body = notification.event.message or notification.as_text()
+
+        if self._send is not None:
+            self._send(url, body, headers)
+            return
+
+        import urllib.request
+
+        req = urllib.request.Request(url, data=body.encode("utf-8"), headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=8):
+            pass
+
+
 class Notifier:
     """Watches the control plane and pushes what matters to every channel."""
 

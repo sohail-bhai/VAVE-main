@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import asyncio
 import io
 import json
 import logging
+import os
 import re
 import shutil
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.request
@@ -19,8 +22,9 @@ from typing import Literal, Optional
 _OVERVIEW_CACHE_TTL = 8.0
 _CPU_PRIMED = False
 _CPU_LOCK = threading.Lock()
+_MAX_VOICE_BYTES = 15 * 1024 * 1024
 
-from fastapi import HTTPException, Request, Response
+from fastapi import File, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from assistant import focus_mode, guard
@@ -54,11 +58,75 @@ _REMOTE_KEYS = frozenset({
 
 
 class RemoteInputRequest(BaseModel):
-    action: Literal["click", "double_click", "right_click", "key", "type"]
+    action: Literal["click", "double_click", "right_click", "drag", "scroll", "key", "type"]
     x_ratio: Optional[float] = Field(None, ge=0.0, le=1.0)
     y_ratio: Optional[float] = Field(None, ge=0.0, le=1.0)
+    end_x_ratio: Optional[float] = Field(None, ge=0.0, le=1.0)
+    end_y_ratio: Optional[float] = Field(None, ge=0.0, le=1.0)
+    clicks: Optional[int] = Field(None, ge=-20, le=20)
     key: Optional[str] = Field(None, max_length=60)
     text: Optional[str] = Field(None, max_length=500)
+
+
+class ClipboardRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=20000)
+    paste: bool = False
+
+
+def _transcribe_audio_bytes(audio_bytes: bytes, filename: str = "voice.m4a") -> tuple[str, str]:
+    """Transcode mobile audio bytes to 16 kHz mono WAV via ffmpeg and run offline Whisper."""
+    from assistant import speech
+
+    ext = Path(str(filename or "voice.m4a")).suffix.lower()
+    if ext not in (".wav", ".m4a", ".ogg", ".oga", ".mp3", ".webm", ".3gp", ".aac"):
+        ext = ".m4a"
+
+    src_path = ""
+    wav_path = ""
+    try:
+        with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as src_file:
+            src_file.write(audio_bytes)
+            src_path = src_file.name
+
+        if ext == ".wav":
+            wav_bytes = audio_bytes
+        else:
+            from assistant.shell_timeout import run as _run_cmd
+
+            wav_path = src_path.rsplit(".", 1)[0] + ".wav"
+            _run_cmd(
+                ["ffmpeg", "-y", "-i", src_path, "-ac", "1", "-ar", "16000", wav_path],
+                timeout=45,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+            )
+            wav_bytes = Path(wav_path).read_bytes()
+
+        if speech._local_stt_available():
+            model, device = speech._load_whisper()
+            try:
+                text = speech._whisper_text(model, wav_bytes)
+            except Exception:
+                if device != "cuda":
+                    raise
+                model, _ = speech._load_whisper(force_cpu=True)
+                text = speech._whisper_text(model, wav_bytes)
+            return text.strip(), "whisper"
+
+        import speech_recognition as sr
+
+        recognizer = sr.Recognizer()
+        with sr.AudioFile(io.BytesIO(wav_bytes)) as source:
+            audio_data = recognizer.record(source)
+        return str(recognizer.recognize_google(audio_data) or "").strip(), "google"
+    finally:
+        for tmp_path in (src_path, wav_path):
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
 
 
 def _screen_dimensions() -> tuple[int, int]:
@@ -525,6 +593,50 @@ def register_system_routes(app, plane, get_setting_fn=get_setting, local_address
             plane.record(f"Remote key '{normalized_key}' from {actor_label}.")
             return {"ok": True, "action": "key", "key": normalized_key, "detail": detail}
 
+        if body.action == "drag":
+            if None in (body.x_ratio, body.y_ratio, body.end_x_ratio, body.end_y_ratio):
+                raise HTTPException(
+                    status_code=400,
+                    detail="x_ratio, y_ratio, end_x_ratio, and end_y_ratio are required for drag.",
+                )
+            width, height = _screen_dimensions()
+            sx = max(0, min(width - 1, int(round(float(body.x_ratio) * max(1, width - 1)))))
+            sy = max(0, min(height - 1, int(round(float(body.y_ratio) * max(1, height - 1)))))
+            ex = max(0, min(width - 1, int(round(float(body.end_x_ratio) * max(1, width - 1)))))
+            ey = max(0, min(height - 1, int(round(float(body.end_y_ratio) * max(1, height - 1)))))
+            if guard.dry_run_active():
+                return {
+                    "ok": True,
+                    "dry_run": True,
+                    "action": "drag",
+                    "detail": f"DRY RUN: would drag ({sx}, {sy}) -> ({ex}, {ey}).",
+                }
+            try:
+                detail = tasks_windows.drag_and_drop(sx, sy, ex, ey)
+            except Exception as error:
+                raise HTTPException(status_code=409, detail=str(error))
+            plane.record(f"Remote drag ({sx}, {sy}) -> ({ex}, {ey}) from {actor_label}.")
+            return {"ok": True, "action": "drag", "detail": detail}
+
+        if body.action == "scroll":
+            if body.clicks is None or int(body.clicks) == 0:
+                raise HTTPException(status_code=400, detail="clicks (non-zero) is required for scroll.")
+            clicks = int(body.clicks)
+            if guard.dry_run_active():
+                return {
+                    "ok": True,
+                    "dry_run": True,
+                    "action": "scroll",
+                    "clicks": clicks,
+                    "detail": f"DRY RUN: would scroll {clicks}.",
+                }
+            try:
+                detail = tasks_windows.scroll(clicks)
+            except Exception as error:
+                raise HTTPException(status_code=409, detail=str(error))
+            plane.record(f"Remote scroll ({clicks}) from {actor_label}.")
+            return {"ok": True, "action": "scroll", "clicks": clicks, "detail": detail}
+
         text = str(body.text or "")
         if not text:
             raise HTTPException(status_code=400, detail="text is required for type action.")
@@ -541,3 +653,80 @@ def register_system_routes(app, plane, get_setting_fn=get_setting, local_address
             raise HTTPException(status_code=409, detail=str(error))
         plane.record(f"Remote typed {len(text)} character(s) from {actor_label}.")
         return {"ok": True, "action": "type", "detail": detail}
+
+    @app.get("/api/system/clipboard", tags=["system"])
+    def get_remote_clipboard():
+        from assistant import clipboard_history
+        import pyperclip
+
+        _guard_not_stopped(plane)
+        if not get_setting_fn("remote_screen_enabled", True):
+            raise HTTPException(status_code=403, detail="Remote screen control is disabled.")
+        try:
+            content = str(pyperclip.paste() or "")
+        except Exception as error:
+            raise HTTPException(status_code=503, detail=f"Could not read clipboard: {error}")
+
+        if clipboard_history.looks_secret(content):
+            return {
+                "ok": True,
+                "text": "",
+                "redacted": True,
+                "reason": "PC clipboard contains a secret or token and was withheld.",
+            }
+        return {"ok": True, "text": content, "redacted": False}
+
+    @app.post("/api/system/clipboard", tags=["system"])
+    def set_remote_clipboard(request: Request, body: ClipboardRequest):
+        from assistant import clipboard_history, tasks_windows
+        import pyperclip
+
+        _guard_not_stopped(plane)
+        if not get_setting_fn("remote_screen_enabled", True):
+            raise HTTPException(status_code=403, detail="Remote screen control is disabled.")
+
+        device = getattr(request.state, "device", None)
+        actor_label = device.name if device else "this computer"
+        if guard.dry_run_active():
+            return {
+                "ok": True,
+                "dry_run": True,
+                "pasted": bool(body.paste),
+                "detail": f"DRY RUN: would copy {len(body.text)} char(s) to PC clipboard.",
+            }
+        try:
+            pyperclip.copy(body.text)
+            clipboard_history.record_clipboard_entry(body.text, source="remote")
+            pasted_detail = ""
+            if body.paste:
+                pasted_detail = tasks_windows.press_key("ctrl+v")
+        except Exception as error:
+            raise HTTPException(status_code=409, detail=str(error))
+        plane.record(
+            f"Synced {len(body.text)} character(s) to PC clipboard from {actor_label}"
+            + (" and pasted." if body.paste else ".")
+        )
+        return {"ok": True, "pasted": bool(body.paste), "detail": pasted_detail or "Copied to PC clipboard."}
+
+    @app.post("/api/system/voice", tags=["system"])
+    async def transcribe_remote_voice(request: Request, file: UploadFile = File(...)):
+        _guard_not_stopped(plane)
+        audio_bytes = await file.read(_MAX_VOICE_BYTES + 1)
+        if not audio_bytes:
+            raise HTTPException(status_code=400, detail="Audio recording was empty.")
+        if len(audio_bytes) > _MAX_VOICE_BYTES:
+            raise HTTPException(status_code=413, detail="Audio recording is too large (15 MB limit).")
+        try:
+            text, engine = await asyncio.to_thread(
+                _transcribe_audio_bytes,
+                audio_bytes,
+                file.filename or "voice.m4a",
+            )
+        except Exception as error:
+            raise HTTPException(status_code=503, detail=f"Voice transcription failed: {error}")
+
+        device = getattr(request.state, "device", None)
+        plane.record(
+            f"Transcribed phone voice note via {engine} for {device.name if device else 'this computer'}."
+        )
+        return {"ok": True, "text": text, "engine": engine}

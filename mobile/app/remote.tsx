@@ -20,6 +20,7 @@ import {
 import Animated, { FadeIn, FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ProgressBar } from '../src/components/ProgressBar';
@@ -35,7 +36,7 @@ import { securityService } from '../src/services/security';
 import { AppWatchItem, SystemOverview, systemService } from '../src/services/system';
 import { borderRadius, spacing, typography, useTheme } from '../src/theme';
 
-type PointerAction = 'click' | 'double_click' | 'right_click';
+type PointerAction = 'click' | 'double_click' | 'right_click' | 'drag';
 
 const QUICK_KEYS: Array<{ label: string; key: string }> = [
   { label: 'Enter', key: 'enter' },
@@ -61,9 +62,11 @@ export default function RemoteControlScreen() {
   const [fullscreen, setFullscreen] = useState(false);
   const [tapControlEnabled, setTapControlEnabled] = useState(false);
   const [pointerMode, setPointerMode] = useState<PointerAction>('click');
+  const [dragAnchor, setDragAnchor] = useState<{ xRatio: number; yRatio: number } | null>(null);
   const [tapMarker, setTapMarker] = useState<{ xRatio: number; yRatio: number } | null>(null);
   const [remoteTypeInput, setRemoteTypeInput] = useState('');
   const [sendingInput, setSendingInput] = useState(false);
+  const [clipboardSyncing, setClipboardSyncing] = useState(false);
   const [busyFocus, setBusyFocus] = useState(false);
   const [watchers, setWatchers] = useState<AppWatchItem[]>([]);
   const [watchTargetInput, setWatchTargetInput] = useState('');
@@ -187,6 +190,39 @@ export default function RemoteControlScreen() {
     const { locationX, locationY } = event.nativeEvent;
     const xRatio = Math.max(0, Math.min(1, locationX / size.width));
     const yRatio = Math.max(0, Math.min(1, locationY / size.height));
+
+    if (pointerMode === 'drag') {
+      if (!dragAnchor) {
+        setDragAnchor({ xRatio, yRatio });
+        haptics.selection();
+        return;
+      }
+      const start = dragAnchor;
+      setDragAnchor(null);
+      setTapMarker({ xRatio, yRatio });
+      if (tapMarkerTimerRef.current) clearTimeout(tapMarkerTimerRef.current);
+      tapMarkerTimerRef.current = setTimeout(() => setTapMarker(null), 950);
+      setSendingInput(true);
+      try {
+        haptics.medium();
+        await systemService.sendRemoteInput({
+          action: 'drag',
+          x_ratio: start.xRatio,
+          y_ratio: start.yRatio,
+          end_x_ratio: xRatio,
+          end_y_ratio: yRatio,
+        });
+        setErrorMsg('');
+        triggerRemoteRefresh();
+      } catch (error) {
+        haptics.error();
+        setErrorMsg(error instanceof Error ? error.message : 'Remote drag failed.');
+      } finally {
+        setSendingInput(false);
+      }
+      return;
+    }
+
     setTapMarker({ xRatio, yRatio });
     if (tapMarkerTimerRef.current) clearTimeout(tapMarkerTimerRef.current);
     tapMarkerTimerRef.current = setTimeout(() => setTapMarker(null), 950);
@@ -206,6 +242,70 @@ export default function RemoteControlScreen() {
       setErrorMsg(error instanceof Error ? error.message : 'Remote click failed.');
     } finally {
       setSendingInput(false);
+    }
+  };
+
+  const handleScroll = async (clicks: number) => {
+    if (sendingInput) return;
+    setSendingInput(true);
+    try {
+      haptics.light();
+      await systemService.sendRemoteInput({ action: 'scroll', clicks });
+      setErrorMsg('');
+      if (screenUri) triggerRemoteRefresh();
+    } catch (error) {
+      haptics.error();
+      setErrorMsg(error instanceof Error ? error.message : 'PC scroll failed.');
+    } finally {
+      setSendingInput(false);
+    }
+  };
+
+  const handleCopyPcToPhone = async () => {
+    if (clipboardSyncing) return;
+    setClipboardSyncing(true);
+    try {
+      const res = await systemService.getPcClipboard();
+      if (res.redacted) {
+        Alert.alert('Sensitive Clipboard Withheld', res.reason || 'Secret detected in PC clipboard.');
+        return;
+      }
+      if (!res.text) {
+        Alert.alert('PC Clipboard Empty', 'Nothing is currently copied on your PC.');
+        return;
+      }
+      await Clipboard.setStringAsync(res.text);
+      haptics.success();
+      Alert.alert('Copied to Phone', `${res.text.length} character(s) copied from your PC.`);
+    } catch (error) {
+      haptics.error();
+      Alert.alert('Clipboard Sync Failed', error instanceof Error ? error.message : 'Try again.');
+    } finally {
+      setClipboardSyncing(false);
+    }
+  };
+
+  const handleSendPhoneToPc = async (pasteImmediately: boolean) => {
+    if (clipboardSyncing) return;
+    setClipboardSyncing(true);
+    try {
+      const phoneText = await Clipboard.getStringAsync();
+      if (!phoneText || !phoneText.trim()) {
+        Alert.alert('Phone Clipboard Empty', 'Copy some text on your phone first.');
+        return;
+      }
+      await systemService.setPcClipboard(phoneText, pasteImmediately);
+      haptics.success();
+      if (pasteImmediately && screenUri) triggerRemoteRefresh();
+      Alert.alert(
+        pasteImmediately ? 'Pasted on PC' : 'Copied to PC',
+        `${phoneText.length} character(s) synced to your PC.`,
+      );
+    } catch (error) {
+      haptics.error();
+      Alert.alert('Clipboard Sync Failed', error instanceof Error ? error.message : 'Try again.');
+    } finally {
+      setClipboardSyncing(false);
     }
   };
 
@@ -507,6 +607,7 @@ export default function RemoteControlScreen() {
                 { id: 'click', label: 'Click' },
                 { id: 'double_click', label: '2x Click' },
                 { id: 'right_click', label: 'Right Click' },
+                { id: 'drag', label: dragAnchor ? 'Drag End' : 'Drag' },
               ] as const).map(opt => {
                 const selected = pointerMode === opt.id;
                 return (
@@ -514,6 +615,7 @@ export default function RemoteControlScreen() {
                     key={opt.id}
                     onPress={() => {
                       haptics.selection();
+                      setDragAnchor(null);
                       setPointerMode(opt.id);
                     }}
                     style={[
@@ -561,6 +663,20 @@ export default function RemoteControlScreen() {
                   }
                 }}
               />
+              {dragAnchor ? (
+                <View
+                  pointerEvents="none"
+                  style={[
+                    styles.tapReticle,
+                    {
+                      left: `${dragAnchor.xRatio * 100}%`,
+                      top: `${dragAnchor.yRatio * 100}%`,
+                      borderColor: colors.info,
+                      backgroundColor: 'rgba(59, 130, 246, 0.28)',
+                    },
+                  ]}
+                />
+              ) : null}
               {tapMarker ? (
                 <View
                   pointerEvents="none"
@@ -578,7 +694,13 @@ export default function RemoteControlScreen() {
               <View style={[styles.zoomHint, { backgroundColor: colors.overlay }]}>
                 <Ionicons name={tapControlEnabled ? 'locate-outline' : 'expand-outline'} size={14} color="#FFFFFF" />
                 <Text style={styles.zoomHintText}>
-                  {tapControlEnabled ? `Tap anywhere to ${pointerMode.replace('_', ' ')}` : 'Tap to expand'}
+                  {tapControlEnabled
+                    ? pointerMode === 'drag'
+                      ? dragAnchor
+                        ? 'Tap destination to drop'
+                        : 'Tap start point to drag'
+                      : `Tap anywhere to ${pointerMode.replace('_', ' ')}`
+                    : 'Tap to expand'}
                 </Text>
               </View>
             </Pressable>
@@ -591,12 +713,26 @@ export default function RemoteControlScreen() {
             </View>
           )}
 
-          {/* Remote Keyboard Strip */}
+          {/* Remote Keyboard & Scroll Strip */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.keyBarRow}
           >
+            <SpringPressable
+              onPress={() => void handleScroll(5)}
+              disabled={sendingInput}
+              style={[styles.keyPill, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
+              <Text style={[styles.keyPillText, { color: colors.primaryDark }, typography.mono]}>▲ Scroll</Text>
+            </SpringPressable>
+            <SpringPressable
+              onPress={() => void handleScroll(-5)}
+              disabled={sendingInput}
+              style={[styles.keyPill, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
+              <Text style={[styles.keyPillText, { color: colors.primaryDark }, typography.mono]}>▼ Scroll</Text>
+            </SpringPressable>
             {QUICK_KEYS.map(item => (
               <SpringPressable
                 key={item.key}
@@ -647,6 +783,34 @@ export default function RemoteControlScreen() {
               >
                 Type
               </Text>
+            </SpringPressable>
+          </View>
+
+          {/* Phone <-> PC Clipboard Sync */}
+          <View style={styles.clipboardSyncRow}>
+            <SpringPressable
+              onPress={() => void handleCopyPcToPhone()}
+              disabled={clipboardSyncing}
+              style={[styles.clipSyncBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
+              <Ionicons name="download-outline" size={14} color={colors.primaryDark} />
+              <Text style={[styles.clipSyncText, { color: colors.textPrimary }]}>PC → Phone</Text>
+            </SpringPressable>
+            <SpringPressable
+              onPress={() => void handleSendPhoneToPc(false)}
+              disabled={clipboardSyncing}
+              style={[styles.clipSyncBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
+              <Ionicons name="share-outline" size={14} color={colors.primaryDark} />
+              <Text style={[styles.clipSyncText, { color: colors.textPrimary }]}>Phone → PC</Text>
+            </SpringPressable>
+            <SpringPressable
+              onPress={() => void handleSendPhoneToPc(true)}
+              disabled={clipboardSyncing}
+              style={[styles.clipSyncBtn, { backgroundColor: colors.primaryLight, borderColor: colors.primary }]}
+            >
+              <Ionicons name="clipboard-outline" size={14} color={colors.primaryDark} />
+              <Text style={[styles.clipSyncText, { color: colors.primaryDark }]}>Paste to PC</Text>
             </SpringPressable>
           </View>
         </Animated.View>
@@ -1061,6 +1225,20 @@ export default function RemoteControlScreen() {
                   style={[styles.modalImgBox, { aspectRatio: screenAspect }]}
                 >
                   <Image source={{ uri: screenUri }} style={styles.fullImg} resizeMode="stretch" />
+                  {dragAnchor ? (
+                    <View
+                      pointerEvents="none"
+                      style={[
+                        styles.tapReticle,
+                        {
+                          left: `${dragAnchor.xRatio * 100}%`,
+                          top: `${dragAnchor.yRatio * 100}%`,
+                          borderColor: colors.info,
+                          backgroundColor: 'rgba(59, 130, 246, 0.28)',
+                        },
+                      ]}
+                    />
+                  ) : null}
                   {tapMarker ? (
                     <View
                       pointerEvents="none"
@@ -1399,4 +1577,21 @@ const styles = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
   },
+  clipboardSyncRow: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+    marginTop: spacing.sm,
+  },
+  clipSyncBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+  },
+  clipSyncText: { ...typography.captionMedium },
 });

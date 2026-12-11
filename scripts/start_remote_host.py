@@ -121,7 +121,7 @@ def ensure_vave_server(
     env = dict(os.environ)
     env.setdefault("OLLAMA_MODELS", models_dir)
     env.setdefault("PLAYWRIGHT_BROWSERS_PATH", playwright_dir)
-    target_log = Path(log_path) if log_path else (repo / "logs" / "remote-host.log")
+    target_log = Path(log_path) if log_path else (repo / "logs" / "remote-host.console.log")
     handle = _open_log_handles(target_log)
     try:
         proc = subprocess.Popen(

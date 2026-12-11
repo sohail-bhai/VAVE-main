@@ -221,6 +221,64 @@ export async function requestDataUri(path: string, timeoutMs = 15000): Promise<s
   return `data:${mime};base64,${bytesToBase64(new Uint8Array(buf))}`;
 }
 
+export async function requestUpload<T>(
+  path: string,
+  fileUri: string,
+  filename = 'voice.m4a',
+  mimeType = 'audio/mp4',
+  timeoutMs = 30000,
+): Promise<T> {
+  await loadConnection();
+  if (!host) {
+    throw new ApiError('VAVE is not connected to a computer yet.', 0, 'unreachable');
+  }
+
+  const formData = new FormData();
+  formData.append('file', {
+    uri: fileUri,
+    name: filename,
+    type: mimeType,
+  } as any);
+
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response: Response;
+  try {
+    response = await fetch(`${host}${path}`, {
+      method: 'POST',
+      headers,
+      body: formData,
+      signal: controller.signal,
+    });
+  } catch {
+    throw new ApiError(`Could not reach VAVE at ${host}.`, 0, 'unreachable');
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const text = await response.text();
+  let payload: any = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
+  }
+  if (!response.ok) {
+    const envelope = payload?.error ?? {};
+    throw new ApiError(
+      envelope.message ?? payload?.detail ?? `VAVE returned ${response.status}.`,
+      response.status,
+      (envelope.kind as ErrorKind) ?? kindFromStatus(response.status),
+    );
+  }
+  return payload as T;
+}
+
 function kindFromStatus(status: number): ErrorKind {
   if (status === 401) return 'unauthenticated';
   if (status === 403) return 'forbidden';
