@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import io
 import json
 import logging
+import re
 import shutil
 import socket
 import subprocess
@@ -13,7 +14,7 @@ import threading
 import time
 import urllib.request
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 _OVERVIEW_CACHE_TTL = 8.0
 _CPU_PRIMED = False
@@ -41,6 +42,62 @@ class FocusToggleRequest(BaseModel):
     )
     minutes: float = Field(25.0, ge=1.0, le=1440.0)
     reason: str = Field("", max_length=160)
+
+
+_REMOTE_MODIFIERS = frozenset({"ctrl", "alt", "shift", "win"})
+_REMOTE_KEYS = frozenset({
+    "enter", "esc", "escape", "tab", "space", "backspace", "delete",
+    "insert", "home", "end", "pageup", "pagedown", "up", "down", "left", "right",
+    *(f"f{i}" for i in range(1, 13)),
+    *list("abcdefghijklmnopqrstuvwxyz0123456789"),
+})
+
+
+class RemoteInputRequest(BaseModel):
+    action: Literal["click", "double_click", "right_click", "key", "type"]
+    x_ratio: Optional[float] = Field(None, ge=0.0, le=1.0)
+    y_ratio: Optional[float] = Field(None, ge=0.0, le=1.0)
+    key: Optional[str] = Field(None, max_length=60)
+    text: Optional[str] = Field(None, max_length=500)
+
+
+def _screen_dimensions() -> tuple[int, int]:
+    """Return primary desktop width and height in physical screen pixels."""
+    try:
+        from assistant import system_tasks
+        size = system_tasks._get_pyautogui().size()
+        w, h = int(size[0]), int(size[1])
+        if w > 0 and h > 0:
+            return w, h
+    except Exception:
+        logger.debug("pyautogui screen size lookup failed.", exc_info=True)
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        w = int(user32.GetSystemMetrics(0))
+        h = int(user32.GetSystemMetrics(1))
+        if w > 0 and h > 0:
+            return w, h
+    except Exception:
+        logger.debug("GetSystemMetrics screen size lookup failed.", exc_info=True)
+    return 1920, 1080
+
+
+def _validate_remote_key(raw_key: Optional[str]) -> str:
+    cleaned = str(raw_key or "").strip().lower()
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="Key cannot be empty.")
+    if not re.fullmatch(r"[a-z0-9+\s]+", cleaned):
+        raise HTTPException(status_code=400, detail="Unsupported key format.")
+    parts = [p for p in re.split(r"[+\s]+", cleaned) if p]
+    if not parts or len(parts) > 4:
+        raise HTTPException(status_code=400, detail="Key shortcut has too many parts.")
+    normalized = ["esc" if p == "escape" else p for p in parts]
+    if not any(p in _REMOTE_KEYS for p in normalized):
+        raise HTTPException(status_code=400, detail="Unsupported key name.")
+    if not all(p in _REMOTE_MODIFIERS or p in _REMOTE_KEYS for p in normalized):
+        raise HTTPException(status_code=400, detail="Unsupported modifier or key token.")
+    return "+".join(normalized)
 
 
 def _probe_ollama(timeout: float = 0.5) -> dict:
@@ -378,3 +435,81 @@ def register_system_routes(app, plane, get_setting_fn=get_setting, local_address
             actor="VAVE",
         )
         return {"sent": True, "id": event.id, "message": event.message}
+
+    @app.post("/api/system/remote-input", tags=["system"])
+    def send_remote_input(request: Request, body: RemoteInputRequest):
+        from assistant import tasks_windows
+
+        _guard_not_stopped(plane)
+        if not get_setting_fn("remote_screen_enabled", True):
+            raise HTTPException(
+                status_code=403,
+                detail="Remote screen control is disabled on this computer.",
+            )
+
+        device = getattr(request.state, "device", None)
+        actor_label = device.name if device else "this computer"
+
+        if body.action in ("click", "double_click", "right_click"):
+            if body.x_ratio is None or body.y_ratio is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="x_ratio and y_ratio are required for pointer clicks.",
+                )
+            width, height = _screen_dimensions()
+            x = max(0, min(width - 1, int(round(float(body.x_ratio) * max(1, width - 1)))))
+            y = max(0, min(height - 1, int(round(float(body.y_ratio) * max(1, height - 1)))))
+            if guard.dry_run_active():
+                return {
+                    "ok": True,
+                    "dry_run": True,
+                    "action": body.action,
+                    "x": x,
+                    "y": y,
+                    "detail": f"DRY RUN: would {body.action} at ({x}, {y}).",
+                }
+            try:
+                fn = {
+                    "click": tasks_windows.click_at,
+                    "double_click": tasks_windows.double_click_at,
+                    "right_click": tasks_windows.right_click_at,
+                }[body.action]
+                detail = fn(x, y)
+            except Exception as error:
+                raise HTTPException(status_code=409, detail=str(error))
+            plane.record(f"Remote {body.action} at ({x}, {y}) from {actor_label}.")
+            return {"ok": True, "action": body.action, "x": x, "y": y, "detail": detail}
+
+        if body.action == "key":
+            normalized_key = _validate_remote_key(body.key)
+            if guard.dry_run_active():
+                return {
+                    "ok": True,
+                    "dry_run": True,
+                    "action": "key",
+                    "key": normalized_key,
+                    "detail": f"DRY RUN: would press {normalized_key}.",
+                }
+            try:
+                detail = tasks_windows.press_key(normalized_key)
+            except Exception as error:
+                raise HTTPException(status_code=409, detail=str(error))
+            plane.record(f"Remote key '{normalized_key}' from {actor_label}.")
+            return {"ok": True, "action": "key", "key": normalized_key, "detail": detail}
+
+        text = str(body.text or "")
+        if not text:
+            raise HTTPException(status_code=400, detail="text is required for type action.")
+        if guard.dry_run_active():
+            return {
+                "ok": True,
+                "dry_run": True,
+                "action": "type",
+                "detail": f"DRY RUN: would type {len(text)} character(s).",
+            }
+        try:
+            detail = tasks_windows.type_text(text)
+        except Exception as error:
+            raise HTTPException(status_code=409, detail=str(error))
+        plane.record(f"Remote typed {len(text)} character(s) from {actor_label}.")
+        return {"ok": True, "action": "type", "detail": detail}

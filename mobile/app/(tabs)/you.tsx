@@ -126,9 +126,17 @@ export default function YouScreen() {
           />
           <MenuItem
             icon="logo-google"
-            iconColor="#4285F4"
+            iconColor={google.revoked ? colors.error : '#4285F4'}
             label="Google Workspace"
-            value={google.loading ? 'Checking' : google.connected ? 'Connected' : 'Not connected'}
+            value={
+              google.loading
+                ? 'Checking'
+                : google.revoked
+                  ? 'Reconnect'
+                  : google.connected
+                    ? 'Connected'
+                    : 'Not connected'
+            }
             onPress={() => router.push('/google' as any)}
           />
           <MenuItem

@@ -107,18 +107,36 @@ export default function GoogleWorkspaceScreen() {
           disabled={loading}
         >
           <Ionicons
-            name={google.connected ? 'checkmark-circle' : 'log-in-outline'}
+            name={
+              google.connected
+                ? 'checkmark-circle'
+                : google.revoked
+                  ? 'alert-circle-outline'
+                  : 'log-in-outline'
+            }
             size={22}
-            color={google.connected ? colors.success : colors.primary}
+            color={
+              google.connected
+                ? colors.success
+                : google.revoked
+                  ? colors.error
+                  : colors.primary
+            }
           />
           <View style={styles.bannerText}>
             <Text style={styles.bannerTitle}>
-              {google.connected ? 'Google is connected' : 'Connect your Google account'}
+              {google.connected
+                ? 'Google is connected'
+                : google.revoked
+                  ? 'Google access expired — Reconnect'
+                  : 'Connect your Google account'}
             </Text>
             <Text style={styles.bannerSub}>
               {google.connected
                 ? google.status?.account || 'Signed in on your computer.'
-                : 'Sign in once on your computer. The phone never holds the token.'}
+                : google.revoked
+                  ? google.detail
+                  : 'Sign in once on your computer. The phone never holds the token.'}
             </Text>
           </View>
           {loading ? <ActivityIndicator size="small" color={colors.primary} /> : null}

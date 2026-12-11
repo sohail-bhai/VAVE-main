@@ -45,6 +45,7 @@ export interface SystemOverview {
     online: boolean;
     models: string[];
     loaded_models: string[];
+    tiers?: { simple: string; standard: string; complex: string };
   };
   tailscale: {
     installed: boolean;
@@ -52,9 +53,33 @@ export interface SystemOverview {
     ip: string;
     dns_name: string;
   };
+  google?: {
+    state: string;
+    revoked?: boolean;
+    reason?: string;
+    detail: string;
+  };
   telegram?: { configured: boolean };
-  integrations?: { home_assistant?: boolean; telegram?: boolean };
+  integrations?: { home_assistant?: boolean; telegram?: boolean; google?: boolean };
   addresses: string[];
+}
+
+export interface RemoteInputPayload {
+  action: 'click' | 'double_click' | 'right_click' | 'key' | 'type';
+  x_ratio?: number;
+  y_ratio?: number;
+  key?: string;
+  text?: string;
+}
+
+export interface RemoteInputResult {
+  ok: boolean;
+  action: string;
+  detail: string;
+  x?: number;
+  y?: number;
+  key?: string;
+  dry_run?: boolean;
 }
 
 export const systemService = {
@@ -119,6 +144,13 @@ export const systemService = {
   async sendTestNotification(): Promise<{ sent: boolean; id: string; message: string }> {
     return request<{ sent: boolean; id: string; message: string }>('/api/system/notify-test', {
       method: 'POST',
+    });
+  },
+
+  async sendRemoteInput(payload: RemoteInputPayload): Promise<RemoteInputResult> {
+    return request<RemoteInputResult>('/api/system/remote-input', {
+      method: 'POST',
+      body: payload,
     });
   },
 };

@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { getHost } from '../../src/api/client';
@@ -77,31 +77,43 @@ export default function HomeScreen() {
   }, [dispatch]);
 
   const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
 
   useEffect(() => {
-    loadData();
-    const scheduleReload = () => {
-      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
-      reloadTimerRef.current = setTimeout(() => {
-        reloadTimerRef.current = null;
-        loadData();
-      }, 350);
-    };
-    const close = openEventStream({
-      types: [
-        'task_created', 'task_completed', 'task_failed', 'task_cancelled',
-        'step_started', 'step_finished', 'approval_requested', 'approval_resolved',
-      ],
-      onEvent: scheduleReload,
-      onStatus: setOnline,
+    const sub = AppState.addEventListener('change', nextState => {
+      setAppActive(nextState === 'active');
     });
-    const interval = setInterval(() => loadData(), 25000);
-    return () => {
-      close();
-      clearInterval(interval);
-      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
-    };
-  }, [loadData]);
+    return () => sub.remove();
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!appActive) return;
+      loadData();
+      const scheduleReload = () => {
+        if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+        reloadTimerRef.current = setTimeout(() => {
+          reloadTimerRef.current = null;
+          loadData();
+        }, 350);
+      };
+      const close = openEventStream({
+        types: [
+          'task_created', 'task_completed', 'task_failed', 'task_cancelled',
+          'step_started', 'step_finished', 'approval_requested', 'approval_resolved',
+          'emergency_stop', 'resume', 'app_watch_started', 'app_watch_finished',
+        ],
+        onEvent: scheduleReload,
+        onStatus: setOnline,
+      });
+      const interval = setInterval(() => loadData(), 90000);
+      return () => {
+        close();
+        clearInterval(interval);
+        if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+      };
+    }, [appActive, loadData]),
+  );
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -219,9 +231,23 @@ export default function HomeScreen() {
     },
     {
       title: 'Google',
-      status: google.loading ? 'Checking' : google.connected ? 'Connected' : 'Sign in',
-      color: google.connected ? colors.warning : colors.textSecondary,
-      bg: google.connected ? colors.warningLight : colors.surface,
+      status: google.loading
+        ? 'Checking'
+        : google.revoked
+          ? 'Reconnect'
+          : google.connected
+            ? 'Connected'
+            : 'Sign in',
+      color: google.revoked
+        ? colors.error
+        : google.connected
+          ? colors.warning
+          : colors.textSecondary,
+      bg: google.revoked
+        ? colors.errorLight
+        : google.connected
+          ? colors.warningLight
+          : colors.surface,
       icon: 'logo-google',
       onPress: () => router.push('/google' as any),
     },

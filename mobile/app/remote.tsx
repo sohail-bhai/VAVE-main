@@ -2,7 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
+  GestureResponderEvent,
   Image,
+  LayoutChangeEvent,
+  Linking,
   Modal,
   Pressable,
   RefreshControl,
@@ -16,16 +20,32 @@ import {
 import Animated, { FadeIn, FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ProgressBar } from '../src/components/ProgressBar';
 import { SpringPressable } from '../src/components/SpringPressable';
 import { StatusBadge } from '../src/components/StatusBadge';
 import { haptics } from '../src/services/haptics';
-import { hasNotificationPermission, initNotifications } from '../src/services/notifications';
+import {
+  hasNotificationPermission,
+  initNotifications,
+  syncActiveWatchStickyNotification,
+} from '../src/services/notifications';
 import { securityService } from '../src/services/security';
 import { AppWatchItem, SystemOverview, systemService } from '../src/services/system';
 import { borderRadius, spacing, typography, useTheme } from '../src/theme';
+
+type PointerAction = 'click' | 'double_click' | 'right_click';
+
+const QUICK_KEYS: Array<{ label: string; key: string }> = [
+  { label: 'Enter', key: 'enter' },
+  { label: 'Esc', key: 'esc' },
+  { label: 'Ctrl+V', key: 'ctrl+v' },
+  { label: 'Ctrl+C', key: 'ctrl+c' },
+  { label: 'Alt+Tab', key: 'alt+tab' },
+  { label: 'Space', key: 'space' },
+  { label: 'Bksp', key: 'backspace' },
+];
 
 export default function RemoteControlScreen() {
   const router = useRouter();
@@ -35,17 +55,28 @@ export default function RemoteControlScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [screenUri, setScreenUri] = useState<string | null>(null);
   const [screenCapturedAt, setScreenCapturedAt] = useState('');
+  const [screenAspect, setScreenAspect] = useState(16 / 9);
   const [capturing, setCapturing] = useState(false);
   const [liveWatch, setLiveWatch] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [tapControlEnabled, setTapControlEnabled] = useState(false);
+  const [pointerMode, setPointerMode] = useState<PointerAction>('click');
+  const [tapMarker, setTapMarker] = useState<{ xRatio: number; yRatio: number } | null>(null);
+  const [remoteTypeInput, setRemoteTypeInput] = useState('');
+  const [sendingInput, setSendingInput] = useState(false);
   const [busyFocus, setBusyFocus] = useState(false);
   const [watchers, setWatchers] = useState<AppWatchItem[]>([]);
   const [watchTargetInput, setWatchTargetInput] = useState('');
   const [busyWatchTarget, setBusyWatchTarget] = useState<string | null>(null);
   const [busyTestAlert, setBusyTestAlert] = useState(false);
   const [alertsGranted, setAlertsGranted] = useState(true);
+  const [focused, setFocused] = useState(true);
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const [errorMsg, setErrorMsg] = useState('');
   const captureInFlightRef = useRef(false);
+  const inlineSizeRef = useRef({ width: 0, height: 0 });
+  const modalSizeRef = useRef({ width: 0, height: 0 });
+  const tapMarkerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadOverview = useCallback(async (forceRefresh = false) => {
     try {
@@ -67,20 +98,44 @@ export default function RemoteControlScreen() {
   }, []);
 
   useEffect(() => {
-    loadOverview();
-    loadWatchers();
-    hasNotificationPermission().then(setAlertsGranted);
-    const timer = setInterval(() => loadOverview(), 12000);
-    return () => clearInterval(timer);
-  }, [loadOverview, loadWatchers]);
+    const sub = AppState.addEventListener('change', nextState => {
+      setAppActive(nextState === 'active');
+    });
+    return () => {
+      sub.remove();
+      if (tapMarkerTimerRef.current) clearTimeout(tapMarkerTimerRef.current);
+    };
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      if (!appActive) {
+        return () => setFocused(false);
+      }
+      loadOverview();
+      loadWatchers();
+      hasNotificationPermission().then(setAlertsGranted);
+      const timer = setInterval(() => loadOverview(), 30000);
+      return () => {
+        setFocused(false);
+        clearInterval(timer);
+      };
+    }, [appActive, loadOverview, loadWatchers]),
+  );
 
   const hasActiveWatch = watchers.some(item => item.status === 'watching');
 
   useEffect(() => {
-    if (!hasActiveWatch) return;
-    const timer = setInterval(() => loadWatchers(), 4000);
+    void syncActiveWatchStickyNotification(watchers);
+  }, [watchers]);
+
+  useEffect(() => {
+    if (!focused || !appActive) return;
+    const pollMs = hasActiveWatch ? 6000 : 25000;
+    const timer = setInterval(() => loadWatchers(), pollMs);
     return () => clearInterval(timer);
-  }, [hasActiveWatch, loadWatchers]);
+  }, [focused, appActive, hasActiveWatch, loadWatchers]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -108,11 +163,85 @@ export default function RemoteControlScreen() {
   }, []);
 
   useEffect(() => {
-    if (!liveWatch) return;
+    if (!liveWatch || !focused || !appActive) return;
     handleCaptureScreen(true);
     const timer = setInterval(() => handleCaptureScreen(true), 3000);
     return () => clearInterval(timer);
-  }, [liveWatch, handleCaptureScreen]);
+  }, [liveWatch, focused, appActive, handleCaptureScreen]);
+
+  const triggerRemoteRefresh = useCallback(() => {
+    setTimeout(() => {
+      void handleCaptureScreen(true);
+    }, 360);
+  }, [handleCaptureScreen]);
+
+  const handleScreenTap = async (
+    event: GestureResponderEvent,
+    size: { width: number; height: number },
+  ) => {
+    if (!tapControlEnabled) {
+      if (!fullscreen) setFullscreen(true);
+      return;
+    }
+    if (!size.width || !size.height || sendingInput) return;
+    const { locationX, locationY } = event.nativeEvent;
+    const xRatio = Math.max(0, Math.min(1, locationX / size.width));
+    const yRatio = Math.max(0, Math.min(1, locationY / size.height));
+    setTapMarker({ xRatio, yRatio });
+    if (tapMarkerTimerRef.current) clearTimeout(tapMarkerTimerRef.current);
+    tapMarkerTimerRef.current = setTimeout(() => setTapMarker(null), 950);
+
+    setSendingInput(true);
+    try {
+      haptics.medium();
+      await systemService.sendRemoteInput({
+        action: pointerMode,
+        x_ratio: xRatio,
+        y_ratio: yRatio,
+      });
+      setErrorMsg('');
+      triggerRemoteRefresh();
+    } catch (error) {
+      haptics.error();
+      setErrorMsg(error instanceof Error ? error.message : 'Remote click failed.');
+    } finally {
+      setSendingInput(false);
+    }
+  };
+
+  const handleQuickKey = async (key: string) => {
+    if (sendingInput) return;
+    setSendingInput(true);
+    try {
+      haptics.light();
+      await systemService.sendRemoteInput({ action: 'key', key });
+      setErrorMsg('');
+      if (screenUri) triggerRemoteRefresh();
+    } catch (error) {
+      haptics.error();
+      setErrorMsg(error instanceof Error ? error.message : `Key ${key} failed.`);
+    } finally {
+      setSendingInput(false);
+    }
+  };
+
+  const handleSendText = async () => {
+    const text = remoteTypeInput.trim();
+    if (!text || sendingInput) return;
+    setSendingInput(true);
+    try {
+      haptics.light();
+      await systemService.sendRemoteInput({ action: 'type', text });
+      setRemoteTypeInput('');
+      setErrorMsg('');
+      if (screenUri) triggerRemoteRefresh();
+    } catch (error) {
+      haptics.error();
+      setErrorMsg(error instanceof Error ? error.message : 'Could not type on PC.');
+    } finally {
+      setSendingInput(false);
+    }
+  };
 
   const handleFocusToggle = async () => {
     setBusyFocus(true);
@@ -293,6 +422,33 @@ export default function RemoteControlScreen() {
               <SpringPressable
                 onPress={() => {
                   haptics.selection();
+                  setTapControlEnabled(prev => !prev);
+                }}
+                style={[
+                  styles.liveToggleBtn,
+                  {
+                    backgroundColor: tapControlEnabled ? colors.primaryLight : colors.surface,
+                    borderColor: tapControlEnabled ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={tapControlEnabled ? 'hand-left' : 'expand-outline'}
+                  size={13}
+                  color={tapControlEnabled ? colors.primaryDark : colors.textSecondary}
+                />
+                <Text
+                  style={[
+                    styles.liveToggleText,
+                    { color: tapControlEnabled ? colors.primaryDark : colors.textSecondary },
+                  ]}
+                >
+                  {tapControlEnabled ? 'Click On' : 'Zoom'}
+                </Text>
+              </SpringPressable>
+              <SpringPressable
+                onPress={() => {
+                  haptics.selection();
                   setLiveWatch(prev => !prev);
                 }}
                 style={[
@@ -336,7 +492,7 @@ export default function RemoteControlScreen() {
                     <>
                       <Ionicons name="scan-outline" size={16} color="#FFFFFF" />
                       <Text style={styles.captureBtnText}>
-                        {screenUri ? 'Refresh' : 'View Screen'}
+                        {screenUri ? 'Refresh' : 'View'}
                       </Text>
                     </>
                   )}
@@ -345,26 +501,154 @@ export default function RemoteControlScreen() {
             </View>
           </View>
 
+          {tapControlEnabled ? (
+            <View style={styles.pointerModeRow}>
+              {([
+                { id: 'click', label: 'Click' },
+                { id: 'double_click', label: '2x Click' },
+                { id: 'right_click', label: 'Right Click' },
+              ] as const).map(opt => {
+                const selected = pointerMode === opt.id;
+                return (
+                  <SpringPressable
+                    key={opt.id}
+                    onPress={() => {
+                      haptics.selection();
+                      setPointerMode(opt.id);
+                    }}
+                    style={[
+                      styles.pointerChip,
+                      {
+                        backgroundColor: selected ? colors.primaryLight : colors.surface,
+                        borderColor: selected ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.pointerChipText,
+                        { color: selected ? colors.primaryDark : colors.textSecondary },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </SpringPressable>
+                );
+              })}
+            </View>
+          ) : null}
+
           {screenUri ? (
-            <SpringPressable
-              onPress={() => setFullscreen(true)}
-              scaleTo={0.985}
-              style={[styles.screenFrame, { borderColor: colors.border }]}
+            <Pressable
+              onLayout={(e: LayoutChangeEvent) => {
+                const { width, height } = e.nativeEvent.layout;
+                inlineSizeRef.current = { width, height };
+              }}
+              onPress={e => void handleScreenTap(e, inlineSizeRef.current)}
+              style={[
+                styles.screenFrame,
+                { borderColor: tapControlEnabled ? colors.primary : colors.border, aspectRatio: screenAspect },
+              ]}
             >
-              <Image source={{ uri: screenUri }} style={styles.screenImg} resizeMode="contain" />
+              <Image
+                source={{ uri: screenUri }}
+                style={styles.screenImg}
+                resizeMode="stretch"
+                onLoad={e => {
+                  const src = e.nativeEvent?.source;
+                  if (src && src.width > 0 && src.height > 0) {
+                    setScreenAspect(src.width / src.height);
+                  }
+                }}
+              />
+              {tapMarker ? (
+                <View
+                  pointerEvents="none"
+                  style={[
+                    styles.tapReticle,
+                    {
+                      left: `${tapMarker.xRatio * 100}%`,
+                      top: `${tapMarker.yRatio * 100}%`,
+                      borderColor: colors.primary,
+                      backgroundColor: 'rgba(229, 137, 45, 0.28)',
+                    },
+                  ]}
+                />
+              ) : null}
               <View style={[styles.zoomHint, { backgroundColor: colors.overlay }]}>
-                <Ionicons name="expand-outline" size={14} color="#FFFFFF" />
-                <Text style={styles.zoomHintText}>Tap to expand</Text>
+                <Ionicons name={tapControlEnabled ? 'locate-outline' : 'expand-outline'} size={14} color="#FFFFFF" />
+                <Text style={styles.zoomHintText}>
+                  {tapControlEnabled ? `Tap anywhere to ${pointerMode.replace('_', ' ')}` : 'Tap to expand'}
+                </Text>
               </View>
-            </SpringPressable>
+            </Pressable>
           ) : (
             <View style={[styles.screenPlaceholder, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <Ionicons name="desktop-outline" size={34} color={colors.textTertiary} />
               <Text style={[styles.placeholderText, { color: colors.textSecondary }]}>
-                Tap View Screen to inspect your laptop display from anywhere.
+                Tap View to inspect your laptop display from anywhere.
               </Text>
             </View>
           )}
+
+          {/* Remote Keyboard Strip */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.keyBarRow}
+          >
+            {QUICK_KEYS.map(item => (
+              <SpringPressable
+                key={item.key}
+                onPress={() => void handleQuickKey(item.key)}
+                disabled={sendingInput}
+                style={[styles.keyPill, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              >
+                <Text style={[styles.keyPillText, { color: colors.textPrimary }, typography.mono]}>
+                  {item.label}
+                </Text>
+              </SpringPressable>
+            ))}
+          </ScrollView>
+
+          <View style={styles.customWatchRow}>
+            <TextInput
+              value={remoteTypeInput}
+              onChangeText={setRemoteTypeInput}
+              placeholder="Type text directly onto your PC..."
+              placeholderTextColor={colors.textTertiary}
+              returnKeyType="send"
+              onSubmitEditing={() => void handleSendText()}
+              style={[
+                styles.watchInput,
+                {
+                  color: colors.textPrimary,
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                },
+              ]}
+            />
+            <SpringPressable
+              onPress={() => void handleSendText()}
+              disabled={!remoteTypeInput.trim() || sendingInput}
+              style={[
+                styles.watchAddBtn,
+                {
+                  backgroundColor: remoteTypeInput.trim() ? colors.primary : colors.surface,
+                  borderColor: remoteTypeInput.trim() ? colors.primary : colors.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.watchAddText,
+                  { color: remoteTypeInput.trim() ? '#FFFFFF' : colors.textTertiary },
+                ]}
+              >
+                Type
+              </Text>
+            </SpringPressable>
+          </View>
         </Animated.View>
 
         {/* Tactical Safety & Focus Controls */}
@@ -595,6 +879,21 @@ export default function RemoteControlScreen() {
               })}
             </View>
           ) : null}
+
+          <View style={[styles.dozeBanner, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Ionicons name="battery-charging-outline" size={16} color={colors.primary} />
+            <Text style={[styles.dozeText, { color: colors.textSecondary }]}>
+              {hasActiveWatch
+                ? 'Live watch active — keep VAVE Battery set to Unrestricted for locked-screen alerts.'
+                : 'Want reliable lock-screen alerts on 5G? Set Battery to Unrestricted in App Info.'}
+            </Text>
+            <SpringPressable
+              onPress={() => void Linking.openSettings()}
+              style={[styles.dozeBtn, { borderColor: colors.border }]}
+            >
+              <Text style={[styles.dozeBtnText, { color: colors.primaryDark }]}>Battery</Text>
+            </SpringPressable>
+          </View>
         </Animated.View>
 
         {/* PC Vitals Telemetry */}
@@ -649,6 +948,15 @@ export default function RemoteControlScreen() {
                   : 'Offline'}
               </Text>
             </View>
+            {overview?.google?.revoked ? (
+              <SpringPressable
+                onPress={() => router.push('/google' as any)}
+                style={[styles.kvBox, { backgroundColor: colors.errorLight }]}
+              >
+                <Text style={[styles.kvKey, { color: colors.error }]}>Google Workspace</Text>
+                <Text style={[styles.kvVal, { color: colors.error }]}>Reconnect required ›</Text>
+              </SpringPressable>
+            ) : null}
           </View>
         </Animated.View>
 
@@ -706,12 +1014,61 @@ export default function RemoteControlScreen() {
           <SafeAreaView style={styles.modalSafe}>
             <View style={styles.modalTop}>
               <Text style={styles.modalTitle}>Live PC Display</Text>
-              <SpringPressable onPress={() => setFullscreen(false)} style={styles.closeModalBtn}>
-                <Ionicons name="close" size={24} color="#FFFFFF" />
-              </SpringPressable>
+              <View style={styles.screenActions}>
+                <SpringPressable
+                  onPress={() => {
+                    haptics.selection();
+                    setTapControlEnabled(prev => !prev);
+                  }}
+                  style={[
+                    styles.liveToggleBtn,
+                    {
+                      backgroundColor: tapControlEnabled ? colors.primary : 'rgba(255,255,255,0.12)',
+                      borderColor: tapControlEnabled ? colors.primary : 'rgba(255,255,255,0.28)',
+                    },
+                  ]}
+                >
+                  <Ionicons name={tapControlEnabled ? 'hand-left' : 'eye-outline'} size={14} color="#FFFFFF" />
+                  <Text style={[styles.liveToggleText, { color: '#FFFFFF' }]}>
+                    {tapControlEnabled ? 'Click On' : 'View Only'}
+                  </Text>
+                </SpringPressable>
+                <SpringPressable onPress={() => setFullscreen(false)} style={styles.closeModalBtn}>
+                  <Ionicons name="close" size={24} color="#FFFFFF" />
+                </SpringPressable>
+              </View>
             </View>
             {screenUri ? (
-              <Image source={{ uri: screenUri }} style={styles.fullImg} resizeMode="contain" />
+              <View style={styles.modalImgStage}>
+                <Pressable
+                  onLayout={(e: LayoutChangeEvent) => {
+                    const { width, height } = e.nativeEvent.layout;
+                    modalSizeRef.current = { width, height };
+                  }}
+                  onPress={e => {
+                    if (tapControlEnabled) {
+                      void handleScreenTap(e, modalSizeRef.current);
+                    }
+                  }}
+                  style={[styles.modalImgBox, { aspectRatio: screenAspect }]}
+                >
+                  <Image source={{ uri: screenUri }} style={styles.fullImg} resizeMode="stretch" />
+                  {tapMarker ? (
+                    <View
+                      pointerEvents="none"
+                      style={[
+                        styles.tapReticle,
+                        {
+                          left: `${tapMarker.xRatio * 100}%`,
+                          top: `${tapMarker.yRatio * 100}%`,
+                          borderColor: colors.primary,
+                          backgroundColor: 'rgba(229, 137, 45, 0.28)',
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </Pressable>
+              </View>
             ) : null}
           </SafeAreaView>
         </View>
@@ -804,9 +1161,58 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: 'hidden',
     backgroundColor: '#120E0B',
-    height: 220,
+    width: '100%',
     position: 'relative',
   },
+  pointerModeRow: {
+    flexDirection: 'row',
+    gap: spacing.xs,
+    marginBottom: spacing.sm,
+  },
+  pointerChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+  },
+  pointerChipText: { ...typography.captionMedium },
+  tapReticle: {
+    position: 'absolute',
+    width: 24,
+    height: 24,
+    marginLeft: -12,
+    marginTop: -12,
+    borderRadius: 12,
+    borderWidth: 2,
+  },
+  keyBarRow: {
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+  },
+  keyPill: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+  },
+  keyPillText: { fontSize: 12 },
+  dozeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.md,
+    padding: spacing.sm,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+  },
+  dozeText: { ...typography.caption, flex: 1 },
+  dozeBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+  },
+  dozeBtnText: { ...typography.captionMedium },
   screenImg: { width: '100%', height: '100%' },
   zoomHint: {
     position: 'absolute',
@@ -972,5 +1378,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  fullImg: { flex: 1, width: '100%' },
+  fullImg: { width: '100%', height: '100%' },
+  modalImgStage: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.sm,
+  },
+  modalImgBox: {
+    width: '100%',
+    maxHeight: '100%',
+    position: 'relative',
+    overflow: 'hidden',
+  },
 });

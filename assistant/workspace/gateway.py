@@ -80,6 +80,8 @@ class WorkspaceGateway:
         return {
             "connected": live,
             "state": state["state"],
+            "revoked": bool(state.get("revoked")),
+            "reason": str(state.get("reason") or ""),
             "detail": state["detail"],
             "mode": "live" if live else "demo",
             "account": self.account_email() if live else "",

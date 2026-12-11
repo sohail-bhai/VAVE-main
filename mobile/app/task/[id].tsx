@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { openEventStream } from '../../src/api/live';
@@ -18,6 +18,15 @@ export default function TaskDetailScreen() {
   const { colors } = useTheme();
   const [task, setTask] = useState<Task | null>(null);
   const [problem, setProblem] = useState('');
+  const [focused, setFocused] = useState(true);
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', nextState => {
+      setAppActive(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
 
   const loadTask = useCallback(async () => {
     if (!id) return;
@@ -30,15 +39,28 @@ export default function TaskDetailScreen() {
     }
   }, [id]);
 
+  const taskIsActive = !task || ['running', 'pending', 'waiting_approval'].includes(task.status);
+
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      if (!appActive) {
+        return () => setFocused(false);
+      }
+      loadTask();
+      const close = openEventStream({ taskId: id, onEvent: () => loadTask() });
+      return () => {
+        setFocused(false);
+        close();
+      };
+    }, [appActive, id, loadTask]),
+  );
+
   useEffect(() => {
-    loadTask();
-    const close = openEventStream({ taskId: id, onEvent: () => loadTask() });
-    const interval = setInterval(loadTask, 15000);
-    return () => {
-      close();
-      clearInterval(interval);
-    };
-  }, [id, loadTask]);
+    if (!focused || !appActive || !taskIsActive) return;
+    const interval = setInterval(loadTask, 45000);
+    return () => clearInterval(interval);
+  }, [focused, appActive, taskIsActive, loadTask]);
 
   const handleCancel = async () => {
     if (!id) return;

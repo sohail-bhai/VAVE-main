@@ -15,6 +15,8 @@ export interface GoogleStatusView {
   loading: boolean;
   /** True once Google will really answer. */
   connected: boolean;
+  /** True when refresh failed permanently (revoked or expired grant). */
+  revoked: boolean;
   /** True when what a screen shows is an example, not the user's data. */
   demo: boolean;
   /** Why it is not connected, in the computer's own words. */
@@ -47,6 +49,7 @@ export function useGoogleStatus(): GoogleStatusView {
     status,
     loading,
     connected: Boolean(status?.connected),
+    revoked: Boolean(status?.revoked),
     demo: !status?.connected,
     detail: status?.detail ?? 'JARVIS could not reach your computer.',
     refresh,

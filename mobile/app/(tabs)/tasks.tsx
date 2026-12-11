@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 
 import { openEventStream } from '../../src/api/live';
 import { SpringPressable } from '../../src/components/SpringPressable';
@@ -26,6 +26,14 @@ export default function TasksScreen() {
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [problem, setProblem] = useState('');
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', nextState => {
+      setAppActive(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
 
   const loadTasks = useCallback(async () => {
     try {
@@ -41,21 +49,25 @@ export default function TasksScreen() {
     }
   }, [activeTab]);
 
-  useEffect(() => {
-    loadTasks();
-    const close = openEventStream({
-      types: [
-        'task_created', 'task_started', 'task_completed', 'task_failed',
-        'task_cancelled', 'step_finished', 'approval_requested',
-      ],
-      onEvent: () => loadTasks(),
-    });
-    const interval = setInterval(loadTasks, 25000);
-    return () => {
-      close();
-      clearInterval(interval);
-    };
-  }, [loadTasks]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!appActive) return;
+      loadTasks();
+      const close = openEventStream({
+        types: [
+          'task_created', 'task_started', 'task_completed', 'task_failed',
+          'task_cancelled', 'step_finished', 'approval_requested',
+          'app_watch_started', 'app_watch_finished',
+        ],
+        onEvent: () => loadTasks(),
+      });
+      const interval = setInterval(loadTasks, 90000);
+      return () => {
+        close();
+        clearInterval(interval);
+      };
+    }, [appActive, loadTasks]),
+  );
 
   const handleRefresh = async () => {
     setRefreshing(true);

@@ -5,10 +5,12 @@ import { getHost, getToken, request, socketUrl } from '../api/client';
 import { readValue, writeValue } from '../api/storage';
 
 export const ALERT_CHANNEL_ID = 'vave-alerts';
+export const WATCH_STATUS_CHANNEL_ID = 'vave-watch-status';
+export const ACTIVE_WATCH_NOTIFICATION_ID = 'vave-active-watch';
 
 const SEEN_IDS_KEY = 'vave.seen_notification_ids';
 const MAX_STORED_SEEN_IDS = 80;
-const FALLBACK_POLL_MS = 15000;
+const FALLBACK_POLL_MS = 45000;
 const FIRST_RETRY_MS = 1500;
 const MAX_RETRY_MS = 15000;
 const BACKLOG_GRACE_SECONDS = 60;
@@ -77,6 +79,14 @@ export async function ensureNotificationChannel(): Promise<void> {
     lightColor: '#B86A1E',
     showBadge: true,
   });
+  await Notifications.setNotificationChannelAsync(WATCH_STATUS_CHANNEL_ID, {
+    name: 'Active App Watchers',
+    description: 'Silent ongoing lock-screen status while VAVE watches a PC app',
+    importance: Notifications.AndroidImportance.LOW,
+    sound: null,
+    enableVibrate: false,
+    showBadge: false,
+  });
 }
 
 export async function hasNotificationPermission(): Promise<boolean> {
@@ -100,8 +110,44 @@ export async function initNotifications(): Promise<boolean> {
   }
 }
 
+export async function syncActiveWatchStickyNotification(
+  watches: Array<{ target: string; matched_title?: string; status: string }>,
+): Promise<void> {
+  try {
+    const active = watches.filter(item => item.status === 'watching');
+    if (active.length === 0) {
+      await Notifications.dismissNotificationAsync(ACTIVE_WATCH_NOTIFICATION_ID).catch(() => {});
+      return;
+    }
+    if (!(await hasNotificationPermission())) return;
+    await ensureNotificationChannel();
+    const label = active
+      .slice(0, 2)
+      .map(item => item.matched_title || item.target)
+      .join(', ');
+    const suffix = active.length > 2 ? ` (+${active.length - 2})` : '';
+    await Notifications.scheduleNotificationAsync({
+      identifier: ACTIVE_WATCH_NOTIFICATION_ID,
+      content: {
+        title: `Watching on PC: ${label}${suffix}`,
+        body: 'VAVE will alert your lock screen as soon as it finishes.',
+        sticky: true,
+        autoDismiss: false,
+        sound: undefined,
+        data: { route: '/remote', type: 'app_watch_status' },
+      },
+      trigger: Platform.OS === 'android' ? { channelId: WATCH_STATUS_CHANNEL_ID } : null,
+    });
+  } catch {
+    // Non-fatal if OS rejects sticky notifications.
+  }
+}
+
 export async function presentLocalNotification(item: ServerNotification): Promise<void> {
   try {
+    if (item.type === 'app_watch_finished') {
+      await Notifications.dismissNotificationAsync(ACTIVE_WATCH_NOTIFICATION_ID).catch(() => {});
+    }
     await ensureNotificationChannel();
     await Notifications.scheduleNotificationAsync({
       content: {

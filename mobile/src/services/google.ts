@@ -14,6 +14,8 @@ export type GoogleState = 'live' | 'needs_authorization' | 'not_configured';
 export interface GoogleStatus {
   connected: boolean;
   state: GoogleState;
+  revoked?: boolean;
+  reason?: string;
   detail: string;
   mode: 'live' | 'demo';
   account: string;
