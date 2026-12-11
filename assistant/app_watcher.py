@@ -45,6 +45,13 @@ _BROWSER_CONTAINER_TOKENS = frozenset({
 })
 
 
+def _significant_tokens(target: str) -> list[str]:
+    return [
+        tok for tok in re.findall(r"[a-z0-9]+", str(target or "").lower())
+        if tok not in _QUERY_STOPWORDS
+    ]
+
+
 def _score_window_title(target: str, candidate_title: str) -> int:
     """Rank how well `candidate_title` matches `target` (0 = no match)."""
     raw_target = str(target or "").strip().lower()
@@ -56,10 +63,7 @@ def _score_window_title(target: str, candidate_title: str) -> int:
     if raw_target in lower_title:
         return 600 if lower_title.startswith(raw_target) else 500
 
-    tokens = [
-        tok for tok in re.findall(r"[a-z0-9]+", raw_target)
-        if tok not in _QUERY_STOPWORDS
-    ]
+    tokens = _significant_tokens(raw_target)
     if not tokens:
         return 0
 
@@ -75,13 +79,75 @@ def _score_window_title(target: str, candidate_title: str) -> int:
     return 0
 
 
-def _pick_matching_window(target: str, entries: list[tuple[str, object]]) -> Optional[tuple[str, object]]:
+def _score_browser_candidate(target: str, candidate_title: str, browser_hints: str = "") -> int:
+    """Score a window using both title and browser address-bar / content hints."""
+    title_score = _score_window_title(target, candidate_title)
+    lower_title = str(candidate_title or "").strip().lower()
+    lower_hints = str(browser_hints or "").strip().lower()
+    if not lower_title or "vave" in lower_title:
+        return 0
+
+    tokens = _significant_tokens(target)
+    containers = [t for t in tokens if t in _BROWSER_CONTAINER_TOKENS]
+    subjects = [t for t in tokens if t not in _BROWSER_CONTAINER_TOKENS]
+
+    if title_score > 0:
+        # Boost when both explicit container and subject hints align on a browser tab.
+        if containers and any(c in lower_title for c in containers) and subjects and lower_hints:
+            if all(s in lower_hints for s in subjects):
+                return title_score + 100
+        return title_score
+
+    if not subjects or not lower_hints:
+        return 0
+    if containers and not any(c in lower_title for c in containers):
+        return 0
+
+    is_browser_title = any(c in lower_title for c in _BROWSER_CONTAINER_TOKENS)
+    if containers or is_browser_title:
+        if all(s in lower_hints for s in subjects):
+            return 480 if containers else 280
+    return 0
+
+
+def _pick_matching_window(
+    target: str,
+    entries: list[tuple[str, object]],
+    hint_fn: Optional[Callable[[object], str]] = None,
+) -> Optional[tuple[str, object]]:
     """Return the highest-scoring (title, window) pair from candidates, or None."""
+    tokens = _significant_tokens(target)
+    containers = [t for t in tokens if t in _BROWSER_CONTAINER_TOKENS]
+    subjects = [t for t in tokens if t not in _BROWSER_CONTAINER_TOKENS]
+
     best: Optional[tuple[int, str, object]] = None
     for title, win in entries:
         score = _score_window_title(target, title)
+        lower_title = title.lower()
+        need_hints = hint_fn is not None and (
+            score == 0
+            or (containers and subjects and any(c in lower_title for c in containers))
+        )
+        if need_hints and (any(c in lower_title for c in _BROWSER_CONTAINER_TOKENS)):
+            hints = hint_fn(win) or ""
+            score = max(score, _score_browser_candidate(target, title, hints))
         if score > 0 and (best is None or score > best[0]):
             best = (score, title, win)
+
+    if best is not None:
+        return best[1], best[2]
+
+    # Fallback: if title scan matched nothing and hint_fn didn't inspect non-matching container titles
+    if hint_fn is not None and subjects:
+        for title, win in entries:
+            lower_title = title.lower()
+            if containers and not any(c in lower_title for c in containers):
+                continue
+            if any(c in lower_title for c in _BROWSER_CONTAINER_TOKENS):
+                hints = hint_fn(win) or ""
+                score = _score_browser_candidate(target, title, hints)
+                if score > 0 and (best is None or score > best[0]):
+                    best = (score, title, win)
     if best is None:
         return None
     return best[1], best[2]
@@ -125,6 +191,94 @@ def _list_open_window_titles() -> list[str]:
     return titles
 
 
+def _control_value_text(ctrl) -> str:
+    """Read address-bar / input ValuePattern text when available."""
+    try:
+        vp = ctrl.GetValuePattern()
+        if vp is not None:
+            val = str(getattr(vp, "Value", "") or "").strip()
+            if val:
+                return val
+    except Exception:
+        pass
+    try:
+        lp = ctrl.GetLegacyIAccessiblePattern()
+        if lp is not None:
+            val = str(getattr(lp, "Value", "") or "").strip()
+            if val:
+                return val
+    except Exception:
+        pass
+    return ""
+
+
+def _browser_window_hints(auto, win) -> str:
+    """Collect active URL/title/top-control text from a browser window without activating it."""
+    parts: list[str] = []
+    cls_name = str(getattr(win, "ClassName", "") or "")
+    if "chrome" in cls_name.lower():
+        try:
+            from assistant.system_tasks import _nudge_accessibility
+            _nudge_accessibility(win)
+        except Exception:
+            pass
+    try:
+        seen = 0
+        for ctrl, _depth in auto.WalkControl(win, maxDepth=8):
+            seen += 1
+            if seen > 110:
+                break
+            cname = str(getattr(ctrl, "Name", "") or "").strip()
+            ctype = str(getattr(ctrl, "ControlTypeName", "") or "")
+            if cname:
+                parts.append(cname[:120])
+            if ctype in ("EditControl", "DocumentControl", "HyperlinkControl", "LinkControl"):
+                cval = _control_value_text(ctrl)
+                if cval:
+                    parts.append(cval[:160])
+    except Exception:
+        logger.debug("Browser hint scan skipped", exc_info=True)
+    return "\n".join(parts)
+
+
+def _extract_snapshot_from_controls(title: str, walked_items) -> WindowProbeSnapshot:
+    """Pure probe aggregator: computes busy flags & full-body hash across all walked controls."""
+    hasher = hashlib.sha1()
+    hasher.update(title.encode("utf-8", errors="ignore"))
+    preview_chunks: list[str] = []
+    busy = False
+    busy_reason = ""
+
+    for cname, ctype in walked_items:
+        clean_name = str(cname or "").strip()
+        if not clean_name:
+            continue
+        truncated = clean_name[:160]
+        hasher.update(b"\n")
+        hasher.update(str(ctype or "").encode("utf-8", errors="ignore"))
+        hasher.update(b":")
+        hasher.update(truncated.encode("utf-8", errors="ignore"))
+        if len(preview_chunks) < 4:
+            preview_chunks.append(truncated)
+
+        lower_c = clean_name.lower()
+        if ctype in ("ButtonControl", "ProgressBarControl", "StatusBarControl", "TextControl"):
+            if any(k in lower_c for k in _BUSY_KEYWORDS) or (
+                ctype == "ButtonControl" and _BUSY_CONTROL_RE.search(clean_name)
+            ):
+                busy = True
+                busy_reason = clean_name[:60]
+
+    return WindowProbeSnapshot(
+        present=True,
+        title=title,
+        busy=busy,
+        busy_reason=busy_reason,
+        signature=hasher.hexdigest()[:16],
+        preview=" · ".join(preview_chunks)[:140],
+    )
+
+
 def _default_window_probe(target: str) -> WindowProbeSnapshot:
     """Inspect a window matching `target` via UIAutomation without activating it."""
     needle = str(target or "").strip().lower()
@@ -148,14 +302,14 @@ def _default_window_probe(target: str) -> WindowProbeSnapshot:
                     continue
                 candidates.append((name, win))
 
-            picked = _pick_matching_window(needle, candidates)
+            picked = _pick_matching_window(
+                needle,
+                candidates,
+                hint_fn=lambda w: _browser_window_hints(auto, w),
+            )
             if picked is None:
                 return WindowProbeSnapshot(present=False)
             title, matched = picked
-            chunks: list[str] = [title]
-            busy = False
-            busy_reason = ""
-            count = 0
 
             # Nudge Chromium/Electron hosts once if controls are initially sparse
             cls_name = str(getattr(matched, "ClassName", "") or "")
@@ -166,34 +320,15 @@ def _default_window_probe(target: str) -> WindowProbeSnapshot:
                 except Exception:
                     pass
 
-            for ctrl, _depth in auto.WalkControl(matched, maxDepth=10):
-                count += 1
-                if count > 220:
+            walked: list[tuple[str, str]] = []
+            for count, (ctrl, _depth) in enumerate(auto.WalkControl(matched, maxDepth=14), 1):
+                if count > 600:
                     break
                 cname = str(getattr(ctrl, "Name", "") or "").strip()
                 ctype = str(getattr(ctrl, "ControlTypeName", "") or "")
                 if cname:
-                    if len(chunks) < 40:
-                        chunks.append(cname[:120])
-                    lower_c = cname.lower()
-                    if ctype in ("ButtonControl", "ProgressBarControl", "StatusBarControl", "TextControl"):
-                        if any(k in lower_c for k in _BUSY_KEYWORDS) or (
-                            ctype == "ButtonControl" and _BUSY_CONTROL_RE.search(cname)
-                        ):
-                            busy = True
-                            busy_reason = cname[:60]
-
-            raw = "\n".join(chunks)
-            sig = hashlib.sha1(raw.encode("utf-8", errors="ignore")).hexdigest()[:16]
-            preview = " · ".join(chunks[1:4])[:140] if len(chunks) > 1 else ""
-            return WindowProbeSnapshot(
-                present=True,
-                title=title,
-                busy=busy,
-                busy_reason=busy_reason,
-                signature=sig,
-                preview=preview,
-            )
+                    walked.append((cname, ctype))
+            return _extract_snapshot_from_controls(title, walked)
     except Exception:
         logger.debug("Window probe failed for %r.", target, exc_info=True)
         return WindowProbeSnapshot(present=False)

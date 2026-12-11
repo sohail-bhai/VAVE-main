@@ -228,6 +228,44 @@ class WatcherWindowMatchingAndReplayTests(unittest.TestCase):
         ]
         self.assertIsNone(_pick_matching_window("chatgpt in brave", wrong_tab_only))
 
+    def test_brave_chatgpt_conversation_tab_matches_via_url_hints_not_title(self):
+        from assistant.app_watcher import _pick_matching_window, _extract_snapshot_from_controls
+
+        # Real ChatGPT tab titles show the conversation name, not "ChatGPT - Brave".
+        brave_win = object()
+        desktop_chatgpt_win = object()
+        youtube_win = object()
+        hints = {
+            brave_win: "Address and search bar\nhttps://chatgpt.com/g/g-p-123/c/abc\nChatGPT",
+            youtube_win: "Address and search bar\nhttps://youtube.com/watch?v=123",
+        }
+        picked = _pick_matching_window(
+            "chatgpt in brave",
+            [
+                ("YouTube - Brave", youtube_win),
+                ("Brainstorm Unique Track Idea - Brave", brave_win),
+                ("ChatGPT", desktop_chatgpt_win),
+            ],
+            hint_fn=lambda w: hints.get(w, ""),
+        )
+        self.assertIsNotNone(picked)
+        self.assertIs(brave_win, picked[1])
+
+        # Rejects Brave when only an unrelated website URL is active
+        self.assertIsNone(
+            _pick_matching_window(
+                "chatgpt in brave",
+                [("YouTube - Brave", youtube_win)],
+                hint_fn=lambda w: hints.get(w, ""),
+            )
+        )
+
+        # Signature updates capture response changes well beyond control #40 (sidebar/tab strip)
+        base_controls = [(f"Tab {i}", "TabItemControl") for i in range(60)]
+        snap1 = _extract_snapshot_from_controls("Brainstorm - Brave", base_controls + [("First reply", "TextControl")])
+        snap2 = _extract_snapshot_from_controls("Brainstorm - Brave", base_controls + [("Updated longer reply", "TextControl")])
+        self.assertNotEqual(snap1.signature, snap2.signature)
+
     def test_start_watch_reuses_identical_active_watcher_and_missing_returns_failed(self):
         from assistant.app_watcher import AppWatchManager, WindowProbeSnapshot, watch_app_until_done
 
