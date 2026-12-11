@@ -153,7 +153,7 @@ def _find_tailscale_exe() -> Optional[str]:
     return shutil.which("tailscale")
 
 
-def _probe_tailscale(timeout: float = 0.9) -> dict:
+def _probe_tailscale(timeout: float = 2.5) -> dict:
     exe = _find_tailscale_exe()
     if not exe:
         return {"installed": False, "connected": False, "ip": "", "dns_name": ""}
