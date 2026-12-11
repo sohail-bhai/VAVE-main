@@ -822,6 +822,24 @@ def select_tools(instruction, tools=None):
                   + [name for name in wanted
                      if name != "remember_fact" and name != "recall_memories"])
 
+    # Pure screen-inspection queries ("wht is on my screen right now ?",
+    # "describe my screen") should never be handed open_app, close_window,
+    # focus_window or clicking tools alongside read-only inspection tools.
+    if (
+        re.search(
+            r"\b(?:(?:what(?:'s|\s+is)|wht\s+is|whats)\s+(?:going\s+on\s+)?on\s+(?:my\s+|the\s+)?screen"
+            r"|(?:analy[sz]e|describe|read|see|check|look\s+at)\s+(?:my\s+|the\s+)?screen)\b",
+            text,
+        )
+        and not re.search(
+            r"\b(?:open|launch|start|close|click|tap|press|type|write|scroll|"
+            r"drag|move|focus|switch|snap|minimi[sz]e|maximi[sz]e|organi[sz]e|"
+            r"tile|send|telegram|save|edit|delete|copy|paste|select)\b",
+            text,
+        )
+    ):
+        wanted = ["analyze_screen", "read_screen", "list_windows", "take_screenshot"]
+
     chosen, seen = [], set()
 
     def offer(name):

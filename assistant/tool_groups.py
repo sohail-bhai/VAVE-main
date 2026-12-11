@@ -59,7 +59,7 @@ TOOL_GROUPS = {
     "computer": (
         ("open ", "launch", "start ", "app", "notepad", "calculator", "calc",
          "terminal", "cmd", "command prompt", "powershell", "paint", "code", "vscode",
-         "volume", "sound", "mute", "unmute", "screenshot", "screen", "click", "type",
+         "volume", "sound", "mute", "unmute", "screenshot", "screenshots", "screen", "click", "type",
          "write", "press", "key", "battery", "charge", "time", "clock", "date", "today",
          "lock", "shutdown", "restart", "file", "folder", "directory",
          "clipboard", "window", "windows",
@@ -233,7 +233,7 @@ SEMANTIC_TOOL_ALIASES = (
     (re.compile(r"\b(window|windows|switch window|minimize)\b"), ("list_windows", "focus_window", "close_window")),
     (re.compile(r"\b(email|mail|inbox|gmail)\b"), ("read_unread_emails", "send_email", "summarize_gmail_inbox")),
     (re.compile(r"\b(calendar|meeting|schedule)\b"), ("get_schedule", "schedule_meeting", "create_google_calendar_event")),
-    (re.compile(r"\b(screen|read screen|see screen|analyze screen|what is on my screen|describe screen|look at screen)\b"), ("analyze_screen", "read_screen", "take_screenshot")),
+    (re.compile(r"\b(screenshots?|screen|read screen|see screen|analyze screen|what is on my screen|wht is on my screen|describe screen|look at screen)\b"), ("analyze_screen", "read_screen", "list_windows", "take_screenshot")),
     (re.compile(r"\b(screenshot.*telegram|telegram.*screenshot|screenshot to phone|send me a screenshot)\b"), ("send_telegram_screenshot", "take_screenshot")),
     (re.compile(r"\b(telegram|message)\b"), ("send_telegram_update",)),
     (re.compile(r"\b(notify|notification|alert me|show a notification)\b"), ("notify_user",)),

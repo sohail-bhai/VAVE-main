@@ -134,7 +134,8 @@ def _get_windows_start_apps():
     try:
         out = subprocess.check_output(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-StartApps | ConvertTo-Json"],
-            timeout=5
+            timeout=5,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ).decode("utf-8", errors="ignore")
         data = json.loads(out)
         apps = data if isinstance(data, list) else [data]

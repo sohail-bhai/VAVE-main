@@ -23,7 +23,10 @@ Goal: {goal}
 
 Rules:
 - Each label is what VAVE will DO, phrased for a person watching:
-  "Finding the relevant files", not "file_search()".
+  "Analysing the repository", not "read_file()".
+- If the goal is already a single simple action or read-only question, return a
+  single 1-item array rather than inventing extra steps. Never invent generic
+  filler steps like "Finding the relevant files" or "Closing the task".
 - List `depends_on` as the indexes of steps that must finish first. Steps with
   no dependencies run at the same time, so leave it empty where work really is
   independent.
@@ -33,6 +36,39 @@ Answer with JSON only, in this shape:
 [{{"label": "Finding the relevant files", "depends_on": []}},
  {{"label": "Running the tests", "depends_on": [0]}}]
 """
+
+_CHAIN_MARKER_RE = re.compile(
+    r"\b(?:and\s+then|then|after\s+that|and\s+also)\b|;",
+    re.IGNORECASE,
+)
+_MULTI_ACTION_RE = re.compile(
+    r"\b(?:open|launch|start|close|click|tap|press|type|write|save|send|"
+    r"email|draft|create|build|prepare|deploy|implement|refactor|fix|"
+    r"delete|remove|tidy|organi[sz]e|schedule|upload|run)\b",
+    re.IGNORECASE,
+)
+_SINGLE_READ_QUERY_RE = re.compile(
+    r"\b(?:"
+    r"(?:what(?:'s|\s+is)|wht\s+is|whats)\s+(?:going\s+on\s+)?on\s+(?:my\s+|the\s+)?screen"
+    r"|(?:analy[sz]e|describe|read|see|check|look\s+at)\s+(?:my\s+|the\s+)?screen"
+    r"|(?:take\s+)?(?:a\s+)?screenshot"
+    r"|(?:check|what(?:'s|\s+is)|wht\s+is|tell)\s+(?:my\s+|the\s+)?battery"
+    r"|what\s+time\s+is\s+it|what(?:'s|\s+is)\s+today(?:'s)?\s+date"
+    r"|(?:list|what)\s+(?:are\s+the\s+)?open\s+windows"
+    r"|(?:read|check)\s+(?:my\s+)?(?:notes|clipboard|schedule|unread\s+emails?)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _is_single_step_read_query(goal: str) -> bool:
+    """True when a simple read-only query needs no LLM step breakdown."""
+    text = " ".join(str(goal or "").split())
+    if not text or len(text) > 160:
+        return False
+    if _CHAIN_MARKER_RE.search(text) or _MULTI_ACTION_RE.search(text):
+        return False
+    return bool(_SINGLE_READ_QUERY_RE.search(text))
 
 
 class Planner:
@@ -52,6 +88,8 @@ class Planner:
                 "depends_on": [],
                 "preview": "Find the shared file, summarize it locally, and ask before saving a new summary beside it.",
             }]
+        if _is_single_step_read_query(goal):
+            return [{"label": goal, "depends_on": []}]
         try:
             reply = self._ask_model(
                 PLANNING_PROMPT.format(goal=goal, limit=self.max_steps))

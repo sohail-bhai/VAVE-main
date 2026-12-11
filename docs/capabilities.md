@@ -51,12 +51,14 @@ approval.
 | `memory.write` | medium | Remember something new |
 | `repo.apply` | high | Apply a coding change in a repository |
 | `system.action` | low | Trigger multimedia or system events |
+| `system.app.launch` | medium | Launch an application on this computer |
 | `system.input.control` | high | Control the mouse and keyboard |
 | `system.notify` | low | Send you a message |
 | `system.power` | high | Lock, restart or shut down |
 | `system.screen.read` | medium | See what is on screen |
 | `system.settings.write` | medium | Change VAVE settings |
 | `system.shell.run` | critical | Run terminal commands |
+| `system.window.close` | high | Close a window on this computer |
 | `system.window.manage` | low | Resize, reposition or snap application windows |
 | `web.api.read` | medium | Read from a service's API as you |
 | `web.api.write` | high | Change something through a service's API |
@@ -91,7 +93,7 @@ approval.
 | `click_at` | `system.input.control` | high |
 | `click_element` | `system.input.control` | high |
 | `close_app` | `system.power` | high |
-| `close_window` | `system.window.manage` | low |
+| `close_window` | `system.window.close` | high |
 | `coding_workflow_stats` | `coding.read` | low |
 | `control_device` | `home.control` | high |
 | `create_google_calendar_event` | `google.calendar.write` | high |
@@ -141,7 +143,7 @@ approval.
 | `move_mouse` | `system.input.control` | high |
 | `mute_volume` | `system.action` | low |
 | `notify_user` | `system.notify` | low |
-| `open_app` | `system.action` | low |
+| `open_app` | `system.app.launch` | medium |
 | `open_website` | `browser.navigate` | low |
 | `organize_workspace` | `system.window.manage` | low |
 | `press_hotkey` | `system.input.control` | high |
@@ -205,4 +207,4 @@ approval.
 | `write_file` | `filesystem.write` | high |
 | `write_to_screen_line` | `system.input.control` | high |
 
-49 capabilities, 138 tools.
+51 capabilities, 138 tools.

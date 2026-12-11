@@ -47,7 +47,9 @@ CATALOG = {
     "system.settings.write": (RiskLevel.MEDIUM, "Change VAVE settings"),
     "system.notify": (RiskLevel.LOW, "Send you a message"),
     "system.action": (RiskLevel.LOW, "Trigger multimedia or system events"),
+    "system.app.launch": (RiskLevel.MEDIUM, "Launch an application on this computer"),
     "system.window.manage": (RiskLevel.LOW, "Resize, reposition or snap application windows"),
+    "system.window.close": (RiskLevel.HIGH, "Close a window on this computer"),
 
     # -- Agent workers ----------------------------------------------------
     "agent.delegate": (RiskLevel.HIGH, "Hand a task to another agent worker (OpenClaw)"),
@@ -223,9 +225,9 @@ TOOL_CAPABILITIES = {
     # Desktop lifecycle and input. Reads and trivial queries ride LOW
     # capabilities so everyday requests keep working; anything that kills,
     # launches, or drives input goes through approval like everything else.
-    "open_app": "system.action",
+    "open_app": "system.app.launch",
     "close_app": "system.power",
-    "close_window": "system.window.manage",
+    "close_window": "system.window.close",
     "focus_window": "system.window.manage",
     "list_windows": "system.window.manage",
     "press_hotkey": "system.input.control",
