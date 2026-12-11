@@ -355,6 +355,8 @@ def open_app(app_name):
                 "settings": "start ms-settings:",
                 "edge": "start msedge",
                 "microsoft edge": "start msedge",
+                "brave": "start brave",
+                "brave browser": "start brave",
                 "word": "start winword",
                 "excel": "start excel",
                 "powerpoint": "start powerpnt",

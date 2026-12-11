@@ -190,9 +190,12 @@ def _build_available_functions():
     "write_clipboard": system_tasks.write_clipboard,
     "run_terminal_command": system_tasks.run_terminal_command,
     "list_directory": system_tasks.list_directory,
+    "find_local_path": system_tasks.find_local_path,
     "read_file": system_tasks.read_file,
     "analyse_file": system_tasks.analyse_file,
     "write_file": system_tasks.write_file,
+    "compress_to_zip": system_tasks.compress_to_zip,
+    "copy_file_to_clipboard": system_tasks.copy_file_to_clipboard,
     "create_spreadsheet": system_tasks.create_spreadsheet,
     "ask_openclaw": openclaw_worker.ask_openclaw,
     "get_clickable_elements": system_tasks.get_clickable_elements,
@@ -313,10 +316,19 @@ from assistant.tool_groups import (  # noqa: F401
 # Windows apps that ship with the OS or are installed as ordinary programs.
 # These are looked up by name and are safe to treat as present.
 _WIN32_KNOWN_APPS = frozenset({
-    "notepad", "calculator", "calc", "chrome", "vscode", "code", "paint",
+    "notepad", "calculator", "calc", "chrome", "brave", "brave browser", "vscode", "code", "paint",
     "cmd", "terminal", "powershell", "word", "excel", "powerpoint", "edge",
-    "microsoft edge", "google chrome",
+    "microsoft edge", "google chrome", "file explorer", "explorer",
 })
+
+_NAMED_DESKTOP_BROWSER_RE = re.compile(
+    r"\b(?:brave(?:\s+browser)?|google\s+chrome|chrome|microsoft\s+edge|edge|firefox|opera)\b",
+    re.IGNORECASE,
+)
+_OPEN_TAB_OR_PASTE_RE = re.compile(
+    r"\b(?:tab\s+with|tab\s+open|open\s+tab|existing\s+tab|paste\s+(?:the\s+)?(?:zip|file)|compressed\s+zip)\b",
+    re.IGNORECASE,
+)
 
 # Store apps have no .exe on PATH, so they need their own check. Kept as a
 # fragment of the package name, matched case-insensitively by PowerShell.
@@ -560,14 +572,31 @@ def _site_hint(text):
 
     Native app first, and for an installed app, native only: the user's rule
     is that a requested service with a desktop app is driven in that app, not
-    in the browser. With no app installed the same request keeps its browser
-    route - that is the only route it has, so it is never left without one.
+    in the browser. When the user specifically names an open desktop browser
+    (Brave/Chrome/Edge) or an existing tab/file paste, steer into that open
+    window rather than spawning a fresh unauthenticated Playwright browser.
     """
     lowered = str(text or "").lower()
     explicit_web = any(w in lowered for w in (
         "in browser", "on web", "website", "web page", "browser", "site",
         ".com", ".org", ".net", ".io", "http://", "https://"
     ))
+    has_url = bool(re.search(r"https?://|\bwww\.|\b[a-z0-9-]+\.(?:com|org|net|io|in|co)\b", lowered))
+    if _OPEN_TAB_OR_PASTE_RE.search(lowered) or (_NAMED_DESKTOP_BROWSER_RE.search(lowered) and not (explicit_web and has_url)):
+        return {
+            "role": "system",
+            "content": (
+                "OPEN DESKTOP BROWSER WINDOW: The user wants you to work inside "
+                "their already-open browser window (such as Brave, Chrome, or Edge), "
+                "not a fresh Playwright session. NEVER call `browse()`. First call "
+                "`list_windows()` and `focus_window('Brave')` (or `'ChatGPT'`). "
+                "If another tab is active, call `find_and_click_text('ChatGPT', "
+                "window_title='Brave')`. To paste/upload a file or .zip, call "
+                "`copy_file_to_clipboard(file_path)` first, focus the prompt input "
+                "(`find_and_click_text`), call `press_key('ctrl+v')`, wait(1), "
+                "`type_text(...)`, and `press_key('enter')`."
+            ),
+        }
 
     if not explicit_web:
         for name in _named_site_names(text):
@@ -676,26 +705,33 @@ def select_tools(instruction, tools=None):
     # Add legacy named tools if request explicitly states tool words
     wanted = _named_tools(wanted, text) + wanted
 
-    # Determine domain intent: Native App Priority
+    # Determine domain intent: Native App Priority (or Open Desktop Browser Window)
     explicit_web = any(w in text.lower() for w in (
         "in browser", "on web", "website", "web page", "browser", "site",
         ".com", ".org", ".net", ".io", "http://", "https://"
     ))
+    has_url = bool(re.search(r"https?://|\bwww\.|\b[a-z0-9-]+\.(?:com|org|net|io|in|co)\b", text))
+    uses_existing_browser_window = bool(
+        _OPEN_TAB_OR_PASTE_RE.search(text)
+        or (_NAMED_DESKTOP_BROWSER_RE.search(text) and not (explicit_web and has_url))
+    )
     # Service names are matched whole, never word by word: "prime video" is
     # one app, and splitting it meant a multi-word service could not count as
     # installed at all. It also stops a per-word Start-menu scan on every turn.
     has_installed_app_named = (not explicit_web
                                and any(_has_installed_desktop_app(name)
                                        for name in _named_web_services(text)))
-    is_web = bool(_site_for(text)) or (not has_installed_app_named and any(g[1] == "web" for g in scored if g[0] > 0))
-    has_desktop_specifics = has_installed_app_named or any(w in text for w in (
-        "notepad", "calculator", "calc", "paint", "cmd", "terminal", "powershell",
-        "folder", "directory", "window", "windows", "desktop", "volume", "battery",
-        "screenshot", "lock laptop", "shutdown", "restart", "app", "application"
+    is_web = (not uses_existing_browser_window) and (
+        bool(_site_for(text)) or (not has_installed_app_named and any(g[1] == "web" for g in scored if g[0] > 0))
+    )
+    has_desktop_specifics = uses_existing_browser_window or has_installed_app_named or any(w in text for w in (
+        "notepad", "calculator", "calc", "paint", "cmd", "terminal", "powershell", "brave",
+        "folder", "directory", "zip", "compress", "paste", "window", "windows", "desktop",
+        "volume", "battery", "screenshot", "lock laptop", "shutdown", "restart", "app", "application"
     ))
     is_desktop = has_desktop_specifics or (not is_web and any(g[1] == "computer" for g in scored if g[0] > 0))
 
-    if has_installed_app_named:
+    if has_installed_app_named or uses_existing_browser_window:
         is_desktop = True
         is_web = False
     elif explicit_web:
@@ -703,9 +739,10 @@ def select_tools(instruction, tools=None):
         is_desktop = False
 
     desktop_primitives = (
-        "list_windows", "get_clickable_elements", "read_screen", "focus_window",
-        "close_window", "click_element", "choose_from_list", "click_at",
-        "type_text", "press_key", "scroll", "wait"
+        "list_windows", "focus_window", "find_and_click_text",
+        "get_clickable_elements", "click_element", "type_text", "press_key",
+        "read_screen", "wait", "close_window", "click_at", "choose_from_list",
+        "scroll",
     )
     web_core = ("browse", "browser_elements", "browser_click",
                 "browser_type", "browser_press", "browser_wait_for",
@@ -719,18 +756,17 @@ def select_tools(instruction, tools=None):
     # The desktop floor is the set a desktop request must always have to be
     # able to act at all. Named intent goes right after it, never after the
     # long tail, so a name the user said cannot be cut by the budget.
-    # find_and_click_text is the fallback for windows that expose no usable
-    # UIA controls: it clicks by OCR text instead, which is how a Store app
-    # like Netflix has to be driven at all.
-    desktop_floor = (("open_app",) + tuple(desktop_primitives)
-                     + ("find_and_click_text", "close_window"))
+    # find_and_click_text is placed early because Chromium/browser windows
+    # expose few UIA page controls, so OCR click is the reliable way in.
+    desktop_floor = ("open_app",) + desktop_primitives
 
     # A file request is a file request first: without this, "read
     # build/notes.md" was offered the generic desktop primitives ahead of
     # read_file, and the small model clicked whatever window was open instead
     # of opening the file.
-    _FILE_INTENT_TOOLS = ("write_file", "read_file", "analyse_file",
-                          "create_spreadsheet", "list_directory",
+    _FILE_INTENT_TOOLS = ("find_local_path", "compress_to_zip",
+                          "copy_file_to_clipboard", "write_file", "read_file",
+                          "analyse_file", "create_spreadsheet", "list_directory",
                           "find_shared_file", "list_shared_files",
                           "shared_folders", "read_clipboard")
     file_first = [name for name in semantic_wanted if name in _FILE_INTENT_TOOLS]

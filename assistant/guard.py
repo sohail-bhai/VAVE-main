@@ -182,10 +182,10 @@ def _is_hard_denied(tool_name: str, args: dict) -> tuple:
     # 2. Invariant: Self-writes and deletions to codebase, configs, logs, and secrets
     file_mutation_tools = (
         "write_file", "append_file", "delete_file", "create_file",
-        "scaffold_code", "edit_file", "replace_file_content"
+        "scaffold_code", "edit_file", "replace_file_content", "compress_to_zip"
     )
-    if tool_name in file_mutation_tools or any(k in args for k in ("path", "filename", "filepath", "target_file")):
-        for k in ("path", "filename", "filepath", "target_file", "file"):
+    if tool_name in file_mutation_tools or any(k in args for k in ("path", "filename", "filepath", "target_file", "output_path")):
+        for k in ("path", "filename", "filepath", "target_file", "file", "source_path", "output_path"):
             raw_val = args.get(k)
             if not raw_val or not isinstance(raw_val, str):
                 continue
@@ -209,8 +209,8 @@ def _is_hard_denied(tool_name: str, args: dict) -> tuple:
     # 4. Invariant: Reads of credentials and private keys. Mutation tools are
     # covered above; reads need their own rule or read_file walks straight
     # past it into ~/.ssh and data/.
-    if tool_name in ("read_file",):
-        for k in ("path", "filename", "filepath", "target_file", "file"):
+    if tool_name in ("read_file", "find_local_path", "copy_file_to_clipboard"):
+        for k in ("path", "filename", "filepath", "target_file", "file", "file_path", "name"):
             raw_val = args.get(k)
             if not raw_val or not isinstance(raw_val, str):
                 continue

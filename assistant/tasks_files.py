@@ -231,3 +231,336 @@ def create_spreadsheet(path, rows, headers=None):
                 f"{target.resolve()}.")
     except Exception as error:
         return f"FAILED: could not create the spreadsheet: {error}"
+
+
+_SKIP_SEARCH_DIRS = frozenset({
+    ".git", ".venv", "venv", "node_modules", "__pycache__", ".cxx",
+    "$recycle.bin", "system volume information", "appdata", "windows",
+    "program files", "program files (x86)", "programdata", "android",
+})
+
+
+def _open_explorer_folders() -> list[str]:
+    """Return filesystem folder paths currently open in Windows File Explorer."""
+    import os
+    if os.name != "nt":
+        return []
+    paths: list[str] = []
+    seen: set[str] = set()
+    com_init = False
+    pythoncom = None
+    try:
+        import pythoncom as _pythoncom
+        import win32com.client
+        pythoncom = _pythoncom
+        pythoncom.CoInitialize()
+        com_init = True
+        shell = win32com.client.Dispatch("Shell.Application")
+        for window in shell.Windows():
+            try:
+                folder = getattr(getattr(window, "Document", None), "Folder", None)
+                self_item = getattr(folder, "Self", None)
+                folder_path = str(getattr(self_item, "Path", "") or "").strip()
+                if folder_path and os.path.isdir(folder_path):
+                    norm = os.path.normcase(os.path.abspath(folder_path))
+                    if norm not in seen:
+                        seen.add(norm)
+                        paths.append(os.path.abspath(folder_path))
+            except Exception:
+                continue
+    except Exception:
+        logger.debug("Could not inspect open Explorer windows", exc_info=True)
+    finally:
+        if com_init and pythoncom is not None:
+            try:
+                pythoncom.CoUninitialize()
+            except Exception:
+                pass
+    return paths
+
+
+def _local_search_roots() -> list[str]:
+    """Ordered search roots: open Explorer windows first, then user folders and drives."""
+    import os
+    from pathlib import Path
+
+    roots: list[str] = []
+    seen: set[str] = set()
+
+    def _add(raw_path: str) -> None:
+        if not raw_path or not os.path.isdir(raw_path):
+            return
+        resolved = os.path.abspath(raw_path)
+        key = os.path.normcase(resolved)
+        if key not in seen:
+            seen.add(key)
+            roots.append(resolved)
+
+    for exp in _open_explorer_folders():
+        _add(exp)
+
+    home = Path.home()
+    for rel in (
+        home / "Desktop",
+        home / "Downloads",
+        home / "Documents",
+        home / "OneDrive" / "Desktop",
+        home / "OneDrive" / "Documents",
+    ):
+        _add(str(rel))
+
+    _add(os.getcwd())
+
+    if os.name == "nt":
+        for drive in ("D:\\", "E:\\", "F:\\"):
+            _add(drive)
+
+    return roots
+
+
+def _find_matching_paths(name: str, max_results: int = 12, max_depth: int = 3) -> list[str]:
+    """Find files or folders matching `name` across open Explorer and local roots."""
+    import os
+    from collections import deque
+    from assistant import guard
+
+    raw = str(name or "").strip().strip('"').strip("'")
+    if not raw:
+        return []
+
+    if os.path.exists(raw):
+        abs_raw = os.path.abspath(raw)
+        if not guard.is_protected_read_path(abs_raw):
+            return [abs_raw]
+        return []
+
+    needle = raw.lower()
+    exact_hits: list[str] = []
+    partial_hits: list[str] = []
+    seen: set[str] = set()
+
+    def _record(candidate: str, is_exact: bool) -> None:
+        if guard.is_protected_read_path(candidate):
+            return
+        norm = os.path.normcase(candidate)
+        if norm in seen:
+            return
+        seen.add(norm)
+        if is_exact:
+            exact_hits.append(candidate)
+        else:
+            partial_hits.append(candidate)
+
+    for root in _local_search_roots():
+        queue: deque[tuple[str, int]] = deque([(root, 0)])
+        while queue and (len(exact_hits) + len(partial_hits)) < max_results * 2:
+            current_dir, depth = queue.popleft()
+            try:
+                entries = list(os.scandir(current_dir))
+            except OSError:
+                continue
+            for entry in entries:
+                entry_name = entry.name
+                low = entry_name.lower()
+                if low == needle:
+                    _record(entry.path, is_exact=True)
+                elif needle in low:
+                    _record(entry.path, is_exact=False)
+                if (
+                    entry.is_dir(follow_symlinks=False)
+                    and depth + 1 < max_depth
+                    and low not in _SKIP_SEARCH_DIRS
+                    and not low.startswith(".")
+                ):
+                    queue.append((entry.path, depth + 1))
+        if exact_hits:
+            break
+
+    return (exact_hits + partial_hits)[:max_results]
+
+
+def find_local_path(name: str = "") -> str:
+    """Inspect open File Explorer folders or find a local file/folder by name."""
+    import os
+    from assistant import guard
+
+    query = str(name or "").strip().strip('"').strip("'")
+    if not query:
+        open_folders = _open_explorer_folders()
+        if not open_folders:
+            from pathlib import Path
+            open_folders = [
+                str(p) for p in (Path.home() / "Desktop", Path.home() / "Downloads", Path.home() / "Documents")
+                if p.exists()
+            ]
+        if not open_folders:
+            return "FAILED: No open File Explorer folders were found."
+        blocks = []
+        for folder in open_folders[:4]:
+            try:
+                items = sorted(os.listdir(folder))[:25]
+                listing = ", ".join(items) if items else "(empty)"
+            except OSError as exc:
+                listing = f"(unreadable: {exc})"
+            blocks.append(f"{folder}: {listing}")
+        return "Open Explorer / user folders:\n" + "\n".join(blocks)
+
+    matches = _find_matching_paths(query)
+    if not matches:
+        return (
+            f"FAILED: Could not find any file or folder matching '{query}' "
+            "in open File Explorer windows or local folders."
+        )
+    lines = []
+    for item in matches:
+        if guard.is_protected_read_path(item):
+            continue
+        kind = "[dir] " if os.path.isdir(item) else "[file]"
+        lines.append(f"{kind} {item}")
+    if not lines:
+        return f"FAILED: '{query}' points to a protected path."
+    return f"Found {len(lines)} local match(es) for '{query}':\n" + "\n".join(lines)
+
+
+def _format_bytes(size: int) -> str:
+    value = float(max(0, size))
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{value:.1f} GB"
+
+
+def compress_to_zip(source_path: str, output_path: str = "") -> str:
+    """Compress a file or folder into a .zip archive."""
+    import os
+    import zipfile
+    from pathlib import Path
+    from assistant import guard
+
+    raw_src = str(source_path or "").strip().strip('"').strip("'")
+    if not raw_src:
+        return "FAILED: No source_path was given to compress."
+
+    if os.path.exists(raw_src):
+        resolved_src = os.path.abspath(raw_src)
+    else:
+        candidates = _find_matching_paths(raw_src, max_results=5)
+        if not candidates:
+            return f"FAILED: Could not find '{raw_src}' to compress."
+        if len(candidates) > 1 and Path(candidates[0]).name.lower() != raw_src.lower():
+            return "FAILED: Multiple matches found; pass the full path:\n" + "\n".join(candidates)
+        resolved_src = candidates[0]
+
+    protected_src = guard.is_protected_read_path(resolved_src)
+    if protected_src:
+        return f"FAILED: Refusing to compress {protected_src}."
+
+    src_path = Path(resolved_src)
+    if output_path and str(output_path).strip():
+        dest = Path(str(output_path).strip().strip('"').strip("'")).expanduser()
+        if dest.suffix.lower() != ".zip":
+            dest = dest.with_suffix(".zip")
+    elif src_path.is_dir():
+        dest = src_path.parent / f"{src_path.name}.zip"
+    else:
+        dest = src_path.with_suffix(".zip")
+
+    denied, reason = guard._is_hard_denied("compress_to_zip", {"output_path": str(dest), "source_path": str(src_path)})
+    if denied:
+        return f"FAILED: {reason}"
+
+    try:
+        dest_resolved = dest.resolve()
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        archived_files = 0
+        with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            if src_path.is_file():
+                zf.write(src_path, arcname=src_path.name)
+                archived_files = 1
+            else:
+                src_resolved = src_path.resolve()
+                has_entries = False
+                for root, dirs, files in os.walk(src_resolved):
+                    root_path = Path(root)
+                    if not dirs and not files:
+                        rel_dir = root_path.relative_to(src_resolved.parent)
+                        zf.writestr(str(rel_dir).replace("\\", "/") + "/", "")
+                        has_entries = True
+                    for filename in files:
+                        file_p = root_path / filename
+                        if file_p.resolve() == dest_resolved:
+                            continue
+                        if guard.is_protected_read_path(str(file_p)):
+                            continue
+                        rel = file_p.relative_to(src_resolved.parent)
+                        zf.write(file_p, arcname=str(rel))
+                        archived_files += 1
+                        has_entries = True
+                if not has_entries:
+                    zf.writestr(f"{src_path.name}/", "")
+
+        if not dest.exists() or dest.stat().st_size <= 0:
+            return f"FAILED: Zip archive was not created at {dest}."
+        return (
+            f"Compressed '{src_path}' into '{dest}' "
+            f"({archived_files} file(s), {_format_bytes(dest.stat().st_size)})."
+        )
+    except Exception as error:
+        return f"FAILED: Could not compress '{src_path}': {error}"
+
+
+def copy_file_to_clipboard(file_path: str) -> str:
+    """Copy a local file onto the OS clipboard as a file drop so Ctrl+V uploads/pastes it."""
+    import os
+    import subprocess
+    from pathlib import Path
+    from assistant import guard
+
+    raw = str(file_path or "").strip().strip('"').strip("'")
+    if not raw:
+        return "FAILED: No file_path was given."
+
+    if os.path.exists(raw):
+        target = Path(raw).resolve()
+    else:
+        matches = _find_matching_paths(raw, max_results=3)
+        if not matches:
+            return f"FAILED: File not found: {raw}"
+        target = Path(matches[0]).resolve()
+
+    if not target.exists():
+        return f"FAILED: File not found: {target}"
+    protected = guard.is_protected_read_path(str(target))
+    if protected:
+        return f"FAILED: Refusing to copy {protected}."
+
+    if os.name != "nt":
+        return f"FAILED: File-drop clipboard copy is only supported on Windows (file ready at {target})."
+
+    env = dict(os.environ)
+    env["VAVE_CLIP_PATH"] = str(target)
+    ps_cmd = (
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$sc = New-Object System.Collections.Specialized.StringCollection; "
+        "$sc.Add($env:VAVE_CLIP_PATH) | Out-Null; "
+        "[System.Windows.Forms.Clipboard]::SetFileDropList($sc)"
+    )
+    try:
+        completed = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-STA", "-Command", ps_cmd],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        if completed.returncode != 0:
+            err = (completed.stderr or completed.stdout or "").strip()
+            return f"FAILED: Could not copy file to clipboard: {err or completed.returncode}"
+        return (
+            f"Copied file '{target}' to clipboard. "
+            "Focus the target window and press 'ctrl+v' to paste/upload it."
+        )
+    except Exception as error:
+        return f"FAILED: Could not copy file to clipboard: {error}"

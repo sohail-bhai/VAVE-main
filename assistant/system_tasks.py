@@ -14,7 +14,10 @@ from assistant.tasks_common import (  # noqa: E402,F401
 )
 from assistant.tasks_files import ( # noqa: E402,F401
     analyse_file,
+    compress_to_zip,
+    copy_file_to_clipboard,
     create_spreadsheet,
+    find_local_path,
     list_directory,
     read_file,
     write_file,

@@ -745,7 +745,16 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
                         # If waiting for login timed out still on the sign-in page, inform user immediately
                         if func_name == "browser_wait_for_login" and "Still on the sign-in page" in result_str:
                             logger.info("[VAVE] browser_wait_for_login completed without sign-in; informing user.")
-                            return "I opened the page, but signing in is required to continue. Please log in directly in the browser window, then ask me again."
+                            blocked_msg = "I opened the page, but signing in is required to continue. Please log in directly in the browser window, then ask me again."
+                            if return_details:
+                                return {
+                                    "outcome": "failed",
+                                    "output": blocked_msg,
+                                    "reason": blocked_msg,
+                                    "tools": [p[0] for p in performed],
+                                    "steps": step + 1,
+                                }
+                            return blocked_msg
 
                     except call_context.Cancelled:
                         raise
@@ -852,6 +861,14 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         ))
         if blocked_on_user:
             logger.info("[VAVE] Task is blocked waiting on user sign-in/action: %s", said)
+            if return_details:
+                return {
+                    "outcome": "failed",
+                    "output": said,
+                    "reason": said,
+                    "tools": [p[0] for p in performed],
+                    "steps": step + 1,
+                }
             return said
         if not nudged and tools is not False and _stopped_short(latest_request, said,
                                                                tools_run):
@@ -911,16 +928,29 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
 
         if return_details:
             ran = bool(performed) and any(verified)
-            failed = (said_is_failure or unrunnable) and not ran
+            unresolved_prose = bool(
+                tools is not False
+                and re.search(
+                    r"\b(?:is\s+not\s+found|was\s+not\s+found|not\s+found\s+in|could\s+not\s+find|"
+                    r"unable\s+to\s+find|no\s+such\s+file|please\s+create)\b"
+                    r"|\b(?:I(?:'ll|\s+will)|let\s+me)\s+(?:use|call|run)\s+the\s+`?[a-z0-9_]+`?\s+function\b",
+                    said,
+                    re.I,
+                )
+            )
+            failed = ((said_is_failure or unrunnable) and not ran) or unresolved_prose
             return {
                 "outcome": "failed" if failed else "completed",
                 "output": said,
                 "tools": [p[0] for p in performed],
                 "steps": step + 1,
                 **({"verified_steps": list(confirmed)} if desktop_used else {}),
-                "reason": ("The model tried to run a tool that could not be "
-                           "read or was not offered, so nothing happened."
-                           if failed and unrunnable else (said if failed else "")),
+                "reason": (
+                    "The model tried to run a tool that could not be "
+                    "read or was not offered, so nothing happened."
+                    if failed and unrunnable and not unresolved_prose
+                    else (said if failed else "")
+                ),
             }
         return said
 

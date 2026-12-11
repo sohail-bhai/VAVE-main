@@ -96,7 +96,9 @@ approval.
 | `close_app` | `system.power` | high |
 | `close_window` | `system.window.close` | high |
 | `coding_workflow_stats` | `coding.read` | low |
+| `compress_to_zip` | `filesystem.write` | high |
 | `control_device` | `home.control` | high |
+| `copy_file_to_clipboard` | `system.input.control` | high |
 | `create_google_calendar_event` | `google.calendar.write` | high |
 | `create_google_doc` | `google.drive.write` | high |
 | `create_google_slides` | `google.drive.write` | high |
@@ -112,6 +114,7 @@ approval.
 | `enable_voice_input` | `system.settings.write` | medium |
 | `export_to_google_drive` | `google.drive.write` | high |
 | `find_and_click_text` | `system.input.control` | high |
+| `find_local_path` | `filesystem.read` | medium |
 | `find_shared_file` | `filesystem.read` | medium |
 | `focus_window` | `system.window.manage` | low |
 | `get_clickable_elements` | `system.screen.read` | medium |
@@ -209,4 +212,4 @@ approval.
 | `write_file` | `filesystem.write` | high |
 | `write_to_screen_line` | `system.input.control` | high |
 
-52 capabilities, 139 tools.
+52 capabilities, 142 tools.

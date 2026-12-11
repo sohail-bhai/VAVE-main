@@ -45,7 +45,7 @@ SENSITIVE_TOOLS = [
     "browser_fill_form", "browser_ask_site", "browser_new_tab",
     "open_website", "search_google", "search_youtube",
     # Anything that writes over HTTP.
-    "web_api_call", "write_clipboard", "remember_fact", "ingest_document",
+    "web_api_call", "write_clipboard", "copy_file_to_clipboard", "compress_to_zip", "remember_fact", "ingest_document",
     "start_overwatch", "stop_overwatch", "open_app", "close_app",
     "set_volume", "mute_volume", "schedule_meeting", "add_note",
     "send_telegram_screenshot", "media_control",
@@ -58,7 +58,7 @@ SAFE_TOOLS = [
     "tell_time", "tell_date", "tell_battery", "read_notes", "list_windows",
     "recall_memories",
     "focus_window", "snap_window", "organize_workspace", "get_clickable_elements", "read_screen", "analyze_screen",
-    "list_directory", "analyse_file", "list_shared_files", "find_shared_file",
+    "list_directory", "find_local_path", "analyse_file", "list_shared_files", "find_shared_file",
     "shared_folders", "read_clipboard", "wait", "browser_read",
     "browser_elements", "browser_screenshot", "browser_tabs",
     "browser_wait_for", "browser_switch_tab", "browser_wait_for_login",

@@ -27,9 +27,11 @@ Rules:
 - If the goal is already a single simple action or read-only question, return a
   single 1-item array rather than inventing extra steps. Never invent generic
   filler steps like "Finding the relevant files" or "Closing the task".
-- List `depends_on` as the indexes of steps that must finish first. Steps with
-  no dependencies run at the same time, so leave it empty where work really is
-  independent.
+- List `depends_on` as the indexes of steps that must finish first. Never run
+  desktop UI, browser, file-to-browser, or sequential ("and then", "then",
+  "after that") actions in parallel — chain them via `depends_on`. Only leave
+  `depends_on` empty when tasks genuinely do not share computer UI focus or
+  produce files needed by later steps.
 - No step for asking the user, and no step for reporting back at the end.
 
 Answer with JSON only, in this shape:
@@ -39,6 +41,15 @@ Answer with JSON only, in this shape:
 
 _CHAIN_MARKER_RE = re.compile(
     r"\b(?:and\s+then|then|after\s+that|and\s+also)\b|;",
+    re.IGNORECASE,
+)
+_EXPLICIT_PARALLEL_RE = re.compile(
+    r"\b(?:in\s+parallel|parallelly|simultaneously|at\s+the\s+same\s+time)\b",
+    re.IGNORECASE,
+)
+_SEQUENTIAL_GOAL_RE = re.compile(
+    r"\b(?:and\s+then|then|after\s+that|before|paste|upload|compress|zip|"
+    r"brave|chrome|edge|firefox|explorer|file\s+explorer|chatgpt|tab|window)\b|;",
     re.IGNORECASE,
 )
 _MULTI_ACTION_RE = re.compile(
@@ -100,7 +111,9 @@ class Planner:
             return [{"label": goal, "depends_on": []}]
 
         steps = self._parse(reply)
-        return steps or [{"label": goal, "depends_on": []}]
+        if not steps:
+            return [{"label": goal, "depends_on": []}]
+        return _enforce_sequential_order(goal, steps)
 
     def _ask_model(self, prompt):
         if self._ask is not None:
@@ -147,6 +160,18 @@ class Planner:
             count += 1
 
         return steps
+
+
+def _enforce_sequential_order(goal, steps):
+    """Ensure chained, file-handoff, or UI/browser plans never branch into parallel races."""
+    if len(steps) <= 1 or _EXPLICIT_PARALLEL_RE.search(str(goal or "")):
+        return steps
+    if not _SEQUENTIAL_GOAL_RE.search(str(goal or "")):
+        return steps
+    for index, step in enumerate(steps):
+        if index > 0 and not step.get("depends_on"):
+            step["depends_on"] = [index - 1]
+    return steps
 
 
 def _first_json_array(text):

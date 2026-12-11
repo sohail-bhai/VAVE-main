@@ -59,10 +59,11 @@ TOOL_GROUPS = {
     "computer": (
         ("open ", "launch", "start ", "app", "notepad", "calculator", "calc",
          "terminal", "cmd", "command prompt", "powershell", "paint", "code", "vscode",
+         "brave", "file explorer", "explorer",
          "volume", "sound", "mute", "unmute", "screenshot", "screenshots", "screen", "click", "type",
          "write", "press", "key", "battery", "charge", "time", "clock", "date", "today",
-         "lock", "shutdown", "restart", "file", "folder", "directory",
-         "clipboard", "window", "windows",
+         "lock", "shutdown", "restart", "file", "folder", "directory", "zip", "compress",
+         "clipboard", "paste", "window", "windows",
          "scroll", "scroll down", "scroll up", "double click", "right click", "drag", "drop", "find text",
          "spreadsheet", "excel", "csv", "worksheet"),
         ("open_app", "close_app", "tell_battery", "tell_time", "tell_date",
@@ -71,7 +72,8 @@ TOOL_GROUPS = {
          "focus_window", "list_windows", "close_window",
          "read_screen", "analyze_screen", "get_clickable_elements", "click_element",
          "scroll", "double_click_at", "right_click_at", "drag_and_drop", "find_and_click_text",
-         "wait", "list_directory", "read_file", "write_file",
+         "wait", "find_local_path", "compress_to_zip", "copy_file_to_clipboard",
+         "list_directory", "read_file", "write_file",
          "read_clipboard", "write_clipboard", "run_terminal_command", "lock_laptop"),
     ),
     "notes": (
@@ -82,8 +84,9 @@ TOOL_GROUPS = {
     ),
     "files": (
         ("file", "folder", "document", "pdf", "photo", "picture", "download",
-         "upload", "send me", "where did i put", "shared", "phone"),
-        ("shared_folders", "list_shared_files", "find_shared_file", "read_file",
+         "upload", "send me", "where did i put", "shared", "phone", "zip", "compress", "archive", "paste"),
+        ("find_local_path", "compress_to_zip", "copy_file_to_clipboard",
+         "shared_folders", "list_shared_files", "find_shared_file", "read_file",
          "write_file", "list_directory"),
     ),
     "swarm": (
@@ -165,7 +168,7 @@ SEMANTIC_TOOL_ALIASES = (
     (re.compile(r"\b(date|today|current date|what day)\b"), ("tell_date",)),
     (re.compile(r"\b(screenshot|capture screen|snapshot)\b"), ("take_screenshot",)),
     (re.compile(r"\b(volume|mute|unmute|sound|louder|quieter)\b"), ("set_volume", "mute_volume")),
-    (re.compile(r"\b(notepad|calculator|calc|paint|cmd|terminal|explorer|launch|open app)\b"), ("open_app", "close_app")),
+    (re.compile(r"\b(notepad|calculator|calc|paint|cmd|terminal|explorer|brave|launch|open app)\b"), ("open_app", "close_app", "focus_window")),
     (re.compile(r"\b(click|press button|tap|select)\b"), ("click_element", "choose_from_list", "find_and_click_text", "click_at", "get_clickable_elements")),
     (re.compile(r"\b(double click|double tap)\b"), ("double_click_at", "click_element")),
     (re.compile(r"\b(turn on the|turn off the|switch on the|switch off the)\s+"
@@ -187,14 +190,22 @@ SEMANTIC_TOOL_ALIASES = (
     # at and would invent note text.
     (re.compile(r"\b(?:add|save|put) (?:this|that|it) (?:to|in) (?:my |the )?notes?\b"),
      ("add_note", "read_clipboard")),
+    # Compressing a folder/file into a zip archive or pasting a local file into an open app.
+    (re.compile(r"\b(?:compress|zip|archive)\b"),
+     ("compress_to_zip", "find_local_path", "list_directory", "copy_file_to_clipboard")),
+    (re.compile(
+        r"\b(?:paste|attach|upload)\b[^\n]{0,60}?\b(?:zip|file|archive|folder)\b"
+        r"|\bcopy\b[^\n]{0,40}?\bfile\b[^\n]{0,30}?\bclipboard\b"
+    ),
+     ("copy_file_to_clipboard", "compress_to_zip", "find_local_path", "focus_window", "press_key", "type_text", "find_and_click_text")),
     # Finding a file by name is a file-tool job, not a click-through-the-Start-
     # menu job. Without this the model opened File Explorer and clicked menus.
     # It comes before the spreadsheet alias on purpose: "find the file named
     # budget.xlsx" names a file to open, not a sheet to create.
     (re.compile(r"\b(?:find|locate|search for|where did i put|look for)\b[^.\n]*?"
-                r"\b(?:file|document|folder|pdf|photo|picture)\b"
-                r"|\b(?:file|document|folder)\s+named\b"),
-     ("find_shared_file", "list_shared_files", "shared_folders",
+                r"\b(?:file|document|folder|directory|pdf|photo|picture|zip)\b"
+                r"|\b(?:file|document|folder|directory)\s+(?:named|called)\b"),
+     ("find_local_path", "find_shared_file", "list_shared_files", "shared_folders",
       "list_directory")),
     # "send me the report file from my desktop" is a file handoff to the phone.
     # Only the generic file group matched it, so the share tools never reached

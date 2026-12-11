@@ -412,6 +412,7 @@ _TERMINAL_PROCESSES = frozenset({"cmd.exe", "powershell.exe", "pwsh.exe",
 _CALC = (frozenset({"calculatorapp.exe", "calc.exe"}), frozenset({"calcframe"}))
 _EDGE = (frozenset({"msedge.exe"}), ())
 _CHROME = (frozenset({"chrome.exe"}), ())
+_BRAVE = (frozenset({"brave.exe"}), ())
 _EXPLORER = (frozenset({"explorer.exe"}), frozenset({"cabinetwclass"}))
 _CODE = (frozenset({"code.exe"}), ())
 _APP_IDENTITIES = {
@@ -421,7 +422,8 @@ _APP_IDENTITIES = {
                            "msedge.exe"}), ()),
     "edge": _EDGE, "microsoft edge": _EDGE,
     "chrome": _CHROME, "google chrome": _CHROME,
-    "explorer": _EXPLORER, "file explorer": _EXPLORER,
+    "brave": _BRAVE, "brave browser": _BRAVE,
+    "explorer": _EXPLORER, "file explorer": _EXPLORER, "file_explorer": _EXPLORER,
     "vscode": _CODE, "code": _CODE, "vs code": _CODE,
     "word": (frozenset({"winword.exe"}), ()),
     "excel": (frozenset({"excel.exe"}), ()),
@@ -436,6 +438,7 @@ _WINDOW_ALIASES = {
     "notepad": {"untitled - notepad"},
     "netflix": {"home - netflix", "movies - netflix", "netflix - microsoft edge"},
     "edge": {"microsoft edge"}, "chrome": {"google chrome"},
+    "brave": {"brave browser"},
     "explorer": {"file explorer"}, "file_explorer": {"file explorer"},
     "cmd": {"command prompt", "terminal"},
     "command prompt": {"cmd", "terminal"},
@@ -513,7 +516,15 @@ def _identity_matches(wanted, window, alias_titles):
     if wanted in _CONSOLE_ALIASES:
         return _is_console_window(window) or proc in _TERMINAL_PROCESSES
     if proc in _BROWSER_PROCESSES and wanted not in _BROWSER_WANTEDS:
-        return name == wanted or name in alias_titles
+        browser_anchored = (
+            name == wanted
+            or name in alias_titles
+            or any(
+                name == f"{wanted} - {suffix}"
+                for suffix in ("brave", "google chrome", "microsoft edge", "mozilla firefox", "opera")
+            )
+        )
+        return browser_anchored
     if proc in processes:
         return True
     if any(c and (c == cls or c in cls) for c in classes):
@@ -534,11 +545,19 @@ def _eligible(wanted, window, alias_titles):
 
 def _class_matches(wanted, window):
     """Windows that answer to a name through their class rather than a title."""
+    title = (getattr(window, "Name", None) or "").strip()
+    if not title:
+        return False
     cls = str(getattr(window, "ClassName", "") or "").lower()
+    proc = (_process_name(window) or "").lower()
     if wanted == "notepad":
         return cls == "notepad"
     if wanted in ("calc", "calculator"):
         return cls == "calcframe"
+    if wanted in ("explorer", "file explorer", "file_explorer"):
+        return cls == "cabinetwclass"
+    if wanted in ("brave", "brave browser"):
+        return proc == "brave.exe"
     if wanted in _CONSOLE_ALIASES:
         return _is_console_window(window)
     return False
@@ -558,6 +577,10 @@ def _pick_window(wanted, windows, alias_titles):
     tiers = (
         lambda w: (w.Name or "").strip().lower() == wanted,
         lambda w: (w.Name or "").strip().lower() in alias_titles,
+        lambda w: any(
+            (w.Name or "").strip().lower() == f"{wanted} - {suffix}"
+            for suffix in ("brave", "google chrome", "microsoft edge", "mozilla firefox", "opera")
+        ),
         lambda w: _class_matches(wanted, w),
         lambda w: wanted in (w.Name or "").strip().lower(),
     )
@@ -589,7 +612,7 @@ def _find_window(title):
         for handle in desktop_window_handles():
             name = str(window_title(handle) or "").lower()
             if win32gui.IsWindowVisible(handle) and name and (
-                wanted in name or wanted in {"calc", "notepad", "explorer", "file_explorer"}
+                wanted in name or wanted in {"calc", "calculator", "notepad", "explorer", "file explorer", "file_explorer", "brave", "brave browser"}
             ):
                 try:
                     control = probe_control(handle)
