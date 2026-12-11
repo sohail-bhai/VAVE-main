@@ -396,10 +396,18 @@ def open_app(app_name):
                     if not cmd.startswith("start "):
                         cmd = f"start {cmd}"
                     try:
+                        # Detach standard handles so launched GUI children (e.g.
+                        # Notepad) cannot inherit pipes and hold subprocess.run()
+                        # blocked until timeout.
                         completed = subprocess.run(
                             ["cmd", "/c", cmd],
-                            capture_output=True, timeout=30,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            close_fds=True,
+                            timeout=30,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        )
                         launch_rc = completed.returncode
                     except Exception as e:
                         logger.debug(f"[Launcher] launch note for {display_name}: {e}")

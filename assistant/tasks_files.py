@@ -275,7 +275,7 @@ def _open_explorer_folders() -> list[str]:
             try:
                 pythoncom.CoUninitialize()
             except Exception:
-                pass
+                logger.debug("COM cleanup skipped.", exc_info=True)
     return paths
 
 

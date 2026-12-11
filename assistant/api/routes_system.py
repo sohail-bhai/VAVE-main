@@ -126,7 +126,7 @@ def _transcribe_audio_bytes(audio_bytes: bytes, filename: str = "voice.m4a") -> 
                 try:
                     os.remove(tmp_path)
                 except OSError:
-                    pass
+                    logger.debug("Temp voice file cleanup skipped: %s", tmp_path, exc_info=True)
 
 
 def _screen_dimensions() -> tuple[int, int]:

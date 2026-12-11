@@ -153,5 +153,34 @@ class RemoteControlExtendedTests(unittest.TestCase):
         tr_mock.assert_called_once()
 
 
+class AppLaunchStdioDetachmentTests(unittest.TestCase):
+    def test_win32_open_app_detaches_stdio_so_gui_children_cannot_hang(self):
+        import subprocess
+        from types import SimpleNamespace
+        from assistant import system_tasks
+
+        recorded = {}
+
+        def fake_run(cmd, **kwargs):
+            recorded["cmd"] = cmd
+            recorded["kwargs"] = kwargs
+            return SimpleNamespace(returncode=0)
+
+        with mock.patch("assistant.system_tasks.get_os", return_value="windows"), \
+             mock.patch("assistant.system_tasks._ensure_com"), \
+             mock.patch("assistant.system_tasks.speak"), \
+             mock.patch("assistant.system_tasks._find_window", return_value=None), \
+             mock.patch("subprocess.run", side_effect=fake_run), \
+             mock.patch("time.sleep"):
+            system_tasks.open_app("notepad")
+
+        kwargs = recorded.get("kwargs", {})
+        self.assertFalse(kwargs.get("capture_output", False))
+        self.assertEqual(subprocess.DEVNULL, kwargs.get("stdin"))
+        self.assertEqual(subprocess.DEVNULL, kwargs.get("stdout"))
+        self.assertEqual(subprocess.DEVNULL, kwargs.get("stderr"))
+        self.assertTrue(kwargs.get("close_fds"))
+
+
 if __name__ == "__main__":
     unittest.main()

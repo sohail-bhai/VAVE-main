@@ -200,7 +200,7 @@ def _control_value_text(ctrl) -> str:
             if val:
                 return val
     except Exception:
-        pass
+        logger.debug("ValuePattern read skipped.", exc_info=True)
     try:
         lp = ctrl.GetLegacyIAccessiblePattern()
         if lp is not None:
@@ -208,7 +208,7 @@ def _control_value_text(ctrl) -> str:
             if val:
                 return val
     except Exception:
-        pass
+        logger.debug("LegacyIAccessiblePattern read skipped.", exc_info=True)
     return ""
 
 
@@ -221,7 +221,7 @@ def _browser_window_hints(auto, win) -> str:
             from assistant.system_tasks import _nudge_accessibility
             _nudge_accessibility(win)
         except Exception:
-            pass
+            logger.debug("Accessibility nudge skipped.", exc_info=True)
     try:
         seen = 0
         for ctrl, _depth in auto.WalkControl(win, maxDepth=8):
@@ -318,7 +318,7 @@ def _default_window_probe(target: str) -> WindowProbeSnapshot:
                     from assistant.system_tasks import _nudge_accessibility
                     _nudge_accessibility(matched)
                 except Exception:
-                    pass
+                    logger.debug("Accessibility nudge skipped.", exc_info=True)
 
             walked: list[tuple[str, str]] = []
             for count, (ctrl, _depth) in enumerate(auto.WalkControl(matched, maxDepth=14), 1):

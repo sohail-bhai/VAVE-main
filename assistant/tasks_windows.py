@@ -518,15 +518,7 @@ def _identity_matches(wanted, window, alias_titles):
     if proc in _BROWSER_PROCESSES and wanted not in _BROWSER_WANTEDS:
         if any(re.search(rf"\b{re.escape(b)}\b", wanted) for b in _BROWSER_WANTEDS):
             return True
-        browser_anchored = (
-            name == wanted
-            or name in alias_titles
-            or any(
-                name == f"{wanted} - {suffix}"
-                for suffix in ("brave", "google chrome", "microsoft edge", "mozilla firefox", "opera")
-            )
-        )
-        return browser_anchored
+        return name == wanted or name in alias_titles
     if proc in processes:
         return True
     if any(c and (c == cls or c in cls) for c in classes):
@@ -577,10 +569,6 @@ def _pick_window(wanted, windows, alias_titles, hint_fn=None):
     tiers = (
         lambda w: (w.Name or "").strip().lower() == wanted,
         lambda w: (w.Name or "").strip().lower() in alias_titles,
-        lambda w: any(
-            (w.Name or "").strip().lower() == f"{wanted} - {suffix}"
-            for suffix in ("brave", "google chrome", "microsoft edge", "mozilla firefox", "opera")
-        ),
         lambda w: _class_matches(wanted, w),
         lambda w: wanted in (w.Name or "").strip().lower(),
     )
@@ -592,6 +580,7 @@ def _pick_window(wanted, windows, alias_titles, hint_fn=None):
 
     if hint_fn is not None:
         from assistant.app_watcher import _score_browser_candidate
+        explicit_browser = any(re.search(rf"\b{re.escape(b)}\b", wanted) for b in _BROWSER_WANTEDS)
         scored = []
         for w in windows:
             title_text = (w.Name or "").strip()
@@ -600,8 +589,13 @@ def _pick_window(wanted, windows, alias_titles, hint_fn=None):
             proc = (_process_name(w) or "").lower()
             if proc and proc not in _BROWSER_PROCESSES and w not in plausible:
                 continue
-            hints = hint_fn(w) or ""
-            score = _score_browser_candidate(wanted, title_text, hints)
+            hints = (hint_fn(w) or "").strip()
+            if not hints:
+                continue
+            # Require actual URL/DOM hint evidence when a browser tab was rejected by _eligible,
+            # so a generic page title mentioning an app name (e.g. "Netflix - Wikipedia") never wins.
+            title_arg = title_text if (w in plausible or explicit_browser) else ""
+            score = _score_browser_candidate(wanted, title_arg, hints)
             if score > 0:
                 scored.append((score, w))
         if scored:
@@ -626,6 +620,12 @@ def _find_window(title):
             raise DesktopBlocked("That window is outside the current task.")
         return probe_control(execution.require_foreground().handle)
 
+    native_non_browser = {
+        "calc", "calculator", "notepad", "explorer", "file explorer",
+        "file_explorer", "vscode", "code", "vs code", "word", "excel",
+        "powerpoint", "cmd", "command prompt", "powershell", "terminal",
+    }
+    check_browser_hints = wanted not in native_non_browser
     windows = []
     if execution and selecting_window():
         import win32gui
@@ -634,8 +634,8 @@ def _find_window(title):
             name = str(window_title(handle) or "").lower()
             if win32gui.IsWindowVisible(handle) and name and (
                 wanted in name
-                or wanted in {"calc", "calculator", "notepad", "explorer", "file explorer", "file_explorer", "brave", "brave browser"}
-                or any(b in name for b in ("brave", "chrome", "edge"))
+                or wanted in native_non_browser
+                or (check_browser_hints and any(b in name for b in ("brave", "chrome", "edge")))
             ):
                 try:
                     control = probe_control(handle)
@@ -653,12 +653,15 @@ def _find_window(title):
     # and two plausible windows ask which one to use instead of picking for
     # the user (AmbiguousWindow).
     alias_titles = {wanted, *_WINDOW_ALIASES.get(wanted, set())}
-    from assistant.app_watcher import _browser_window_hints
+    hint_fn = None
+    if check_browser_hints:
+        from assistant.app_watcher import _browser_window_hints
+        hint_fn = lambda w: _browser_window_hints(auto, w)
     return _pick_window(
         wanted,
         windows,
         alias_titles,
-        hint_fn=lambda w: _browser_window_hints(auto, w),
+        hint_fn=hint_fn,
     )
 
 
@@ -862,7 +865,7 @@ def focus_browser_tab(tab_name: str, browser: str = "brave"):
             sel.Select()
             switched = True
     except Exception:
-        pass
+        logger.debug("SelectionItemPattern tab select skipped.", exc_info=True)
     if not switched:
         try:
             inv = target_ctrl.GetInvokePattern()
@@ -870,7 +873,7 @@ def focus_browser_tab(tab_name: str, browser: str = "brave"):
                 inv.Invoke()
                 switched = True
         except Exception:
-            pass
+            logger.debug("InvokePattern tab invoke skipped.", exc_info=True)
     if not switched:
         try:
             rect = target_ctrl.BoundingRectangle
@@ -883,7 +886,7 @@ def focus_browser_tab(tab_name: str, browser: str = "brave"):
         except DesktopBlocked:
             raise
         except Exception:
-            pass
+            logger.debug("Tab bounding-box click fallback skipped.", exc_info=True)
 
     if not switched:
         return f"FAILED: Found tab '{matched_name}' in '{win.Name}', but could not switch to it."

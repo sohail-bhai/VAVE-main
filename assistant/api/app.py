@@ -849,7 +849,7 @@ def main(argv=None):
             try:
                 stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
-                pass
+                logger.debug("Could not reconfigure stdio stream encoding.", exc_info=True)
     parser = argparse.ArgumentParser(description="Run the VAVE control plane API.")
     parser.add_argument("--host", default="127.0.0.1",
                         help="Bind address. Use 0.0.0.0 to allow phone access.")
