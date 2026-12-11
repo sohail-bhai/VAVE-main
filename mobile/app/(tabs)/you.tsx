@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 
 import { getHost } from '../../src/api/client';
 import { sessionService } from '../../src/api/session';
@@ -30,28 +30,37 @@ export default function YouScreen() {
   const [focusActive, setFocusActive] = useState(false);
   const google = useGoogleStatus();
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  const loadData = useCallback(async () => {
+    const [devicesRes, pendingRes, securityRes, overviewRes] = await Promise.allSettled([
+      devicesService.getOnlineCount(),
+      approvalsService.getPendingApprovals(),
+      securityService.getSecurityStatus(),
+      systemService.getOverview(),
+    ]);
 
-  const loadData = async () => {
-    try {
-      setDeviceCount(await devicesService.getOnlineCount());
-      const pending = await approvalsService.getPendingApprovals();
-      setApprovalCount(pending.length);
-      dispatch({ type: 'SET_APPROVAL_COUNT', payload: pending.length });
-
-      const security = await securityService.getSecurityStatus();
-      setSecurityLine(security.stopped ? 'Stopped' : 'Protected');
-
-      const overview = await systemService.getOverview().catch(() => null);
-      if (overview) setFocusActive(!!overview.focus?.active);
-      setReachable(true);
-    } catch {
-      setReachable(false);
+    if (devicesRes.status === 'fulfilled') setDeviceCount(devicesRes.value);
+    if (pendingRes.status === 'fulfilled') {
+      setApprovalCount(pendingRes.value.length);
+      dispatch({ type: 'SET_APPROVAL_COUNT', payload: pendingRes.value.length });
+    }
+    if (securityRes.status === 'fulfilled') {
+      setSecurityLine(securityRes.value.stopped ? 'Stopped' : 'Protected');
+    } else {
       setSecurityLine('');
     }
-  };
+    if (overviewRes.status === 'fulfilled' && overviewRes.value) {
+      setFocusActive(!!overviewRes.value.focus?.active);
+    }
+    setReachable(
+      overviewRes.status === 'fulfilled' || securityRes.status === 'fulfilled',
+    );
+  }, [dispatch]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData]),
+  );
 
   const disconnect = () => {
     haptics.warning();

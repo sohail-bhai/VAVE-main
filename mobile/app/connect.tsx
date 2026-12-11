@@ -161,7 +161,7 @@ export default function ConnectScreen() {
                 editable={!busy}
               />
               <Text style={[styles.hint, { color: colors.textSecondary }]}>
-                Use Wi-Fi IP at home or Tailscale IP anywhere. You can also paste the full `#pair=...` link.
+                Use Wi-Fi IP at home or Tailscale IP anywhere. You can also paste a #pair= link.
               </Text>
             </Animated.View>
           ) : (
@@ -191,7 +191,7 @@ export default function ConnectScreen() {
                 editable={!busy}
               />
               <Text style={[styles.hint, { color: colors.textSecondary }]}>
-                Run `python -m assistant.api --pair --port 8765` on your PC if needed.
+                Mint a fresh code with python -m assistant.api --pair --port 8765 if needed.
               </Text>
 
               <Text style={[styles.label, styles.spaced, { color: colors.textPrimary }]}>Phone Name</Text>
@@ -289,7 +289,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.base,
     paddingVertical: spacing.md,
   },
-  codeInput: { fontSize: 26, letterSpacing: 10, textAlign: 'center', fontWeight: '700' },
+  codeInput: {
+    fontSize: 26,
+    lineHeight: 34,
+    letterSpacing: 10,
+    textAlign: 'center',
+    fontWeight: '700',
+    paddingVertical: 14,
+    includeFontPadding: false,
+  },
   hint: { ...typography.caption, marginTop: spacing.sm },
   problem: {
     flexDirection: 'row',

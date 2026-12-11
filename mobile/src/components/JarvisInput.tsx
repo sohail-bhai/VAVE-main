@@ -19,7 +19,7 @@ interface JarvisInputProps {
   placeholder?: string;
 }
 
-export function JarvisInput({ onSubmit, placeholder = 'Ask VAVE anything on your PC...' }: JarvisInputProps) {
+export function JarvisInput({ onSubmit, placeholder = 'Ask VAVE anything…' }: JarvisInputProps) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
   const [text, setText] = useState('');
@@ -83,6 +83,8 @@ export function JarvisInput({ onSubmit, placeholder = 'Ask VAVE anything on your
         onFocus={() => setIsFocused(true)}
         onBlur={() => setIsFocused(false)}
         onSubmitEditing={handleSubmit}
+        multiline={false}
+        numberOfLines={1}
         returnKeyType="send"
       />
       <Animated.View style={sendBtnStyle}>
@@ -133,7 +135,10 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     ...typography.body,
-    paddingVertical: 6,
+    lineHeight: 22,
+    minHeight: 40,
+    paddingVertical: 8,
+    includeFontPadding: false,
   },
   sendWrap: {
     marginLeft: spacing.xs,

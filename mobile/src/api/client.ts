@@ -171,19 +171,21 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 function bytesToBase64(bytes: Uint8Array): string {
-  let out = '';
+  const parts: string[] = [];
   for (let i = 0; i < bytes.length; i += 3) {
     const b0 = bytes[i];
     const has1 = i + 1 < bytes.length;
     const has2 = i + 2 < bytes.length;
     const b1 = has1 ? bytes[i + 1] : 0;
     const b2 = has2 ? bytes[i + 2] : 0;
-    out += B64_CHARS[b0 >> 2];
-    out += B64_CHARS[((b0 & 3) << 4) | (b1 >> 4)];
-    out += has1 ? B64_CHARS[((b1 & 15) << 2) | (b2 >> 6)] : '=';
-    out += has2 ? B64_CHARS[b2 & 63] : '=';
+    parts.push(
+      B64_CHARS[b0 >> 2],
+      B64_CHARS[((b0 & 3) << 4) | (b1 >> 4)],
+      has1 ? B64_CHARS[((b1 & 15) << 2) | (b2 >> 6)] : '=',
+      has2 ? B64_CHARS[b2 & 63] : '=',
+    );
   }
-  return out;
+  return parts.join('');
 }
 
 export async function requestDataUri(path: string, timeoutMs = 15000): Promise<string> {

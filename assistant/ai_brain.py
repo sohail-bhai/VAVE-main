@@ -118,6 +118,7 @@ from assistant.brain_prompts import (  # noqa: E402,F401
     _memory_message,
     _message_size,
     get_system_prompt,
+    get_system_prompt_for_tools,
     trim_history,
 )
 
@@ -710,8 +711,12 @@ def run_task_step(instruction, context="", auto_confirm=True,
     if source:
         reply = run_summary(source, authorize=authorize)
     else:
+        selected_tools = select_tools(f"{instruction} {context}")
+        prompt = get_system_prompt_for_tools([
+            t.get("function", {}).get("name", "") for t in (selected_tools or [])
+        ])
         conversation = [
-            {"role": "system", "content": get_system_prompt()},
+            {"role": "system", "content": prompt},
             {"role": "system", "content": STEP_SYSTEM_NOTE},
         ]
         if context:
@@ -723,7 +728,7 @@ def run_task_step(instruction, context="", auto_confirm=True,
 
         # Limit the schema the local model has to re-read on every turn.
         reply = _agent_loop(conversation,
-                            tools=select_tools(f"{instruction} {context}"),
+                            tools=selected_tools,
                             extra_messages=[_memory_message(instruction)],
                             auto_confirm=auto_confirm,
                             max_steps=max_steps or get_setting("agent_max_steps", 15),

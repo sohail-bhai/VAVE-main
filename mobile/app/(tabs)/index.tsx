@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -44,12 +44,12 @@ export default function HomeScreen() {
     ...jarvisService.getSuggestions(),
   ];
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (forceRefresh = false) => {
     try {
       const [tasks, approvals, hostInfo] = await Promise.all([
         tasksService.getTasks(),
         approvalsService.getPendingApprovals(),
-        systemService.getOverview().catch(() => null),
+        systemService.getOverview(forceRefresh).catch(() => null),
       ]);
 
       dispatch({ type: 'SET_TASKS', payload: tasks });
@@ -76,26 +76,36 @@ export default function HomeScreen() {
     }
   }, [dispatch]);
 
+  const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     loadData();
+    const scheduleReload = () => {
+      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+      reloadTimerRef.current = setTimeout(() => {
+        reloadTimerRef.current = null;
+        loadData();
+      }, 350);
+    };
     const close = openEventStream({
       types: [
         'task_created', 'task_completed', 'task_failed', 'task_cancelled',
         'step_started', 'step_finished', 'approval_requested', 'approval_resolved',
       ],
-      onEvent: () => loadData(),
+      onEvent: scheduleReload,
       onStatus: setOnline,
     });
-    const interval = setInterval(loadData, 25000);
+    const interval = setInterval(() => loadData(), 25000);
     return () => {
       close();
       clearInterval(interval);
+      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
     };
   }, [loadData]);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadData();
+    await loadData(true);
     setRefreshing(false);
   };
 

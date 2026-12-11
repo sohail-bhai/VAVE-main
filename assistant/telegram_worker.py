@@ -69,6 +69,7 @@ def _telegram_worker():
         logger.debug("Best-effort step failed; continuing.", exc_info=True)
         
     offset = 0
+    conflict_streak = 0
     
     while telegram_sync._telegram_active:
         try:
@@ -84,6 +85,7 @@ def _telegram_worker():
                 result = json.loads(response.read().decode('utf-8'))
                 
                 if result.get("ok"):
+                    conflict_streak = 0
                     for update in result.get("result", []):
                         offset = update["update_id"] + 1
                         
@@ -728,11 +730,17 @@ def _telegram_worker():
                                 
         except urllib.error.HTTPError as e:
             if e.code == 409:
-                logger.info("[Telegram Error 409 Conflict]: Another VAVE "
-                            "process is already running and listening to "
-                            "this bot. Please close all other terminal "
-                            "windows running VAVE!")
-                time.sleep(15) # Wait longer so it doesn't spam
+                conflict_streak += 1
+                delay = _next_conflict_delay(conflict_streak)
+                if conflict_streak == 1 or conflict_streak % 10 == 0:
+                    logger.info(
+                        "[Telegram Error 409 Conflict]: Another VAVE process is already "
+                        "polling this bot (streak=%s). Backing off for %.0fs.",
+                        conflict_streak,
+                        delay,
+                    )
+                _sleep_interruptible(delay)
+                continue
             elif e.code in (401, 404):
                 # A rejected token never becomes valid by retrying, and the old
                 # 5-second retry here is exactly what filled the log with 404s.
@@ -756,3 +764,18 @@ def _telegram_worker():
     
     # Release the lock when the poller stops
     telegram_sync._release_lock()
+
+
+def _next_conflict_delay(consecutive_conflicts: int, base: float = 30.0, cap: float = 300.0) -> float:
+    """Compute bounded exponential backoff (30s..300s) for repeated HTTP 409 conflicts."""
+    count = max(1, int(consecutive_conflicts))
+    return float(min(cap, base * (2 ** (count - 1))))
+
+
+def _sleep_interruptible(seconds: float) -> None:
+    """Sleep in 1s chunks so stop_telegram_sync() exits cleanly without waiting the full backoff."""
+    from assistant import telegram_sync
+
+    deadline = time.monotonic() + max(0.0, float(seconds))
+    while telegram_sync._telegram_active and time.monotonic() < deadline:
+        time.sleep(min(1.0, max(0.05, deadline - time.monotonic())))

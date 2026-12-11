@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -34,13 +34,15 @@ export default function RemoteControlScreen() {
   const [screenUri, setScreenUri] = useState<string | null>(null);
   const [screenCapturedAt, setScreenCapturedAt] = useState('');
   const [capturing, setCapturing] = useState(false);
+  const [liveWatch, setLiveWatch] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [busyFocus, setBusyFocus] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const captureInFlightRef = useRef(false);
 
-  const loadOverview = useCallback(async () => {
+  const loadOverview = useCallback(async (forceRefresh = false) => {
     try {
-      const data = await systemService.getOverview();
+      const data = await systemService.getOverview(forceRefresh);
       setOverview(data);
       setErrorMsg('');
     } catch (error) {
@@ -50,31 +52,41 @@ export default function RemoteControlScreen() {
 
   useEffect(() => {
     loadOverview();
-    const timer = setInterval(loadOverview, 12000);
+    const timer = setInterval(() => loadOverview(), 12000);
     return () => clearInterval(timer);
   }, [loadOverview]);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadOverview();
+    await loadOverview(true);
     setRefreshing(false);
   };
 
-  const handleCaptureScreen = async () => {
-    setCapturing(true);
-    setErrorMsg('');
+  const handleCaptureScreen = useCallback(async (silent = false) => {
+    if (captureInFlightRef.current) return;
+    captureInFlightRef.current = true;
+    if (!silent) setCapturing(true);
+    if (!silent) setErrorMsg('');
     try {
       const uri = await systemService.captureScreenDataUri();
       setScreenUri(uri);
       setScreenCapturedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-      haptics.success();
+      if (!silent) haptics.success();
     } catch (error) {
-      haptics.error();
+      if (!silent) haptics.error();
       setErrorMsg(error instanceof Error ? error.message : 'Screen capture failed.');
     } finally {
-      setCapturing(false);
+      captureInFlightRef.current = false;
+      if (!silent) setCapturing(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!liveWatch) return;
+    handleCaptureScreen(true);
+    const timer = setInterval(() => handleCaptureScreen(true), 3000);
+    return () => clearInterval(timer);
+  }, [liveWatch, handleCaptureScreen]);
 
   const handleFocusToggle = async () => {
     setBusyFocus(true);
@@ -176,36 +188,66 @@ export default function RemoteControlScreen() {
           style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
         >
           <View style={styles.cardHeader}>
-            <View>
+            <View style={styles.headerMeta}>
               <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>Live PC Display</Text>
               <Text style={[styles.cardSub, { color: colors.textSecondary }, typography.tabular]}>
-                {screenCapturedAt ? `Captured at ${screenCapturedAt}` : 'On-demand encrypted view'}
+                {screenCapturedAt ? `Captured at ${screenCapturedAt}` : 'On-demand JPEG view'}
               </Text>
             </View>
-            <SpringPressable
-              onPress={handleCaptureScreen}
-              disabled={capturing}
-              haptic="medium"
-              style={styles.captureBtnWrap}
-            >
-              <LinearGradient
-                colors={['#E5892D', '#B86A1E']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.captureBtn}
+            <View style={styles.screenActions}>
+              <SpringPressable
+                onPress={() => {
+                  haptics.selection();
+                  setLiveWatch(prev => !prev);
+                }}
+                style={[
+                  styles.liveToggleBtn,
+                  {
+                    backgroundColor: liveWatch ? colors.successLight : colors.surface,
+                    borderColor: liveWatch ? colors.success : colors.border,
+                  },
+                ]}
               >
-                {capturing ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <>
-                    <Ionicons name="scan-outline" size={16} color="#FFFFFF" />
-                    <Text style={styles.captureBtnText}>
-                      {screenUri ? 'Refresh' : 'View Screen'}
-                    </Text>
-                  </>
-                )}
-              </LinearGradient>
-            </SpringPressable>
+                <View
+                  style={[
+                    styles.liveToggleDot,
+                    { backgroundColor: liveWatch ? colors.success : colors.textTertiary },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.liveToggleText,
+                    { color: liveWatch ? colors.success : colors.textSecondary },
+                  ]}
+                >
+                  {liveWatch ? 'Live 3s' : 'Auto'}
+                </Text>
+              </SpringPressable>
+              <SpringPressable
+                onPress={() => handleCaptureScreen(false)}
+                disabled={capturing}
+                haptic="medium"
+                style={styles.captureBtnWrap}
+              >
+                <LinearGradient
+                  colors={['#E5892D', '#B86A1E']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.captureBtn}
+                >
+                  {capturing ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Ionicons name="scan-outline" size={16} color="#FFFFFF" />
+                      <Text style={styles.captureBtnText}>
+                        {screenUri ? 'Refresh' : 'View Screen'}
+                      </Text>
+                    </>
+                  )}
+                </LinearGradient>
+              </SpringPressable>
+            </View>
           </View>
 
           {screenUri ? (
@@ -455,6 +497,27 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
     gap: spacing.sm,
   },
+  headerMeta: { flex: 1 },
+  screenActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  liveToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    minHeight: 40,
+    borderRadius: borderRadius.full,
+    borderWidth: 1,
+  },
+  liveToggleDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  liveToggleText: { ...typography.captionMedium },
   cardTitle: { ...typography.subtitle },
   cardSub: { ...typography.caption, marginTop: 2 },
   captureBtnWrap: {},

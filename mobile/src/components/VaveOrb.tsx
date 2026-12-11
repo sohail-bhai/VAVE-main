@@ -79,16 +79,18 @@ export function VaveOrb({ mode, size = 112, statusLabel, onPress }: VaveOrbProps
       return;
     }
 
-    if (mode === 'working') {
+    if (mode === 'working' || mode === 'approval') {
+      const spinMs = mode === 'working' ? 3600 : 5600;
+      const breathMs = mode === 'working' ? 900 : 1200;
       spin.value = withRepeat(
-        withTiming(360, { duration: 3600, easing: Easing.linear }),
+        withTiming(360, { duration: spinMs, easing: Easing.linear }),
         -1,
         false,
       );
       breathe.value = withRepeat(
         withSequence(
-          withTiming(1, { duration: 900, easing: Easing.inOut(Easing.ease) }),
-          withTiming(0, { duration: 900, easing: Easing.inOut(Easing.ease) }),
+          withTiming(1, { duration: breathMs, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0, { duration: breathMs, easing: Easing.inOut(Easing.ease) }),
         ),
         -1,
         false,
@@ -98,38 +100,20 @@ export function VaveOrb({ mode, size = 112, statusLabel, onPress }: VaveOrbProps
         -1,
         false,
       );
-      wave2.value = withDelay(
-        900,
-        withRepeat(
-          withTiming(1, { duration: 1800, easing: Easing.out(Easing.quad) }),
-          -1,
-          false,
-        ),
-      );
-    } else if (mode === 'idle' || mode === 'approval') {
-      const cycle = mode === 'approval' ? 1400 : 3200;
-      spin.value = withRepeat(
-        withTiming(360, { duration: mode === 'approval' ? 6000 : 12000, easing: Easing.linear }),
-        -1,
-        false,
-      );
-      breathe.value = withRepeat(
-        withSequence(
-          withTiming(1, { duration: cycle, easing: Easing.inOut(Easing.sin) }),
-          withTiming(0, { duration: cycle, easing: Easing.inOut(Easing.sin) }),
-        ),
-        -1,
-        false,
-      );
-      wave1.value = withRepeat(
-        withTiming(1, { duration: mode === 'approval' ? 2000 : 3600, easing: Easing.out(Easing.ease) }),
-        -1,
-        false,
-      );
-      wave2.value = 0;
+      wave2.value = mode === 'working'
+        ? withDelay(
+            900,
+            withRepeat(
+              withTiming(1, { duration: 1800, easing: Easing.out(Easing.quad) }),
+              -1,
+              false,
+            ),
+          )
+        : 0;
     } else {
-      spin.value = withTiming(0, { duration: 400 });
-      breathe.value = withTiming(0, { duration: 300 });
+      // Stationary/resting at idle, stopped, and offline to save battery & reduce visual noise.
+      spin.value = withTiming(0, { duration: 300 });
+      breathe.value = withTiming(0, { duration: 240 });
       wave1.value = 0;
       wave2.value = 0;
     }

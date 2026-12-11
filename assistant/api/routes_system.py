@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import io
 import json
 import logging
 import shutil
 import socket
 import subprocess
+import threading
 import time
 import urllib.request
 from pathlib import Path
 from typing import Optional
+
+_OVERVIEW_CACHE_TTL = 8.0
+_CPU_PRIMED = False
+_CPU_LOCK = threading.Lock()
 
 from fastapi import HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -106,7 +112,14 @@ def _host_metrics() -> dict:
     try:
         import psutil
 
-        info["cpu_percent"] = round(float(psutil.cpu_percent(interval=None)), 1)
+        global _CPU_PRIMED
+        with _CPU_LOCK:
+            if not _CPU_PRIMED:
+                cpu_val = psutil.cpu_percent(interval=0.1)
+                _CPU_PRIMED = True
+            else:
+                cpu_val = psutil.cpu_percent(interval=None)
+        info["cpu_percent"] = round(float(cpu_val), 1)
         mem = psutil.virtual_memory()
         gb = 1024 ** 3
         info["memory"] = {
@@ -145,8 +158,8 @@ def _host_metrics() -> dict:
     return info
 
 
-def capture_screen_png(max_width: int = 1600) -> bytes:
-    """Capture the primary desktop display as a compact PNG image."""
+def _capture_screen_image(max_width: int = 1600):
+    """Grab primary desktop display and optionally downscale for mobile."""
     try:
         import ctypes
         user32 = ctypes.windll.user32
@@ -164,8 +177,25 @@ def capture_screen_png(max_width: int = 1600) -> bytes:
         new_height = max(1, int(round(image.height * ratio)))
         resampling = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
         image = image.resize((max_width, new_height), resampling)
+    return image
+
+
+def capture_screen_png(max_width: int = 1600) -> bytes:
+    """Capture the primary desktop display as a compact PNG image."""
+    image = _capture_screen_image(max_width=max_width)
     buf = io.BytesIO()
     image.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
+def capture_screen_jpeg(max_width: int = 1280, quality: int = 78) -> bytes:
+    """Capture the primary desktop display as a lightweight JPEG image."""
+    image = _capture_screen_image(max_width=max_width)
+    if image.mode != "RGB":
+        image = image.convert("RGB")
+    buf = io.BytesIO()
+    clamped = max(30, min(95, int(quality)))
+    image.save(buf, format="JPEG", quality=clamped, optimize=True)
     return buf.getvalue()
 
 
@@ -183,23 +213,45 @@ def _guard_not_stopped(plane) -> None:
 
 def register_system_routes(app, plane, get_setting_fn=get_setting, local_addresses_fn=None):
     """Mount read-only host overview, remote screenshot, and Focus Mode endpoints."""
+    cache_lock = threading.Lock()
+    overview_cache = {"expires_at": 0.0, "payload": None}
 
-    @app.get("/api/system/overview", tags=["system"])
-    def system_overview():
-        metrics = _host_metrics()
-        ollama = _probe_ollama()
-        tailscale = _probe_tailscale()
+    def _collect_slow_probes() -> dict:
+        with ThreadPoolExecutor(max_workers=3, thread_name_prefix="sysprobe") as pool:
+            f_metrics = pool.submit(_host_metrics)
+            f_ollama = pool.submit(_probe_ollama)
+            f_tailscale = pool.submit(_probe_tailscale)
+            metrics = f_metrics.result()
+            ollama = f_ollama.result()
+            tailscale = f_tailscale.result()
+
         addresses = list(local_addresses_fn() or []) if callable(local_addresses_fn) else []
         ts_ip = tailscale.get("ip") or ""
         if ts_ip and ts_ip not in addresses:
             addresses.insert(0, ts_ip)
-
         return {
             **metrics,
-            "stopped": _is_system_stopped(plane),
-            "focus": focus_mode.focus_status(),
             "ollama": ollama,
             "tailscale": tailscale,
+            "addresses": addresses,
+        }
+
+    @app.get("/api/system/overview", tags=["system"])
+    def system_overview(refresh: bool = False):
+        now = time.monotonic()
+        with cache_lock:
+            cached = overview_cache["payload"]
+            fresh = cached is not None and not refresh and now < overview_cache["expires_at"]
+        if not fresh:
+            cached = _collect_slow_probes()
+            with cache_lock:
+                overview_cache["payload"] = cached
+                overview_cache["expires_at"] = time.monotonic() + _OVERVIEW_CACHE_TTL
+
+        return {
+            **cached,
+            "stopped": _is_system_stopped(plane),
+            "focus": focus_mode.focus_status(),
             "telegram": {
                 "configured": bool(get_setting_fn("telegram_bot_token", "")),
             },
@@ -207,19 +259,30 @@ def register_system_routes(app, plane, get_setting_fn=get_setting, local_address
                 "home_assistant": bool(get_setting_fn("home_assistant_url", "")),
                 "telegram": bool(get_setting_fn("telegram_bot_token", "")),
             },
-            "addresses": addresses,
         }
 
     @app.get("/api/system/screenshot", tags=["system"])
-    def system_screenshot(request: Request):
+    def system_screenshot(
+        request: Request,
+        format: str = "png",
+        max_width: int = 1600,
+        quality: int = 78,
+    ):
         _guard_not_stopped(plane)
         if not get_setting_fn("remote_screen_enabled", True):
             raise HTTPException(
                 status_code=403,
                 detail="Remote screen viewing is disabled on this computer.",
             )
+        want_jpeg = str(format or "").strip().lower() in ("jpg", "jpeg")
+        width = max(320, min(3840, int(max_width or (1280 if want_jpeg else 1600))))
         try:
-            png_bytes = capture_screen_png()
+            if want_jpeg:
+                img_bytes = capture_screen_jpeg(max_width=width, quality=quality)
+                media_type = "image/jpeg"
+            else:
+                img_bytes = capture_screen_png() if width == 1600 else capture_screen_png(max_width=width)
+                media_type = "image/png"
         except Exception as error:
             raise HTTPException(
                 status_code=503,
@@ -230,8 +293,8 @@ def register_system_routes(app, plane, get_setting_fn=get_setting, local_address
             f"Shared screen snapshot with {device.name if device else 'this computer'}."
         )
         return Response(
-            content=png_bytes,
-            media_type="image/png",
+            content=img_bytes,
+            media_type=media_type,
             headers={"Cache-Control": "no-store"},
         )
 

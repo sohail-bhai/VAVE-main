@@ -44,12 +44,12 @@ export interface SystemOverview {
 }
 
 export const systemService = {
-  async getOverview(): Promise<SystemOverview> {
-    return request<SystemOverview>('/api/system/overview');
+  async getOverview(forceRefresh = false): Promise<SystemOverview> {
+    return request<SystemOverview>(`/api/system/overview${forceRefresh ? '?refresh=1' : ''}`);
   },
 
   async captureScreenDataUri(): Promise<string> {
-    return requestDataUri('/api/system/screenshot');
+    return requestDataUri('/api/system/screenshot?format=jpeg&max_width=1280&quality=78');
   },
 
   async toggleFocus(active?: boolean, minutes = 25, reason = ''): Promise<SystemOverview['focus']> {
