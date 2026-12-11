@@ -52,7 +52,7 @@ NOTIFICATION_TOOLS = [
                 "properties": {
                     "app_name": {
                         "type": "string",
-                        "description": "Partial or full title of the open window to monitor (e.g. 'ChatGPT')."
+                        "description": "Short app or window title to monitor (e.g. 'ChatGPT', 'Brave', 'Codex', 'PowerShell' — omit words like 'in browser' or 'working')."
                     },
                     "note": {
                         "type": "string",

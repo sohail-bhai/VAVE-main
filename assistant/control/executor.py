@@ -64,7 +64,7 @@ CLAIM_LEASE_SECONDS = 30
 # Anything else is a possible side effect and is never replayed blindly.
 _REPLAYABLE = frozenset({
     "browser.navigate", "system.notify", "system.action",
-    "system.window.manage", "web.search",
+    "system.window.manage", "system.window.watch", "web.search",
 })
 
 

@@ -199,5 +199,62 @@ class WatcherApiRoutesTests(unittest.TestCase):
         self.assertTrue(any("test" in n["message"].lower() for n in notes.json()))
 
 
+class WatcherWindowMatchingAndReplayTests(unittest.TestCase):
+    def setUp(self):
+        self.tempdir = tempfile.mkdtemp(prefix="vave-watch-replay-")
+        self.store = ControlStore(Path(self.tempdir) / "control.db")
+        self.plane = ControlPlane(store=self.store)
+
+    def tearDown(self):
+        self.store.close()
+        import shutil
+        shutil.rmtree(self.tempdir, ignore_errors=True)
+
+    def test_preposition_phrase_matches_open_brave_chatgpt_window(self):
+        from assistant.app_watcher import _pick_matching_window
+
+        entries = [
+            ("Some Other Tab - Brave", object()),
+            ("ChatGPT - Brave", object()),
+            ("Untitled - Notepad", object()),
+        ]
+        picked = _pick_matching_window("chatgpt in brave", entries)
+        self.assertIsNotNone(picked)
+        self.assertEqual("ChatGPT - Brave", picked[0])
+
+        wrong_tab_only = [
+            ("YouTube - Brave", object()),
+            ("Untitled - Notepad", object()),
+        ]
+        self.assertIsNone(_pick_matching_window("chatgpt in brave", wrong_tab_only))
+
+    def test_start_watch_reuses_identical_active_watcher_and_missing_returns_failed(self):
+        from assistant.app_watcher import AppWatchManager, WindowProbeSnapshot, watch_app_until_done
+
+        manager = AppWatchManager(
+            plane=self.plane,
+            probe_fn=lambda _t: WindowProbeSnapshot(present=True, title="ChatGPT - Brave", busy=True, signature="s1"),
+            poll_interval=0.05,
+        )
+        try:
+            first = manager.start_watch("ChatGPT")
+            second = manager.start_watch("chatgpt in brave")
+            self.assertEqual(first["id"], second["id"])
+        finally:
+            manager.stop_all()
+
+        with mock.patch("assistant.app_watcher.get_app_watcher", return_value=AppWatchManager(
+            plane=self.plane,
+            probe_fn=lambda _t: WindowProbeSnapshot(present=False),
+        )):
+            msg = watch_app_until_done("nonexistent_app")
+            self.assertTrue(msg.startswith("FAILED:"), msg)
+
+    def test_watch_capability_is_replayable_without_ambiguous_failure(self):
+        from assistant.control.executor import TaskExecutor
+
+        self.assertFalse(TaskExecutor._changes_things("system.window.watch"))
+
+
 if __name__ == "__main__":
     unittest.main()

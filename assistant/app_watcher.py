@@ -36,6 +36,55 @@ _BUSY_CONTROL_RE = re.compile(
     r"\b(?:stop\s+(?:generating|streaming|responding)|generating|thinking|reasoning)\b",
     re.IGNORECASE,
 )
+_QUERY_STOPWORDS = frozenset({
+    "in", "on", "at", "the", "a", "an", "my", "this", "that", "for", "with",
+    "window", "tab", "app", "application", "browser", "desktop", "program",
+})
+_BROWSER_CONTAINER_TOKENS = frozenset({
+    "brave", "chrome", "edge", "firefox", "opera", "safari",
+})
+
+
+def _score_window_title(target: str, candidate_title: str) -> int:
+    """Rank how well `candidate_title` matches `target` (0 = no match)."""
+    raw_target = str(target or "").strip().lower()
+    lower_title = str(candidate_title or "").strip().lower()
+    if not raw_target or not lower_title or "vave" in lower_title:
+        return 0
+    if lower_title == raw_target:
+        return 1000
+    if raw_target in lower_title:
+        return 600 if lower_title.startswith(raw_target) else 500
+
+    tokens = [
+        tok for tok in re.findall(r"[a-z0-9]+", raw_target)
+        if tok not in _QUERY_STOPWORDS
+    ]
+    if not tokens:
+        return 0
+
+    title_words = set(re.findall(r"[a-z0-9]+", lower_title))
+    all_hit = all(tok in title_words or tok in lower_title for tok in tokens)
+    if all_hit:
+        return 400 + len(tokens) * 10
+
+    primary_tokens = [tok for tok in tokens if tok not in _BROWSER_CONTAINER_TOKENS]
+    if primary_tokens and all(tok in title_words or tok in lower_title for tok in primary_tokens):
+        return 300 + len(primary_tokens) * 10
+
+    return 0
+
+
+def _pick_matching_window(target: str, entries: list[tuple[str, object]]) -> Optional[tuple[str, object]]:
+    """Return the highest-scoring (title, window) pair from candidates, or None."""
+    best: Optional[tuple[int, str, object]] = None
+    for title, win in entries:
+        score = _score_window_title(target, title)
+        if score > 0 and (best is None or score > best[0]):
+            best = (score, title, win)
+    if best is None:
+        return None
+    return best[1], best[2]
 
 
 @dataclass(frozen=True)
@@ -90,28 +139,19 @@ def _default_window_probe(target: str) -> WindowProbeSnapshot:
     current_pid = os.getpid()
     try:
         with auto.UIAutomationInitializerInThread():
-            matched = None
-            matched_score = -1
+            candidates: list[tuple[str, object]] = []
             for win in auto.GetRootControl().GetChildren():
                 name = str(getattr(win, "Name", "") or "").strip()
                 if not name or getattr(win, "ProcessId", None) == current_pid:
                     continue
-                lower = name.lower()
-                if "vave" in lower:
+                if "vave" in name.lower():
                     continue
-                if lower == needle:
-                    matched = win
-                    break
-                if needle in lower:
-                    score = 2 if lower.startswith(needle) else 1
-                    if score > matched_score:
-                        matched_score = score
-                        matched = win
+                candidates.append((name, win))
 
-            if matched is None:
+            picked = _pick_matching_window(needle, candidates)
+            if picked is None:
                 return WindowProbeSnapshot(present=False)
-
-            title = str(getattr(matched, "Name", "") or "").strip()
+            title, matched = picked
             chunks: list[str] = [title]
             busy = False
             busy_reason = ""
@@ -203,6 +243,20 @@ class AppWatchManager:
             open_titles = _list_open_window_titles()[:6]
             hint = f" Open windows: {', '.join(open_titles)}" if open_titles else ""
             raise ValueError(f"Could not find an open window matching '{cleaned}'.{hint}")
+
+        # Idempotent reuse: if an identical active watch already runs, return it.
+        matched_title = snap.title or cleaned
+        clean_note = str(note or "").strip()[:160]
+        with self._lock:
+            for existing_id in reversed(self._order):
+                existing = self._watches.get(existing_id)
+                if (
+                    existing
+                    and existing.get("status") == "watching"
+                    and existing.get("matched_title", "").lower() == matched_title.lower()
+                    and existing.get("note", "") == clean_note
+                ):
+                    return dict(existing)
 
         watch_id = uuid.uuid4().hex[:12]
         now_ts = time.time()
@@ -380,7 +434,7 @@ def watch_app_until_done(app_name: str, note: str = "") -> str:
             "I will notify your phone as soon as it finishes."
         )
     except ValueError as err:
-        return str(err)
+        return f"FAILED: {err}"
     except Exception as err:
         logger.exception("watch_app_until_done failed for %r", app_name)
-        return f"Could not watch '{app_name}': {err}"
+        return f"FAILED: Could not watch '{app_name}': {err}"
