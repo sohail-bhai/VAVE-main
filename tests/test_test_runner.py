@@ -428,5 +428,51 @@ class DeadRunTests(VaveTestCase):
         self.assertNotIn("note", plain[-1])
 
 
+class ModuleSetTests(VaveTestCase):
+    """--fast and --slow are the two halves of one list, not two lists."""
+
+    def setUp(self):
+        super().setUp()
+        if run_tests is None:
+            self.skipTest("scripts/run_tests.py is not present")
+        self.root = Path(self.temp_dir)
+        (self.root / "tests").mkdir()
+        for name in ("test_gui_app.py", "test_api_route.py", "test_notes.py",
+                     "test_helpers.py"):
+            (self.root / "tests" / name).write_text("", encoding="utf-8")
+
+    def test_the_slow_set_can_be_asked_for_by_name_alone(self):
+        with mock.patch.object(run_tests, "ROOT", self.root):
+            self.assertEqual(["tests.test_api_route", "tests.test_gui_app"],
+                             run_tests.modules(slow=True))
+
+    def _modules(self, fast=False, slow=False):
+        with mock.patch.object(run_tests, "ROOT", self.root):
+            return run_tests.modules(fast=fast, slow=slow)
+
+    def test_fast_skips_the_slow_modules(self):
+        self.assertEqual(["tests.test_helpers", "tests.test_notes"],
+                         self._modules(fast=True))
+
+    def test_slow_is_exactly_what_fast_skips(self):
+        self.assertEqual(["tests.test_api_route", "tests.test_gui_app"],
+                         self._modules(slow=True))
+
+    def test_the_two_halves_add_up_to_the_full_set(self):
+        fast = self._modules(fast=True)
+        slow = self._modules(slow=True)
+
+        self.assertEqual([], sorted(set(fast) & set(slow)))
+        self.assertEqual(sorted(self._modules()), sorted(fast + slow))
+
+    def test_fast_and_slow_together_are_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()) as error:
+            with self.assertRaises(SystemExit) as raised:
+                run_tests.main(["--fast", "--slow"])
+
+        self.assertEqual(2, raised.exception.code)
+        self.assertIn("pick one", error.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

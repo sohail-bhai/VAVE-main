@@ -1,0 +1,41 @@
+name: Strict warnings
+
+# The suite accepts a leaked thread, socket or Tcl object as a note unless
+# `--strict-warnings` is passed, because one noisy teardown should not block a
+# small fix. That forgiveness is how a leak becomes permanent: nothing ever
+# ran the suite in the strict mode long enough to notice a new one.
+#
+# Once a week, run the full gate with an unclosed file or socket treated as a
+# failure. It is deliberately not part of a push: a red weekly run is a task,
+# not a blocked merge.
+
+on:
+  schedule:
+    # Mondays, 03:17 UTC. A fixed odd minute keeps it off the top-of-hour load.
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+jobs:
+  strict:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock
+
+      # No --allow-teardown-noise here: the point of this job is to fail on it.
+      - name: Full gate with leaked resources treated as failures
+        run: python scripts/run_tests.py --strict-warnings

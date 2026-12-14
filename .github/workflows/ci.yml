@@ -54,11 +54,42 @@ jobs:
       # turns leaked threads or Tcl objects into a failure. `unittest
       # discover` did none of that, so a green CI run and a green release
       # run meant different things.
-      - name: Unit tests (the documented gate)
-        run: python scripts/run_tests.py
+      #
+      # This job runs the fast half so a one-line change gets an answer in
+      # minutes; `slow-tests` below runs the other half in step with it. Both
+      # halves together are the full gate a release needs, and the split comes
+      # from SLOW_PREFIXES in the runner, not from a second list of names.
+      - name: Unit tests (fast half of the gate)
+        run: python scripts/run_tests.py --fast
 
       - name: Smoke test
         run: python main.py --smoke-test
+
+  # The other half of the gate: the modules that open windows, bind ports,
+  # launch Chromium or call the local model. It runs beside `test` instead of
+  # after it, which is where most of the wall-clock saving comes from.
+  slow-tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock
+
+      - name: Slow modules (windows, ports, browser, model)
+        run: python scripts/run_tests.py --slow
 
   # The product is Windows-first, but a third of it is not: the advisory file
   # lock (fcntl), path resolution (XDG vs LOCALAPPDATA), config, the command

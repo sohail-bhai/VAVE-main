@@ -123,10 +123,19 @@ def interpreter_warnings() -> list[str]:
     return warnings
 
 
-def modules(fast: bool) -> list[str]:
+def modules(fast: bool = False, slow: bool = False) -> list[str]:
+    """The module list for one of the three sets.
+
+    ``fast`` and ``slow`` are the two halves of the full set, chosen by the
+    same prefix list, so splitting the gate across two CI jobs needs no second
+    copy of the test names.
+    """
     chosen = []
     for path in sorted((ROOT / "tests").glob("test_*.py")):
-        if fast and path.stem.startswith(SLOW_PREFIXES):
+        is_slow = path.stem.startswith(SLOW_PREFIXES)
+        if fast and is_slow:
+            continue
+        if slow and not is_slow:
             continue
         chosen.append(f"tests.{path.stem}")
     return chosen
@@ -518,6 +527,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fast", action="store_true",
                         help="skip GUI, API, browser and model modules")
+    parser.add_argument("--slow", action="store_true",
+                        help="run only the slow modules --fast skips, as the "
+                             "second CI job does")
     parser.add_argument("--allow-teardown-noise", action="store_true",
                         help="do not fail the gate on leaked threads/sockets")
     parser.add_argument("--strict-warnings", action="store_true",
@@ -530,8 +542,12 @@ def main(argv=None) -> int:
     for warning in interpreter_warnings():
         print(f"[tests] warning: {warning}", flush=True)
 
-    chosen = modules(args.fast)
-    label = "fast" if args.fast else "full"
+    if args.fast and args.slow:
+        parser.error("--fast and --slow are the two halves of the full set; "
+                     "pick one, or run with neither for everything")
+
+    chosen = modules(args.fast, args.slow)
+    label = "slow" if args.slow else ("fast" if args.fast else "full")
     print(f"[tests] {label}: {len(chosen)} modules", flush=True)
     command = [sys.executable, "-m", "unittest", *chosen, *args.extra]
 
