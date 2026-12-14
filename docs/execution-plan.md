@@ -170,6 +170,10 @@ column says what the plan does with it.
 | 27 | Multilingual speech (whisper multilingual model) | M | M | M | parked, needs a measured demand signal |
 | 28 | Model unload when idle (free RAM) | M | M | M | candidate, round 2 |
 
+| 29 | Shortcut phrases that start a workspace: "start work" opens the project, the notes and the browser tabs | H | L | M | **R3a** (queued by the user, 2026-12-14) |
+| 30 | Downloads inbox: preview the suggested name and folder for each new download, apply only what is approved | H | M | M | **R3b** (queued by the user, 2026-12-14) |
+| 31 | Ask your own files: short answer plus links to the matching passages | H | M | L | **R3c** (queued by the user, 2026-12-14) |
+
 Round-2 candidates (19-22, 28) are taken only after round 1 is complete.
 
 ---
@@ -312,6 +316,32 @@ Status: `[ ]` open, `[x]` done with commit, `[!]` blocked with reason.
 - [ ] **R2.4 [auto]** Model unload when idle, with the setting in Settings. Candidate 28.
 - [ ] **R2.5 [auto]** Daily digest (what VAVE did today, from the journal). Candidate 20.
 
+### Round 3 (queued by the user, 2026-12-14)
+
+Part of this already exists, so each item says what is there first. Do the
+missing part only; do not rebuild a working piece.
+
+- [ ] **R3a [auto]** A shortcut phrase that starts a whole workspace. Candidate 29.
+  - There already: `assistant/command_shortcuts.py` takes one phrase to one command expansion; phrase routines in `routines` expand one sentence into several commands; `assistant/routines.py` schedules one command on a timer.
+  - Missing: one phrase that runs steps of different kinds - open the project (app and folder), open the notes file, open named browser tabs - and says what each step did. A routine entry cannot name tabs or apps this way today.
+  - Files: `assistant/command_shortcuts.py` or a new `assistant/workspace_start.py`, one dispatch line in `assistant/commands.py`, the list and its edit controls in `gui/pages/settings_general.py`, a test module.
+  - Acceptance: "start work" with a configured workspace opens the app, the folder, the notes file and the tabs, and every step goes through `guard.call`; one failed step says why and the other steps still run; a phrase that would shadow a command the dispatcher owns is refused; a test pins the exact set of calls and that a step never runs twice.
+  - Depends on: none.
+
+- [ ] **R3b [auto]** Downloads inbox with a preview of the suggested name and folder. Candidate 30.
+  - There already: `assistant/tasks_files.py` finds and moves files; `assistant/files.py` is the resolved-then-checked boundary for allowed folders; `assistant/receipts.py` gives a real undo for actions with an inverse.
+  - Missing: anything that watches the Downloads folder, and any preview of a suggested name or folder before a move.
+  - Files: new `assistant/downloads_inbox.py`, one voice phrase in `assistant/commands.py`, a card in the dashboard, a test module.
+  - Acceptance: the preview runs first and moves nothing; a move happens only after an explicit yes (voice confirm and the GUI button use the same function); every target folder is resolved through `files.resolve()`, so a move outside an allowed folder is refused; a name clash gets a numbered name, never an overwrite; the move records a receipt that undo applies; tests cover a clash, an unknown file type, a locked file, and a Downloads folder that does not exist.
+  - Depends on: none.
+
+- [ ] **R3c [auto]** Ask your own files: a short answer with links to the passages. Candidate 31.
+  - There already: `assistant/folder_knowledge.py` indexes the folders named in `knowledge_folders` into Chroma (text formats only, size and count caps, stale chunks pruned).
+  - Missing: the answer layer. Verify what the current query path returns before writing anything; the item is the short answer plus the file and the line or heading of each passage that supports it, not a wall of chunks.
+  - Files: `assistant/folder_knowledge.py` (query and answer only), `assistant/tool_registry.py` (one tool, so voice and the model can use it), a test module.
+  - Acceptance: a question returns one or two sentences and at most three passages, each with its file path and line number; a fact that is not in any indexed file answers "not found" and never invents one; a folder absent from `knowledge_folders` is never searched; a test plants a sentence in a temporary folder and asks for it.
+  - Depends on: none.
+
 ---
 
 ## 6. Working conventions (from AGENTS.md and the plan history)
@@ -365,6 +395,8 @@ Format: `YYYY-MM-DD HH:MM | run N | item | result | commit`
 - 2026-11-27 21:00 | run 4 | MORNING REPORT | suite: Ran 1787 tests OK rc=0 (after U-items; working tree incl. others' uncommitted work). Eval: last live 40/40 (manual session, a81d0fd/220cda1), not rerun tonight. smoke-test 11/11. compileall clean. Landed: H5, H6, R-a, R-b, U1-U4. Blocked: R-c. Round 2 not started (0.6). [user] items untouched | -
 - 2026-11-27 21:00 | run 4 | CARRY-OVER | R-c; user to run `python main.py --doctor`, decide the installer name, bump app_version, tag locally | -
 - 2026-11-27 21:00 | run 4 | FINDINGS (not items) | (1) installer name: build/installer.iss AppName 'VAVE' gives VAVE-Setup.exe; docs/release.md and the plan say VAVE-Setup.exe; installer not edited. (2) Foreign uncommitted hunks left untouched: gui/app.py (sidebar badge), gui/pages/settings_page.py (_TIERS origins card), assistant/control/executor.py (_origin_of), tests/test_a11y.py; untracked files not reviewed or committed: assistant/data_backup.py, assistant/instance_guard.py, assistant/startup_budget.py, requirements.lock, scripts/coverage_report.py, scripts/lock_requirements.py, tests/test_followups.py. (3) test_approvals teardown PermissionError (locked control.db) seen once, not reproduced. (4) local-model num_ctx 8192 awaiting direction; 'clean the disk' refused by the guard (pre-existing) | -
+
+- 2026-12-14 (user request) | - | queue | three items added at the user's ask: R3a start-work shortcut, R3b downloads inbox preview, R3c ask own files with passage links (section 5, round 3). Nothing started | -
 
 ## 8. Loop state
 
