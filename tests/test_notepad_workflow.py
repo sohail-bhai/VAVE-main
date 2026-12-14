@@ -153,6 +153,13 @@ def desktop_blocked():
 class NotepadWorkflowTests(unittest.TestCase):
     """The real workflow: open Notepad -> type -> Save As -> verify."""
 
+    def setUp(self):
+        # These three tests drive real windows. A suite started directly, while
+        # the gate is running, closes them mid-test and the failure looks like
+        # a product bug. Ask first; the gate itself always runs them.
+        from tests.desktop_quiet import require_free_desktop
+        require_free_desktop(self)
+
     def test_open_notepad_type_save_as_verifies_exact_contents(self):
         from assistant import desktop_execution, system_tasks
         from assistant.desktop_execution import DesktopBlocked, DesktopExecution

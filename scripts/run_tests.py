@@ -552,6 +552,9 @@ def main(argv=None) -> int:
     command = [sys.executable, "-m", "unittest", *chosen, *args.extra]
 
     child_env = dict(os.environ)
+    # Tell the tests they are inside a run that already owns this desktop, so
+    # a real-window test does not try to take the lock its own runner holds.
+    child_env["VAVE_TEST_UNDER_RUNNER"] = "1"
     if args.strict_warnings:
         child_env["PYTHONWARNINGS"] = "error::ResourceWarning"
 
