@@ -33,8 +33,13 @@ class ShortcutSheet(ctk.CTkToplevel):
         # Laid out while still hidden: a light-theme Toplevel that maps
         # early is a white rectangle in the top-left corner first.
         self.withdraw()
+        from assistant.command_shortcuts import shortcut_rows as personal_rows
+
+        # The person's own phrases, newest first. Read before the geometry so
+        # the window is tall enough for them instead of clipping the last row.
+        mine = personal_rows(limit=5)
         self.title("Keyboard shortcuts")
-        self.geometry("560x520")
+        self.geometry(f"560x{520 + 26 * len(mine)}")
         self.configure(fg_color=theme.CARD_BG)
         self.transient(parent)
         self.grab_set()
@@ -53,6 +58,18 @@ class ShortcutSheet(ctk.CTkToplevel):
 
         for combo, what in shortcut_rows():
             self._row(combo, what)
+
+        if mine:
+            ctk.CTkLabel(self, text="Your shortcuts",
+                         font=theme.font(13, "bold"),
+                         text_color=theme.TEXT_PRIMARY,
+                         anchor="w").pack(fill="x", padx=20, pady=(12, 2))
+            for trigger, expansion in mine:
+                self._row(trigger, f"runs: {expansion}", accent=False)
+            ctk.CTkLabel(self, text="All of them: say or type 'list my shortcuts'",
+                         font=theme.font(10), anchor="w",
+                         text_color=theme.TEXT_MUTED).pack(fill="x", padx=20,
+                                                           pady=(0, 2))
 
         ctk.CTkLabel(self, text="Say or type",
                      font=theme.font(13, "bold"),
