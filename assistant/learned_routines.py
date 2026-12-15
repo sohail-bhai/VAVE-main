@@ -55,22 +55,38 @@ def _key(text: str) -> str:
     return " ".join(str(text or "").lower().split()).strip(" .!?")
 
 
-def record(text: str, steps: List[str]) -> bool:
-    """Count one successful chain.
+def record(text: str, steps: List[str], outcomes=None) -> bool:
+    """Count one successful chain — effect-proven (Phase 2C WP5, F-01).
 
-    True only on the first time this chain reaches the threshold and has not
-    been offered or saved yet, so the offer is spoken once.
+    ``outcomes`` is the chain's canonical step results. Only a chain
+    whose every step is a recordable success (succeeded with evidence;
+    never failed/blocked/approval-held/cancelled/dry-run/uncertain/
+    evidence-free) counts. Without outcomes there is no evidence, so
+    nothing is counted — the pre-2C behaviour of learning from
+    "handled" is gone. True only on the first time this chain reaches
+    the threshold and has not been offered or saved yet.
     """
+    from assistant.execution_result import chain_outcome
+
     key = _key(text)
     clean_steps = [str(step).strip() for step in steps if str(step).strip()]
     if not key or len(clean_steps) < 2:
+        return False
+    if outcomes is None or not chain_outcome(list(outcomes)).recordable_success:
         return False
     with _lock:
         data = _load()
         entry = data.get(key)
         if not isinstance(entry, dict):
             entry = {"text": " ".join(str(text or "").split()),
-                     "steps": clean_steps, "count": 0}
+                     "steps": clean_steps, "count": 0, "evidence": "effect"}
+        elif entry.get("evidence") != "effect":
+            # Legacy entry earned its count under handled-only rules.
+            # Keep the user's routine data, but re-earn the suggestion:
+            # restart the count under effect evidence (WP5 audit result).
+            entry["count"] = 0
+            entry["suggested"] = False
+            entry["evidence"] = "effect"
         entry["steps"] = clean_steps
         entry["count"] = int(entry.get("count", 0) or 0) + 1
         entry["ts"] = time.time()
@@ -93,7 +109,8 @@ def pending_suggestion() -> Optional[Dict[str, Any]]:
     for key, entry in data.items():
         if not isinstance(entry, dict):
             continue
-        if (entry.get("suggested") and not entry.get("saved")
+        if (entry.get("evidence") == "effect"
+                and entry.get("suggested") and not entry.get("saved")
                 and not entry.get("dismissed")
                 and int(entry.get("count", 0) or 0) >= THRESHOLD):
             candidates.append({"key": key, **entry})

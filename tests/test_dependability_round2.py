@@ -9,6 +9,13 @@ from unittest import mock
 
 from assistant import audio_input, brief_push, learned_routines, receipts, try_it, undo
 from assistant import commands, config
+from assistant.execution_result import ActionResult, ActionStatus
+
+
+def _ok_outcomes(count=2):
+    # Phase 2C WP5: record() requires effect evidence; these stand in
+    # for two succeeded-with-report steps.
+    return [ActionResult(ActionStatus.SUCCEEDED, tool="t") for _ in range(count)]
 from assistant.reliability import diagnostics
 from assistant.reliability.models import CheckStatus
 from tests.support import VaveTestCase
@@ -180,17 +187,18 @@ class LearnedRoutineTests(VaveTestCase):
 
     def test_a_chain_is_offered_only_after_the_third_repeat(self):
         steps = ["open notepad", "type hello"]
-        self.assertFalse(learned_routines.record("open notepad then type hello", steps))
-        self.assertFalse(learned_routines.record("open notepad then type hello", steps))
+        self.assertFalse(learned_routines.record("open notepad then type hello", steps, outcomes=_ok_outcomes()))
+        self.assertFalse(learned_routines.record("open notepad then type hello", steps, outcomes=_ok_outcomes()))
         self.assertIsNone(learned_routines.pending_suggestion())
-        self.assertTrue(learned_routines.record("open notepad then type hello", steps))
-        self.assertFalse(learned_routines.record("open notepad then type hello", steps))
+        self.assertTrue(learned_routines.record("open notepad then type hello", steps, outcomes=_ok_outcomes()))
+        self.assertFalse(learned_routines.record("open notepad then type hello", steps, outcomes=_ok_outcomes()))
         self.assertIsNotNone(learned_routines.pending_suggestion())
 
     def test_saving_the_offer_writes_a_phrase_routine(self):
         for _ in range(3):
             learned_routines.record("open notepad then type hello",
-                                    ["open notepad", "type hello"])
+                                    ["open notepad", "type hello"],
+                                    outcomes=_ok_outcomes())
         written = {}
 
         def fake_update(key, value):
@@ -209,7 +217,8 @@ class LearnedRoutineTests(VaveTestCase):
     def test_dismissing_the_offer_stops_it(self):
         for _ in range(3):
             learned_routines.record("open notepad then type hello",
-                                    ["open notepad", "type hello"])
+                                    ["open notepad", "type hello"],
+                                    outcomes=_ok_outcomes())
         self.assertTrue(learned_routines.dismiss_pending())
         self.assertIsNone(learned_routines.pending_suggestion())
 

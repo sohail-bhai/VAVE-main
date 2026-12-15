@@ -6,11 +6,15 @@ the production mechanism. Scenarios: handled-but-failed, blocked step
 stops a chain, dry-run steps are not successes, quit is the only
 should_continue=False, successful chains reach learned_routines.record.
 """
+import json
+import os
+import tempfile
 import unittest
 from unittest import mock
 
-from assistant import call_context, commands, guard
-from assistant.execution_result import ActionStatus
+from assistant import call_context, commands, guard, learned_routines
+from assistant.execution_result import (
+    ActionResult, ActionStatus, Verification, from_legacy)
 
 
 def _ok_tool():
@@ -146,6 +150,89 @@ class ChainPolicyTests(unittest.TestCase):
         self.assertFalse(outcome.recordable_success)
         self.assertTrue(all(s.status is ActionStatus.DRY_RUN for s in outcome.steps))
         record.assert_not_called()
+
+
+class LearnedRoutineGatingTests(unittest.TestCase):
+    """WP5/F-01: only effect-proven chains are ever counted."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._prev = os.environ.get("VAVE_DATA_DIR")
+        os.environ["VAVE_DATA_DIR"] = self._tmp.name
+        learned_routines.clear()
+
+    def tearDown(self):
+        learned_routines.clear()
+        if self._prev is None:
+            os.environ.pop("VAVE_DATA_DIR", None)
+        else:
+            os.environ["VAVE_DATA_DIR"] = self._prev
+        self._tmp.cleanup()
+
+    @staticmethod
+    def _ok(tool="open_app"):
+        return ActionResult(ActionStatus.SUCCEEDED, tool=tool)
+
+    def test_no_outcomes_no_count(self):
+        self.assertFalse(learned_routines.record(
+            "open a then b", ["open a", "b"]))
+        self.assertEqual(learned_routines._load(), {})
+
+    def test_failed_chain_repeated_three_times_never_offered(self):
+        bad = [self._ok(), ActionResult(ActionStatus.FAILED, tool="x")]
+        for _ in range(3):
+            self.assertFalse(learned_routines.record(
+                "open a then b", ["open a", "b"], outcomes=bad))
+        self.assertIsNone(learned_routines.pending_suggestion())
+        self.assertEqual(learned_routines._load(), {})
+
+    def test_non_success_statuses_never_count(self):
+        for status in (ActionStatus.BLOCKED, ActionStatus.APPROVAL_REQUIRED,
+                       ActionStatus.CANCELLED, ActionStatus.DRY_RUN,
+                       ActionStatus.UNCERTAIN, ActionStatus.NOT_ATTEMPTED):
+            with self.subTest(status=status):
+                learned_routines.clear()
+                outcomes = [self._ok(), ActionResult(status, tool="x")]
+                self.assertFalse(learned_routines.record(
+                    "open a then b", ["open a", "b"], outcomes=outcomes))
+                self.assertEqual(learned_routines._load(), {})
+
+    def test_evidence_free_success_never_counted(self):
+        outcomes = [from_legacy("set_volume", None), self._ok()]
+        self.assertFalse(learned_routines.record(
+            "open a then b", ["open a", "b"], outcomes=outcomes))
+        self.assertEqual(learned_routines._load(), {})
+
+    def test_successful_chain_offered_on_third_effect_proven_repeat(self):
+        outcomes = [self._ok(), self._ok()]
+        self.assertFalse(learned_routines.record(
+            "open a then b", ["open a", "b"], outcomes=outcomes))
+        self.assertFalse(learned_routines.record(
+            "open a then b", ["open a", "b"], outcomes=outcomes))
+        self.assertTrue(learned_routines.record(
+            "open a then b", ["open a", "b"], outcomes=outcomes))
+        entry = next(iter(learned_routines._load().values()))
+        self.assertEqual(entry["evidence"], "effect")
+        self.assertGreaterEqual(entry["count"], 3)
+
+    def test_legacy_entry_is_kept_but_must_reearn_suggestion(self):
+        path = learned_routines._path()
+        path.write_text(json.dumps({"open a then b": {
+            "text": "open a then b", "steps": ["open a", "b"],
+            "count": 3, "suggested": True}}), encoding="utf-8")
+        # Not deleted, but handled-era evidence no longer offers it.
+        self.assertIsNone(learned_routines.pending_suggestion())
+        outcomes = [self._ok(), self._ok()]
+        self.assertFalse(learned_routines.record(
+            "open a then b", ["open a", "b"], outcomes=outcomes))
+        self.assertIsNone(learned_routines.pending_suggestion())
+        learned_routines.record("open a then b", ["open a", "b"], outcomes=outcomes)
+        self.assertTrue(learned_routines.record(
+            "open a then b", ["open a", "b"], outcomes=outcomes))
+        self.assertIsNotNone(learned_routines.pending_suggestion())
+        entry = learned_routines._load()["open a then b"]
+        self.assertEqual(entry["evidence"], "effect")
+        self.assertEqual(entry["steps"], ["open a", "b"])
 
 
 if __name__ == "__main__":

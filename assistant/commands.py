@@ -589,7 +589,8 @@ def execute_command_detailed(command, auto_confirm=False):
         if outcome.ok:
             try:
                 from assistant import learned_routines
-                if learned_routines.record(as_said or command, steps):
+                if learned_routines.record(as_said or command, steps,
+                                           outcomes=effects):
                     speak("You run that sequence often. Say 'save this routine' "
                           "to make it one command.")
             except Exception:
