@@ -324,6 +324,15 @@ DEFAULT_CONFIG = {
     # shows exactly once on a fresh install.
     "setup_complete": False,
 
+    # The first five minutes: a Home card with real commands to try. It hides
+    # itself after three recorded commands, or when the person clicks Hide.
+    "try_it_dismissed": False,
+
+    # Push the daily brief to the phone once a day (local hour, 0-23). Off
+    # unless enabled; sends through Telegram and/or ntfy when configured.
+    "daily_brief_push_enabled": False,
+    "daily_brief_push_hour": 18,
+
     # The local vision model used for pictures and screen crops.
     "vlm_model": "moondream:latest",
     "vlm_timeout_seconds": 120,

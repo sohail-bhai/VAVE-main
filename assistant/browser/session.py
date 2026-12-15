@@ -613,7 +613,7 @@ def _label_for(handle):
     # HTML labels can be associated via "for" or by wrapping the field.
     try:
         label = handle.evaluate(
-            "node => Array.from(node.labels || [], label => label.innerText).join(' ')"
+            "node => Array.from(node.labels || [], label => (label.innerText || label.textContent || '')).join(' ')"
         )
     except Exception:
         label = ""

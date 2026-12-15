@@ -33,9 +33,29 @@ def check_routines(command):
     Checks if the command matches a predefined routine in config.json.
     If it does, it executes the list of commands sequentially.
     """
-    routines = commands.get_setting("routines", {})
     clean = str(command or "").strip().lower()
-    
+
+    # Suggestion-first routine mining: the router offers to save a chain after
+    # three repeats, and these phrases answer that offer. Nothing is saved
+    # without the person saying yes.
+    if clean in ("save this routine", "save that routine", "save routine",
+                 "save the routine", "yes save routine"):
+        from assistant import learned_routines
+        name = learned_routines.save_pending()
+        if name:
+            commands.speak(f"Saved. Say '{name}' to run those steps again.")
+        else:
+            commands.speak("There is no repeated routine waiting to be saved.")
+        return True
+    if clean in ("don't save this routine", "do not save this routine",
+                 "dismiss this routine", "no routine"):
+        from assistant import learned_routines
+        if learned_routines.dismiss_pending():
+            commands.speak("Okay. I will not suggest that routine again.")
+        return True
+
+    routines = commands.get_setting("routines", {})
+
     for routine_name, commands_list in routines.items():
         r_name = routine_name.lower().strip()
         if clean == r_name or clean in (f"run {r_name}", f"start {r_name}", f"activate {r_name}", f"routine {r_name}", f"run routine {r_name}"):

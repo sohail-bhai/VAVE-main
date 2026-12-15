@@ -18,17 +18,47 @@ logger = logging.getLogger(__name__)
 MAX_ENTRIES = 20
 _lock = threading.Lock()
 _stack: List[Dict[str, object]] = []
+_listeners: List[Callable[[str], object]] = []
+
+
+def add_listener(listener: Callable[[str], object]) -> None:
+    """Tell `listener` whenever an undoable action is recorded (UI toasts)."""
+    with _lock:
+        if listener not in _listeners:
+            _listeners.append(listener)
+
+
+def remove_listener(listener: Callable[[str], object]) -> None:
+    with _lock:
+        try:
+            _listeners.remove(listener)
+        except ValueError:
+            pass
+
+
+def announce(description: str) -> None:
+    """Notify listeners of an undoable action. A broken listener never breaks
+    the action that was already taken."""
+    with _lock:
+        listeners = list(_listeners)
+    for listener in listeners:
+        try:
+            listener(str(description or "last action"))
+        except Exception:
+            logger.debug("Undo listener failed", exc_info=True)
 
 
 def register(description: str, undo: Callable[[], bool]) -> None:
     """Record an action and the callable that reverses it."""
+    text = str(description or "last action")
     with _lock:
         _stack.append({
-            "description": str(description or "last action"),
+            "description": text,
             "at": time.time(),
             "undo": undo,
         })
         del _stack[:-MAX_ENTRIES]
+    announce(text)
 
 
 def last_description() -> str:

@@ -740,10 +740,11 @@ def select_tools(instruction, tools=None):
         is_desktop = False
 
     desktop_primitives = (
-        "list_windows", "focus_window", "focus_browser_tab", "find_and_click_text",
-        "get_clickable_elements", "click_element", "type_text", "press_key",
-        "read_screen", "wait", "close_window", "click_at", "choose_from_list",
-        "scroll",
+        "open_app", "press_key", "type_text", "click_at",
+        "get_clickable_elements", "focus_window", "list_windows",
+        "close_window",
+        "focus_browser_tab", "find_and_click_text", "click_element",
+        "read_screen", "wait", "choose_from_list", "scroll",
     )
     web_core = ("browse", "browser_elements", "browser_click",
                 "browser_type", "browser_press", "browser_wait_for",
@@ -759,7 +760,9 @@ def select_tools(instruction, tools=None):
     # long tail, so a name the user said cannot be cut by the budget.
     # find_and_click_text is placed early because Chromium/browser windows
     # expose few UIA page controls, so OCR click is the reliable way in.
-    desktop_floor = ("open_app",) + desktop_primitives
+    desktop_floor = ("open_app", "press_key", "type_text", "click_at",
+                     "get_clickable_elements", "focus_window", "list_windows",
+                     "close_window")
 
     # A file request is a file request first: without this, "read
     # build/notes.md" was offered the generic desktop primitives ahead of
@@ -794,7 +797,11 @@ def select_tools(instruction, tools=None):
         clean_wanted = [name for name in wanted if name not in BROWSER_ONLY_TOOLS]
         named_first = list(dict.fromkeys(
             file_first + [name for name in semantic_wanted
-                          if name not in desktop_floor and name not in file_first]))[:4]
+                          if name not in desktop_floor and name not in file_first
+                          and name != "close_app"]))
+        # Only two named extras fit beside the eight-tool desktop floor inside
+        # the ten-tool cap. With a named file the file tools come first.
+        named_first = named_first[:4 if file_first else 2]
         if file_first:
             # A named file is the subject of the request, so its tools and the
             # rest of the named intent come before the generic window actions.
@@ -819,13 +826,16 @@ def select_tools(instruction, tools=None):
         # or web signal). Offer one working set from each side so the model is
         # never left without the atomic actions these requests turn out to need.
         mixed_floor = (
-            "press_key", "type_text", "click_at", "click_element",
+            "press_key", "type_text", "click_at",
             "get_clickable_elements", "focus_window", "list_windows",
-            "close_window", "wait", "open_app", "browse", "browser_elements",
+            "close_window",
+            "click_element", "open_app", "wait", "browse", "browser_elements",
             "browser_click",
         )
-        wanted = list(dict.fromkeys(file_first + list(mixed_floor)
-                                    + list(semantic_wanted)
+        # Named intent before the generic floor: with ten tools the cut-off
+        # otherwise drops the one tool the request named.
+        wanted = list(dict.fromkeys(file_first + list(semantic_wanted)
+                                    + list(mixed_floor)
                                     + wanted + list(desktop_primitives)))
 
     # "note that ..." is a note for the notes file, full stop. Steering was

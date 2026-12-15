@@ -415,12 +415,13 @@ def main(argv=None):
         # modes pick up where a previous process stopped; one-shots above
         # return before this on purpose.
         from assistant.bootstrap import resume_interrupted_tasks, warm_start
-        from assistant import knowledge_refresh, routines
+        from assistant import brief_push, knowledge_refresh, routines
 
         warm_start()
         resume_interrupted_tasks()
         knowledge_refresh.start(say=print)
         routines.start(controller.handle_text_command)
+        brief_push.start()
         controller.run_forever()
         return 0
     finally:

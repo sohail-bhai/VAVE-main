@@ -8,6 +8,10 @@
 ;
 ; The installer does not touch config.json, data\ or credentials: those are the
 ; user's, and an upgrade must not replace them.
+;
+; Offline speech (Whisper) and Piper speech are not in this base installer;
+; they ship in the optional VAVE-Voice-Pack.zip (scripts\build_voice_pack.py).
+; Extract its voice_pack folder beside VAVE.exe to enable them.
 
 #define AppName "VAVE"
 #define AppVersion "1.8.0"

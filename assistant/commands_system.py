@@ -67,6 +67,16 @@ _DIGEST_PHRASES = (
 def handle_brief_command(command):
     """The daily brief or enriched daily digest from today's records."""
     text = " ".join(str(command or "").lower().split()).strip(" ?.!")
+    if text in ("send me the daily brief", "push my daily brief",
+                "send the daily brief to my phone",
+                "send daily brief to telegram"):
+        from assistant.brief_push import deliver_brief
+        result = deliver_brief()
+        channels = ", ".join(result.get("sent") or [])
+        _speak(f"Daily brief sent to {channels}." if channels else
+               "I could not send the daily brief: no Telegram chat or ntfy "
+               "push is configured.")
+        return True
     if text in _DIGEST_PHRASES or text.startswith("daily digest"):
         from assistant.daily_brief import build_digest
         _speak(build_digest())

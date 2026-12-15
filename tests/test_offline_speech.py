@@ -116,11 +116,25 @@ class WhisperFallbackTests(unittest.TestCase):
         self.assertEqual("Recovered", speech.transcribe_local(self.audio))
         self.assertEqual(1, self.cpu.transcribe.call_count)
 
-    def test_successful_silence_does_not_switch_from_cuda(self):
+    def test_empty_cuda_transcript_retries_on_cpu(self):
         self.cuda.transcribe.return_value = iter(()), None
+        self.cpu.transcribe.return_value = iter([SimpleNamespace(text="Heard on CPU")]), None
+
+        self.assertEqual("Heard on CPU", speech.transcribe_local(self.audio))
+        self.assertEqual(1, self.cuda.transcribe.call_count)
+        self.assertEqual(1, self.cpu.transcribe.call_count)
+        self.assertEqual([
+            mock.call("tiny", device="cuda", compute_type="float16"),
+            mock.call("tiny", device="cpu", compute_type="int8"),
+        ], self.factory.call_args_list)
+
+    def test_empty_transcript_on_both_devices_stays_empty(self):
+        self.cuda.transcribe.return_value = iter(()), None
+        self.cpu.transcribe.return_value = iter(()), None
 
         self.assertEqual("", speech.transcribe_local(self.audio))
-        self.factory.assert_called_once_with("tiny", device="cuda", compute_type="float16")
+        self.assertEqual(1, self.cuda.transcribe.call_count)
+        self.assertEqual(1, self.cpu.transcribe.call_count)
 
     def test_cpu_failure_returns_empty_without_trying_cuda_again(self):
         self.cuda.transcribe.side_effect = RuntimeError("CUDA unavailable")

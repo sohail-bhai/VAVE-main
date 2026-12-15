@@ -202,6 +202,13 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - Example entry: `{"work": {"app": "code", "folder": "D:/project", "notes": "data/notes.txt", "tabs": ["https://example.com"]}}`, where every key is optional.
 - **Downloads inbox**: use `preview my downloads` to see the suggested folder and name for each file in Downloads, or `sort my downloads` to preview and then move after you confirm. Targets must sit inside `file_shares`; set `downloads_inbox_folders` to choose a folder per kind (images, documents, archives, audio, video, installers, other). A name clash gets a numbered name, never an overwrite, and `undo` moves the file back.
 
+### 14b. Text/Remote Mode, Try It, Undo Toast and Daily Brief Push
+- **Text/Remote mode**: with no default microphone the dashboard shows `Text/Remote mode — no microphone configured.` on every page, and the Voice button explains instead of starting a listen that cannot work. Typed commands, API and Telegram stay fully available. `vave doctor` skips the microphone check when voice is off (`speech_enabled` and `wake_word_enabled` both false) instead of failing the machine.
+- **Try it**: a new profile shows a Home card with four real commands (time, screenshot, battery, daily brief). It hides after three recorded commands or when you click Hide (`try_it_dismissed`).
+- **Undo toast**: every action that registers an undo (or writes a durable receipt) shows a short toast with an Undo button, wherever you are in the dashboard.
+- **Daily brief to the phone**: say `send me the daily brief` to send it now, or set `daily_brief_push_enabled` to true with `daily_brief_push_hour` (0–23, default 18) to send it once a day. It uses Telegram when `telegram_bot_token` and `telegram_chat_id` are set, and ntfy when push is enabled.
+- **Learned routines**: after you run the same two-step chain three times, VAVE offers to save it. Say `save this routine` to add it to `routines` (or `do not save this routine` to stop the offer).
+
 ### 15. 🧪 Demo Content
 - **Off by default**: the dashboard starts with an empty system log, no notifications, and a "No task running" card. My Devices lists only this computer (its real hostname) until a phone is actually paired, and My Files stays empty until you search a name - it only looks in folders you added to `file_shares` or `knowledge_folders`. Early hackathon demo replies ("found your presentation", canned email summaries) are gated behind `demo_commands_enabled` in `config.json`; with it off, every command reaches the real assistant.
 - **Paired devices are yours to manage**: each paired card shows its token lifetime, with Rotate (new token) and Forget (delete the device and its token, so it must pair again). This computer itself cannot be forgotten.
@@ -220,7 +227,7 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - **Project Manager proof.** `python scripts/pm_proof.py` runs one small coding workflow in a disposable repository and shows cancellation, failed checks, and a blocked approval; `--live` uses the local model directly (fast, no framework overhead) and `--live --openclaw` delegates to the optional OpenClaw worker for harder jobs.
 - **Startup budget.** The safety bootstrap is timed on every long-lived start and the doctor reports it against a 3-second budget, so a slow import becomes a number rather than a feeling.
 - **Both approval queues in one list.** `python main.py --approvals` now shows stored headless questions and control-plane task approvals together; only the headless ones can be answered from the terminal (or from their toast buttons), and the task ones say to use Settings → Security or the phone.
-- **Windows packaging.** `build.bat --installer` builds the bundle used by Inno Setup. [Release runbook](docs/release.md)
+- **Windows packaging.** `build.bat --installer` builds the bundle used by Inno Setup; the base bundle excludes offline Whisper (faster-whisper, ctranslate2, av, tokenizers) and Piper speech. `python scripts\build_voice_pack.py` zips those as the optional `dist\VAVE-Voice-Pack.zip`; extract its `voice_pack` folder beside `VAVE.exe` to enable them. [Release runbook](docs/release.md)
 
 ---
 

@@ -43,6 +43,9 @@ class HomePage(ctk.CTkScrollableFrame):
         # is the only place the dashboard says where the person stopped.
         self._build_resume_card()
 
+        # 2c. The first five minutes: real commands to try, then gone.
+        self._build_try_it_card()
+
         # 3. Suggestion Chips
         self._build_suggestion_chips()
 
@@ -253,6 +256,71 @@ class HomePage(ctk.CTkScrollableFrame):
             return
         store.add_system_log("Picking up the walkthrough where you stopped.",
                              "working")
+
+    def _build_try_it_card(self):
+        try:
+            from assistant import try_it
+            if not try_it.should_show():
+                return
+        except Exception:
+            logger.debug("Try-it state unavailable", exc_info=True)
+            return
+        card = ctk.CTkFrame(
+            self,
+            fg_color=theme.CARD_BG,
+            corner_radius=theme.RADIUS,
+            border_width=1,
+            border_color=theme.CARD_BORDER,
+        )
+        card.pack(fill="x", padx=16, pady=(0, 10))
+        header = ctk.CTkFrame(card, fg_color="transparent")
+        header.pack(fill="x", padx=14, pady=(10, 4))
+        ctk.CTkLabel(
+            header,
+            text="Try it now",
+            font=theme.font(12, "bold"),
+            text_color=theme.TEXT_PRIMARY,
+        ).pack(side="left")
+        ctk.CTkButton(
+            header,
+            text="Hide",
+            width=54,
+            height=24,
+            font=theme.font(10),
+            fg_color="transparent",
+            hover_color=theme.SURFACE_SUBTLE,
+            text_color=theme.TEXT_MUTED,
+            command=self._hide_try_it_card,
+        ).pack(side="right")
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.pack(fill="x", padx=10, pady=(0, 10))
+        self._try_it_card = card
+        for label, _key in try_it.TRY_IT:
+            ctk.CTkButton(
+                row,
+                text=label,
+                font=theme.font(11),
+                height=30,
+                fg_color=theme.SURFACE_SUBTLE,
+                hover_color=theme.CARD_HOVER,
+                text_color=theme.TEXT_PRIMARY,
+                corner_radius=theme.RADIUS_SM,
+                command=lambda command=label: self.on_execute_command(command),
+            ).pack(side="left", padx=4)
+
+    def _hide_try_it_card(self):
+        try:
+            from assistant import try_it
+            try_it.dismiss()
+        except Exception:
+            logger.debug("Try-it dismissal not saved", exc_info=True)
+        card = getattr(self, "_try_it_card", None)
+        if card is not None:
+            try:
+                card.destroy()
+            except Exception:
+                logger.debug("Try-it card already gone", exc_info=True)
+            self._try_it_card = None
 
     def _build_suggestion_chips(self):
         chips_frame = ctk.CTkFrame(self, fg_color="transparent")

@@ -169,7 +169,7 @@ SEMANTIC_TOOL_ALIASES = (
     (re.compile(r"\b(screenshot|capture screen|snapshot)\b"), ("take_screenshot",)),
     (re.compile(r"\b(volume|mute|unmute|sound|louder|quieter)\b"), ("set_volume", "mute_volume")),
     (re.compile(r"\b(notepad|calculator|calc|paint|cmd|terminal|explorer|brave|launch|open app)\b"), ("open_app", "close_app", "focus_window")),
-    (re.compile(r"\b(click|press button|tap|select)\b"), ("click_element", "choose_from_list", "find_and_click_text", "click_at", "get_clickable_elements")),
+    (re.compile(r"\b(click|press button|tap|select)\b"), ("click_element", "find_and_click_text", "choose_from_list", "click_at", "get_clickable_elements")),
     (re.compile(r"\b(double click|double tap)\b"), ("double_click_at", "click_element")),
     (re.compile(r"\b(turn on the|turn off the|switch on the|switch off the)\s+"
                 r"(?:bedroom|bathroom|kitchen|living room|hall|porch|garage|office)\b"),
@@ -244,8 +244,8 @@ SEMANTIC_TOOL_ALIASES = (
     (re.compile(r"\b(window|windows|switch window|minimize|tab)\b"), ("focus_browser_tab", "list_windows", "focus_window", "close_window")),
     (re.compile(r"\b(email|mail|inbox|gmail)\b"), ("read_unread_emails", "send_email", "summarize_gmail_inbox")),
     (re.compile(r"\b(calendar|meeting|schedule)\b"), ("get_schedule", "schedule_meeting", "create_google_calendar_event")),
-    (re.compile(r"\b(screenshots?|screen|read screen|see screen|analyze screen|what is on my screen|wht is on my screen|describe screen|look at screen)\b"), ("analyze_screen", "read_screen", "list_windows", "take_screenshot")),
     (re.compile(r"\b(screenshot.*telegram|telegram.*screenshot|screenshot to phone|send me a screenshot)\b"), ("send_telegram_screenshot", "take_screenshot")),
+    (re.compile(r"\b(screenshots?|screen|read screen|see screen|analyze screen|what is on my screen|wht is on my screen|describe screen|look at screen)\b"), ("analyze_screen", "read_screen", "list_windows", "take_screenshot")),
     (re.compile(r"\b(telegram|message)\b"), ("send_telegram_update",)),
     (re.compile(
         r"\b(?:notify|alert|ping|tell)\s+(?:me\s+)?when\b"
@@ -298,9 +298,9 @@ BROWSER_ONLY_TOOLS = frozenset({
     "browser_switch_tab", "browser_wait_for_login", "remember_about_site",
 })
 
-# A tight ceiling on tools per call (16 tools max) to keep local LLM prompt
-# prefill under 2.5s and prevent small-model tool hallucination.
-MAX_TOOLS_PER_CALL = 16
+# A tight ceiling on tools per call (10 tools max): a small model picks the
+# right tool more often from a short list, and prompt prefill stays small.
+MAX_TOOLS_PER_CALL = 10
 
 
 def _trigger_regex(trigger):

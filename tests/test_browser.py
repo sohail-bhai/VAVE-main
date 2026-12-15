@@ -355,6 +355,10 @@ class ChromiumFormTests(unittest.TestCase):
             <p id="status">Waiting</p>
             <input aria-label="Reference" readonly value="Read only">
             <div role="textbox" aria-label="Message" contenteditable="true"></div>
+            <input aria-label="Subject" id="subject">
+            <input placeholder="Email address" id="email">
+            <label for="hidden" style="display:none">Hidden field</label>
+            <input id="hidden">
         """))
 
     def test_label_only_input_accepts_unicode(self):
@@ -380,6 +384,15 @@ class ChromiumFormTests(unittest.TestCase):
             {"Ticket": "QA-42", "Message": "First\nSecond"}))
         self.assertIn("First Second", actions.browser_read(full=True))
         self.assertIn("Recorded QA-42", actions.browser_click("Record ticket"))
+
+    def test_aria_label_placeholder_and_hidden_label_inputs_are_matched(self):
+        listed = actions.browser_elements()
+        self.assertIn("input: Subject", listed)
+        self.assertIn("input: Email address", listed)
+        self.assertIn("input: Hidden field", listed)
+        self.assertIn("Typed into 'Subject'", actions.browser_type("Subject", "QA-1"))
+        self.assertIn("Typed into 'Email address'", actions.browser_type("Email address", "qa@example.com"))
+        self.assertIn("Typed into 'Hidden field'", actions.browser_type("Hidden field", "hidden value"))
 
 
 if __name__ == "__main__":

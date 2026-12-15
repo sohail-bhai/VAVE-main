@@ -290,6 +290,8 @@ def _get_piper_voice():
     global _piper_voice
     if _piper_voice is None:
         try:
+            from assistant import voice_pack
+            voice_pack.ensure_on_path()
             from piper.voice import PiperVoice
             from assistant import paths as _paths
             voice_model_path = _paths.data_root() / "voices" / "en_US-ryan-medium.onnx"
@@ -723,6 +725,11 @@ def active_engine():
     engine = _stt_engine()
     if _stt_engine() == "google":
         return "google"
+    try:
+        from assistant import voice_pack
+        voice_pack.ensure_on_path()
+    except Exception:
+        logger.debug("Voice pack check skipped", exc_info=True)
     import importlib.util
     if importlib.util.find_spec("faster_whisper") is not None:
         return "whisper"
@@ -737,6 +744,8 @@ def _load_whisper(*, force_cpu=False):
             _whisper_model = None
 
         if _whisper_model is None:
+            from assistant import voice_pack
+            voice_pack.ensure_on_path()
             from faster_whisper import WhisperModel
             name = str(get_setting("whisper_model", "base.en") or "base.en")
             if _whisper_device == "cuda":
@@ -763,7 +772,7 @@ def transcribe_local(audio) -> str:
         wav_data = audio.get_wav_data()
         model, device = _load_whisper()
         try:
-            return _whisper_text(model, wav_data)
+            text = _whisper_text(model, wav_data)
         except Exception as error:
             if device != "cuda":
                 raise
@@ -772,6 +781,12 @@ def transcribe_local(audio) -> str:
             logger.info("[VAVE] CUDA transcription failed, retrying on CPU: %s", error)
             model, _ = _load_whisper(force_cpu=True)
             return _whisper_text(model, wav_data)
+        if not text and device == "cuda":
+            # A GPU run can return silence for audio the CPU model hears.
+            logger.info("[VAVE] CUDA returned an empty transcript, retrying on CPU")
+            model, _ = _load_whisper(force_cpu=True)
+            return _whisper_text(model, wav_data)
+        return text
     except Exception as error:
         logger.info("[VAVE] Local speech recognition unavailable: %s", error)
         return ""

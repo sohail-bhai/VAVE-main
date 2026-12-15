@@ -489,6 +489,23 @@ def execute_command(command, auto_confirm=False):
         return False
 
     _last_command = command
+    from assistant.command_chain import split_chain
+    steps = split_chain(command)
+    if len(steps) > 1:
+        # A sentence that asks for two actions: run each step through the
+        # normal router so a step with a fast path never reaches the model.
+        results = [execute_single_command(step, auto_confirm=auto_confirm)
+                   for step in steps]
+        ok = all(results)
+        if ok:
+            try:
+                from assistant import learned_routines
+                if learned_routines.record(as_said or command, steps):
+                    speak("You run that sequence often. Say 'save this routine' "
+                          "to make it one command.")
+            except Exception:
+                logger.debug("Learned routine check skipped", exc_info=True)
+        return ok
     return execute_single_command(command, auto_confirm=auto_confirm,
                                   as_said=as_said)
 

@@ -99,6 +99,11 @@ def record_restore_file(path, description="", directory=None) -> None:
         rows = _read(directory)
         rows.append(entry)
         _write(rows, directory)
+    try:
+        from assistant.undo import announce
+        announce(entry["description"])
+    except Exception:
+        pass
 
 
 def record_move(source, destination, description="", directory=None):

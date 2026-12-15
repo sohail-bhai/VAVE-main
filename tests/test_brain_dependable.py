@@ -24,12 +24,13 @@ class CommandChainTests(unittest.TestCase):
     def test_chain_runs_each_step_without_the_model(self):
         calls = []
 
-        def fake_step(step, auto_confirm=False):
+        def fake_step(step, auto_confirm=False, **kwargs):
             calls.append(step)
             return True
 
         with mock.patch.object(commands, "execute_single_command",
-                               side_effect=fake_step):
+                               side_effect=fake_step), \
+             mock.patch("assistant.learned_routines.record", return_value=False):
             ok = commands.execute_command(
                 "open notepad then type hello and then take a screenshot")
         self.assertTrue(ok)

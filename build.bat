@@ -1,6 +1,9 @@
 @echo off
 setlocal
 REM Run from the project root. The existing installer expects dist\VAVE\.
+REM Offline speech (faster-whisper, ctranslate2, av, tokenizers) and Piper
+REM speech are left out of the base bundle and shipped as the optional Voice
+REM pack (scripts\build_voice_pack.py -> dist\VAVE-Voice-Pack.zip).
 set "BUNDLE_NAME=VAVE"
 if /i "%~1"=="--installer" set "BUNDLE_NAME=VAVE"
 if not "%~1"=="" if /i not "%~1"=="--installer" (
@@ -25,6 +28,12 @@ REM can exit 1 silently on some installs.
   --add-data "mobile\pwa;mobile\pwa" ^
   --collect-all chromadb ^
   --collect-all openwakeword ^
+  --exclude-module faster_whisper ^
+  --exclude-module ctranslate2 ^
+  --exclude-module av ^
+  --exclude-module tokenizers ^
+  --exclude-module piper ^
+  --exclude-module piper_phonemize ^
   --hidden-import pystray._win32 ^
   --icon "assets\icon.ico" ^
   --noconfirm ^

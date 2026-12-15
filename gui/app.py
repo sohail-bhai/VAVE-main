@@ -115,6 +115,13 @@ class VaveDashboardApp(ctk.CTk):
         # 2. Build Core Window Layout
         self._build_layout()
 
+        # Undoable actions announce themselves; the dashboard shows a short
+        # toast with an Undo button wherever the person is.
+        self._toast = None
+        from assistant import undo
+        self._undo_listener = self._announce_undo
+        undo.add_listener(self._undo_listener)
+
         # 2a. Desktop presence. The pill is a child window of this root, so a
         # hidden dashboard leaves it on screen, and the tray brings the
         # window back. Both are optional and config-gated.
@@ -241,6 +248,13 @@ class VaveDashboardApp(ctk.CTk):
                     "info")
         except Exception:
             logger.exception("Could not start scheduled routines")
+
+        # Opt-in: the daily brief goes to the phone once a day when enabled.
+        try:
+            from assistant import brief_push
+            brief_push.start()
+        except Exception:
+            logger.exception("Could not start daily brief push")
 
     def _start_tray(self):
         """Tray callbacks arrive on pystray's thread, so they only queue work."""
@@ -561,6 +575,18 @@ class VaveDashboardApp(ctk.CTk):
                 except Exception:
                     logger.debug("Best-effort teardown failed; continuing.", exc_info=True)
         try:
+            from assistant import undo
+            undo.remove_listener(getattr(self, "_undo_listener", None))
+        except Exception:
+            logger.debug("Could not remove the undo listener", exc_info=True)
+        toast = getattr(self, "_toast", None)
+        if toast is not None:
+            try:
+                toast.close()
+            except Exception:
+                logger.debug("Undo toast already gone", exc_info=True)
+            self._toast = None
+        try:
             store.unsubscribe(self._on_store_event)
         except Exception:
             logger.debug("Best-effort store unsubscribe failed; continuing.", exc_info=True)
@@ -588,7 +614,7 @@ class VaveDashboardApp(ctk.CTk):
         # Center Column: TopBar + Dynamic Page Content
         center_frame = ctk.CTkFrame(self, fg_color="transparent")
         center_frame.grid(row=0, column=1, sticky="nsew")
-        center_frame.grid_rowconfigure(2, weight=1)
+        center_frame.grid_rowconfigure(3, weight=1)
         center_frame.grid_columnconfigure(0, weight=1)
 
         self.topbar = TopBar(
@@ -603,9 +629,30 @@ class VaveDashboardApp(ctk.CTk):
                                  fg_color=theme.CARD_BORDER)
         separator.grid(row=1, column=0, sticky="ew", padx=14)
 
+        # Text/Remote mode: with no microphone, say so on every page so the
+        # typed path reads as the normal one rather than a broken voice one.
+        self.mode_banner = None
+        try:
+            from assistant import audio_input
+            if audio_input.text_remote_mode():
+                self.mode_banner = ctk.CTkFrame(
+                    center_frame, fg_color=theme.CARD_BG,
+                    corner_radius=theme.RADIUS, border_width=1,
+                    border_color=theme.CARD_BORDER)
+                self.mode_banner.grid(row=2, column=0, sticky="ew", padx=14,
+                                      pady=(8, 0))
+                ctk.CTkLabel(
+                    self.mode_banner,
+                    text="Text/Remote mode \u2014 no microphone configured.",
+                    font=theme.font(11),
+                    text_color=theme.TEXT_SECONDARY,
+                ).pack(side="left", padx=12, pady=6)
+        except Exception:
+            logger.debug("Mode banner could not be shown", exc_info=True)
+
         # Dynamic Content Container
         self.page_container = ctk.CTkFrame(center_frame, fg_color="transparent")
-        self.page_container.grid(row=2, column=0, sticky="nsew", padx=14,
+        self.page_container.grid(row=3, column=0, sticky="nsew", padx=14,
                                  pady=(8, 8))
 
         # Text that runs the full width of a wide monitor is tiring to read,
@@ -815,6 +862,20 @@ class VaveDashboardApp(ctk.CTk):
         store.add_system_log("Voice listening stopped.", "info")
 
     def _start_listening(self):
+        # Text/Remote mode: a missing microphone never starts a listen that
+        # cannot work. Refreshing finds a USB microphone plugged in later.
+        try:
+            from assistant import audio_input
+            blocked = audio_input.listen_blocked_message(refresh=True)
+        except Exception:
+            blocked = ""
+            logger.debug("Microphone probe failed", exc_info=True)
+        if blocked:
+            self.listening_active = False
+            self.sidebar.update_voice_state(False)
+            store.add_system_log(blocked, "info")
+            return
+
         # Each run watches its own stop token. The one shared flag used to
         # serve as both status and stop signal, so a Stop -> Start before the
         # old worker left run_once() put the flag back up: the old loop kept
@@ -840,6 +901,35 @@ class VaveDashboardApp(ctk.CTk):
 
         self.listener_thread = threading.Thread(target=_voice_loop, daemon=True)
         self.listener_thread.start()
+
+    def _announce_undo(self, description: str) -> None:
+        """May arrive on a worker thread, so the toast is shown on Tk's."""
+        ui_queue.post(lambda: self._show_undo_toast(description))
+
+    def _show_undo_toast(self, description: str) -> None:
+        if getattr(self, "_destroying", False):
+            return
+        try:
+            if self._toast is not None:
+                self._toast.close()
+            from gui.widgets.toast import UndoToast
+            self._toast = UndoToast(self, description, self._run_undo_from_toast)
+        except Exception:
+            logger.debug("Undo toast could not be shown", exc_info=True)
+
+    def _run_undo_from_toast(self) -> None:
+        try:
+            from assistant.undo import undo_last
+            message = undo_last()
+        except Exception as error:
+            message = f"I could not undo that: {error}"
+        store.add_system_log(message, "completed")
+        try:
+            page = self.pages.get("activity")
+            if page is not None and hasattr(page, "_refresh_undo_button"):
+                page._refresh_undo_button()
+        except Exception:
+            logger.debug("Undo button refresh skipped", exc_info=True)
 
     def _sync_attention_badge(self, label: str = "Needs approval") -> None:
         active = bool(self._pending_confirms or store.pending_approval)

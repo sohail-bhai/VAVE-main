@@ -282,16 +282,31 @@ def check_ollama():
 
 
 def check_microphone():
-    try:
-        import pyaudio
-    except Exception as error:
+    """A missing microphone is only a failure when voice mode is switched on."""
+    from assistant import audio_input
+    voice_on = audio_input.voice_mode_enabled()
+
+    def _missing(summary, error):
+        if not voice_on:
+            return HealthCheck(
+                "microphone",
+                CheckStatus.SKIPPED,
+                f"{summary}; voice is off (Text/Remote mode)",
+                critical=False,
+                details={"error": str(error)[:300]},
+            )
         return HealthCheck(
             "microphone",
             CheckStatus.FAILED,
-            "PyAudio is unavailable",
-            critical=True,
+            summary,
+            critical=False,
             details={"error": str(error)[:300]},
         )
+
+    try:
+        import pyaudio
+    except Exception as error:
+        return _missing("PyAudio is unavailable", error)
     audio = pyaudio.PyAudio()
     try:
         info = audio.get_default_input_device_info()
@@ -307,13 +322,7 @@ def check_microphone():
             details={"channels": channels},
         )
     except Exception as error:
-        return HealthCheck(
-            "microphone",
-            CheckStatus.FAILED,
-            "no usable default microphone input",
-            critical=True,
-            details={"error": str(error)[:300]},
-        )
+        return _missing("no usable default microphone input", error)
     finally:
         audio.terminate()
 
