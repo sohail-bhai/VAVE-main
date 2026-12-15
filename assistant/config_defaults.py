@@ -301,6 +301,12 @@ DEFAULT_CONFIG = {
     # once on the next start rather than every missed turn.
     "scheduled_routines": [],
 
+    # Workspace shortcuts: "start <name>" opens these together. Each entry
+    # is {"app": "code", "folder": "...", "notes": "data/notes.txt",
+    # "tabs": ["https://..."]}; every key is optional. Each step goes
+    # through the safety guard and one failed step does not stop the rest.
+    "workspaces": {},
+
     # Speech recognition. "auto" uses faster-whisper offline when it is
     # installed and falls back to Google's recogniser - which sends audio off
     # this machine, so the listen status line and `vave doctor` both say which

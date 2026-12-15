@@ -126,6 +126,7 @@ TOOL_CAPABILITIES = {
     "snap_window": "system.window.manage",
     "organize_workspace": "system.window.manage",
     "open_website": "browser.navigate",
+    "open_workspace_path": "system.app.launch",
     "search_google": "web.search",
     "search_youtube": "web.search",
     "search_web": "web.search",

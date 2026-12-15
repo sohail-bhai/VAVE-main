@@ -151,6 +151,7 @@ approval.
 | `notify_user` | `system.notify` | low |
 | `open_app` | `system.app.launch` | medium |
 | `open_website` | `browser.navigate` | low |
+| `open_workspace_path` | `system.app.launch` | medium |
 | `organize_workspace` | `system.window.manage` | low |
 | `press_hotkey` | `system.input.control` | high |
 | `press_key` | `system.input.control` | high |
@@ -214,4 +215,4 @@ approval.
 | `write_file` | `filesystem.write` | high |
 | `write_to_screen_line` | `system.input.control` | high |
 
-52 capabilities, 144 tools.
+52 capabilities, 145 tools.

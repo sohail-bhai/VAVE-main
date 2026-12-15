@@ -151,6 +151,7 @@ class SettingsGeneralMixin:
         ).pack(anchor="w")
 
         self._render_knowledge_card()
+        self._render_workspaces_card()
         self._render_scheduled_card()
         self._render_models_card()
 
@@ -359,6 +360,120 @@ class SettingsGeneralMixin:
             ui_queue.post_to(self, self._render_content)
 
         threading.Thread(target=work, daemon=True, name="vave-knowledge-now").start()
+
+    def _render_workspaces_card(self):
+        """Workspace shortcuts: 'start <name>' opens these steps together."""
+        card = ctk.CTkFrame(
+            self.content_container, fg_color=theme.CARD_BG,
+            corner_radius=theme.RADIUS, border_width=1, border_color=theme.CARD_BORDER,
+        )
+        card.pack(fill="x", pady=4)
+        ctk.CTkLabel(card, text="Workspaces", font=theme.font(13, "bold"),
+                     text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
+        ctk.CTkLabel(
+            card,
+            text="Say 'start <name>' to open an app, folders, notes and tabs together.",
+            font=theme.font(11), text_color=theme.TEXT_MUTED,
+            anchor="w", justify="left", wraplength=460,
+        ).pack(fill="x", padx=16, pady=(0, 8))
+        raw = _cfg_get("workspaces", {}) or {}
+        if not isinstance(raw, dict):
+            raw = {}
+        if not raw:
+            ctk.CTkLabel(
+                card, text="No workspaces configured yet.",
+                font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w",
+            ).pack(fill="x", padx=16, pady=(0, 8))
+        for name, spec in raw.items():
+            if not isinstance(spec, dict):
+                continue
+            row = ctk.CTkFrame(card, fg_color="transparent")
+            row.pack(fill="x", padx=16, pady=3)
+            parts = []
+            if spec.get("app"):
+                parts.append(f"app: {spec['app']}")
+            if spec.get("folder"):
+                parts.append(f"folder: {spec['folder']}")
+            if spec.get("notes"):
+                parts.append("notes")
+            tabs = spec.get("tabs", spec.get("urls", [])) or []
+            if isinstance(tabs, str):
+                tabs = [tabs]
+            if tabs:
+                parts.append(f"{len(tabs)} tab(s)")
+            text_col = ctk.CTkFrame(row, fg_color="transparent")
+            text_col.pack(side="left", fill="x", expand=True)
+            ctk.CTkLabel(text_col, text=f"start {name}",
+                         font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY,
+                         anchor="w").pack(anchor="w")
+            ctk.CTkLabel(text_col, text=", ".join(parts) or "no steps yet",
+                         font=theme.font(10), text_color=theme.TEXT_MUTED,
+                         anchor="w", justify="left", wraplength=380).pack(anchor="w")
+            del_btn = ctk.CTkButton(
+                row, text="✕", width=28, height=24,
+                fg_color="transparent", hover_color=theme.MAIN_BG,
+                text_color=theme.DANGER,
+                command=lambda n=str(name): self._delete_workspace(n))
+            del_btn.pack(side="right")
+            a11y.name_button(del_btn, f"Delete workspace {name}")
+        form = ctk.CTkFrame(card, fg_color="transparent")
+        form.pack(fill="x", padx=16, pady=(10, 4))
+        self._ws_name = ctk.CTkEntry(form, width=90, placeholder_text="name")
+        self._ws_name.pack(side="left", padx=(0, 6))
+        self._ws_app = ctk.CTkEntry(form, width=90, placeholder_text="app")
+        self._ws_app.pack(side="left", padx=(0, 6))
+        self._ws_folder = ctk.CTkEntry(form, width=140, placeholder_text="folder")
+        self._ws_folder.pack(side="left", padx=(0, 6))
+        self._ws_notes = ctk.CTkEntry(form, width=120, placeholder_text="notes file")
+        self._ws_notes.pack(side="left")
+        form2 = ctk.CTkFrame(card, fg_color="transparent")
+        form2.pack(fill="x", padx=16, pady=(4, 14))
+        self._ws_tabs = ctk.CTkEntry(
+            form2, width=320, placeholder_text="tabs: https://a, https://b")
+        self._ws_tabs.pack(side="left", padx=(0, 6))
+        ctk.CTkButton(
+            form2, text="Add workspace", width=100,
+            command=self._add_workspace).pack(side="left")
+        self._ws_note = ctk.CTkLabel(
+            card, text="", font=theme.font(10),
+            text_color=theme.TEXT_MUTED, anchor="w", wraplength=480)
+        self._ws_note.pack(fill="x", padx=16, pady=(0, 12))
+
+    def _add_workspace(self):
+        from assistant.workspace_start import validate_workspace_name
+        raw = _cfg_get("workspaces", {}) or {}
+        if not isinstance(raw, dict):
+            raw = {}
+        try:
+            name = validate_workspace_name(self._ws_name.get())
+        except ValueError as error:
+            self._ws_note.configure(text=str(error), text_color=theme.WARNING)
+            return
+        spec = {}
+        for key, entry in (("app", self._ws_app), ("folder", self._ws_folder),
+                           ("notes", self._ws_notes)):
+            value = str(entry.get() or "").strip()
+            if value:
+                spec[key] = value
+        tabs = [part.strip() for part in str(self._ws_tabs.get() or "").split(",")
+                if part.strip()]
+        if tabs:
+            spec["tabs"] = tabs
+        if not spec:
+            self._ws_note.configure(
+                text="Add at least an app, folder, notes file or tab.",
+                text_color=theme.WARNING)
+            return
+        raw[name] = spec
+        _cfg_update("workspaces", raw)
+        self._switch_section(self.active_section)
+
+    def _delete_workspace(self, name):
+        raw = _cfg_get("workspaces", {}) or {}
+        if isinstance(raw, dict):
+            raw.pop(name, None)
+            _cfg_update("workspaces", raw)
+            self._switch_section(self.active_section)
 
     def _render_scheduled_card(self):
         """Scheduled routines: read back, add, disable, delete - no JSON."""

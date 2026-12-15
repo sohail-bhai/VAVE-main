@@ -563,6 +563,10 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
 
     if handle_settings_command(command):
         return True
+
+    from assistant.workspace_start import handle_workspace_command
+    if handle_workspace_command(command):
+        return True
         
     if check_routines(command):
         return True
