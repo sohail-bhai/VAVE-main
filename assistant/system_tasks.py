@@ -835,22 +835,6 @@ def enable_speech_output():
     return "My voice output has been enabled. I can speak again."
 
 
-def send_telegram_update(message_text):
-    """Sends a Telegram message to the user."""
-    from assistant.config import get_setting
-    from assistant.telegram_sync import send_telegram_message
-    from assistant.control.secrets import resolve_setting
-
-    token = resolve_setting(get_setting("telegram_bot_token", ""))
-    chat_id = get_setting("telegram_chat_id", "")
-
-    if not token or not chat_id:
-        return "Telegram is not configured. Missing bot token or chat ID."
-
-    send_telegram_message(token, chat_id, message_text)
-    return f"Message sent to Telegram successfully: {message_text}"
-
-
 def media_control(action="play_pause"):
     """
     Controls OS-level multimedia playback globally in the background without needing focus.

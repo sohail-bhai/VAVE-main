@@ -50,7 +50,7 @@ from assistant.api.errors import error_body, install_error_handlers
 from assistant.api.routes_events import make_ticket_store  # noqa: E402
 from assistant.control.capabilities import catalog
 from assistant.control.models import EventType
-from assistant.control.notifier import Notifier, NtfyChannel, TelegramChannel
+from assistant.control.notifier import Notifier, NtfyChannel
 from assistant.web_push import WebPushChannel
 from assistant.config import get_setting
 from assistant.control.executor import get_executor
@@ -159,11 +159,11 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     runner = executor or get_executor(plane=plane)
     guard = security if security is not None else ApiSecurity(plane.store)
     alerts = notifier if notifier is not None else Notifier(
-        plane, channels=[TelegramChannel(), WebPushChannel(), NtfyChannel()])
+        plane, channels=[WebPushChannel(), NtfyChannel()])
     app_watcher = get_app_watcher(plane) if is_shared_plane else AppWatchManager(plane=plane)
-        # The channel is always attached so held-back notifications reach the
-        # phone's /digest pull. Whether anything is ever *pushed* is decided
-        # inside the channel (notify_telegram master switch + policy).
+        # The channels are always attached so held-back notifications reach
+        # the digest the app pulls. Whether anything is ever *pushed* is
+        # decided inside each channel (enable switch + notify policy).
 
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI):
@@ -749,8 +749,6 @@ def _print_welcome(host, port, scheme="http"):
         for address in local_addresses() or [host]:
             print(f"  Enter on your phone:     {scheme}://{address}:{port}/m")
     print(f"  To connect a phone:      python -m assistant.api --pair --port {port}")
-    if get_setting("telegram_bot_token", ""):
-        print("  Telegram remote:         active (works from anywhere)")
     print()
 
 
@@ -896,14 +894,14 @@ def main(argv=None):
 
         app = create_app()
         warm_start()
-        stop_tg = None
+        stop_channels = None
         stop_idle = None
         try:
-            from assistant.telegram_sync import start_telegram_sync, stop_telegram_sync
-            start_telegram_sync()
-            stop_tg = stop_telegram_sync
+            from assistant.channels import start_workers, stop_workers
+            start_workers()
+            stop_channels = stop_workers
         except Exception:
-            logger.debug("Telegram bridge could not start", exc_info=True)
+            logger.debug("Chat channel workers could not start", exc_info=True)
         try:
             from assistant import idle_unload
             idle_unload.start_idle_watcher()
@@ -920,11 +918,11 @@ def main(argv=None):
                     stop_idle()
                 except Exception:
                     logger.debug("Idle model unloader shutdown note", exc_info=True)
-            if stop_tg is not None:
+            if stop_channels is not None:
                 try:
-                    stop_tg()
+                    stop_channels()
                 except Exception:
-                    logger.debug("Telegram bridge shutdown note", exc_info=True)
+                    logger.debug("Chat channel workers shutdown note", exc_info=True)
     return 0
 
 

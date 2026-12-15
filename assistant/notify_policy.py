@@ -1,12 +1,14 @@
 """Decides whether an automatic notification may reach the phone right now.
 
 The phone is a quiet companion. By default nothing is sent without the person
-asking for it: notifications are held back in a digest buffer instead, and the
-chat's /digest command pulls them on demand. Opting in is explicit and
-reversible from the phone itself:
+asking for it: notifications are held back in a digest buffer instead, and
+the daily brief / app pulls them on demand. Opting in is explicit:
 
-  notify_telegram_policy   "off" (default) | "urgent" | "all"
+  notify_phone_policy      "off" (default) | "urgent" | "all"
   notify_quiet_hours       "" (none) or "HH:MM-HH:MM", may cross midnight
+
+(The setting was `notify_telegram_policy` until Telegram was decommissioned
+in Phase 2C.1; the legacy key is still honored as a fallback.)
 
   off    - nothing is sent automatically. Everything is buffered for /digest.
   urgent - only "action" (approvals) and "security" events are sent.
@@ -18,8 +20,8 @@ machine misbehaving - the one case worth a buzz. Nothing here speaks, plays
 sound, or calls; every delivery is one text message.
 
 The buffer lives in a small JSON file so the process that records events (the
-API server) and the process that answers /digest (the Telegram bridge) can
-disagree about who holds it in memory.
+API server) and the process that serves the digest can disagree about who
+holds it in memory.
 """
 
 import json
@@ -110,7 +112,10 @@ def in_quiet_hours(now=None, spec=None):
 
 
 def current_policy():
-    policy = str(_setting("notify_telegram_policy", DEFAULT_POLICY)).strip().lower()
+    policy = str(_setting("notify_phone_policy", "")).strip().lower()
+    if not policy:
+        # Legacy key (pre-2C.1 profiles): keep honoring the person's choice.
+        policy = str(_setting("notify_telegram_policy", DEFAULT_POLICY)).strip().lower()
     return policy if policy in POLICIES else DEFAULT_POLICY
 
 

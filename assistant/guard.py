@@ -92,7 +92,7 @@ def _tier_for_call(tool_name: str, args: dict) -> str:
 # system. A web page that has just been read must not be able to trigger one
 # of these without the user seeing it first.
 REACHES_OUTWARD = frozenset({
-    "send_email", "draft_gmail_message", "send_telegram_update",
+    "send_email", "draft_gmail_message",
     "web_api_call", "upload_google_drive_file", "git_auto_commit_and_push",
     "gitlab_merge", "gitlab_propose_fix", "github_propose_fix", "browser_fill_form",
     "control_device",

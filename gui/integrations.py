@@ -69,12 +69,17 @@ def gmail_status():
 
 
 def phone_status():
-    """The phone link is the Telegram bridge."""
-    if _has_setting("telegram_bot_token") and _has_setting("telegram_chat_id"):
+    """The phone link is a paired device (mobile app / PWA)."""
+    try:
+        from assistant.control.service import get_control_plane
+        devices = get_control_plane().store.list_devices()
+    except Exception:
+        devices = []
+    if devices:
         return {"connected": True, "label": "Connected",
                 "detail": "You can send VAVE commands from your phone."}
     return {"connected": False, "label": "Not connected",
-            "detail": "Connect a Telegram bot to use your phone."}
+            "detail": "Pair the mobile app or open the PWA to connect your phone."}
 
 
 def internet_status():

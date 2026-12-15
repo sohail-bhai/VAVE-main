@@ -221,10 +221,8 @@ def _build_available_functions():
     "enable_speech_output": system_tasks.enable_speech_output,
     "start_overwatch": __import__('assistant.overwatch', fromlist=['']).start_overwatch,
     "stop_overwatch": __import__('assistant.overwatch', fromlist=['']).stop_overwatch,
-    "send_telegram_update": system_tasks.send_telegram_update,
     "notify_user": system_tasks.notify_user,
     "watch_app_until_done": __import__('assistant.app_watcher', fromlist=['']).watch_app_until_done,
-    "send_telegram_screenshot": lambda **kwargs: __import__('assistant.telegram_sync', fromlist=['']).send_telegram_screenshot(**kwargs),
     "write_to_screen_line": system_tasks.write_to_screen_line,
     "media_control": system_tasks.media_control,
     "snap_window": system_tasks.snap_window,
@@ -916,7 +914,7 @@ def select_tools(instruction, tools=None):
         and not re.search(
             r"\b(?:open|launch|start|close|click|tap|press|type|write|scroll|"
             r"drag|move|focus|switch|snap|minimi[sz]e|maximi[sz]e|organi[sz]e|"
-            r"tile|send|telegram|save|edit|delete|copy|paste|select)\b",
+            r"tile|send|save|edit|delete|copy|paste|select)\b",
             text,
         )
     ):

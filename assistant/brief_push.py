@@ -2,9 +2,8 @@
 
 Off by default (`daily_brief_push_enabled`). At or after
 `daily_brief_push_hour` (local time, default 18) VAVE sends today's digest
-through Telegram when token and chat id are configured, and through ntfy when
-push is enabled. The date of the last send is stored in `data/brief_state.json`
-so a restart does not send the same brief twice.
+through ntfy when push is enabled. The date of the last send is stored in
+`data/brief_state.json` so a restart does not send the same brief twice.
 """
 
 from __future__ import annotations
@@ -71,7 +70,6 @@ def due(now: Optional[datetime.datetime] = None) -> bool:
 
 def deliver_brief(
     now: Optional[datetime.datetime] = None,
-    telegram_send: Optional[Callable[[str], Any]] = None,
     ntfy_send: Optional[Callable[[str], Any]] = None,
 ) -> Dict[str, Any]:
     """Send today's digest to the configured phone channels.
@@ -83,25 +81,6 @@ def deliver_brief(
 
     text = daily_brief.build_digest(now=now)
     sent = []
-
-    if telegram_send is not None:
-        telegram_send(text)
-        sent.append("telegram")
-    else:
-        try:
-            from assistant.config import get_setting
-            from assistant.control.secrets import resolve_setting
-            token = resolve_setting(str(get_setting("telegram_bot_token", "") or ""))
-            chat_id = str(get_setting("telegram_chat_id", "") or "")
-        except Exception:
-            token, chat_id = "", ""
-        if token and chat_id:
-            try:
-                from assistant.telegram_sync import send_telegram_message
-                send_telegram_message(token, chat_id, text)
-                sent.append("telegram")
-            except Exception:
-                logger.debug("Telegram brief send failed", exc_info=True)
 
     if ntfy_send is not None:
         ntfy_send(text)

@@ -280,8 +280,9 @@ class SecretStore:
 
         Unlike :meth:`resolve`, a failure here never propagates and never
         leaks the reference: an outbound integration must not build a request
-        from ``secret://telegram_bot_token`` (that yields a permanent HTTP 404
-        on every poll). If nothing can be resolved, ``default`` is returned.
+        from an unresolved ``secret://`` reference (that yields a permanent
+        HTTP 404 on every poll). If nothing can be resolved, ``default`` is
+        returned.
         """
         if not isinstance(value, str) or "secret://" not in value:
             return value
@@ -317,12 +318,12 @@ class SecretStore:
 def resolve_setting(value, default=""):
     """Resolve ``secret://`` references in a config value at the last moment.
 
-    The outbound integrations (Telegram, e-mail) read a token or password
-    straight from config, where the stored value is normally a ``secret://name``
-    reference. A request built from an unresolved reference fails confusingly -
-    a Telegram token of ``secret://telegram_bot_token`` gives a permanent HTTP
-    404 on every poll. On any failure this returns ``default`` (empty string)
-    rather than the reference, so a caller never builds a request from one.
+    The outbound integrations (e-mail) read a token or password straight
+    from config, where the stored value is normally a ``secret://name``
+    reference. A request built from an unresolved reference fails confusingly
+    (a permanent HTTP 404 on every poll). On any failure this returns
+    ``default`` (empty string) rather than the reference, so a caller never
+    builds a request from one.
     """
     if not isinstance(value, str) or "secret://" not in value:
         return value
@@ -341,8 +342,8 @@ _shared_lock = threading.Lock()
 def _shared_secret_store():
     """One SecretStore for the whole process.
 
-    resolve_setting() is called from speech output, notifications, telegram
-    sync and system tasks. Building a ControlStore per call leaks SQLite
+    resolve_setting() is called from speech output, notifications and
+    system tasks. Building a ControlStore per call leaks SQLite
     handles on Windows (database is locked) and re-runs every migration on
     every lookup.
     """

@@ -1,26 +1,10 @@
 """Reaching the person - tool schemas.
 
-Telegram, desktop notifications and email.
+Desktop notifications, app watching and email. (Telegram tools were
+decommissioned in Phase 2C.1; the mobile app and PWA are the phone.)
 """
 
 NOTIFICATION_TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "send_telegram_update",
-            "description": "Sends a message directly to the user's Telegram app. Useful for sending updates, reports, or asking questions when the user is away from their computer.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "message_text": {
-                        "type": "string",
-                        "description": "The message to send to the user on Telegram."
-                    }
-                },
-                "required": ["message_text"]
-            }
-        }
-    },
     {
         "type": "function",
         "function": {
@@ -60,23 +44,6 @@ NOTIFICATION_TOOLS = [
                     }
                 },
                 "required": ["app_name"]
-            }
-        }
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "send_telegram_screenshot",
-            "description": "Takes a live screenshot of the desktop and sends it directly as a photo to the user's paired Telegram phone.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "caption": {
-                        "type": "string",
-                        "description": "Optional caption to send with the screenshot."
-                    }
-                },
-                "required": []
             }
         }
     },

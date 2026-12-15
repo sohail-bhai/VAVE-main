@@ -2,7 +2,7 @@
 
 Trips the kill switch, stops overwatch, halts speech, and calls
 control plane emergency stop across all triggers:
-GUI button, hotkey, Telegram /kill, and API.
+GUI button, hotkey, chat /kill commands, and API.
 """
 
 import logging

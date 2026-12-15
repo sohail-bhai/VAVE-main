@@ -33,7 +33,6 @@ class SettingsSecurityMixin:
         ("voice", "Spoken commands"),
         ("desktop", "Typed in this window"),
         ("mobile", "Phone or API"),
-        ("telegram", "Telegram"),
         ("routine", "Scheduled routines"),
     )
     _TIERS = ("safe", "sensitive", "destructive")

@@ -136,9 +136,6 @@ DEFAULT_CONFIG = {
     # on a GPU. A timeout is indistinguishable from "no model", so be generous.
     "llm_timeout_seconds": 300,
 
-    "telegram_bot_token": "",
-    "telegram_chat_id": "",
-    
     "email_address": "",
     "email_app_password": "",
     
@@ -165,20 +162,15 @@ DEFAULT_CONFIG = {
     # Pairing endpoints additionally reject any cross-origin browser request.
     "api_cors_origins": [],
     "device_token_ttl_seconds": 2592000,
-    # Send approvals, failures and security events to Telegram as well as the
-    # phone's own connection. This is the master switch for automatic pushes;
-    # even when it is on, the policy below keeps the phone quiet by default.
-    "notify_telegram": False,
     # What may reach the phone without being asked: "off" (nothing automatic -
-    # notifications wait for the chat's /digest pull), "urgent" (approvals and
+    # notifications wait in the digest the app pulls), "urgent" (approvals and
     # security only), or "all". Never audio, never calls: one text message.
-    "notify_telegram_policy": "off",
+    # (Renamed from notify_telegram_policy in 2C.1; the legacy key is still
+    # read as a fallback so existing profiles keep their policy.)
+    "notify_phone_policy": "off",
     # Hours when no push may arrive except security events, e.g. "08:30-17:00".
-    # Empty = no quiet window. Set from the phone with /quiet.
+    # Empty = no quiet window.
     "notify_quiet_hours": "",
-    # Extra chats allowed to talk to VAVE, with lesser roles than the owner:
-    # [{"chat_id": "123", "role": "family"|"guest"}]. Owner-only from chat.
-    "telegram_peers": [],
     # Other chat channels (assistant/channels/). Both are opt-in and silent
     # until someone in that chat writes first; unknown senders are guests.
     # channel_peers: [{"channel": "whatsapp"|"sms", "from": "+91...",
@@ -198,7 +190,7 @@ DEFAULT_CONFIG = {
     # speaks the reply. Uses the twilio_* credentials above.
     "voice_calls_enabled": False,
     # Web Push to the PWA (assistant/web_push.py). Off by default; when on,
-    # the same quiet policy as Telegram decides what may buzz the phone.
+    # the same quiet policy decides what may buzz the phone.
     # VAPID keys are generated on first enable (needs pywebpush + py_vapid)
     # or can be set here manually.
     "web_push_enabled": False,
@@ -335,7 +327,7 @@ DEFAULT_CONFIG = {
     "try_it_dismissed": False,
 
     # Push the daily brief to the phone once a day (local hour, 0-23). Off
-    # unless enabled; sends through Telegram and/or ntfy when configured.
+    # unless enabled; sends through ntfy when configured.
     "daily_brief_push_enabled": False,
     "daily_brief_push_hour": 18,
 
@@ -452,14 +444,6 @@ DEFAULT_CONFIG = {
             "allow_sensitive": True,
             "allow_destructive": False,
             "confirm_sensitive": False,
-            "confirm_destructive": True
-        },
-        "telegram": {
-            "mode": "allow",
-            "allow_safe": True,
-            "allow_sensitive": False,
-            "allow_destructive": False,
-            "confirm_sensitive": True,
             "confirm_destructive": True
         },
         "routine": {

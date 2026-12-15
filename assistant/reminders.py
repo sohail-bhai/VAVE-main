@@ -100,7 +100,7 @@ def _pack(fire_at, repeat):
     return {"fire_at": fire_at, "repeat": repeat}
 
 
-def add(chat_id, text, when, source="telegram"):
+def add(chat_id, text, when, source="local"):
     """Store one reminder. `when` is the dict parse_when returns, or an epoch."""
     if isinstance(when, (int, float)):
         when = {"fire_at": float(when), "repeat": ""}

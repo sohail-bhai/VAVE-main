@@ -96,10 +96,10 @@ class AssistantController:
             logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
         if self._background_services_started:
-            # Register Telegram Remote Sync
+            # Chat channels (SMS/WhatsApp/voice): command queue + reminders.
             try:
-                from assistant.telegram_sync import start_telegram_sync
-                start_telegram_sync()
+                from assistant.channels import start_workers
+                start_workers()
             except ImportError:
                 pass
 
@@ -223,9 +223,9 @@ class AssistantController:
             except Exception:
                 logger.debug("Best-effort step failed; continuing.", exc_info=True)
             try:
-                from assistant.telegram_sync import stop_telegram_sync
+                from assistant.channels import stop_workers
 
-                stop_telegram_sync()
+                stop_workers()
             except Exception:
                 logger.debug("Best-effort step failed; continuing.", exc_info=True)
             try:

@@ -193,7 +193,7 @@ def _from_string(tool: str, value: str, verification: Verification) -> ActionRes
     if lowered.startswith(_FAILURE_PREFIXES):
         return ActionResult(ActionStatus.FAILED, tool=tool, summary=text[:300],
                             verification=verification)
-    # Real strings name the subject first ("Telegram is not configured.
+    # Real strings name the subject first ("Delivery is not configured.
     # Please set ..."), so unsupported phrases match near the front,
     # not only at position zero.
     if lowered.startswith(_UNSUPPORTED_PREFIXES) or any(

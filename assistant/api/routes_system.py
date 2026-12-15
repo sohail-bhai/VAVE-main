@@ -443,12 +443,8 @@ def register_system_routes(app, plane, get_setting_fn=get_setting, local_address
             **cached,
             "stopped": _is_system_stopped(plane),
             "focus": focus_mode.focus_status(),
-            "telegram": {
-                "configured": bool(get_setting_fn("telegram_bot_token", "")),
-            },
             "integrations": {
                 "home_assistant": bool(get_setting_fn("home_assistant_url", "")),
-                "telegram": bool(get_setting_fn("telegram_bot_token", "")),
                 "google": google_state.get("state") == "live",
             },
         }

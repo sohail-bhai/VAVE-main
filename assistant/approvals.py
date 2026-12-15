@@ -420,16 +420,3 @@ def format_pending(plane=None, include_control=True):
                      "the phone.")
     return "\n".join(lines)
 
-
-def notify_pending():
-    """Send the waiting list to Telegram. False when it is not configured."""
-    live = entries()
-    if not live:
-        return False
-    try:
-        from assistant.system_tasks import send_telegram_update
-        sent = send_telegram_update(format_pending())
-    except Exception as error:
-        logger.info("[VAVE] could not send approvals to Telegram: %s", error)
-        return False
-    return str(sent).startswith("Message sent")

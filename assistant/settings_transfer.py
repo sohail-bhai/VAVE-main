@@ -16,12 +16,14 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 BUNDLE_VERSION = 1
 
 _SECRET_EXACT_KEYS = frozenset({
-    "featherless_api_key",
-    "cloud_api_key",
-    "cloud_api_keys",
+    # Legacy Telegram keys stay listed (2C.1): a pre-removal profile may
+    # still carry them, and a transfer bundle must never export them.
     "telegram_bot_token",
     "telegram_chat_id",
     "telegram_peers",
+    "featherless_api_key",
+    "cloud_api_key",
+    "cloud_api_keys",
     "email_address",
     "email_app_password",
     "whatsapp_access_token",

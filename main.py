@@ -75,11 +75,6 @@ def build_parser():
         help="With --approve: allow that tool for the next hour, not just once.",
     )
     parser.add_argument(
-        "--notify",
-        action="store_true",
-        help="With --approvals: also send the waiting list to Telegram.",
-    )
-    parser.add_argument(
         "--repair",
         "--repair-safe",
         dest="repair_safe",
@@ -347,10 +342,6 @@ def main(argv=None):
 
         if args.approvals:
             print(approval_store.format_pending())
-            if args.notify:
-                sent = approval_store.notify_pending()
-                print("Sent to Telegram." if sent
-                      else "Telegram is not configured, or nothing is waiting.")
             return 0
 
         if args.deny is not None:

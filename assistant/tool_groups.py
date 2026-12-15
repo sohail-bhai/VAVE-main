@@ -211,7 +211,7 @@ SEMANTIC_TOOL_ALIASES = (
     # Only the generic file group matched it, so the share tools never reached
     # the front: "desktop" sent the request down the desktop branch, whose floor
     # of window clicks filled the 16-tool budget, and the model never saw
-    # find_shared_file. Screenshots stay with the Telegram alias above.
+    # find_shared_file.
     (re.compile(r"\bsend (?:me|it to my phone|this to my phone|that to my phone)\b"
                 r"[^.\n]*?\b(?:file|document|pdf|report)s?\b"),
      ("find_shared_file", "list_shared_files", "shared_folders")),
@@ -244,9 +244,7 @@ SEMANTIC_TOOL_ALIASES = (
     (re.compile(r"\b(window|windows|switch window|minimize|tab)\b"), ("focus_browser_tab", "list_windows", "focus_window", "close_window")),
     (re.compile(r"\b(email|mail|inbox|gmail)\b"), ("read_unread_emails", "send_email", "summarize_gmail_inbox")),
     (re.compile(r"\b(calendar|meeting|schedule)\b"), ("get_schedule", "schedule_meeting", "create_google_calendar_event")),
-    (re.compile(r"\b(screenshot.*telegram|telegram.*screenshot|screenshot to phone|send me a screenshot)\b"), ("send_telegram_screenshot", "take_screenshot")),
     (re.compile(r"\b(screenshots?|screen|read screen|see screen|analyze screen|what is on my screen|wht is on my screen|describe screen|look at screen)\b"), ("analyze_screen", "read_screen", "list_windows", "take_screenshot")),
-    (re.compile(r"\b(telegram|message)\b"), ("send_telegram_update",)),
     (re.compile(
         r"\b(?:notify|alert|ping|tell)\s+(?:me\s+)?when\b"
         r"|\bwatch\s+(?:the\s+|this\s+|my\s+)?(?:app|window|chatgpt|codex|claude|terminal|powershell|vscode|build|brave)\b"

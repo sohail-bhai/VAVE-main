@@ -26,6 +26,8 @@ from assistant.config_defaults import DEFAULT_CONFIG  # noqa: F401
 LOCAL_CONFIG_FILE = CONFIG_FILE.parent / "config.local.json"
 
 # Keys that must never be written back to the shared config.json.
+# (The telegram_* names remain after the 2C.1 decommission so a legacy
+# profile's leftover token is still scrubbed from shared-config writes.)
 SECRET_KEYS = frozenset({
     "telegram_bot_token", "telegram_chat_id", "email_app_password",
     "featherless_api_key", "cloud_api_key", "cloud_api_keys",

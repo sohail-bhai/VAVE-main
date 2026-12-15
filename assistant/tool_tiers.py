@@ -23,7 +23,6 @@ SENSITIVE_TOOLS = [
     "update_setting", "take_screenshot", "read_file", "send_email",
     "git_auto_commit_and_push", "spawn_parallel_agents",
     "run_actor_critic_research", "run_swarm_dag", "run_actor_critic",
-    "send_telegram_update",
     "upload_google_drive_file", "export_to_google_drive", "draft_gmail_message",
     "create_google_calendar_event", "create_google_doc",
     "create_google_slides", "enable_voice_input", "enable_speech_output",
@@ -48,7 +47,7 @@ SENSITIVE_TOOLS = [
     "web_api_call", "write_clipboard", "copy_file_to_clipboard", "compress_to_zip", "remember_fact", "ingest_document",
     "start_overwatch", "stop_overwatch", "open_app", "close_app",
     "set_volume", "mute_volume", "schedule_meeting", "add_note",
-    "send_telegram_screenshot", "media_control",
+    "media_control",
     "control_device",
 ]
 

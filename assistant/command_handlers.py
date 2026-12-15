@@ -97,13 +97,6 @@ def handle_settings_command(command):
         commands.speak(f"My name is {commands.get_setting('assistant_name', 'Vave')}.")
         return True
 
-    if "pair telegram" in command or "connect telegram" in command or "telegram pairing code" in command or "telegram pair code" in command:
-        from assistant.telegram_sync import get_active_telegram_pairing_code
-        code = get_active_telegram_pairing_code()
-        spaced = " ".join(code)
-        commands.speak(f"Your Telegram pairing code is {spaced}. In Telegram, send slash pair {code}.")
-        return True
-
     return False
 
 def handle_model_switch_command(command):

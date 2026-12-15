@@ -636,19 +636,6 @@ def interrupt_speech():
     _barge_in("note_speech_finished")
     logger.info("\n[VAVE] Audio Interrupted!\n")
 
-def _forward_to_telegram(text):
-    """Send one reply to the phone. Runs on its own thread (see speak)."""
-    try:
-        from assistant.telegram_sync import send_telegram_message
-        from assistant.control.secrets import resolve_setting
-        tok = resolve_setting(get_setting("telegram_bot_token", ""))
-        cid = get_setting("telegram_chat_id", "")
-        if tok and cid:
-            send_telegram_message(tok, cid, text)
-    except Exception as e:
-        logger.debug(f"Telegram speech forward note: {e}")
-
-
 def speak(text):
     assistant_name = get_setting("assistant_name", "VAVE")
     try:
@@ -659,21 +646,16 @@ def speak(text):
         logger.info(f"{assistant_name.upper()}: {safe_text}")
     _notify(_assistant_response_callback, text)
 
-    # Automatically send response back to Telegram if command originated from Telegram.
-    # This must never stall the caller: a slow api.telegram.org once froze the
-    # whole voice/UI loop for the full network timeout. Fire and forget.
     origin = "voice"
     try:
         from assistant import call_context
         origin = call_context.get_origin()
-        if origin == "telegram":
-            call_context.spawn_thread(_forward_to_telegram, args=(text,),
-                                      name="vave-telegram-forward")
-    except Exception as e:
-        logger.debug(f"Telegram speech forward note: {e}")
+    except Exception:
+        logger.debug("Could not read the call origin; assuming voice.", exc_info=True)
 
-    # Do not play audio out loud on laptop speakers for remote phone/Telegram tasks.
-    if origin in ("mobile", "telegram") or not _speech_enabled:
+    # Do not play audio out loud on laptop speakers for remote tasks
+    # (mobile app, PWA, SMS/WhatsApp): the reply goes to that channel.
+    if origin in ("mobile", "sms", "whatsapp") or not _speech_enabled:
         return
 
     with _speech_lock:

@@ -77,43 +77,6 @@ class Notification:
         return f"{prefix}: {self.event.message}"
 
 
-class TelegramChannel:
-    """Sends a line to the phone through the existing Telegram bridge."""
-
-    name = "telegram"
-
-    def __init__(self, send=None, token=None, chat_id=None):
-        self._send = send
-        self._token = token
-        self._chat_id = chat_id
-
-    def deliver(self, notification):
-        if self._send is not None:
-            self._send(notification.as_text())
-            return
-
-        from assistant.config import get_setting
-        from assistant.control.secrets import resolve_setting
-        from assistant.telegram_sync import send_telegram_message
-
-        token = resolve_setting(self._token or get_setting("telegram_bot_token", ""))
-        chat_id = self._chat_id or get_setting("telegram_chat_id", "")
-        if not token or not chat_id:
-            return          # not configured; not an error
-
-        # The phone stays quiet unless the person asked for pushes. Anything
-        # not sent is held for /digest instead of vanishing. The master switch
-        # (notify_telegram) must be on AND the policy must allow this event:
-        # two deliberate steps away from silence, one step back.
-        from assistant import notify_policy
-        master_on = bool(get_setting("notify_telegram", False))
-        if not master_on or notify_policy.decide(notification.urgency) != "send":
-            notify_policy.digest_add(notification.as_text(), notification.urgency)
-            return
-
-        send_telegram_message(token, chat_id, notification.as_text())
-
-
 class NtfyChannel:
     """Sends lightweight HTTP push notifications to an ntfy topic for phone wakeups.
 
@@ -245,9 +208,9 @@ class Notifier:
             self._history = self._history[-self._history_limit:]
             channels = list(self.channels)
 
-        # Delivery runs on the worker thread: a slow channel (Telegram with
-        # no network takes the full 15s timeout) must never stall the thread
-        # that recorded the event. Order is preserved; failures stay contained.
+        # Delivery runs on the worker thread: a slow channel (an ntfy server
+        # with no network takes the full request timeout) must never stall the
+        # thread that recorded the event. Order is preserved; failures contained.
         for channel in channels:
             self._queue.put((channel, notification))
 

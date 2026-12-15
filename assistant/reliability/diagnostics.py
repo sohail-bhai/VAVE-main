@@ -408,24 +408,25 @@ def check_control_database():
 
 
 def check_remote_channels():
-    telegram_token = str(config.get_setting("telegram_bot_token", "") or "")
-    telegram_chat = str(config.get_setting("telegram_chat_id", "") or "")
-    if not telegram_token and not telegram_chat:
+    # Telegram remote control was decommissioned in Phase 2C.1; the mobile
+    # app and PWA (paired devices) are the remote channels now. The check
+    # stays registered so doctor output keeps its shape, and reports the
+    # real signal: whether any device is paired.
+    try:
+        from assistant.control.service import get_control_plane
+        devices = get_control_plane().store.list_devices()
+    except Exception:
+        devices = []
+    if not devices:
         return HealthCheck(
             "remote_channels",
             CheckStatus.SKIPPED,
-            "Telegram remote control is not configured",
-        )
-    if not telegram_token or not telegram_chat:
-        return HealthCheck(
-            "remote_channels",
-            CheckStatus.WARNING,
-            "Telegram configuration is incomplete",
+            "No paired phone yet (mobile app / PWA pairing)",
         )
     return HealthCheck(
         "remote_channels",
         CheckStatus.OK,
-        "Telegram credentials and paired chat are configured",
+        f"{len(devices)} paired device(s) can reach VAVE remotely",
     )
 
 
@@ -541,55 +542,6 @@ def _repair_directories():
     }
 
 
-def _repair_stale_telegram_lock():
-    from assistant.control.store import get_default_db_path
-    candidates = [get_default_db_path().with_name(".telegram.pid")]
-    data_lock = _data_dir() / ".telegram.pid"
-    if data_lock not in candidates:
-        candidates.append(data_lock)
-    legacy = config.PROJECT_ROOT / "data" / ".telegram.pid"
-    if legacy not in candidates:
-        candidates.append(legacy)
-    existing = [p for p in candidates if p.exists()]
-    if not existing:
-        return {
-            "ok": True,
-            "action": "Telegram singleton lock",
-            "message": "no stale lock found",
-        }
-    removed = 0
-    active_pids = []
-    for lock_path in existing:
-        try:
-            pid = int(lock_path.read_text(encoding="utf-8").strip())
-        except (OSError, ValueError):
-            pid = -1
-        alive = False
-        if pid > 0:
-            try:
-                import psutil
-
-                alive = psutil.pid_exists(pid)
-            except Exception:
-                alive = False
-        if alive:
-            active_pids.append(pid)
-        else:
-            lock_path.unlink(missing_ok=True)
-            removed += 1
-    if active_pids and not removed:
-        return {
-            "ok": True,
-            "action": "Telegram singleton lock",
-            "message": f"active owner PID {active_pids[0]}; unchanged",
-        }
-    return {
-        "ok": True,
-        "action": "Telegram singleton lock",
-        "message": f"removed {removed} stale lock(s)" if removed else "no stale lock found",
-    }
-
-
 def run_safe_repairs():
     repairs = []
     try:
@@ -609,7 +561,7 @@ def run_safe_repairs():
             "action": "configuration",
             "message": str(error)[:500],
         })
-    for repair in (_repair_directories, _repair_stale_telegram_lock):
+    for repair in (_repair_directories,):
         try:
             repairs.append(repair())
         except Exception as error:

@@ -147,13 +147,10 @@ class ConfirmationBroker:
             origin=origin
         )
 
-        # The bus event drives the GUI approval card. A phone command has no GUI
-        # in front of the user, so the request is also sent to Telegram, where
-        # "/yes <id>" and "/no <id>" resolve it. Without this the request was
-        # invisible and every phone command timed out after 60s.
-        if origin == "telegram":
-            self._send_to_telegram(message, req_id)
-
+        # The bus event drives the GUI approval card. A phone command has no
+        # GUI in front of the user; unanswered requests are stored below and
+        # answered from the mobile app / PWA approvals screens (or the CLI),
+        # so they stay visible instead of timing out into the void.
         try:
             return q.get(timeout=WAIT_SECONDS)
         except queue.Empty:
@@ -173,35 +170,6 @@ class ConfirmationBroker:
                 self._pending.pop(req_id, None)
                 self._resolved_ids.discard(req_id)
 
-    def _send_to_telegram(self, message: str, req_id: str) -> None:
-        try:
-            from assistant.config import get_setting
-            from assistant.control.secrets import resolve_setting
-            from assistant.telegram_sync import send_telegram_message
-            token = resolve_setting(get_setting("telegram_bot_token", ""))
-            chat_id = get_setting("telegram_chat_id", "")
-            if token and chat_id:
-                reply_markup = {
-                    "inline_keyboard": [
-                        [
-                            {"text": "✅ Approve", "callback_data": f"/yes {req_id}"},
-                            {"text": "❌ Deny", "callback_data": f"/no {req_id}"}
-                        ]
-                    ]
-                }
-                text = (
-                    f"VAVE needs your approval:\n{message}\n\n"
-                    f"Tap a button below, or reply  /yes {req_id}  to approve,  /no {req_id}  to cancel."
-                )
-                try:
-                    send_telegram_message(token, chat_id, text, reply_markup=reply_markup)
-                except TypeError:
-                    send_telegram_message(token, chat_id, text)
-        except Exception as e:
-            # Not debug: the owner must be able to see in the log why the
-            # phone never rang.
-            logger.info(f"Could not forward confirmation to Telegram: {e}")
-                
     def resolve(self, req_id: str, approved: bool) -> bool:
         with self._lock:
             q = self._pending.get(req_id)

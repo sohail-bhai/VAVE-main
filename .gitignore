@@ -63,10 +63,9 @@ token.json
 token_workspace.json
 data/chroma_db/chroma.sqlite3
 
-# Local vector store and the Telegram poller's lock file: both are
-# generated at runtime and conflict on every merge.
+# Local vector store and runtime pid files: generated at runtime and
+# conflict on every merge.
 data/chroma_db/
-data/.telegram.pid
 data/.vave-*.pid
 
 # Credentials for this machine. config.json is committed and must stay

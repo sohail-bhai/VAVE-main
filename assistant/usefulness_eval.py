@@ -120,8 +120,8 @@ CASES = [
      "request": "log in to my gmail and read the newest email",
      "expect": "browse"},
     # --- class: phone -------------------------------------------------
-    {"class": "phone", "request": "send me a screenshot on telegram",
-     "expect": ["send_telegram_screenshot", "take_screenshot"]},
+    {"class": "phone", "request": "send me a screenshot",
+     "expect": ["take_screenshot", "analyze_screen"]},
     {"class": "phone", "request": "what files can you send me",
      "expect": ["shared_folders", "list_shared_files"]},
     {"class": "phone", "request": "send me the report file from my desktop",
