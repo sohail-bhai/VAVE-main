@@ -252,20 +252,13 @@ def _is_hard_denied(tool_name: str, args: dict) -> tuple:
     return False, ""
 
 def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
-    allowed, _kind = _evaluate_policy_detailed(tool_name, args, origin)
-    return allowed
-
-
-def _evaluate_policy_detailed(tool_name: str, args: dict, origin: str):
-    """Policy verdict plus refusal kind ("policy" | "confirm").
-
-    Behaviour-identical to the historical ``_evaluate_policy``; the kind
-    only travels with a refusal so callers can tell "never allowed"
-    from "a human said no" (Phase 2C WP2).
-    """
+    # Refusal kind travels via the _denial_kind ContextVar (set on every
+    # False return below) so this function's signature and patch seam
+    # stay exactly as they were; call() reads the kind after calling.
     if _kill_switch:
         logger.warning(f"Kill switch active. Denying {tool_name}.")
-        return False, "policy"
+        _denial_kind.set("policy")
+        return False
 
     policy = config.get_setting("safety", {})
     # An origin added after this config.json was written ("desktop", say) has
@@ -277,7 +270,8 @@ def _evaluate_policy_detailed(tool_name: str, args: dict, origin: str):
         origin_policy = fallback if isinstance(fallback, dict) else {}
     
     if origin_policy.get("mode") == "deny_all":
-        return False, "policy"
+        _denial_kind.set("policy")
+        return False
         
     tier = _tier_for_call(tool_name, args)
 
@@ -298,29 +292,32 @@ def _evaluate_policy_detailed(tool_name: str, args: dict, origin: str):
             f"not control. Arguments: {audit.redact(args)}. Run it?",
             origin, tool=tool_name, tier=tier)
         if not asked:
-            return False, "confirm"
+            _denial_kind.set("confirm")
+            return False
         # Even if confirmed, hard-deny still blocks protected mutations
         hard_denied, reason = _is_hard_denied(tool_name, args)
         if hard_denied:
             logger.warning(f"Hard-deny triggered for {tool_name} despite confirmation: {reason}")
-            return False, "policy"
-        return True, "policy"
+            _denial_kind.set("policy")
+            return False
+        return True
 
     # Hard-deny invariants beat all allow_* and confirm_* rules
     hard_denied, reason = _is_hard_denied(tool_name, args)
     if hard_denied:
         logger.warning(f"Hard-deny triggered for {tool_name}: {reason}")
-        return False, "policy"
+        _denial_kind.set("policy")
+        return False
 
     # A live control-plane grant outranks the static config tiers. Approving
     # an action and then denying it again at the tool call stranded approved
     # steps: the grant was released to nobody. Hard-deny above still wins,
     # and with no plane running this changes nothing.
     if _plane_grant_allows(tool_name):
-        return True, "policy"
+        return True
 
     if origin_policy.get(f"allow_{tier}", False):
-        return True, "policy"
+        return True
         
     if origin_policy.get(f"confirm_{tier}", False):
         # The arguments are the whole question. "Proceed with write_file?" is
@@ -328,9 +325,11 @@ def _evaluate_policy_detailed(tool_name: str, args: dict, origin: str):
         msg = (f"{origin} wants to run {tool_name} ({tier}) "
                f"with {audit.redact(args)}. Proceed?")
         asked = confirm.ask(msg, origin, tool=tool_name, tier=tier)
-        return bool(asked), "confirm"
+        _denial_kind.set(None if asked else "confirm")
+        return asked
 
-    return False, "policy"
+    _denial_kind.set("policy")
+    return False
 
 def _plane_grant_allows(tool_name: str) -> bool:
     """Whether the control plane currently grants this tool's capability.
@@ -528,8 +527,9 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
             _record_action(tool_name, result, dry_run=True)
             return result
         
-    allowed, denial_kind = _evaluate_policy_detailed(tool_name, kwargs, origin)
-    _denial_kind.set(None if allowed else denial_kind)
+    _denial_kind.set(None)
+    allowed = _evaluate_policy(tool_name, kwargs, origin)
+    denial_kind = None if allowed else (_denial_kind.get() or "policy")
     try:
         call_context.check_cancelled()
     except Exception as error:
