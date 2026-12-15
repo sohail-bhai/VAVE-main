@@ -7,6 +7,15 @@ stabilization branch + preserved-implementation tag, CI gate green
 `VAVE_DISABLE_SELF_MODIFICATION`, and the parallel-agent rules. Read that
 document before touching shared components.
 
+**Phase 1 feature inventory (2026-12-15).** Every feature at the freeze
+commit is mapped and classified (Verified / Unstable / Partial / Broken /
+Unverified / Duplicate / Experimental) in
+[feature-registry-2026-12-15.md](feature-registry-2026-12-15.md): 144 tools,
+117 API endpoints, voice commands, GUI, CLI/scripts, background services,
+integrations, mobile surfaces, 154 config keys, plus a defects register
+(D-01..D-15). Reference row IDs (T-/V-/A-/G-/C-/S-/B-/I-/P-/M-) in later
+phases instead of re-discovering features.
+
 Use the local `sohail` line for v1.8. Review pending changes with their owners
 and record the exact candidate commit before measuring it. Evaluate the
 Project Manager branch after the desktop, voice, and phone paths pass the
