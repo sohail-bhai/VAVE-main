@@ -4,6 +4,31 @@ Normative shapes for Phase 2C–2G. Status of every contract: **Proposed**
 until its implementation package lands with gate evidence. Field names are
 proposed; semantics are the commitment being approved.
 
+## Phase 2C implementation status (2026-12-15, commits `2c4be75`…`de3f6a9`)
+
+Implemented: §1 `ActionResult` (named thus, not ToolResult) in
+`assistant/execution_result.py` with status × verification axes and legacy
+adapters (`from_legacy`/`from_exception`/`from_agent_outcome`); §2
+`CommandOutcome` in the same module. `guard.call` keeps its raw-return
+contract (compat); `guard.call_result` is the typed door and every
+`guard.call` outcome mirrors into the `call_context` action sink.
+`ai_brain.run_task_step_result` wraps the legacy brain API;
+`run_task_step` unchanged. Router: `execute_command_detailed` +
+wrapper preserving the bool (continue) contract — False only on quit.
+Dependent chains stop at the first non-success effect; learned routines
+require recordable (succeeded + evidence) outcomes. Deviations from the
+proposals below: executor still consumes legacy string/dict returns via
+the tested adapter (no flag-day); a brain `completed` reported as text
+is SUCCEEDED/REPORTED, not VERIFIED (desktop-step verification exists
+only inside `agent_loop`'s own dict dialect, mapped by
+`from_agent_outcome`). §3–§9 remain Proposed for 2D–2G.
+
+Migration coverage (honest): tools migrate by returning `ActionResult`
+or by callers using `call_result`; today the guard sink + adaptive
+normalisation cover all guard-routed calls (brain/agent/swarm/executor
+tools), while handlers calling implementations directly report
+"handled, evidence none" — visible as such, never upgraded.
+
 ## 1. ToolResult (replaces bool/None/str returns at the guard boundary)
 
 ```python

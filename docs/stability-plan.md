@@ -23,6 +23,17 @@ threat model, and a P0–P3 debt register (F-01..F-12) in `docs/foundation/`
 Target contracts and the 2C–2G plan are **Proposed** — nothing
 is implemented; Phase 2C starts only on approval.
 
+**Phase 2C canonical contracts (2026-12-15, commits `2c4be75`…`de3f6a9`).**
+ADR-0001 implemented: one `ActionResult`/`CommandOutcome` model
+(status × verification), guard `call_result` + action sink, router
+detailed outcomes with dependent-chain stop policy, effect-gated
+learned routines (F-01 resolved). `guard.call` and `execute_command`
+bool contracts unchanged. **Security preflight found a format-real
+Telegram bot token in pushed git history** (`config.json` from
+`afdae0f2`, ancestor of `origin/main`) — owner rotation required;
+detail in `docs/foundation/TECHNICAL_DEBT.md` F-07. Do not push this
+branch until the owner authorizes. 2D not started.
+
 Use the local `sohail` line for v1.8. Review pending changes with their owners
 and record the exact candidate commit before measuring it. Evaluate the
 Project Manager branch after the desktop, voice, and phone paths pass the

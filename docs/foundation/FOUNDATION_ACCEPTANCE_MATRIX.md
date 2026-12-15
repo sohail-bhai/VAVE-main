@@ -25,6 +25,24 @@ not the code.
 | 16 | No production code modified in 2A/2B; no status upgraded on mock evidence; D-13 carried openly | commit scope = docs/foundation/ + stability-plan pointer only | ✅ by construction (verify at commit) |
 | 17 | Stop after report; implementation only on approval | final report to user; 2C not started | ⏳ at delivery |
 
+## Phase 2C rows (implemented 2026-12-15; commits `2c4be75`…`de3f6a9`)
+
+| # | Requirement | Evidence | Status |
+|---|---|---|---|
+| 18 | Canonical result contract (ADR-0001), status ≠ evidence | `assistant/execution_result.py`; `tests/test_execution_result.py` (26) | ✅ gate |
+| 19 | Guard/agent-loop propagation; blocked vs approval vs cancelled distinct | `guard.call_result`, action sink, `ai_brain.run_task_step_result`; `tests/test_execution_result_guard.py` (14) | ✅ gate |
+| 20 | Router: handled ≠ succeeded; quit/continue semantics preserved | `commands.execute_command_detailed`; `tests/test_command_outcomes.py` | ✅ gate |
+| 21 | Dependent-chain stop policy; NOT_ATTEMPTED tail; dry-run never success | same; WP4 scenarios incl. cancelled-after-partial, uncertain stop | ✅ gate |
+| 22 | Learned routines: effect-gated; historical audit; no silent deletion | `learned_routines.record(outcomes=)`; audit found no records on this machine; legacy re-earn fixture test | ✅ gate |
+| 23 | Census reconciled to exactly 144 (mutually exclusive) | 111 str / 22 mixed / 8 none / 2 dict / 1 bool (3 manual resolutions named) | ✅ measured |
+| 24 | Full gate + smoke at 2C HEAD | full `run_tests.py` 3,140 ran (3,082 baseline + 58 new): 1 environment-contained failure (`test_workspace_start…`, passes isolated+module-paired; Phase 0 classification standard); smoke 11/11 with freeze env | ✅ gate* |
+| 25 | F-07 preflight triage (no values printed) | TECHNICAL_DEBT F-07 escalated: format-real Telegram token in pushed history (`afdae0f2` ∈ origin/main) → owner rotation; HEAD clean | ⚠️ owner action |
+
+\* The one full-gate failure is the same class Phase 0 classified
+"environment-contained": it passes in isolation and paired-module runs
+on this machine; no 2C code path touches workspace-start beyond the
+restored `_evaluate_policy` seam (byte-identical returns).
+
 ## Verification run for this documentation drop
 
 - `python -m compileall -q main.py assistant gui vave_gui.py` — docs only,

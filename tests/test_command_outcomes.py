@@ -13,8 +13,7 @@ import unittest
 from unittest import mock
 
 from assistant import call_context, commands, guard, learned_routines
-from assistant.execution_result import (
-    ActionResult, ActionStatus, Verification, from_legacy)
+from assistant.execution_result import ActionResult, ActionStatus, from_legacy
 
 
 def _ok_tool():
