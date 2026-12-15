@@ -599,6 +599,10 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
     if handle_knowledge_request(command):
         return True
 
+    from assistant.downloads_inbox import handle_downloads_command
+    if handle_downloads_command(command):
+        return True
+
     if handle_workspace_split_command(command):
         return True
 

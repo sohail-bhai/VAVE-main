@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 import threading
 
@@ -152,6 +153,7 @@ class SettingsGeneralMixin:
 
         self._render_knowledge_card()
         self._render_workspaces_card()
+        self._render_downloads_card()
         self._render_scheduled_card()
         self._render_models_card()
 
@@ -474,6 +476,78 @@ class SettingsGeneralMixin:
             raw.pop(name, None)
             _cfg_update("workspaces", raw)
             self._switch_section(self.active_section)
+
+    def _render_downloads_card(self):
+        """Downloads inbox: preview first, move only on an explicit click."""
+        card = ctk.CTkFrame(
+            self.content_container, fg_color=theme.CARD_BG,
+            corner_radius=theme.RADIUS, border_width=1, border_color=theme.CARD_BORDER,
+        )
+        card.pack(fill="x", pady=4)
+        ctk.CTkLabel(card, text="Downloads Inbox", font=theme.font(13, "bold"),
+                     text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
+        ctk.CTkLabel(
+            card,
+            text="Preview the suggested folder and name for each download, then move only what you approve.",
+            font=theme.font(11), text_color=theme.TEXT_MUTED,
+            anchor="w", justify="left", wraplength=460,
+        ).pack(fill="x", padx=16, pady=(0, 8))
+        ctk.CTkButton(
+            card, text="Preview downloads", width=140, height=30,
+            command=self._preview_downloads).pack(anchor="w", padx=16, pady=(0, 8))
+        rows = getattr(self, "_downloads_preview", None)
+        if rows is None:
+            ctk.CTkLabel(
+                card, text="Nothing moves until you click Preview and then Move.",
+                font=theme.font(11), text_color=theme.TEXT_MUTED,
+                anchor="w", wraplength=460, justify="left",
+            ).pack(fill="x", padx=16, pady=(0, 10))
+        elif not rows:
+            ctk.CTkLabel(
+                card, text="No files to show, or the Downloads folder was not found.",
+                font=theme.font(11), text_color=theme.TEXT_MUTED,
+                anchor="w", wraplength=460, justify="left",
+            ).pack(fill="x", padx=16, pady=(0, 10))
+        else:
+            for row in rows:
+                item = ctk.CTkFrame(card, fg_color="transparent")
+                item.pack(fill="x", padx=16, pady=2)
+                if row.get("ok"):
+                    name = row["name"]
+                    if row["destination_name"] != name:
+                        name = f"{name} -> {row['destination_name']}"
+                    detail = f"{name} -> {Path(row['target_folder']).name}"
+                    color = theme.TEXT_PRIMARY
+                else:
+                    detail = f"{row.get('name', '?')} cannot move: {row.get('reason', '')}"
+                    color = theme.WARNING
+                ctk.CTkLabel(
+                    item, text=detail, font=theme.font(11), text_color=color,
+                    anchor="w", justify="left", wraplength=340,
+                ).pack(side="left", fill="x", expand=True)
+                if row.get("ok"):
+                    btn = ctk.CTkButton(
+                        item, text="Move", width=52, height=24,
+                        command=lambda r=row: self._move_download(r))
+                    btn.pack(side="right")
+                    a11y.name_button(btn, f"Move {row['name']}")
+            ctk.CTkLabel(card, text="", height=4).pack()
+        self._downloads_note = ctk.CTkLabel(
+            card, text="", font=theme.font(10),
+            text_color=theme.TEXT_MUTED, anchor="w", wraplength=460)
+        self._downloads_note.pack(fill="x", padx=16, pady=(0, 12))
+
+    def _preview_downloads(self):
+        from assistant import downloads_inbox
+        self._downloads_preview = downloads_inbox.preview()
+        self._switch_section(self.active_section)
+
+    def _move_download(self, row):
+        from assistant import downloads_inbox
+        ok, message = downloads_inbox.apply_download(row)
+        store.add_system_log(message, "completed" if ok else "waiting")
+        self._downloads_preview = downloads_inbox.preview()
+        self._switch_section(self.active_section)
 
     def _render_scheduled_card(self):
         """Scheduled routines: read back, add, disable, delete - no JSON."""

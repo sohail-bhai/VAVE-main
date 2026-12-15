@@ -307,6 +307,11 @@ DEFAULT_CONFIG = {
     # through the safety guard and one failed step does not stop the rest.
     "workspaces": {},
 
+    # Downloads inbox: map a file kind (images, documents, archives, audio,
+    # video, installers, other) to a folder inside `file_shares`. Empty means
+    # each kind goes to its usual folder under the first shared folder.
+    "downloads_inbox_folders": {},
+
     # Speech recognition. "auto" uses faster-whisper offline when it is
     # installed and falls back to Google's recogniser - which sends audio off
     # this machine, so the listen status line and `vave doctor` both say which

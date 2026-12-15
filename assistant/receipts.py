@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -100,6 +101,23 @@ def record_restore_file(path, description="", directory=None) -> None:
         _write(rows, directory)
 
 
+def record_move(source, destination, description="", directory=None) -> None:
+    """Remember a move so undo can put the file back where it was."""
+    entry = {
+        "kind": "move_file",
+        "path": str(source),
+        "destination": str(destination),
+        "description": str(description or f"moving {Path(str(source)).name}"),
+        "at": time.time(),
+    }
+    if directory is not None:
+        entry["directory"] = str(directory)
+    with _lock:
+        rows = _read(directory)
+        rows.append(entry)
+        _write(rows, directory)
+
+
 def recent(directory=None) -> list:
     """Unexpired receipts, newest last."""
     cutoff = time.time() - MAX_AGE_SECONDS
@@ -132,7 +150,22 @@ def _apply_restore_file(entry):
         return False, f"could not restore {target.name}: {error}"
 
 
-_KINDS = {"restore_file": _apply_restore_file}
+def _apply_move_file(entry):
+    source = Path(str(entry.get("path") or ""))
+    destination = Path(str(entry.get("destination") or ""))
+    if not destination.exists():
+        return False, f"could not move {destination.name} back: it is not there"
+    if source.exists():
+        return False, f"could not move {destination.name} back: {source.name} is there"
+    try:
+        source.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(destination), str(source))
+        return True, f"moved {destination.name} back to {source.parent.name}"
+    except OSError as error:
+        return False, f"could not move {destination.name} back: {error}"
+
+
+_KINDS = {"restore_file": _apply_restore_file, "move_file": _apply_move_file}
 
 
 def undo_last(directory=None):
