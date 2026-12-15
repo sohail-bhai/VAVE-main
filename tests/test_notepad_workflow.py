@@ -163,8 +163,12 @@ def _close_notepad_window(execution):
     try:
         handle = execution.window.handle if execution.window else None
         window = window_identity(handle) if handle else None
-        if window and "notepad" in window.title.lower():
-            system_tasks.close_window(window.title)
+        title = window.title if window else ""
+        own = (title.startswith("VAVE draft ") or title.startswith("Untitled")
+               or title.startswith("sentence.txt -")
+               or "vave-notepad-" in title)
+        if window and "notepad" in title.lower() and own:
+            system_tasks.close_window(title)
             return
     except Exception:
         pass
@@ -241,6 +245,10 @@ class NotepadWorkflowTests(unittest.TestCase):
                 time.sleep(1.0)
             self.assertIsNotNone(execution.window,
                                  "no Notepad window was pinned")
+            if not str(getattr(execution.window, "title", "")).startswith(
+                    "VAVE draft "):
+                self.skipTest("Notepad restored another window; this real-window "
+                              "test needs a clean desktop")
 
             # Type the sentence and read it back out of the editor before
             # opening Save As: a freshly opened window can drop the first
@@ -317,6 +325,10 @@ class NotepadWorkflowTests(unittest.TestCase):
             time.sleep(2.0)
             self.assertIsNotNone(execution.window,
                                  "no Notepad window was pinned")
+            if not str(getattr(execution.window, "title", "")).startswith(
+                    "VAVE draft "):
+                self.skipTest("Notepad restored another window; this real-window "
+                              "test needs a clean desktop")
 
             # The user switches to the look-alike: same title as Notepad's
             # dialog, but it belongs to another process. The process and
