@@ -1,3 +1,4 @@
+import contextvars
 import os
 import re
 import logging
@@ -16,6 +17,29 @@ class ToolDenied(Exception):
 
 _bus = None
 _kill_switch = False
+
+# Why the last policy evaluation refused: "policy" (static/hard deny) or
+# "confirm" (a human was asked and did not approve). call_result maps
+# these onto distinct ActionStatuses instead of one blurred denial.
+_denial_kind = contextvars.ContextVar("guard_denial_kind", default=None)
+
+
+def _record_action(tool_name: str, value=None, exc=None,
+                   denied_kind=None, dry_run: bool = False) -> None:
+    """Mirror one tool outcome into the call-context action sink (WP2).
+
+    Accounting must never break execution: any failure here is logged
+    and swallowed. Legacy ``call`` callers see no change.
+    """
+    try:
+        from assistant.execution_result import from_exception, from_legacy
+        if exc is not None:
+            result = from_exception(tool_name, exc, denied_kind=denied_kind)
+        else:
+            result = from_legacy(tool_name, value, dry_run=dry_run)
+        call_context.record_action(result)
+    except Exception:
+        logger.debug("Action-result recording failed", exc_info=True)
 
 def configure(event_bus: events.EventBus) -> None:
     global _bus
@@ -228,9 +252,20 @@ def _is_hard_denied(tool_name: str, args: dict) -> tuple:
     return False, ""
 
 def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
+    allowed, _kind = _evaluate_policy_detailed(tool_name, args, origin)
+    return allowed
+
+
+def _evaluate_policy_detailed(tool_name: str, args: dict, origin: str):
+    """Policy verdict plus refusal kind ("policy" | "confirm").
+
+    Behaviour-identical to the historical ``_evaluate_policy``; the kind
+    only travels with a refusal so callers can tell "never allowed"
+    from "a human said no" (Phase 2C WP2).
+    """
     if _kill_switch:
         logger.warning(f"Kill switch active. Denying {tool_name}.")
-        return False
+        return False, "policy"
 
     policy = config.get_setting("safety", {})
     # An origin added after this config.json was written ("desktop", say) has
@@ -242,7 +277,7 @@ def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
         origin_policy = fallback if isinstance(fallback, dict) else {}
     
     if origin_policy.get("mode") == "deny_all":
-        return False
+        return False, "policy"
         
     tier = _tier_for_call(tool_name, args)
 
@@ -263,38 +298,39 @@ def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
             f"not control. Arguments: {audit.redact(args)}. Run it?",
             origin, tool=tool_name, tier=tier)
         if not asked:
-            return False
+            return False, "confirm"
         # Even if confirmed, hard-deny still blocks protected mutations
         hard_denied, reason = _is_hard_denied(tool_name, args)
         if hard_denied:
             logger.warning(f"Hard-deny triggered for {tool_name} despite confirmation: {reason}")
-            return False
-        return True
+            return False, "policy"
+        return True, "policy"
 
     # Hard-deny invariants beat all allow_* and confirm_* rules
     hard_denied, reason = _is_hard_denied(tool_name, args)
     if hard_denied:
         logger.warning(f"Hard-deny triggered for {tool_name}: {reason}")
-        return False
+        return False, "policy"
 
     # A live control-plane grant outranks the static config tiers. Approving
     # an action and then denying it again at the tool call stranded approved
     # steps: the grant was released to nobody. Hard-deny above still wins,
     # and with no plane running this changes nothing.
     if _plane_grant_allows(tool_name):
-        return True
+        return True, "policy"
 
     if origin_policy.get(f"allow_{tier}", False):
-        return True
+        return True, "policy"
         
     if origin_policy.get(f"confirm_{tier}", False):
         # The arguments are the whole question. "Proceed with write_file?" is
         # not something anyone can answer.
         msg = (f"{origin} wants to run {tool_name} ({tier}) "
                f"with {audit.redact(args)}. Proceed?")
-        return confirm.ask(msg, origin, tool=tool_name, tier=tier)
-        
-    return False
+        asked = confirm.ask(msg, origin, tool=tool_name, tier=tier)
+        return bool(asked), "confirm"
+
+    return False, "policy"
 
 def _plane_grant_allows(tool_name: str) -> bool:
     """Whether the control plane currently grants this tool's capability.
@@ -445,6 +481,7 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
                     "dry_run": True,
                     "error": str(error),
                 })
+                _record_action(tool_name, exc=error, dry_run=True)
                 raise
             audit.append({
                 "event": "tool_call_dry_run_planned",
@@ -460,6 +497,7 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
                     origin=origin,
                     dry_run=True,
                 )
+            _record_action(tool_name, result, dry_run=True)
             return result
         if blocked or tier != "safe" or tool_name in REACHES_OUTWARD:
             result = _dry_run_result(tool_name, kwargs, tier, blocked=blocked)
@@ -480,11 +518,13 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
                     blocked=bool(blocked),
                 )
             logger.info("Dry run %s %s", "blocked" if blocked else "simulated", tool_name)
+            _record_action(tool_name, result, dry_run=True)
             return result
         
-    allowed = _evaluate_policy(tool_name, kwargs, origin)
+    allowed, denial_kind = _evaluate_policy_detailed(tool_name, kwargs, origin)
+    _denial_kind.set(None if allowed else denial_kind)
     call_context.check_cancelled()
-    
+
     if not allowed:
         audit.append({
             "event": "tool_call_denied",
@@ -492,7 +532,9 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
             "tool": tool_name
         })
         logger.warning(f"Guard denied {tool_name} for origin {origin}")
-        raise ToolDenied(f"Execution of {tool_name} was denied by safety policy.")
+        denied = ToolDenied(f"Execution of {tool_name} was denied by safety policy.")
+        _record_action(tool_name, exc=denied, denied_kind=denial_kind)
+        raise denied
         
     audit.append({
         "event": "tool_call_approved",
@@ -509,8 +551,10 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
             "audit_id": audit_id,
             "tool": tool_name
         })
+        _record_action(tool_name, result)
         return result
     except Exception as e:
+        _record_action(tool_name, exc=e)
         audit.append({
             "event": "tool_call_error",
             "audit_id": audit_id,
@@ -518,6 +562,29 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
             "error": type(e).__name__ if typing else str(e)
         })
         raise
+
+def call_result(func: Callable, _tool_name: str = None, **kwargs):
+    """``call`` for callers that need the canonical outcome, not the raw
+    return (Phase 2C WP2). Runs the identical policy path; converts the
+    outcome — success value, denial (policy vs confirm distinguished),
+    cancellation, or exception — into an ``ActionResult``. The raw-value
+    contract of ``call`` is untouched for existing callers.
+    """
+    from assistant.execution_result import from_exception, from_legacy
+
+    tool_name = _tool_name or func.__name__
+    sink_before = len(call_context.drain_actions_snapshot())
+    try:
+        raw = call(func, _tool_name=_tool_name, **kwargs)
+    except ToolDenied as error:
+        return from_exception(tool_name, error, denied_kind=_denial_kind.get())
+    except Exception as error:
+        return from_exception(tool_name, error)
+    recorded = call_context.drain_actions_snapshot()
+    if len(recorded) > sink_before:
+        return recorded[-1]
+    return from_legacy(tool_name, raw, dry_run=dry_run_active())
+
 
 # ---------------------------------------------------------------------------
 # Request-level guard: blocks destructive natural-language requests before

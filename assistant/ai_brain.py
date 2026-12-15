@@ -777,6 +777,30 @@ def run_task_step(instruction, context="", auto_confirm=True,
 
     return reply.strip() or "Done."
 
+
+def run_task_step_result(instruction, context="", auto_confirm=True,
+                         should_continue=None, authorize=None,
+                         resolve_secrets=None, max_steps=None):
+    """Canonical-outcome twin of ``run_task_step`` (Phase 2C WP2).
+
+    Same execution, same journaling (inside ``run_task_step``); the only
+    change is the return type: an ``ActionResult`` instead of the legacy
+    string/dict. ``run_task_step`` itself is unchanged for its existing
+    callers (executor, summary path). A ``completed`` outcome reported
+    only as text is SUCCEEDED/REPORTED here — desktop-step verification
+    detail is not carried through this text boundary.
+    """
+    from assistant.execution_result import from_exception, from_legacy
+
+    try:
+        legacy = run_task_step(
+            instruction, context=context, auto_confirm=auto_confirm,
+            should_continue=should_continue, authorize=authorize,
+            resolve_secrets=resolve_secrets, max_steps=max_steps)
+    except Exception as error:
+        return from_exception("run_task_step", error)
+    return from_legacy("run_task_step", legacy)
+
 # Register guards.
 #
 # Everything that changes the machine or the outside world is classified in

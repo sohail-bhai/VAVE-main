@@ -50,6 +50,34 @@ def task_grant_scope(check):
 def task_grant_check():
     return _task_grant_check.get()
 
+
+# Action-result sink (Phase 2C): while a sink is active, guard.call
+# records every tool outcome into it, so a router can learn a command's
+# *effect* instead of merely that it was handled. Inert when unset —
+# recording never changes what the tool itself returns or raises.
+_action_sink = contextvars.ContextVar("action_sink", default=None)
+
+
+@contextmanager
+def action_sink_scope():
+    sink = []
+    binding = _action_sink.set(sink)
+    try:
+        yield sink
+    finally:
+        _action_sink.reset(binding)
+
+
+def record_action(result) -> None:
+    sink = _action_sink.get()
+    if sink is not None:
+        sink.append(result)
+
+
+def drain_actions_snapshot() -> list:
+    sink = _action_sink.get()
+    return list(sink) if sink is not None else []
+
 # Rehearsal state is context-scoped for one request. A process-wide override
 # supports `--dry-run` for GUI/server modes whose worker threads are not all
 # created through spawn_thread().
