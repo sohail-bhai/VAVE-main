@@ -123,6 +123,8 @@ class DownloadsInboxTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("locked", message)
         self.assertTrue(source.exists())
+        self.assertIsNone(receipts.latest(),
+                         "a failed move must not leave its receipt behind")
 
     def test_missing_downloads_folder_is_reported_not_raised(self):
         missing = self.root / "NoSuchDownloads"
@@ -169,6 +171,20 @@ class DownloadsInboxTests(unittest.TestCase):
         self.assertTrue(asked.called)
         self.assertIn("Nothing moved", speak.call_args.args[0])
         self.assertTrue(source.exists())
+
+    def test_clean_up_my_downloads_is_recognised(self):
+        self._patch_share()
+        source = self._download("report.pdf", "hello")
+        with mock.patch.object(downloads_inbox, "_confirm_move",
+                               return_value=False) as asked:
+            with mock.patch("assistant.speech.speak"):
+                handled = downloads_inbox.handle_downloads_command(
+                    "clean up my downloads")
+        self.assertTrue(handled)
+        self.assertTrue(asked.called)
+        self.assertTrue(source.exists())
+        self.assertFalse(downloads_inbox.handle_downloads_command(
+            "what are downloads"))
 
     def test_voice_sort_with_yes_moves_the_files(self):
         self._patch_share()

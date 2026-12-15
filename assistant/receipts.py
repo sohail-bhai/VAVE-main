@@ -101,20 +101,34 @@ def record_restore_file(path, description="", directory=None) -> None:
         _write(rows, directory)
 
 
-def record_move(source, destination, description="", directory=None) -> None:
-    """Remember a move so undo can put the file back where it was."""
+def record_move(source, destination, description="", directory=None):
+    """Remember a move so undo can put the file back where it was.
+
+    Recorded before the file moves: if the process stops between the move and
+    the next line, the receipt already exists and undo can still put it back.
+    Returns the receipt's timestamp so the caller can discard it on failure.
+    """
+    at = time.time()
     entry = {
         "kind": "move_file",
         "path": str(source),
         "destination": str(destination),
         "description": str(description or f"moving {Path(str(source)).name}"),
-        "at": time.time(),
+        "at": at,
     }
     if directory is not None:
         entry["directory"] = str(directory)
     with _lock:
         rows = _read(directory)
         rows.append(entry)
+        _write(rows, directory)
+    return at
+
+
+def discard(at, directory=None) -> None:
+    """Remove one receipt whose action did not happen after all."""
+    with _lock:
+        rows = [row for row in _read(directory) if row.get("at") != at]
         _write(rows, directory)
 
 

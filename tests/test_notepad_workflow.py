@@ -225,8 +225,15 @@ class NotepadWorkflowTests(unittest.TestCase):
             raise last
 
         try:
-            execution.dispatch("open_app", system_tasks.open_app,
-                               {"app_name": "notepad"})
+            try:
+                execution.dispatch("open_app", system_tasks.open_app,
+                                   {"app_name": "notepad"})
+            except Exception as error:
+                from assistant.tasks_windows import AmbiguousWindow
+                if isinstance(error, AmbiguousWindow):
+                    self.skipTest("another Notepad window is open; this real-window "
+                                  "test needs a clean desktop")
+                raise
             time.sleep(2.0)
             if execution.window is None:
                 execution.dispatch("focus_window", system_tasks.focus_window,
@@ -298,8 +305,15 @@ class NotepadWorkflowTests(unittest.TestCase):
             stdout=subprocess.PIPE, text=True, creationflags=0x08000000)
         try:
             handle = int(fixture.stdout.readline().strip())
-            execution.dispatch("open_app", system_tasks.open_app,
-                               {"app_name": "notepad"})
+            try:
+                execution.dispatch("open_app", system_tasks.open_app,
+                                   {"app_name": "notepad"})
+            except Exception as error:
+                from assistant.tasks_windows import AmbiguousWindow
+                if isinstance(error, AmbiguousWindow):
+                    self.skipTest("another Notepad window is open; this real-window "
+                                  "test needs a clean desktop")
+                raise
             time.sleep(2.0)
             self.assertIsNotNone(execution.window,
                                  "no Notepad window was pinned")

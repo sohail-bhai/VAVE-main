@@ -431,15 +431,17 @@ def answer_question(question: str, limit: int = MAX_ANSWER_PASSAGES,
             continue
         words = set(re.findall(r"[a-z0-9]+", body.lower()))
         try:
-            line = max(1, int(metadata.get("line") or 1))
+            raw_line = metadata.get("line")
+            line = int(raw_line) if raw_line is not None else 0
         except (TypeError, ValueError):
-            line = 1
+            line = 0
         passages.append({
             "file": str(metadata.get("file") or Path(str(metadata.get("source") or "")).name),
             "path": str(metadata.get("source") or ""),
             "line": line,
             "text": body[:400],
             "_score": len(words & terms),
+            "_has_line": line > 0,
         })
     if not passages:
         return result
@@ -454,17 +456,38 @@ def answer_question(question: str, limit: int = MAX_ANSWER_PASSAGES,
         best = _best_sentence(top[0]["text"], terms) or best
     answer = best
     for entry in top:
-        # The chunk starts at metadata line; point at the line inside the
-        # chunk that actually carries the matching words.
-        base = entry["line"]
-        chosen, hits = 0, -1
-        for offset, textline in enumerate(entry["text"].splitlines() or [""]):
-            words = set(re.findall(r"[a-z0-9]+", textline.lower()))
-            count = len(words & terms)
-            if count > hits:
-                chosen, hits = offset, count
-        entry["line"] = base + chosen
+        if entry.get("_has_line"):
+            # The chunk starts at metadata line; point at the line inside the
+            # chunk that actually carries the matching words.
+            base = entry["line"]
+            chosen, hits = 0, -1
+            for offset, textline in enumerate(entry["text"].splitlines() or [""]):
+                words = set(re.findall(r"[a-z0-9]+", textline.lower()))
+                count = len(words & terms)
+                if count > hits:
+                    chosen, hits = offset, count
+            entry["line"] = base + chosen
+        else:
+            # Chunks indexed before line numbers were stored: find the best
+            # matching line in the source file itself.
+            line = 1
+            try:
+                source = Path(entry["path"])
+                if source.is_file():
+                    best, best_hits = 1, -1
+                    for number, textline in enumerate(
+                            source.read_text(encoding="utf-8", errors="ignore")
+                            .splitlines() or [""], start=1):
+                        words = set(re.findall(r"[a-z0-9]+", textline.lower()))
+                        count = len(words & terms)
+                        if count > best_hits:
+                            best, best_hits = number, count
+                    line = best
+            except OSError:
+                line = 1
+            entry["line"] = line
         entry.pop("_score", None)
+        entry.pop("_has_line", None)
     result.update({"found": True, "answer": answer, "passages": top})
     return result
 

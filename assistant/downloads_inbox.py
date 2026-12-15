@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import time
 from pathlib import Path
@@ -156,12 +157,17 @@ def apply_download(entry: dict):
             return False, f"Could not create {folder.name}: {error}"
     destination_name = _suggest_name(folder, source.name)
     destination = folder / destination_name
+    # Record the receipt before the move: if the process stops between the
+    # move and the next line, undo can still put the file back. A failed move
+    # discards the receipt it just wrote.
+    receipt_at = receipts.record_move(
+        str(source), str(destination),
+        description=f"moving {source.name} to {folder.name}")
     try:
         shutil.move(str(source), str(destination))
     except OSError as error:
+        receipts.discard(receipt_at)
         return False, f"Could not move {source.name}: {error}"
-    receipts.record_move(str(source), str(destination),
-                         description=f"moving {source.name} to {folder.name}")
     return True, f"Moved {source.name} to {folder.name} as {destination_name}."
 
 
@@ -179,10 +185,12 @@ def handle_downloads_command(command) -> bool:
     text = " ".join(str(command or "").lower().split()).strip(" .!?")
     if not text:
         return False
-    preview_only = text in ("preview my downloads", "check my downloads",
-                            "downloads inbox")
-    sort_it = text in ("sort my downloads", "tidy my downloads",
-                       "organize my downloads", "organise my downloads")
+    preview_only = bool(re.match(
+        r"^(?:preview|show|check|view)\s+(?:my\s+|the\s+)?downloads"
+        r"(?:\s+inbox)?$", text))
+    sort_it = bool(re.match(
+        r"^(?:(?:sort(?:\s+out)?|tidy|organi[sz]e|clean(?:\s+up)?|move)\s+"
+        r"(?:my\s+|the\s+)?downloads(?:\s+inbox)?|downloads\s+inbox)$", text))
     if not preview_only and not sort_it:
         return False
     from assistant.speech import speak

@@ -48,6 +48,13 @@ class SpokenRefusalTests(VaveTestCase):
         self.assertIn("notes", said.lower())
         self.assertIn("not allowed", said.lower())
 
+    def test_a_refused_coding_workflow_says_why(self):
+        handled, said = self._run("implement a small helper")
+
+        self.assertTrue(handled)
+        self.assertIn("coding workflow", said.lower())
+        self.assertIn("not allowed", said.lower())
+
     def test_a_normal_refusal_line_is_not_spoken_when_the_call_is_allowed(self):
         spoken = []
         with mock.patch.object(commands, "speak",

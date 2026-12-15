@@ -62,7 +62,8 @@ def validate_workspace_name(name: str) -> str:
             "a workspace.")
     from assistant import command_shortcuts
 
-    reserved = command_shortcuts._shortcut_trigger_reserved(phrase_for(clean))
+    reserved = command_shortcuts._shortcut_trigger_reserved(
+        phrase_for(clean), ignore_workspace=clean)
     if reserved:
         raise ValueError(
             f"'{phrase_for(clean)}' is already {reserved}, so it cannot "

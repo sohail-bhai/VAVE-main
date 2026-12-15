@@ -68,7 +68,7 @@ def _shortcut_store():
     return None
 
 
-def _shortcut_trigger_reserved(trigger):
+def _shortcut_trigger_reserved(trigger, ignore_workspace=None):
     """A description of the built-in a trigger may not shadow, or None."""
     checks = (
         ("the stop and goodbye words", commands._QUIT_PATTERN),
@@ -104,6 +104,11 @@ def _shortcut_trigger_reserved(trigger):
                 f"run {r_name}", f"start {r_name}", f"activate {r_name}",
                 f"routine {r_name}", f"run routine {r_name}"):
             return f"the '{routine_name}' routine"
+    for workspace_name in commands.get_setting("workspaces", {}) or {}:
+        w_name = str(workspace_name or "").strip().lower()
+        if (w_name and w_name != str(ignore_workspace or "").strip().lower()
+                and trigger == f"start {w_name}"):
+            return f"the '{workspace_name}' workspace"
     return None
 
 
