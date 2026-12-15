@@ -1,5 +1,12 @@
 # VAVE — As-Is Architecture (Phase 2A)
 
+> **Telegram decommissioned (Phase 2C.1, ADR-0006):** the Telegram rows,
+> diagram nodes and counts below describe the freeze snapshot and are
+> retained as history. Current state: no `assistant/telegram_*` modules,
+> 142 tools, 143 capabilities, 150 config keys, 30 operational services.
+> The chat-channel queue/gate/reminder firing now lives in
+> `assistant/channels/base.py`; see `docs/foundation/TELEGRAM_PARITY.md`.
+
 Status: **audit, no code changed.** Baseline: `deepai-code/stabilization-baseline`
 at commit `0697630` (Phase 0 fixes `670f432`, baseline `41593ec`, registry
 `0697630`). Feature inventory: `docs/feature-registry-2026-12-15.md` (457 rows).
@@ -82,7 +89,7 @@ flowchart TB
 | Control plane | `assistant/control/service.py`, `store.py`, `executor.py`, `planner.py`, `capabilities.py`, `secrets.py` | Executor authorizer denies unmapped tools (`executor.py:653`); grants flow via `request_capability` with in-turn wait (`_wait_for_approvals`). |
 | HTTP API | `assistant/api/app.py:create_app` (:145), middleware `authenticate_and_limit` (:278); routes split `routes_*.py` (117 endpoints, registry §3) | Paired-device bearer tokens (hash-only storage, `api/auth.py`), HMAC agent signatures with replay window, one-time SSE tickets, CORS default-off opt-in (`api_cors_origins`), rate limit 120/min/device. |
 | MCP | `assistant/mcp_server.py:call_tool` (:111) | Allowlist+budget first, RISKY refused unless server started `--allow-risky`, origin `mcp`, same `guard.call`. |
-| Telegram | `assistant/telegram_sync.py:_command_worker` (:325), `telegram_worker.py` | Per-chat role gate; `execute_command(command, auto_confirm=True)` (:345); origin `telegram` or `channel:chat`. |
+| Telegram | `assistant/telegram_sync.py:_command_worker` (:325), `telegram_worker.py` — **removed 2C.1; see ADR-0006** | Per-chat role gate; `execute_command(command, auto_confirm=True)` (:345); origin `telegram` or `channel:chat`. |
 | Browser | `assistant/browser/session.py:_BrowserThread` (120 s timeout, thread abandoned → relaunch, registry D-04), persistent profile `data_root()/browser_profile` (:28,:207) | Playwright timeout 20 s; `MAX_ELEMENTS=60`. |
 | Coding orchestration | `coding_workflow.py` (Semaphore from `coding_max_parallel_agents`, default 3, :628-631), `swarm.py:spawn_parallel_agents` (:353, **unbounded threads**), `project_manager/manager.py` (single-flight `_MANAGER_LOCK`, `_MAX_MANAGER_LOOPS=10`, stop = guard kill switch via `_stop_requested` :25), `coding_supervisor.py:Workflow` (sandbox-verify, **no production caller** — tests + `scripts/pm_proof.py` only) | Ownership is contested: 4+ orchestrators can each drive the same tools. See EXECUTION_PATHS §3, F-04/F-05. |
 | Self-modification | `assistant/self_evolution/auto_implementer.py:self_modification_disabled()` | Frozen by default in stabilization (`self_evolution_enabled=True` default, env `VAVE_DISABLE_SELF_MODIFICATION` wins). No scheduler exists — registry B-32 corrected: on-demand via tools/GUI only. |
@@ -142,7 +149,7 @@ else reuses. Canonical proposal: `FOUNDATION_CONTRACTS.md` §1, ADR-0001.
 - **Taint forcing**: after reading web/screen content (`agent_tools.py:448
   mark_tainted`), destructive or `REACHES_OUTWARD` tools
   (`guard.py:70-79`, 23 names) require confirmation even if policy allows.
-- **Origin fallback hazard**: origins `voice/desktop/mobile/telegram/routine`
+- **Origin fallback hazard**: origins `voice/desktop/mobile/routine` (telegram removed in 2C.1)
   have policy blocks (`config_defaults.py:426+`); **`mcp` has none** and
   inherits voice's `allow_sensitive=True` (`guard.py:236-242`). MCP mitigates
   with its own RISKY refusal, but sensitive-tier tools auto-allow for an MCP
@@ -161,7 +168,7 @@ else reuses. Canonical proposal: `FOUNDATION_CONTRACTS.md` §1, ADR-0001.
 | Feature requests | `propose_new_feature` → `docs/plan.md` vs `record_capability_gap` → self-evolution store | D-06, T-086/T-096 |
 | Google auth | `calendar_sync.py` legacy `token.json` vs `workspace/auth.py` `token_workspace.json` (prefers its own, falls back to legacy) | F-07 |
 | Config escape hatches | `config.local.json` overlay + env overrides (`VAVE_DATA_DIR`, `VAVE_STATE_ROOT`, …) + secrets vault `secret://` | §12 |
-| Wake-up paths | wake word / push-to-talk / hotkey / Telegram / GUI / API / MCP / routines — 8 entry tempos, one `execute_command` (except plane/MCP) | §2–§5 |
+| Wake-up paths | wake word / push-to-talk / hotkey / chat channels / GUI / API / MCP / routines — 8 entry tempos, one `execute_command` (except plane/MCP) | §2–§5 |
 
 ## 7. What is genuinely reused already (keep)
 
@@ -180,7 +187,7 @@ semaphore + failed-dependency skip.
 No feature was removed, merged, or reclassified by this document. Statuses
 stay as the Phase 1 registry set them (Verified 301 / Unstable 105 /
 Partial 2 / Broken 0 / Unverified 34 / Duplicate 9 / Experimental 6 of 457).
-Live-condition proof debt (registry D-13: model/VLM, Google, Telegram/
+Live-condition proof debt (registry D-13: model/VLM, Google,
 Twilio/WhatsApp/HA, microphone/GPU speech, phone, idle desktop) remains
 unproducible under repo rules in these phases and is carried as such — a
 mocked test passing was never treated as stability evidence.

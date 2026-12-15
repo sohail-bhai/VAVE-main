@@ -36,7 +36,7 @@ Phase 0 established: venv built from the lock is required (global Python
 | Windows-only | pycaw, comtypes, uiautomation==2.0.29 (`sys_platform=="win32"`, lazy imports per repo rule) | `tasks_windows.py`, overwatch UIA | absent on Linux/macOS by design |
 | Crypto | cryptography | vault (`control/secrets.py`) | **required** — missing = smoke 0/11 |
 | Push | pywebpush, py_vapid | `web_push.py` | sends held back without them |
-| HTTP | requests | telegram = urllib (`_post_with_retry` :173), others requests | — |
+| HTTP | requests | requests/urllib (the telegram urllib path was removed with the bridge in 2C.1) | — |
 
 ## 3. External binaries / CLIs (not pip)
 

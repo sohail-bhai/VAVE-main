@@ -70,7 +70,7 @@ class CommandOutcome:
 
 ## 3. Origin policy completeness
 
-- Closed origin enum: `voice, desktop, mobile, telegram, routine, mcp,
+- Closed origin enum: `voice, desktop, mobile, routine, mcp, (+ channel names sms/whatsapp; `telegram` removed in 2C.1),
   executor, overwatch`.
 - Each origin **must** have: policy block (allow/confirm per tier),
   confirmation channel (`spoken | gui | async | plane | none-deny`),
@@ -109,7 +109,7 @@ class OrchestrationBudget:
 - Queues: explicit `maxsize` + drop policy per queue
   (`drop-oldest | drop-newest | block-with-timeout`), stated in the
   owning module docstring. Speech queues drop-oldest (stale speech is
-  worthless); command queues drop-newest-with-caller-told (telegram
+  worthless); command queues drop-newest-with-caller-told (channels queue, ex-telegram),
   precedent kept).
 - `shutdown_all` join budget stays 5 s/service; services that cannot
   stop cooperatively (browser worker D-04) document abandon-as-policy

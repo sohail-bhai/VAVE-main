@@ -13,7 +13,7 @@ Shutdown registry: `assistant/reliability/lifecycle.py` — `ManagedThread`
 (name, thread, optional stop hook); `shutdown_all()` stops in reverse
 registration order, joins ≤5 s each, prunes dead entries. **Only 6 of 32
 services register** (grep-verified): health_sweep, overwatch,
-reliability_supervisor, speech_output, telegram (×2), wakeword.
+reliability_supervisor, speech_output, channel workers (×2; formerly telegram), wakeword.
 Everything else relies on ad-hoc stop functions or process exit. F-06.
 
 Measured startup (Phase 0 baseline, warm, noise-identical before/after
@@ -37,9 +37,9 @@ fixes): config load ~54–58 ms, controller construct ~187 ms, GUI app
 | B-10 | Wakeword worker | controller start (config-gated) | daemon loop | **yes** | `stop_wakeword_engine` | quiet-disable on model/mic failure |
 | B-11 | Barge-in listener | speaking sessions | thread | no | `stop()` (barge_in.py:116) | mic-energy gated |
 | B-12 | Interrupter/safety stop | bootstrap-adjacent | poll | no | kill switch flag | checked by guard/PM before actions |
-| B-13 | Telegram poll+command workers | controller/GUI background start | 2 threads | **yes ×2** | `stop_telegram_sync()` sets `_telegram_active=False` | bounded command queue; role-gated |
-| B-14 | Telegram reminder worker | with B-13 | loop | (one of B-13 pair) | same flag | due-time checks |
-| B-15 | Daily brief push | `main.py:424`, `gui/app.py:255` | loop tick 30 s class | no | `stop()` (brief_push.py:162) | needs telegram chat or ntfy topic (Unstable) |
+| B-13 | Chat channel workers (commands + reminders) | API `main()` + controller background start | 2 threads | **yes ×2** | `stop_workers()` sets the workers-stop event | ex-Telegram workers, decommissioned 2C.1; queue/gate/firing preserved in `channels/base.py` | bounded command queue; role-gated |
+| B-14 | Telegram reminder worker | — | — | — | — | **Removed as a Telegram service (2C.1)**; reminder firing lives in the B-13 channels reminder worker |
+| B-15 | Daily brief push | `main.py:424`, `gui/app.py:255` | loop tick 30 s class | no | `stop()` (brief_push.py:162) | needs ntfy topic (Telegram leg removed 2C.1) (Unstable) |
 | B-16 | Clipboard watcher | config-gated start | loop | no | class `stop()` sets `_stop_event` (:164) | in-memory only |
 | B-17 | Knowledge refresh | mode entry | loop | no | `stop()` (knowledge_refresh.py:212) | folder index only |
 | B-18 | Folder knowledge indexer | on demand | background thread | no | none found — process-lifetime | embeddings/LLM conditions (Unstable) |
@@ -50,7 +50,7 @@ fixes): config load ~54–58 ms, controller construct ~187 ms, GUI app
 | B-23 | API server | `api/server.py` | uvicorn thread | no | lifespan yield-end + uvicorn shutdown | TLS variant `api/tls.py` |
 | B-24 | API auto-resume | lifespan | one-shot daemon thread | no | n/a (finishes) | failures debug-logged |
 | B-25 | Executor task threads | `submit()` | thread/task + lease renew | no | CancelToken per task; plane `close()` | claims survive process death; resume ≤2 attempts |
-| B-26 | Notifier delivery | `create_app` default | loop | no | `close()` (notifier.py:183) | channels: Telegram/WebPush/ntfy; held-back → `/digest` pull |
+| B-26 | Notifier delivery | `create_app` default | loop | no | `close()` (notifier.py:183) | channels: WebPush/ntfy; held-back → digest pull |
 | B-27 | Idle unload | mode entry | runner thread | no | `stop()` sets event (idle_unload.py:129) | unloads Ollama after idle minutes |
 | B-28 | Remote event follower | `vave_server` set | follow thread | no | `close()` (remote.py:260) | needs reachable host (Unstable) |
 | B-29 | Warm-start warmer | long-lived entries | one-shot thread | no | n/a | never raises |
@@ -63,9 +63,9 @@ fixes): config load ~54–58 ms, controller construct ~187 ms, GUI app
 1. **Registration coverage 6/32.** `shutdown_all()` (atexit) cannot stop
    brief_push, routines, knowledge_refresh, clipboard, idle_unload,
    barge_in, browser worker, executor threads, notifier, app watchers.
-   `controller.stop()` covers a *different* subset (wakeword, telegram,
+   `controller.stop()` covers a *different* subset (wakeword, channel workers,
    idle, clipboard) — two partial mechanisms, neither complete.
-2. **Unbounded queues**: speech ×2, telegram_sync internal, browser
+2. **Unbounded queues**: speech ×2, channels command queue (capped), browser
    session, control notifier, `gui/ui_queue` (all `queue.Queue()` no
    maxsize, mechanical enum). Bounded exemplars: confirm per-request
    `maxsize=1`, EventBus 2000, SSE 100/200.

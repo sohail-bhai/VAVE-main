@@ -34,6 +34,19 @@ Telegram bot token in pushed git history** (`config.json` from
 detail in `docs/foundation/TECHNICAL_DEBT.md` F-07. Do not push this
 branch until the owner authorizes. 2D not started.
 
+**Phase 2C.1 Telegram decommissioning (2026-12-15, commits `06f7e73`,
+`90b9244`, `e99a7dc`, `7c19980`).** Owner decision (ADR-0006): the mobile
+app and PWA are the remote channels; Telegram is removed entirely —
+4 modules deleted, 2 tools (144→142), 2 capabilities (145→143), 4 config
+keys + safety origin (154→150), 2 services (32→30). Shared infra
+preserved: notification policy/delivery (WebPush/ntfy), approvals,
+remote execution, device pairing, file handoff, emergency stop, vault,
+SMS/WhatsApp channels (their queue/gate/reminder workers absorbed the
+moved code in `06f7e73`). Parity gaps recorded in
+`docs/foundation/TELEGRAM_PARITY.md`, none implemented. **The F-07 bot
+token in pushed history still requires owner rotation** — deleting the
+code does not un-leak it. 2D not started.
+
 Use the local `sohail` line for v1.8. Review pending changes with their owners
 and record the exact candidate commit before measuring it. Evaluate the
 Project Manager branch after the desktop, voice, and phone paths pass the

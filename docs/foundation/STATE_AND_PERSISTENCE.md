@@ -43,7 +43,7 @@ Precedence (highest first): `config.local.json` overlay → `config.json` →
 
 **Sensitive keys live plaintext in `config.json`** (migratable to vault via
 `secret://` references, `secrets.resolve_setting` :278): `cloud_api_key`,
-`cloud_api_keys`, `email_app_password`, `telegram_bot_token`,
+`cloud_api_keys`, `email_app_password`, `telegram_bot_token` (legacy scrub-only since 2C.1),
 `twilio_auth_token`, `whatsapp_access_token`, `web_push_vapid_private`
 (visible in the `DEFAULT_CONFIG` key list). `config.py:506` already keeps
 empty secret keys out of the shared file. F-07 covers consolidation.

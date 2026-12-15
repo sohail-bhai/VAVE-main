@@ -70,7 +70,7 @@ freeze env var note, one-writer rule for shared components
 - **Scope:** vault migration for config keys + Google tokens
   (read-once shim, doctor check), `calendar_sync` legacy path removal
   after shim window; then operator-approved live sessions for D-13
-  items (phone pairing, Telegram round-trip, mic/GPU speech, idle
+  items (phone pairing, mic/GPU speech, idle
   desktop) — each flips registry rows Unstable→Verified only with
   recorded evidence.
 - **Files:** `control/secrets.py` consumers, `workspace/auth.py`,

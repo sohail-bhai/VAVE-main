@@ -1,7 +1,7 @@
 # Threat Model (Phase 2A)
 
 Scope: local-first desktop assistant that can act on the host (files,
-shell, GUI, browser, accounts) on behalf of voice, GUI, phone, Telegram,
+shell, GUI, browser, accounts) on behalf of voice, GUI, phone (app/PWA/SMS/WhatsApp),
 MCP clients, and LLM-driven sub-agents. Baseline commit `0697630`.
 Controls below are code-verified; residual risks become TECHNICAL_DEBT
 findings (F-##) — nothing here is aspirational.
@@ -12,7 +12,7 @@ findings (F-##) — nothing here is aspirational.
 |---|---|---|
 | Host integrity (files, processes, desktop) | tools via guard | wrong action = data loss/damage |
 | Vault key + secrets | `data/secret.key`, `control.db` | decrypts every stored credential |
-| Plaintext API keys | `config.json` (telegram/Twilio/WhatsApp/cloud/email/VAPID) | until migrated (F-07) |
+| Plaintext API keys | `config.json` (Twilio/WhatsApp/cloud/email/VAPID; legacy telegram_* keys scrub-only since 2C.1) | until migrated (F-07) |
 | Google OAuth tokens | **project root** `token_workspace.json`/`token.json` | plaintext, repo-adjacent (gitignored) |
 | Device tokens | `control.db` **hashes only** (`api/auth.py:hash_token`) | theft ≠ usable credential |
 | Pairing codes | 6-digit, 10 min TTL (`PAIRING_CODE_*`) | bootstrap of trust |
@@ -28,7 +28,7 @@ findings (F-##) — nothing here is aspirational.
 | Person at microphone | voice loop | physical presence | `voice`: allow safe+sensitive, confirm destructive |
 | Person at keyboard | GUI typed commands | unlocked local session | `desktop`: same as voice, confirm via GUI card |
 | Paired phone/PWA/RN device | HTTP/WS API | bearer token (hash-stored), rate-limited 120/min | `mobile`: confirm sensitive+destructive |
-| Telegram chat | long-poll | **chat-id role gate** (owner/peers), pairing lock file | `telegram`: confirm sensitive+destructive |
+| Telegram chat | long-poll | **DECOMMISSIONED (2C.1)** — row retained as history; the paired app/PWA device gate replaces it | — |
 | MCP client (local stdio) | `mcp_server` | local process launch; `--allow-risky` is the operator decision | **`mcp` → falls back to voice** (F-02) |
 | LLM (brain/sub-agents) | model output incl. web/screen content | none — output is *data*, tools are gated per call | inherits caller's origin; taint forcing applies |
 | Scheduled routine | config `scheduled_routines` | config authorship (local) | dispatch origin (voice via controller / desktop via GUI) |
@@ -81,7 +81,7 @@ findings (F-##) — nothing here is aspirational.
 | R3 | Orchestration recursion: sub-agents (unrestricted toolset) can spawn workflows/swarms/PM; only per-loop caps + PM lock bound depth. Prompt injection into a sub-agent task (planner-generated) could multiply host actions before taint forcing engages (taint is per-call-context; spawned threads propagate context — B-31 — but a *fresh* task from the plane starts untainted by design). | `swarm.py:71-77,353`; no depth counter | **F-04 (P1)** |
 | R4 | Swarm fan-out unbounded: model-supplied list length = thread count × LLM calls; resource exhaustion is one tool call away. | `swarm.py:353-383` | F-05 (P2, with F-04) |
 | R5 | Plaintext credentials at rest outside the vault (config keys + repo-root OAuth tokens). Repo-root tokens sit in the directory most likely to be zipped/shared; `.gitignore` prevents commits, not copies. `diagnostics` redaction mitigates sharing dumps only. | key list §2 STATE; `workspace/auth.py:74-88` | F-07 (P2) |
-| R6 | `auto_confirm=True` on Telegram path: confirmations still broker through origin policy + inline buttons, but the flag name invites future misuse; correctness depends on every handler honouring origin policy rather than the flag. | `telegram_sync.py:345` | F-08 (P3, watch) |
+| R6 | `auto_confirm=True` on the chat-channel path (channels/base worker, ex-Telegram): confirmations still broker through origin policy and stored approvals answered in the app/PWA, but the flag name invites future misuse; correctness depends on every handler honouring origin policy rather than the flag. | `telegram_sync.py:345` | F-08 (P3, watch) |
 | R7 | MCP confirm-tier tools stall 60 s (async broker, no listener) then store+deny — availability wart, fail-safe direction. | `confirm.py` `_ask_async_channel` | F-08 (P3) |
 | R8 | Two partial shutdown mechanisms (lifecycle registry 6/32; controller.stop subset) — a wedged service at exit can hang tests/tools; unbounded queues grow memory under a stuck consumer. | RUNTIME_LIFECYCLE §gaps | F-06 (P2) |
 | R9 | Handled≠succeeded in command chains poisons learned routines: a chain whose handlers "handled" but failed effect still teaches replay. Integrity risk to *behaviour*, not host. | `commands.py` ok=all(results); `learned_routines.py:58` | F-01 (P1) |
@@ -94,6 +94,6 @@ findings (F-##) — nothing here is aspirational.
   why guards exist below the brain.
 - Google demo-vs-real gateway tagging (`workspace/gateway.py`) is a
   correctness control, not a security boundary.
-- Live-channel risks (Telegram account takeover, Twilio/WhatsApp number
+- Live-channel risks (Twilio/WhatsApp number
   trust, HA exposure) are Unstable/deferred per registry D-13 — listed,
   not solved, in these phases.

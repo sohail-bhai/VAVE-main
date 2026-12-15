@@ -1,10 +1,13 @@
 # Phase 1 — master feature registry, 2026-12-15
 
 Every feature that exists in the tree at the Phase 0 freeze, whether or not
-the README advertises it: 144 model tools + 1 capability-only pseudo-tool,
+the README advertises it: 142 model tools (144 at the freeze) + 1 capability-only pseudo-tool,
 voice/text command handlers, 117 API endpoints, the CustomTkinter dashboard
 and its widgets, CLI modes and scripts, background services, integrations,
-internal platforms, mobile/companion surfaces, and the 154 config keys.
+internal platforms, mobile/companion surfaces, and the 150 config keys
+(154 at the freeze). **Phase 2C.1 (2026-12-15) decommissioned Telegram**
+(owner decision, ADR-0006): its rows below are marked Decommissioned and
+retained for traceability, not silently dropped.
 Nothing is silently dropped: overlaps are marked Duplicate and kept, dead
 or legacy paths are named, and every row carries its completion criterion.
 
@@ -43,29 +46,29 @@ accounts can promote those notes without re-inventorying.
 
 | Section | Status mix |
 |---|---|
-| §1 Tools | Verified 81, Unstable 33, Partial 1, Unverified 22, Duplicate 7, Experimental 2 (total 146) |
+| §1 Tools | Verified 81, Unstable 32, Partial 1, Unverified 21, Duplicate 7, Experimental 2, Decommissioned 2 (total 146) |
 | §2 Voice/text commands | Verified 31, Unstable 5, Duplicate 1 (total 37) |
 | §3 API endpoints | Verified 88, Unstable 29 (total 117) |
 | §4 GUI surfaces | Verified 20, Unverified 1 (total 21) |
 | §5 CLI entry points | Verified 16, Unstable 2 (total 18) |
 | §5 Scripts | Verified 10, Unstable 2, Partial 1, Unverified 6, Experimental 2 (total 21) |
-| §6 Background services | Verified 23, Unstable 7, Unverified 1, Experimental 1 (total 32) |
-| §7 Integrations | Verified 7, Unstable 24, Unverified 1, Duplicate 1 (total 33) |
+| §6 Background services | Verified 22, Unstable 6, Unverified 1, Experimental 1, Decommissioned 2 (total 32 rows; 30 operational services) |
+| §7 Integrations | Verified 7, Unstable 23, Unverified 1, Duplicate 1, Decommissioned 1 (total 33) |
 | §8 Internal platforms | Verified 24, Unstable 2 (total 26) |
 | §9 Mobile & companion | Verified 1, Unstable 1, Unverified 3, Experimental 1 (total 6) |
-| **All sections** | 457 classified rows; Broken 0 at 670f432 (full gate green). |
+| **All sections** | 457 classified rows; Broken 0 at 670f432 (full gate green). 5 rows decommissioned in 2C.1 (Telegram), retained here for traceability. |
 
-## 1. Tools (144 model tools + 1 capability-only)
+## 1. Tools (142 model tools + 1 capability-only; 144 at the freeze)
 
 Dispatch table `AVAILABLE_FUNCTIONS` (`assistant/tool_registry.py`) and the
-model schemas (`assistant/tool_schemas/`) match exactly, 144/144 — verified
-mechanically for this inventory. Every tool has a `TOOL_CAPABILITIES`
-mapping (`assistant/control/capabilities.py`, 145 entries) or the control
+model schemas (`assistant/tool_schemas/`) match exactly, 142/142 — verified
+mechanically for this inventory (144/144 at the freeze). Every tool has a `TOOL_CAPABILITIES`
+mapping (`assistant/control/capabilities.py`, 143 entries; 145 at the freeze) or the control
 plane denies it. "Tests" lists primary test files by name-mention; counts
 are name-mentions across `tests/test_*.py`, so generic words ("browse")
 inflate — judge by the primary file, not the count. Selection policy
 (cap 12, groups, gated specifics) is row T-000, so the table has 146
-rows for 145 tool entries (144 + capability-only T-145).
+rows for 143 tool entries (142 + capability-only T-145; 145 at the freeze).
 
 
 | ID | Tool | Implementation | Capability | Tests | Status | Needs / gaps / defects |
@@ -187,8 +190,8 @@ rows for 145 tool entries (144 + capability-only T-145).
 | T-115 | search_youtube | tool_registry.py (wrapper) | web.search | — none | Unverified | No test file names this tool. |
 | T-116 | semantic_search_google_drive | tool_registry.py (wrapper) | google.drive.read | — none | Unverified | No test file names this tool. Needs connected Google Workspace account (OAuth/vault creds); clients mocked in tests. |
 | T-117 | send_email | email_tasks.py | google.gmail.send | 10 files (e.g. capability_risk) | Duplicate | Workspace-API-first with SMTP fallback; overlaps POST /api/google/gmail/send surface. Only model-callable send; canonical candidate for tool surface. See D-06. |
-| T-118 | send_telegram_screenshot | tool_registry.py (wrapper) | system.notify | command_routing | Unstable | Needs Telegram bot + paired chat; capture/send tested with fakes. |
-| T-119 | send_telegram_update | system_tasks.py | system.notify | — none | Unverified | No test file names this tool. |
+| T-118 | send_telegram_screenshot | — removed in 2C.1 (`90b9244`) | — | — | Decommissioned | Telegram removed by owner decision (ADR-0006); screenshot-to-phone is an app/PWA parity gap (TELEGRAM_PARITY). |
+| T-119 | send_telegram_update | — removed in 2C.1 (`90b9244`) | — | — | Decommissioned | Telegram removed by owner decision (ADR-0006). |
 | T-120 | set_volume | system_tasks.py | system.action | 4 files (e.g. cross_platform_stubs) | Verified |  |
 | T-121 | shared_folders | files.py | filesystem.read | 2 files (e.g. api) | Verified |  |
 | T-122 | shutdown_laptop | system_tasks.py | system.power | 3 files (e.g. mcp_server) | Verified |  |
@@ -412,7 +415,7 @@ endpoints cannot appear/disappear silently. "Tests" for the section:
 | G-07 | Web page (task progress card) | gui/pages/web_page.py + gui/tasks.py (preview_plan, start_web_task) | test_gui_tasks | Verified | Local or remote plane (vave_server) behind one card. |
 | G-08 | Activity page (journal/tasks) | gui/pages/activity_page.py | test_gui_journal | Verified |  |
 | G-09 | Settings page (+general/security/cloud) | gui/pages/settings_page.py + settings_*.py mixins | test_gui, test_config_contract | Verified | Security tab edits policy/secrets surfaces. |
-| G-10 | Approval modal + headless approvals | gui/widgets/approval_modal.py | test_gui_headless_approvals, test_dashboard_modals | Verified | Same queue as CLI --approvals/Telegram. |
+| G-10 | Approval modal + headless approvals | gui/widgets/approval_modal.py | test_gui_headless_approvals, test_dashboard_modals | Verified | Same queue as CLI --approvals and the app/PWA approvals screens. |
 | G-11 | Command palette (+memory) | gui/widgets/command_palette.py, gui/palette_memory.py | test_usefulness_palette_latency | Verified | Frecency store; latency-tested. |
 | G-12 | Notifications modal | gui/widgets/notifications_modal.py | test_gui | Verified |  |
 | G-13 | Help sheet / shortcut sheet | gui/widgets/help_sheet.py, widgets/shortcut_sheet.py | test_shortcut_sheet | Verified |  |
@@ -471,11 +474,11 @@ main thread, workers emit through `EventBus`, icon-only buttons via
 | S-12 | scripts/pm_proof.py | repo stability-plan §5 disposable-repo proof | test_coding_supervisor (Section-5 phenomena are separate) | Unverified | Stability-plan evidence script; needs model. |
 | S-13 | scripts/test_autonomous_levels.py | autonomy levels 1-3 benchmark | — | Experimental | Benchmark harness, live desktop. |
 | S-14 | scripts/test_history_report.py | cross-checkout test history view | test_test_history_report | Verified |  |
-| S-15 | scripts/tool_usage_report.py | tool reach vs capability coverage | test_tool_usage_report | Partial | Logic tested; docstring counts stale (138/49 vs 144/145). D-07. |
+| S-15 | scripts/tool_usage_report.py | tool reach vs capability coverage | test_tool_usage_report | Partial | Logic tested; docstring counts stale (138/49 vs 142/143 now). D-07. |
 | S-16 | scripts/wakeword_report.py | wake-word detection outcome report | test_wakeword_measurement | Verified | Reads wakeword event log. |
 | S-17 | scripts/release_notes.py | notes from git history since v* tag | test_release_notes | Verified |  |
 | S-18 | scripts/main_shortcut.py | desktop shortcut to local build | test_main_shortcut | Unverified | Windows shell side effect; trivial. |
-| S-19 | scripts/start_remote_host.py | headless Ollama+API+Telegram launcher | test_remote_host_startup | Unstable | Starts long-lived services; condition = local model stack. |
+| S-19 | scripts/start_remote_host.py | headless Ollama+API launcher (Telegram leg removed in 2C.1) | test_remote_host_startup | Unstable | Starts long-lived services; condition = local model stack. |
 | S-20 | scripts/install_tailscale.ps1 | Tailscale install helper | — | Unverified | System-changing installer script. |
 | S-21 | scripts/land.sh <branch> | fast-forward main in its worktree + push | — | Unverified | Not run in Phase 0/1 (no-push rule). --dry-run prints plan. |
 
@@ -502,9 +505,9 @@ exists.
 | B-10 | Wakeword worker | assistant/wakeword.py Thread(_wakeword_worker) | test_wakeword, test_wakeword_lazy | Unstable | Needs mic + openWakeWord model; quiet-disable on failure. |
 | B-11 | Barge-in listener | assistant/barge_in.py Thread(_run) | test_barge_in | Unstable | Mic energy gate while speaking. |
 | B-12 | Interrupter / safety stop | assistant/interrupter.py, safety_stop.py | test_safety_hardening | Verified |  |
-| B-13 | Telegram long-poll worker | assistant/telegram_sync.py starts telegram_worker._telegram_worker Thread | test_telegram_* (5 files) | Unstable | Needs bot token + network; HTTP mocked in tests. |
-| B-14 | Telegram reminder worker | assistant/telegram_sync.py Thread(_reminder_worker) | test_reminders | Verified |  |
-| B-15 | Daily brief push loop | assistant/brief_push.py Thread(_loop); started main.py:424 + gui/app.py:255 | test_dependability_round2 | Unstable | Due daily at config hour; needs Telegram chat or ntfy topic. |
+| B-13 | Telegram long-poll worker | — removed in 2C.1 (`90b9244`) | — (5 test files deleted) | Decommissioned | Owner decision (ADR-0006); mobile app/PWA are the remote channels. |
+| B-14 | Telegram reminder worker | — firing preserved: `assistant/channels/base.py` reminder worker (2C.1, `06f7e73`) | test_reminders, test_channels | Decommissioned | The Telegram-thread incarnation is gone; chat reminders fire from the channels worker. |
+| B-15 | Daily brief push loop | assistant/brief_push.py Thread(_loop); started main.py:424 + gui/app.py:255 | test_dependability_round2 | Unstable | Due daily at config hour; needs ntfy topic (Telegram leg removed in 2C.1). |
 | B-16 | Clipboard history watcher | assistant/clipboard_history.py Thread(_loop) | test_clipboard_voice | Verified | Config-gated; non-secret capture policy. |
 | B-17 | Knowledge auto-refresh loop | assistant/knowledge_refresh.py Thread(_loop) | test_knowledge_refresh | Verified | Interval from config; folder index only. |
 | B-18 | Folder knowledge background indexer | assistant/folder_knowledge.py Thread(_index_in_background) | test_folder_knowledge | Unstable | Embeddings/LLM conditions. |
@@ -548,12 +551,12 @@ exists.
 | I-18 | GitHub REST API | assistant/github_agent.py | test_developer_git (mentions) | Unstable | Token + network; fix/merge-write scope needs repo perms. |
 | I-19 | GitLab REST API | assistant/gitlab_agent.py | test_gitlab_agent | Unstable | Token + network; incl. merge tool (highest-risk write). |
 | I-20 | Home Assistant REST | assistant/home.py; /api/home/* | test_home_assistant | Unstable | Needs reachable HA + token. |
-| I-21 | Telegram Bot API | assistant/telegram_sync.py + telegram_worker.py, telegram_files/media.py | test_telegram_* ×5 | Unstable | Bot token + chat pairing; long-poll mocked in tests. |
+| I-21 | Telegram Bot API | — removed in 2C.1 (`90b9244`) | — (5 test files deleted) | Decommissioned | Owner decision (ADR-0006). **The bot token from git history must still be rotated** (F-07) — decommissioning the code does not un-leak the credential. |
 | I-22 | WhatsApp Cloud API | assistant/channels/whatsapp.py + /api/webhooks/whatsapp | test_channels | Unstable | Meta app/token/verify token + public URL. |
 | I-23 | Twilio SMS | assistant/channels/sms_twilio.py + /api/webhooks/sms | test_channels | Unstable | Twilio creds + signature validation implemented. |
 | I-24 | Twilio Voice (TwiML gather) | assistant/channels/voice_twilio.py + /api/webhooks/voice* | test_channels | Unstable | Calling-a-phone-back flow; live call unproven here. |
 | I-25 | Web Push (VAPID) | assistant/web_push.py + /api/push/*; mobile/pwa sw.js | test_web_push, test_push_delivery | Unstable | Browser permission/SW live proof pending. |
-| I-26 | ntfy push (brief channel) | assistant/brief_push.py deliver_brief (ntfy_send seam) | test_dependability_round2 | Unstable | Needs ntfy_topic/server; Telegram-first. |
+| I-26 | ntfy push (brief channel) | assistant/brief_push.py deliver_brief (ntfy_send seam) | test_dependability_round2 | Unstable | Needs ntfy_topic/server; ntfy only since 2C.1. |
 | I-27 | MCP stdio clients (external hosts) | assistant/mcp_server.py serve() JSON-RPC over stdio | test_mcp_server, test_mcp_limits | Verified | Real protocol loop in tests; allowlist + call caps. |
 | I-28 | OpenClaw CLI (external worker) | assistant/integrations/openclaw.py + assistant/openclaw.py bridge | test_openclaw, test_openclaw_integration | Unstable | CLI at E:\programs\openclaw default / config path; graceful absence. |
 | I-29 | OpenCode CLI | assistant/integrations/opencode.py | test_opencode_integration | Unstable | CLI presence gated. |
@@ -571,7 +574,7 @@ exists.
 | P-02 | Safety: confirmations + approvals queue | assistant/confirm.py, approvals.py (one-use, expiry) | test_approval_one_use, test_approvals, test_confirmation_words | Verified | Headless-safe: unanswered → queue, never auto-run. |
 | P-03 | Safety: audit ledger | assistant/audit.py | test_bootstrap | Verified | Redacted events; secrets never logged. |
 | P-04 | Secrets vault + grants + broker | assistant/control/secrets.py, secret_broker.py, plane.secrets.put() | test_secrets, test_secret_kdf | Verified | secret:// refs; per-capability resolve. |
-| P-05 | Capability registry (145 mappings) | assistant/control/capabilities.py TOOL_CAPABILITIES | test_capabilities (mapping completeness) | Verified | 145 caps vs 144 tools: open_workspace_path extra (D-09). |
+| P-05 | Capability registry (143 mappings; 145 at freeze) | assistant/control/capabilities.py TOOL_CAPABILITIES | test_capabilities (mapping completeness) | Verified | 143 caps vs 142 tools: open_workspace_path extra (D-09). |
 | P-06 | Control store SQLite + migrations | assistant/control/store.py, store_migrations.py | test_store_corruption, test_store_migrations | Verified | Corruption-recovery tested. |
 | P-07 | Control planner (LLM plan + deterministic guards) | assistant/control/planner.py (sequential-order enforcement, JSON extraction) | test_control_plane | Unstable | Plan quality needs model; guardrails deterministic. |
 | P-08 | Control executor (retry/cancel/lease/ambiguous-stop) | assistant/control/executor.py | test_executor, test_task_claims | Verified | State-changing failures are not blindly replayed. |
@@ -592,7 +595,7 @@ exists.
 | P-23 | Question answering (pending prompt) | assistant/questions.py | test_journal_reply | Verified | Spoken/typed answers to running tasks. |
 | P-24 | Try-it card (feature hints) | assistant/try_it.py | test_dependability_round2 (wiring) | Verified | Dismissal setting; Phase 0 logging fix. |
 | P-25 | Coverage floors (meta-tests) | tests/test_coverage_floors.py | gate | Verified | Pins minimum coverage areas so suites cannot silently thin. |
-| P-26 | Settings transfer + config contract | assistant/config.py DEFAULT_CONFIG deep-merge/sanitize | test_config_contract, test_config_reliability | Verified | 154 keys (§12); unknown keys rejected at edit points. |
+| P-26 | Settings transfer + config contract | assistant/config.py DEFAULT_CONFIG deep-merge/sanitize | test_config_contract, test_config_reliability | Verified | 150 keys (§12); unknown keys rejected at edit points. |
 
 The desktop-gate split belongs here too: `scripts/run_desktop_gate.py`
 fixtures tier (mocked screens, isolated Win32 fixture window, OCR route,
@@ -627,7 +630,7 @@ Both sides stay in the registry above; this is the Phase-2 decision list.
 | Feature requests | propose_new_feature → docs/plan.md vs record_capability_gap → self-evolution store | record_capability_gap (queryable, gated, frozen-write). | D-06/D-10. |
 | Desktop browser driving | Playwright session (§1 browser tools) vs pyautogui/UIA control of the user's real browser (handle_app_command, commands_desktop) | Complementary, not clones: scripted web vs personal-profile desktop. Keep both; name the distinction in help text. | §7 rows. |
 | Agent orchestration | coding_workflow.py vs swarm.py vs project_manager/ vs self_evolution ProjectManager | Four overlapping orchestrators; Phase 2 should state when each is the right tool (single-project / parallel research / external engines / self-change). | Unstable/Experimental rows in §1. |
-| Surfaces (not defects) | GUI / API / Telegram / PWA / RN app / MCP over one control plane | By design (remote + local twins). Listed so Phase 2 does not fix the multiplicity by accident. | §3/§4/§9. |
+| Surfaces (not defects) | GUI / API / PWA / RN app / MCP over one control plane (Telegram decommissioned in 2C.1) | By design (remote + local twins). Listed so Phase 2 does not fix the multiplicity by accident. | §3/§4/§9. |
 | Engines (not defects) | TTS Edge→Piper→pyttsx3; STT whisper↔SpeechRecognition; OCR RapidOCR→Tesseract | Layered fallbacks with circuit breakers. Keep; the debt is live-proof, not duplication. | §7. |
 
 ## 11. Defects & gaps register
@@ -641,9 +644,9 @@ correctness if the feature is used as documented, not code smell.
 | D-02 | `BrowserSession.find` | Ambiguous labels resolve silently: exact match wins, else first substring match in DOM order. No "did you mean" list is returned when several items partially match (the error path does list elements; the success path does not warn). | Medium — wrong-field fills possible. |
 | D-03 | `browser_fill_form` / `browser_type` | No read-back verification: success reports the labels filled + a page glance, never that the value stuck (masked/input-formatted fields can diverge). Playwright `fill()` exceptions do surface. | Low-Medium. |
 | D-04 | Browser worker (`_BrowserThread.call`) | No caller-facing cancellation for a running call. The 120 s worker timeout abandons the thread (daemon corpse until process exit) and relaunches. Leaked threads accumulate under repeated hangs. | Medium. |
-| D-05 | 25 tools (22 Unverified + 3 Duplicate in §1) | Zero test files name them: browser_press, create_google_calendar_event, create_google_slides, disable/enable_speech_output, disable/enable_voice_input, draft_gmail_message, export_to_google_drive, get_schedule, ingest_document, provide_morning_briefing, read_google_drive_file, read_unread_emails, schedule_meeting, scrape_project_ideas, search_google_drive, search_youtube, semantic_search_google_drive, send_telegram_update, start/stop_overwatch, tell_date, write_clipboard, write_to_screen_line. Registration/capability tests touch the *names as data* in a few cases; behavior is unproven. | Medium as a class. |
+| D-05 | 25 tools at freeze (22 Unverified + 3 Duplicate in §1; 24 remain after 2C.1) | Zero test files name them: browser_press, create_google_calendar_event, create_google_slides, disable/enable_speech_output, disable/enable_voice_input, draft_gmail_message, export_to_google_drive, get_schedule, ingest_document, provide_morning_briefing, read_google_drive_file, read_unread_emails, schedule_meeting, scrape_project_ideas, search_google_drive, search_youtube, semantic_search_google_drive, start/stop_overwatch, (send_telegram_update removed in 2C.1), tell_date, write_clipboard, write_to_screen_line. Registration/capability tests touch the *names as data* in a few cases; behavior is unproven. | Medium as a class. |
 | D-06 | Duplicate pairs (§10) | Calendar, email, OpenClaw, feature-request pairs run two transports each. Failures/config differ per path, so "it works" depends on which twin the surface picks. | Medium. |
-| D-07 | scripts/tool_usage_report.py | Docstring says "138 entries in the schema and 49 capabilities"; actuals at 670f432 are 144 tools / 145 capabilities. Script logic is tested; its stated premise is stale. | Low. |
+| D-07 | scripts/tool_usage_report.py | Docstring says "138 entries in the schema and 49 capabilities"; actuals at 670f432 are 144 tools / 145 capabilities (142/143 after 2C.1). Script logic is tested; its stated premise is stale. | Low. |
 | D-08 | Antigravity engine | `run_antigravity_task` is reachable only as project_manager's default engine, not as a tool. When the `agy` CLI is absent the engine is silently skipped (availability gate) with no user-visible "engine unavailable" surface in the tool result. | Low-Medium. |
 | D-09 | open_workspace_path | Capability-only pseudo-tool (no schema, no dispatch fn). Works via workspace_start's guard.call path only; a planner/agent-loop step naming it cannot be executed by the model surface. Intentional today, fragile if planners start emitting it. | Low. |
 | D-10 | propose_new_feature | Appends markdown to docs/plan.md (repo docs) as a *product* feature request — a dev-workflow side effect inside a user tool, duplicating the gap store (§10). | Low. |
@@ -654,7 +657,7 @@ correctness if the feature is used as documented, not code smell.
 | D-15 | Auth heuristics | `looks_like_login` = password field OR keyword list ("sign in", "two-factor", …). Pages that merely mention sign-in read as login walls; `browser_wait_for_login` then waits the full 180 s. | Low. |
 
 
-## 12. Configuration keys (154, `assistant/config_defaults.py`)
+## 12. Configuration keys (150, `assistant/config_defaults.py`; 154 at the freeze)
 
 
 | Group | Count | Keys |
@@ -666,7 +669,7 @@ correctness if the feature is used as documented, not code smell.
 | Browser | 2 | browser_cdp_url, browser_headless |
 | Channels (WhatsApp/SMS/voice) | 10 | channel_peers, sms_enabled, twilio_account_sid, twilio_auth_token, twilio_from_number, whatsapp_access_token, whatsapp_api_version, whatsapp_enabled, whatsapp_phone_number_id, whatsapp_verify_token |
 | Cloud brain chain | 13 | cloud_api_key, cloud_api_keys, cloud_base_url, cloud_brain_enabled, cloud_daily_limit, cloud_model, cloud_pause_seconds, cloud_provider, cloud_timeout_seconds, cloud_vision_enabled, featherless_api_key, featherless_enabled, featherless_model |
-| Notifications & brief push | 11 | daily_brief_push_enabled, daily_brief_push_hour, notify_quiet_hours, notify_telegram, notify_telegram_policy, ntfy_enabled, ntfy_server, ntfy_topic, telegram_bot_token, telegram_chat_id, telegram_peers |
+| Notifications & brief push | 7 | daily_brief_push_enabled, daily_brief_push_hour, notify_phone_policy, notify_quiet_hours, ntfy_enabled, ntfy_server, ntfy_topic (2C.1 removed notify_telegram, telegram_bot_token, telegram_chat_id, telegram_peers; notify_telegram_policy renamed to notify_phone_policy, legacy key still read) |
 | Reliability & doctor | 6 | disk_warning_gb, doctor_probe_timeout_seconds, health_sweep_seconds, reliability_failure_threshold, reliability_recovery_seconds, reliability_supervisor_interval_seconds |
 | Files | 4 | downloads_inbox_folders, file_shares, files_allow_delete, files_allow_write |
 | Safety policy | 2 | dry_run_enabled, safety |
@@ -694,8 +697,8 @@ Per-status done-when is in the front table; the class-level debts Phase 2
 must schedule, in order:
 
 1. **Live-proof pass (D-13)** for every Unstable row the product claims in
-   the README: local model + VLM, one Google account end-to-end, Telegram
-   bot paired, PWA on a real phone, wake-word + whisper on hardware,
+   the README: local model + VLM, one Google account end-to-end,
+   PWA on a real phone, wake-word + whisper on hardware,
    desktop live-apps tier. Each proof is one recorded run, then the row
    flips to Verified with the date.
 2. **Browser form gaps (D-01..D-04):** select/checkbox/radio handling,

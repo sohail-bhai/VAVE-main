@@ -43,6 +43,18 @@ not the code.
 on this machine; no 2C code path touches workspace-start beyond the
 restored `_evaluate_policy` seam (byte-identical returns).
 
+## Phase 2C.1 rows (Telegram decommissioned 2026-12-15; commits `06f7e73`, `90b9244`, `e99a7dc`, `7c19980`)
+
+| # | Requirement | Evidence | Status |
+|---|---|---|---|
+| 26 | Dependency audit: every Telegram touchpoint classified | `TELEGRAM_PARITY.md` §1 (84 files / 764 hits pre-removal) | ✅ measured |
+| 27 | Shared infra preserved (policy, approvals, remote exec, pairing, file handoff, emergency stop, vault, other channels) | channels refactor `06f7e73`; removals `90b9244`; suites green (see gate row) | ✅ gate |
+| 28 | Parity matrix recorded; gaps not implemented | `TELEGRAM_PARITY.md` §2–§3 (8 recorded gaps) | ✅ docs |
+| 29 | Config migration safety: old profiles load; legacy keys scrubbed | defaults shrink only; scrub lists retained; `test_config_contract` green | ✅ gate |
+| 30 | Tests: telegram-only removed (documented), shared preserved/retargeted | `e99a7dc` message enumerates every deletion/retarget | ✅ gate |
+| 31 | Counts reconciled | tools 142, capabilities 143, keys 150, endpoints 117, services 30 (`TELEGRAM_PARITY.md` §4) | ✅ measured |
+| 32 | F-07 token still owed after decommission | TECHNICAL_DEBT F-07 update; ADR-0006 migration section | ⚠️ owner action |
+
 ## Verification run for this documentation drop
 
 - `python -m compileall -q main.py assistant gui vave_gui.py` — docs only,

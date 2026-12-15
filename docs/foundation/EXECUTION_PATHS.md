@@ -15,7 +15,7 @@ Evidence cites `file:symbol`. Statuses inherit the Phase 1 registry
 | P4 | Control-plane task | API/GUI task create+run | `control.executor` (+`planner`) | StepStatus/TaskStatus enums, journal |
 | P5 | API tool/task call | paired device HTTP/WS | `api/app.py` middleware → plane/executor | HTTP JSON; SSE events |
 | P6 | MCP tool call | external MCP client (stdio) | `mcp_server.call_tool` | MCP content shape `{"content":[{"type":"text",…}]}` |
-| P7 | Telegram command | chat message (role-gated) | `telegram_sync._command_worker` | reply text to chat; `chat_memory` |
+| P7 | Chat channel command (SMS/WhatsApp/voice) | chat message (role-gated) | `channels/base.py` command worker (ex-Telegram queue, moved 2C.1 `06f7e73`) | reply text to chat; `chat_memory` |
 | P8 | Scheduled routine | interval elapsed | `routines.run_due` → injected dispatch | dispatch return ignored; state timestamp |
 | P9 | Learned-routine replay | chain seen ≥3× "handled" | `learned_routines.record` → replay | chain result bool |
 | P10 | Coding workflow | tool `run_coding_workflow` | `coding_workflow.run_workflow` | `{ok, report}` dict → text report |
@@ -91,13 +91,14 @@ CORS off unless `api_cors_origins` set. Lifespan: auto-resume thread
 `--allow-risky` (operator-at-launch decision, not per-call); origin `mcp`;
 taint cleared before/after; `guard.call`. Result stringified via `_as_text`.
 
-### P7 — Telegram
-Role per chat (`_role_for`, owner-only question answers); queue capped
-(`MAX_QUEUED_COMMANDS`, caller told on overflow — `_enqueue_command` :311);
-worker sets origin per message (`telegram` or `channel:chat`), chat memory
-context, then `execute_command(command, auto_confirm=True)` (:345).
-Confirmations: broker sends inline Approve/Deny to the chat
-(`confirm._send_to_telegram`); 60 s timeout → stored approval + toast.
+### P7 — Chat channels (ex-Telegram)
+Role per sender (`channels.peers_for` over `channel_peers`; owner-only
+execution, family/guest get words); queue capped
+(`MAX_QUEUED_COMMANDS`, caller told on overflow — `channels/base.py`);
+worker sets origin per message (channel prefix), chat memory context, then
+`execute_command(command, auto_confirm=True)`. Confirmations: async broker
+only — GUI card in-session, stored approval (app/PWA/CLI) after the 60 s
+timeout. (Telegram's inline-button forwarding was removed in 2C.1.)
 
 ### P8 — Routines
 `routines.run_due`: `filelock.locked(_state_path())` held across due-check +
@@ -173,7 +174,7 @@ model behaviour. This is finding F-04 (P1) — see TARGET_ARCHITECTURE §4.
 |---|---|---|
 | voice (interactive) | spoken ask; shared `AFFIRMATIVE_RE` | listen window |
 | voice (non-interactive) | stored grant? → run once; else store + toast (`--approve <id>`, `vave://` URI actions) | immediate False after storing |
-| telegram | inline buttons `/yes <id>` `/no <id>` | 60 s → stored |
+| sms/whatsapp (chat channels) | async broker; answer stored approval in app/PWA/CLI | 60 s → stored |
 | desktop/mobile/routine/mcp | async: GUI card / phone; `mcp` has no listener → **stalls 60 s** then stores+False | 60 s |
 | executor tasks | plane approval record; step stays in-turn (`_wait_for_approvals`) | `approval_timeout` (config) |
 
