@@ -1,0 +1,325 @@
+"""Canonical execution-result contract (Phase 2C, ADR-0001).
+
+One semantic model for "what happened when an action ran", shared by the
+guard, the agent loop, the control-plane executor, and the deterministic
+command router. Before this module each layer spoke its own dialect:
+booleans meaning "handled", outcome strings, ``required_steps`` inside
+``agent_loop``, executor ``StepStatus`` enums. The dialects still exist
+at their own boundaries; this module is the translation point between
+them, so a result crossing a boundary stops being ambiguous.
+
+Two axes, deliberately separate:
+
+- ``status`` — what the execution layer claims happened (succeeded,
+  failed, blocked by safety, waiting on approval, cancelled, dry-run,
+  uncertain, unsupported, not attempted).
+- ``verification`` — how strong the evidence for that claim is:
+  ``verified`` (an independent check confirmed the external effect),
+  ``reported`` (the tool said so), ``none`` (no evidence either way —
+  the tool returned ``None``, the historical "trust me" shape).
+
+A legacy ``None`` or truthy return therefore becomes
+``SUCCEEDED``/``NONE``: the tool's implicit claim is preserved, but it
+is *not* verified success, and ``recordable_success`` is False. Nothing
+here upgrades a claim into evidence.
+
+Consumers that know more (the desktop executor's per-step confirmations,
+executor postconditions) pass ``verified=True`` explicitly. Speculative
+verification is a bug this module is designed to make visible.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Iterable, Optional
+
+
+class ActionStatus(str, Enum):
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    BLOCKED = "blocked"  # safety policy refused before running
+    APPROVAL_REQUIRED = "approval_required"  # held for a human decision
+    CANCELLED = "cancelled"
+    DRY_RUN = "dry_run"  # rehearsed/planned, nothing was executed
+    UNCERTAIN = "uncertain"  # may have partially happened; cannot tell
+    UNSUPPORTED = "unsupported"  # cannot be done here (not configured etc.)
+    NOT_ATTEMPTED = "not_attempted"  # never ran (chain stopped earlier)
+
+
+class Verification(str, Enum):
+    VERIFIED = "verified"  # external effect independently confirmed
+    REPORTED = "reported"  # the tool itself reported the outcome
+    NONE = "none"  # no evidence (legacy None return)
+
+
+# Legacy tools report failure as a leading phrase, not a type. These
+# prefixes come from real return strings in the codebase
+# ("Could not capture screenshot.", "Failed to send ...", swarm's
+# "Agent failed." / "Agent reached maximum steps.").
+_FAILURE_PREFIXES = (
+    "error:", "error -", "failed", "could not", "unable to",
+    "i could not", "agent failed", "agent reached maximum steps",
+    "refused:", "denied:", "exception", "traceback",
+)
+_UNSUPPORTED_PREFIXES = (
+    "not configured", "is not configured", "not available",
+    "unsupported", "not installed", "no llm model available",
+)
+
+
+@dataclass(frozen=True)
+class ActionResult:
+    status: ActionStatus
+    tool: str = ""
+    summary: str = ""
+    detail: str = ""
+    verification: Verification = Verification.REPORTED
+    effects: tuple = ()
+
+    @property
+    def ok(self) -> bool:
+        return self.status is ActionStatus.SUCCEEDED
+
+    @property
+    def recordable_success(self) -> bool:
+        """Safe to learn from / report as accomplished.
+
+        Requires success *and* some evidence. A dry run, a blocked or
+        approval-held action, and an evidence-free ``None`` return all
+        fail this test on purpose (Phase 2C F-01).
+        """
+        return (self.status is ActionStatus.SUCCEEDED
+                and self.verification is not Verification.NONE)
+
+    def to_dict(self) -> dict:
+        return {
+            "status": self.status.value,
+            "tool": self.tool,
+            "summary": self.summary,
+            "detail": self.detail,
+            "verification": self.verification.value,
+            "effects": list(self.effects),
+        }
+
+
+def _summary_of(value: Any) -> str:
+    if isinstance(value, dict):
+        for key in ("output", "report", "summary", "message", "result"):
+            text = str(value.get(key) or "").strip()
+            if text:
+                return text[:300]
+        return ""
+    return str(value or "")[:300]
+
+
+def from_legacy(tool: str, value: Any, *, dry_run: bool = False,
+                verified: bool = False) -> ActionResult:
+    """Adapt a legacy tool return value into an ``ActionResult``.
+
+    Compatibility rules, in order. ``dry_run``/``verified`` are asserted
+    by the caller (guard context / desktop confirmation), never guessed.
+    """
+    verification = Verification.VERIFIED if verified else Verification.REPORTED
+
+    if isinstance(value, ActionResult):
+        result = value
+    elif isinstance(value, dict):
+        result = _from_dict(tool, value, verification)
+    elif isinstance(value, bool):  # before int: bool is an int subclass
+        result = ActionResult(
+            ActionStatus.SUCCEEDED if value else ActionStatus.FAILED,
+            tool=tool, summary="returned True" if value else "returned False",
+            verification=verification)
+    elif value is None:
+        # The 8 legacy side-effect tools (set_volume, lock_laptop, ...)
+        # return None after acting. Preserve their claim of success but
+        # mark the evidence honestly: none. Not a verified success.
+        result = ActionResult(
+            ActionStatus.SUCCEEDED, tool=tool,
+            summary="completed without a result",
+            detail="tool returned None; effect not independently verified",
+            verification=Verification.NONE)
+    elif isinstance(value, str):
+        result = _from_string(tool, value, verification)
+    else:
+        result = ActionResult(
+            ActionStatus.SUCCEEDED, tool=tool, summary=_summary_of(value),
+            verification=verification)
+
+    if dry_run and result.status is ActionStatus.SUCCEEDED:
+        result = ActionResult(
+            ActionStatus.DRY_RUN, tool=result.tool, summary=result.summary,
+            detail=result.detail or "dry run: no action was executed",
+            verification=Verification.NONE, effects=result.effects)
+    return result
+
+
+def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResult:
+    if value.get("dry_run"):
+        status = (ActionStatus.BLOCKED if value.get("blocked")
+                  else ActionStatus.DRY_RUN)
+        return ActionResult(status, tool=tool,
+                            summary=_summary_of(value),
+                            detail="dry run: no action was executed",
+                            verification=Verification.NONE)
+    if str(value.get("status") or "").lower() == "unsupported":
+        return ActionResult(ActionStatus.UNSUPPORTED, tool=tool,
+                            summary=_summary_of(value),
+                            verification=Verification.NONE)
+    if "outcome" in value:  # agent_loop dialect
+        return from_agent_outcome(tool, value)
+    if value.get("error"):
+        return ActionResult(ActionStatus.FAILED, tool=tool,
+                            summary=_summary_of(value) or str(value["error"])[:300],
+                            verification=verification)
+    if "ok" in value:
+        ok = bool(value.get("ok"))
+        return ActionResult(
+            ActionStatus.SUCCEEDED if ok else ActionStatus.FAILED,
+            tool=tool, summary=_summary_of(value), verification=verification)
+    return ActionResult(ActionStatus.SUCCEEDED, tool=tool,
+                        summary=_summary_of(value), verification=verification)
+
+
+def _from_string(tool: str, value: str, verification: Verification) -> ActionResult:
+    text = value.strip()
+    if not text:
+        return ActionResult(ActionStatus.UNCERTAIN, tool=tool,
+                            summary="empty result",
+                            detail="tool returned an empty string; outcome unknown",
+                            verification=Verification.NONE)
+    lowered = text.lower()
+    if lowered.startswith(_FAILURE_PREFIXES):
+        return ActionResult(ActionStatus.FAILED, tool=tool, summary=text[:300],
+                            verification=verification)
+    # Real strings name the subject first ("Telegram is not configured.
+    # Please set ..."), so unsupported phrases match near the front,
+    # not only at position zero.
+    if lowered.startswith(_UNSUPPORTED_PREFIXES) or any(
+            phrase in lowered[:80] for phrase in _UNSUPPORTED_PREFIXES):
+        return ActionResult(ActionStatus.UNSUPPORTED, tool=tool,
+                            summary=text[:300], verification=Verification.NONE)
+    return ActionResult(ActionStatus.SUCCEEDED, tool=tool, summary=text[:300],
+                        verification=verification)
+
+
+def from_agent_outcome(tool: str, reply: dict) -> ActionResult:
+    """Map the agent loop's outcome dialect onto the canonical model.
+
+    ``completed`` with desktop-confirmed steps is verified evidence;
+    bare completion is the tool's own report. ``out_of_steps`` may have
+    partial effects, so it is UNCERTAIN, never a success.
+    """
+    outcome = str(reply.get("outcome") or "").strip().lower()
+    summary = _summary_of(reply)
+    if outcome == "completed":
+        verification = (Verification.VERIFIED if reply.get("verified_steps")
+                        else Verification.REPORTED)
+        return ActionResult(ActionStatus.SUCCEEDED, tool=tool, summary=summary,
+                            verification=verification)
+    if outcome == "out_of_steps":
+        return ActionResult(ActionStatus.UNCERTAIN, tool=tool, summary=summary,
+                            detail=str(reply.get("reason") or "")[:300],
+                            verification=Verification.REPORTED)
+    if outcome == "repeated_call_stopped":
+        return ActionResult(ActionStatus.FAILED, tool=tool, summary=summary,
+                            detail=str(reply.get("reason") or "")[:300],
+                            verification=Verification.REPORTED)
+    # "failed", "error", and anything unrecognised: never a success.
+    return ActionResult(ActionStatus.FAILED, tool=tool, summary=summary,
+                        detail=str(reply.get("reason") or "")[:300],
+                        verification=Verification.REPORTED)
+
+
+def from_exception(tool: str, exc: BaseException, *,
+                   denied_kind: Optional[str] = None) -> ActionResult:
+    """Map an exception raised during execution. Never a success."""
+    name = type(exc).__name__
+    if name == "Cancelled":
+        status, verification = ActionStatus.CANCELLED, Verification.REPORTED
+    elif denied_kind == "confirm":
+        status, verification = ActionStatus.APPROVAL_REQUIRED, Verification.NONE
+    elif name == "ToolDenied" or denied_kind == "policy":
+        status, verification = ActionStatus.BLOCKED, Verification.NONE
+    else:
+        status, verification = ActionStatus.FAILED, Verification.REPORTED
+    return ActionResult(status, tool=tool, summary=str(exc)[:300],
+                        verification=verification)
+
+
+_STOP_STATUSES = frozenset({
+    ActionStatus.FAILED, ActionStatus.BLOCKED, ActionStatus.APPROVAL_REQUIRED,
+    ActionStatus.CANCELLED, ActionStatus.UNCERTAIN, ActionStatus.UNSUPPORTED,
+})
+
+
+@dataclass(frozen=True)
+class CommandOutcome:
+    """Router-level outcome: recognition kept separate from effect.
+
+    ``handled`` — the router matched a handler (legacy bool meaning).
+    ``result`` — the step's canonical effect, when the handler produced
+    one through the guard/brain path; ``None`` means the handler acted
+    outside those paths and its effect is unverified (verification NONE
+    is synthesised by ``effective_result`` so consumers never guess).
+    ``should_continue`` — the controller lifecycle flag, preserved
+    exactly: only an explicit quit command sets it False.
+    """
+
+    handled: bool
+    result: Optional[ActionResult] = None
+    steps: tuple = field(default_factory=tuple)
+    should_continue: bool = True
+
+    @property
+    def effective_result(self) -> ActionResult:
+        if self.result is not None:
+            return self.result
+        if self.steps:
+            return self.steps[-1]
+        return ActionResult(
+            ActionStatus.SUCCEEDED if self.handled else ActionStatus.NOT_ATTEMPTED,
+            summary="handled outside the guard/brain effect path" if self.handled else "",
+            verification=Verification.NONE)
+
+    @property
+    def ok(self) -> bool:
+        """Every attempted step succeeded (dry-run does not count)."""
+        if not self.handled:
+            return False
+        if self.steps:
+            return all(step.status is ActionStatus.SUCCEEDED for step in self.steps)
+        return self.effective_result.status is ActionStatus.SUCCEEDED
+
+    @property
+    def recordable_success(self) -> bool:
+        """Safe to learn a routine from: success with evidence, no dry-run."""
+        if not self.handled:
+            return False
+        if self.steps:
+            return all(step.recordable_success for step in self.steps)
+        return self.effective_result.recordable_success
+
+    @property
+    def partial(self) -> bool:
+        return (any(step.status is ActionStatus.SUCCEEDED for step in self.steps)
+                and any(step.status in _STOP_STATUSES for step in self.steps))
+
+    def to_dict(self) -> dict:
+        return {
+            "handled": self.handled,
+            "ok": self.ok,
+            "recordable_success": self.recordable_success,
+            "partial": self.partial,
+            "should_continue": self.should_continue,
+            "result": self.effective_result.to_dict(),
+            "steps": [step.to_dict() for step in self.steps],
+        }
+
+
+def chain_outcome(steps: Iterable[ActionResult], *, handled: bool = True,
+                  should_continue: bool = True) -> CommandOutcome:
+    """Aggregate step results of a dependent ("then") chain."""
+    return CommandOutcome(handled=handled, steps=tuple(steps),
+                          should_continue=should_continue)
