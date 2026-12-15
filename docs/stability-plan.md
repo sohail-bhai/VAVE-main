@@ -1,5 +1,12 @@
 # VAVE stabilization plan
 
+**Phase 0 baseline (2026-12-15).** The freeze is recorded in
+[stabilization-baseline-2026-12-15.md](stabilization-baseline-2026-12-15.md):
+stabilization branch + preserved-implementation tag, CI gate green
+(3,082 tests), self-modification frozen behind `self_evolution_enabled` /
+`VAVE_DISABLE_SELF_MODIFICATION`, and the parallel-agent rules. Read that
+document before touching shared components.
+
 Use the local `sohail` line for v1.8. Review pending changes with their owners
 and record the exact candidate commit before measuring it. Evaluate the
 Project Manager branch after the desktop, voice, and phone paths pass the
