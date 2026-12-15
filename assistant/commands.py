@@ -624,7 +624,11 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
     if _CLEAR_NOTES_PATTERN.match(command):
         _record_usage("clear_notes", category="notes")
         try: guard.call(clear_notes)
-        except guard.ToolDenied: pass
+        except guard.ToolDenied:
+            # Silence here looked like a command that was never heard. The
+            # person needs to know VAVE understood and the policy said no.
+            speak("Clearing your notes is not allowed under the current "
+                  "safety settings.")
         return True
 
     if handle_atomic_gui_command(command):
@@ -767,11 +771,15 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
     elif _SYSTEM_SHUTDOWN_PATTERN.match(command):
         _record_usage("shutdown", category="system")
         try: guard.call(shutdown_laptop)
-        except guard.ToolDenied: pass
+        except guard.ToolDenied:
+            speak("Shutting down is not allowed under the current safety "
+                  "settings.")
     elif _SYSTEM_RESTART_PATTERN.match(command):
         _record_usage("restart", category="system")
         try: guard.call(restart_laptop)
-        except guard.ToolDenied: pass
+        except guard.ToolDenied:
+            speak("Restarting is not allowed under the current safety "
+                  "settings.")
     else:
         # Route unrecognized commands to the local LLM brain. Remember the
         # phrasing too, so "I'm stuck" can spot a request that keeps coming
