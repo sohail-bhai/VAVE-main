@@ -12,11 +12,14 @@ here pretends otherwise.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import threading
 import time
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 KEEP = 25
 MAX_AGE_SECONDS = 24 * 3600
@@ -103,7 +106,8 @@ def record_restore_file(path, description="", directory=None) -> None:
         from assistant.undo import announce
         announce(entry["description"])
     except Exception:
-        pass
+        logger.debug("Undo announcement failed; the receipt is already saved.",
+                     exc_info=True)
 
 
 def record_move(source, destination, description="", directory=None):

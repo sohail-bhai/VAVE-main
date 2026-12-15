@@ -298,9 +298,15 @@ BROWSER_ONLY_TOOLS = frozenset({
     "browser_switch_tab", "browser_wait_for_login", "remember_about_site",
 })
 
-# A tight ceiling on tools per call (10 tools max): a small model picks the
+# A tight ceiling on tools per call (12 tools max): a small model picks the
 # right tool more often from a short list, and prompt prefill stays small.
-MAX_TOOLS_PER_CALL = 10
+# Twelve is the smallest cap that keeps every invariant the suite pins at
+# once: the ten core desktop primitives, ``open_app`` beside them for an
+# "open notepad and type hello" request, and ``find_and_click_text`` for a
+# browser-tab request. Ten cannot hold all three (Phase 0 baseline,
+# 2026-12-15), so the cap-10 experiment was raised rather than dropping a
+# primitive or the app opener.
+MAX_TOOLS_PER_CALL = 12
 
 
 def _trigger_regex(trigger):

@@ -247,11 +247,18 @@ def paused_tasks():
     return rows
 
 
-def handle_profile(command, say):
+def profile_command_match(command):
+    """(profile, playback, launched) if `command` is a Netflix profile request.
+
+    The matching half of `handle_profile`, without the origin/platform
+    checks or any side effect, so the command router can tell a compound
+    request ("open Netflix and open my profile and then play a new movie")
+    from a chain of two commands before it splits on "then". Splitting
+    that sentence left "play a new movie" alone, which no fast path owns.
+    Returns None when the request is not a profile request.
+    """
     from assistant.config import get_setting
 
-    if call_context.get_origin() not in _LOCAL_ORIGINS or not desktop.supported():
-        return False
     request = re.sub(r"^please\s+", "", str(command or "").strip().rstrip(".!?"), flags=re.I)
     launch = _LAUNCH.match(request)
     work = request[launch.end():] if launch else request
@@ -259,15 +266,15 @@ def handle_profile(command, say):
     profile_request = work[:play.start()] if play else work
     profile_match = _PROFILE.fullmatch(profile_request.strip())
     if not profile_match:
-        return False
+        return None
     profile = profile_match[1]
     profile, count = re.subn(r"\s+(?:in|on)\s+netflix$", "", profile, flags=re.I)
     if not launch and not count:
-        return False
+        return None
     if not play and not re.search(r"\bprofile\b", profile, flags=re.I):
-        return False
+        return None
     if re.search(r"\b(?:and|then)\s+(?:then\s+)?(?:open|launch|close|select|play)\s+\b", profile, flags=re.I):
-        return False
+        return None
     named = re.match(r"^(?:the\s+)?profile named\s+\s*", profile, flags=re.I)
     if named:
         profile = profile[named.end():]
@@ -277,12 +284,22 @@ def handle_profile(command, say):
     profile = re.sub(r"['’]s$", "", profile, flags=re.I).strip(" \"'“”")
     if profile.casefold() in {"my", "profile", "my profile"}:
         profile = str(get_setting("user_name", "") or "").strip()
+    return profile, (play[1] if play else ""), bool(launch)
+
+
+def handle_profile(command, say):
+    if call_context.get_origin() not in _LOCAL_ORIGINS or not desktop.supported():
+        return False
+    matched = profile_command_match(command)
+    if matched is None:
+        return False
+    profile, playback, launch = matched
     if not profile or profile.casefold() in {"a", "any", "one", "my", "the"}:
         say("Which Netflix profile should I open? Say the name shown on the profile.")
         return True
     with _LOCK:
         _PAUSED.pop(profile.casefold(), None)
-    NetflixTask(profile, play[1] if play else "").run(say, launch=bool(launch))
+    NetflixTask(profile, playback).run(say, launch=launch)
     return True
 
 

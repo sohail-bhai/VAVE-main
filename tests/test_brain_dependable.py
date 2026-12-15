@@ -46,10 +46,17 @@ class CommandChainTests(unittest.TestCase):
 
 
 class ToolListSizeTests(unittest.TestCase):
-    def test_tool_cap_is_between_five_and_ten(self):
+    # The cap was 10 when this test landed in the cap commit, but that
+    # commit did not run the older tool-selection tests it broke: the ten
+    # core desktop primitives plus open_app ("open notepad and type
+    # hello") already need eleven slots, and find_and_click_text beside
+    # the core needs twelve. Phase 0 (2026-12-15) raised the cap to the
+    # smallest value that keeps every older invariant instead of dropping
+    # a primitive or the app opener; see docs/stabilization-baseline-2026-12-15.md.
+    def test_tool_cap_is_between_five_and_twelve(self):
         from assistant import tool_groups
         self.assertGreaterEqual(tool_groups.MAX_TOOLS_PER_CALL, 5)
-        self.assertLessEqual(tool_groups.MAX_TOOLS_PER_CALL, 10)
+        self.assertLessEqual(tool_groups.MAX_TOOLS_PER_CALL, 12)
 
     def test_selected_tools_never_exceed_the_cap(self):
         from assistant.ai_brain import select_tools
@@ -58,7 +65,7 @@ class ToolListSizeTests(unittest.TestCase):
                         "type hello in notepad and save it",
                         "fill in the form on this page"):
             names = [item["function"]["name"] for item in select_tools(request)]
-            self.assertLessEqual(len(names), 10, (request, names))
+            self.assertLessEqual(len(names), 12, (request, names))
             self.assertGreater(len(names), 0, request)
 
 

@@ -16,6 +16,8 @@ from assistant.control.models import (
 )
 from assistant.control.plane_limits import AGENT_STALE_SECONDS, AGENT_TOKEN_TTL_SECONDS, DEVICE_STALE_SECONDS
 
+logger = logging.getLogger(__name__)
+
 
 class HelperMethods:
     """Helpers: who can take a step, what they are allowed to do, and when they are gone."""

@@ -124,6 +124,12 @@ DEFAULT_CONFIG = {
     "ollama_url": "http://localhost:11434",
     "ollama_models_dir": "",  # Machine-local override for OLLAMA_MODELS.
     "dry_run_enabled": False,
+    # Autonomous self-modification (self-evolution builds). Recording a
+    # capability gap stays available either way; only implementing an
+    # approved gap is gated. The Phase 0 stabilization freeze sets this
+    # false (or VAVE_DISABLE_SELF_MODIFICATION=1) so no code can rewrite
+    # itself while the baseline is being established.
+    "self_evolution_enabled": True,
     # Passed through to Ollama as num_gpu; null leaves the server default.
     "ollama_num_gpu": None,
     # A model running on the CPU needs longer to read a long prompt than one

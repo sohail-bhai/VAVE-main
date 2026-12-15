@@ -149,6 +149,60 @@ class TestSelfEvolution(unittest.TestCase):
         self.assertIn("explicitly approved", result["error"])
         mock_pm_cls.assert_not_called()
 
+    @patch("assistant.self_evolution.auto_implementer.ProjectManager")
+    def test_stabilization_freeze_refuses_an_approved_gap(self, mock_pm_cls):
+        # Phase 0: with self-modification frozen, even an approved gap is
+        # refused before any status change, workspace, or ProjectManager.
+        gap = record_capability_gap(
+            task_description="Task freeze", missing_capability="Feature freeze",
+            reason="Missing freeze", proposed_solution="Build freeze",
+        )
+        approve_gap(gap.id)
+        with patch.dict(os.environ, {"VAVE_DISABLE_SELF_MODIFICATION": "1"}):
+            result = implement_capability(gap.id)
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["disabled"])
+        self.assertIn("disabled during stabilization", result["error"])
+        self.assertEqual("approved", get_capability_gap(gap.id).status)
+        mock_pm_cls.assert_not_called()
+
+    @patch("assistant.self_evolution.auto_implementer.ProjectManager")
+    def test_stabilization_freeze_blocks_the_batch(self, mock_pm_cls):
+        gap = record_capability_gap(
+            task_description="Task batch freeze", missing_capability="Feature batch",
+            reason="Missing batch", proposed_solution="Build batch",
+        )
+        approve_gap(gap.id)
+        with patch.dict(os.environ, {"VAVE_DISABLE_SELF_MODIFICATION": "1"}):
+            result = implement_all_approved_gaps()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["disabled"])
+        self.assertEqual([], result["results"])
+        self.assertEqual("approved", get_capability_gap(gap.id).status)
+        mock_pm_cls.assert_not_called()
+
+    @patch("assistant.self_evolution.auto_implementer.ProjectManager")
+    def test_freeze_from_config_and_env_override(self, mock_pm_cls):
+        # The config key freezes too, and an explicit env 0 unfreezes this
+        # process out loud (the pending-gap approval error proves the gate
+        # was passed, and the reason names the config when frozen).
+        from assistant.self_evolution.auto_implementer import self_modification_disabled
+
+        gap = record_capability_gap(
+            task_description="Task cfg freeze", missing_capability="Feature cfg",
+            reason="Missing cfg", proposed_solution="Build cfg",
+        )
+        with patch("assistant.config.get_setting", return_value=False):
+            disabled, reason = self_modification_disabled()
+            self.assertTrue(disabled)
+            self.assertIn("self_evolution_enabled", reason)
+            with patch.dict(os.environ, {"VAVE_DISABLE_SELF_MODIFICATION": "0"}):
+                disabled, _reason = self_modification_disabled()
+                self.assertFalse(disabled)
+                result = implement_capability(gap.id)
+        self.assertIn("explicitly approved", result["error"])
+        mock_pm_cls.assert_not_called()
+
     @patch("assistant.self_evolution.implement_capability")
     def test_tool_cannot_approve_a_pending_gap(self, mock_implement):
         gap = record_capability_gap(

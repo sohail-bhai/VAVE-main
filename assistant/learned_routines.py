@@ -10,11 +10,14 @@ offer to save it. "save this routine" writes a phrase routine into the config
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
 
 THRESHOLD = 3
 _lock = threading.Lock()
@@ -44,7 +47,8 @@ def _save(data: Dict[str, Any]) -> None:
         tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
         os.replace(tmp, path)
     except OSError:
-        pass
+        logger.debug("Learned-routine save failed; the suggestion is lost.",
+                     exc_info=True)
 
 
 def _key(text: str) -> str:

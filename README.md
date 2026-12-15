@@ -619,6 +619,13 @@ approve pending gap first. Registry uses atomic state transition
 Agent step exhaustion records redacted, de-duplicated gap automatically. Review
 resulting Git changes before committing.
 
+Set `"self_evolution_enabled": false` in config.json (or
+`VAVE_DISABLE_SELF_MODIFICATION=1` in the environment, which wins over the
+file; `0` unfreezes one process) to freeze autonomous self-modification:
+implementing an approved gap is refused before any workspace or status
+change, while recording and approving gaps still works. This is the Phase 0
+stabilization switch; see `docs/stabilization-baseline-2026-12-15.md`.
+
 Implementation runs on its own `evo/<gap>` branch in a worktree under
 `data/self_evolution/worktrees` (branch prefix: `EVO_BRANCH_PREFIX`), never on
 the checkout you are working in. The project's test gate runs there, and only

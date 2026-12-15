@@ -30,10 +30,8 @@ def add_listener(listener: Callable[[str], object]) -> None:
 
 def remove_listener(listener: Callable[[str], object]) -> None:
     with _lock:
-        try:
+        if listener in _listeners:
             _listeners.remove(listener)
-        except ValueError:
-            pass
 
 
 def announce(description: str) -> None:

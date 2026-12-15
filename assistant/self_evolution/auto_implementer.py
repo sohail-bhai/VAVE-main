@@ -55,6 +55,43 @@ class IsolationError(RuntimeError):
     """The work could not be kept away from the live checkout."""
 
 
+def self_modification_disabled():
+    """(disabled, reason): whether autonomous self-implementation is frozen.
+
+    The stabilization freeze (Phase 0) is a process-level switch, not a
+    per-gap decision: ``VAVE_DISABLE_SELF_MODIFICATION=1`` wins over the
+    ``self_evolution_enabled`` setting, and an explicit ``0``/``false``
+    unfreezes this process even when the file says off - a test or a
+    maintainer running one build must be able to say so out loud. Recording
+    and approving gaps is not gated here; only implementing one is, because
+    that is the step that writes code and merges it into the live checkout.
+    """
+    env = os.environ.get("VAVE_DISABLE_SELF_MODIFICATION", "").strip().lower()
+    if env in ("1", "true", "yes", "on"):
+        return True, "VAVE_DISABLE_SELF_MODIFICATION is set"
+    if env in ("0", "false", "no", "off"):
+        return False, ""
+    try:
+        from assistant.config import get_setting
+
+        if get_setting("self_evolution_enabled", True) is False:
+            return True, "self_evolution_enabled is false in config"
+    except Exception:
+        logger.debug("Could not read the self-evolution setting; "
+                     "treating self-modification as enabled.", exc_info=True)
+    return False, ""
+
+
+def _disabled_result(gap_id, reason):
+    message = (
+        "Autonomous self-modification is disabled during stabilization "
+        f"({reason}). No code was changed and gap '{gap_id}' was left "
+        "exactly as it was; recording and approving gaps still works."
+    )
+    return {"ok": False, "disabled": True, "gap_id": gap_id,
+            "error": message, "message": message}
+
+
 def _git(cwd, *args) -> str:
     """Run git in `cwd` and return what it printed."""
     try:
@@ -312,6 +349,10 @@ def implement_capability(
     if not gap:
         return {"ok": False, "error": f"Capability gap '{gap_id}' not found."}
 
+    disabled, reason = self_modification_disabled()
+    if disabled:
+        return _disabled_result(gap_id, reason)
+
     if gap.status != "approved":
         return {
             "ok": False,
@@ -478,6 +519,15 @@ def implement_all_approved_gaps(project_path: str = None, max_loops: int = 3,
                                 gate_command=None,
                                 integrate: bool = True) -> Dict[str, Any]:
     """Execute implementation across all currently approved gaps."""
+    disabled, reason = self_modification_disabled()
+    if disabled:
+        message = (
+            "Autonomous self-modification is disabled during stabilization "
+            f"({reason}). No approved gap was implemented."
+        )
+        return {"ok": False, "disabled": True, "count": 0, "total": 0,
+                "successful": 0, "results": [],
+                "error": message, "message": message}
     approved_gaps = list_capability_gaps(status="approved")
     if not approved_gaps:
         return {"ok": True, "count": 0, "message": "No approved gaps pending implementation."}

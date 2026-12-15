@@ -8,6 +8,10 @@ of the way.
 
 from __future__ import annotations
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 TRY_IT = (
     ("What time is it?", "time"),
     ("Take a screenshot", "screenshot"),
@@ -42,7 +46,8 @@ def should_show() -> bool:
         if get_setting("try_it_dismissed", False):
             return False
     except Exception:
-        pass
+        logger.debug("Could not read the try-it dismissal setting; "
+                     "falling back to the command count.", exc_info=True)
     return used_commands() < HIDE_AFTER_COMMANDS
 
 

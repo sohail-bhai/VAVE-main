@@ -492,6 +492,14 @@ def execute_command(command, auto_confirm=False):
     from assistant.command_chain import split_chain
     steps = split_chain(command)
     if len(steps) > 1:
+        # A compound Netflix request ("open Netflix and open my profile and
+        # then play a new movie") is one verified task, not a chain: split
+        # on "then" and the playback half reaches the model alone. Matching
+        # is side-effect free; the handler re-checks origin and platform.
+        from assistant.netflix_task import profile_command_match
+        if profile_command_match(command) is not None:
+            steps = [command]
+    if len(steps) > 1:
         # A sentence that asks for two actions: run each step through the
         # normal router so a step with a fast path never reaches the model.
         results = [execute_single_command(step, auto_confirm=auto_confirm)

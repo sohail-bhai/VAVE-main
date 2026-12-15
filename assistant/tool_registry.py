@@ -755,14 +755,19 @@ def select_tools(instruction, tools=None):
     # "open youtube and play lofi hip hop" was offered 16 desktop primitives
     # and not one browser tool, so it tried to drive YouTube by typing into
     # whatever window it could focus.
-    # The desktop floor is the set a desktop request must always have to be
-    # able to act at all. Named intent goes right after it, never after the
-    # long tail, so a name the user said cannot be cut by the budget.
-    # find_and_click_text is placed early because Chromium/browser windows
-    # expose few UIA page controls, so OCR click is the reliable way in.
-    desktop_floor = ("open_app", "press_key", "type_text", "click_at",
-                     "get_clickable_elements", "focus_window", "list_windows",
-                     "close_window")
+    # The desktop core is the set a desktop request must always have to be
+    # able to act at all: the ten core primitives plus close_window, which
+    # the atomic-actions route needs beside them. Order is usefulness order;
+    # wait and scroll sit last because they are the two a specific intent
+    # (a screenshot, a browser tab) can safely spend. Specific intent tools
+    # are gated in the desktop branch below and placed ahead of this core,
+    # never after the long tail, so a name the user said cannot be cut by
+    # the budget. find_and_click_text is placed early for a browser tab
+    # because Chromium windows expose few UIA page controls, so OCR click
+    # is the reliable way in there.
+    desktop_core = ("focus_window", "list_windows", "press_key", "type_text",
+                    "click_at", "get_clickable_elements", "click_element",
+                    "read_screen", "close_window", "wait", "scroll")
 
     # A file request is a file request first: without this, "read
     # build/notes.md" was offered the generic desktop primitives ahead of
@@ -795,23 +800,45 @@ def select_tools(instruction, tools=None):
         wanted = list(file_only)
     elif is_desktop and not is_web:
         clean_wanted = [name for name in wanted if name not in BROWSER_ONLY_TOOLS]
-        named_first = list(dict.fromkeys(
-            file_first + [name for name in semantic_wanted
-                          if name not in desktop_floor and name not in file_first
-                          and name != "close_app"]))
-        # Only two named extras fit beside the eight-tool desktop floor inside
-        # the ten-tool cap. With a named file the file tools come first.
-        named_first = named_first[:4 if file_first else 2]
-        if file_first:
-            # A named file is the subject of the request, so its tools and the
-            # rest of the named intent come before the generic window actions.
-            # Keeping the floor first pushed find_shared_file off the budget.
-            ordered = (list(named_first)
-                       + [name for name in semantic_wanted
-                          if name not in desktop_floor and name not in named_first]
-                       + list(desktop_floor) + clean_wanted)
-        else:
-            ordered = (list(named_first) + list(desktop_floor) + clean_wanted)
+        # Specific intent tools, gated so a passing mention does not spend a
+        # slot a core primitive needs: focus_browser_tab only for a tab or a
+        # named browser, choose_from_list only for a profile choice,
+        # screenshot tools only when a screenshot was actually said, and
+        # open_app only when the request opens something (or an installed
+        # desktop app is the route). close_app is never a specific: it rode
+        # along on every app-name alias and cut primitives off the budget.
+        _tab_named = bool(re.search(r"\btab\b", text))
+        _browser_named = bool(_NAMED_DESKTOP_BROWSER_RE.search(text))
+        _screenshot_named = bool(re.search(r"\bscreenshots?\b", text))
+        _open_named = bool(re.search(r"\b(?:open|launch|start)\b", text))
+        specifics = []
+        for _name in semantic_wanted:
+            if _name in desktop_core or _name in file_first or _name == "close_app":
+                continue
+            if _name == "focus_browser_tab" and not (_tab_named or _browser_named):
+                continue
+            if _name == "choose_from_list" and not re.search(r"\bprofile\b", text):
+                continue
+            if _name in ("take_screenshot", "analyze_screen") and not _screenshot_named:
+                continue
+            if _name == "open_app" and not (_open_named or has_installed_app_named):
+                continue
+            specifics.append(_name)
+        if has_installed_app_named and "open_app" not in specifics:
+            specifics.insert(0, "open_app")
+        # "Navigate to the Brave browser chatGPT tab" never says click, so
+        # find_and_click_text is not in its semantic intent at all; the tab
+        # is the intent, and OCR click is how a Chromium tab is worked.
+        if _tab_named and "find_and_click_text" not in specifics:
+            specifics.append("find_and_click_text")
+        # A named file is the subject of the request, so its tools and the
+        # rest of the named intent come before the generic window actions.
+        # Keeping the core first pushed find_shared_file off the budget.
+        ordered = (list(file_first) + specifics + list(desktop_core)
+                   + [name for name in semantic_wanted
+                      if name not in desktop_core and name not in specifics
+                      and name not in file_first]
+                   + clean_wanted)
         # An installed desktop app is the only route offered, even when the
         # request names a site that also exists on the web. Offering browse
         # here gave the model a browser it was told not to use, and it took
@@ -832,9 +859,16 @@ def select_tools(instruction, tools=None):
             "click_element", "open_app", "wait", "browse", "browser_elements",
             "browser_click",
         )
-        # Named intent before the generic floor: with ten tools the cut-off
-        # otherwise drops the one tool the request named.
+        # Named intent before the generic floor: with twelve tools the
+        # cut-off otherwise drops the one tool the request named. The top
+        # scoring group's first two tools lead the floor for the same
+        # reason: "implement a feature in this project" names the coding
+        # workflow, and the floor alone used to spend every slot before
+        # the group tools were reached.
+        _top_group = (sorted(scored, key=lambda item: item[0], reverse=True)[0][2]
+                      if scored else [])
         wanted = list(dict.fromkeys(file_first + list(semantic_wanted)
+                                    + list(_top_group[:2])
                                     + list(mixed_floor)
                                     + wanted + list(desktop_primitives)))
 
