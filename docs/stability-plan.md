@@ -16,6 +16,13 @@ integrations, mobile surfaces, 154 config keys, plus a defects register
 (D-01..D-15). Reference row IDs (T-/V-/A-/G-/C-/S-/B-/I-/P-/M-) in later
 phases instead of re-discovering features.
 
+**Phase 2A/2B foundation audit (2026-12-15, docs only, feature freeze).**
+As-is architecture, execution paths, state/persistence, runtime lifecycle,
+threat model, and a P0–P3 debt register (F-01..F-12) in `docs/foundation/`
+(start at [FOUNDATION_ACCEPTANCE_MATRIX.md](foundation/FOUNDATION_ACCEPTANCE_MATRIX.md)).
+Target contracts and the 2C–2G plan are **Proposed** — nothing
+is implemented; Phase 2C starts only on approval.
+
 Use the local `sohail` line for v1.8. Review pending changes with their owners
 and record the exact candidate commit before measuring it. Evaluate the
 Project Manager branch after the desktop, voice, and phone paths pass the
