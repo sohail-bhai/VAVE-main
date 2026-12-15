@@ -1,12 +1,30 @@
-"""The shared inbound router and the channel registry."""
+"""The shared inbound router and the channel registry.
+
+SMS, WhatsApp and inbound voice calls land here. One role gate decides
+what each sender may ask for; owner commands run one at a time on the
+channel worker (the same single-queue discipline the removed Telegram
+bridge used); reminders asked for in a chat fire back to that chat.
+"""
 
 import logging
+import queue
 import threading
+import time
 
 logger = logging.getLogger(__name__)
 
 _registry = {}
 _registry_lock = threading.Lock()
+
+# Owner commands from chats run one at a time: two agent loops driving the
+# same mouse and keyboard the moment two texts arrive together is the
+# failure this queue exists to prevent. A stuck loop plus an impatient
+# chat user must not grow the queue forever.
+_command_queue: "queue.Queue" = queue.Queue()
+MAX_QUEUED_COMMANDS = 20
+_workers_stop = threading.Event()
+_command_thread = None
+_reminder_thread = None
 
 
 class ChannelError(Exception):
@@ -40,21 +58,16 @@ def _channel_for(name):
 
 
 def deliver_reply(chat_id, text):
-    """Send a reply to "channel:sender" (or a plain Telegram chat id)."""
+    """Send a reply to "channel:sender". Plain (unprefixed) ids have no
+    channel to deliver on - Telegram, their only owner, is decommissioned
+    - so the reply is dropped honestly rather than misrouted."""
     if not text:
         return False
     chat_id = str(chat_id or "")
     name, _, sender = chat_id.partition(":")
     if not sender:
-        # No channel prefix: the ordinary Telegram bridge owns it.
-        from assistant import telegram_sync
-        from assistant.control.secrets import resolve_setting
-        from assistant.config import get_setting
-        token = resolve_setting(get_setting("telegram_bot_token", ""))
-        chat = get_setting("telegram_chat_id", "")
-        if not token or not chat:
-            return False
-        return bool(telegram_sync.send_telegram_message(token, chat, text))
+        logger.debug("Reply dropped: chat id %r has no channel prefix", chat_id)
+        return False
     channel = _channel_for(name)
     if channel is None:
         logger.debug("No channel named %s; reply dropped", name)
@@ -84,20 +97,182 @@ def peers_for(channel_name, sender):
     return "guest"
 
 
+# --- Chat roles and command classification -------------------------------
+# Moved here from the decommissioned Telegram bridge: the gate is channel
+# policy, not Telegram policy, and SMS/WhatsApp/voice still need it.
+_ROLE_DEFAULTS = {
+    "owner": {"kill", "approvals", "settings", "peers", "screen.view",
+              "screen.act", "files", "remind", "digest", "forget", "whoami",
+              "question", "photo", "command"},
+    "family": {"screen.view", "files", "remind", "digest", "forget",
+               "whoami", "question", "photo"},
+    "guest": {"forget", "whoami", "question"},
+}
+
+
+def _command_action(text_lower):
+    """Name the capability one chat line needs, for the role gate."""
+    text_lower = str(text_lower or "").strip().lower()
+    if text_lower == "/kill":
+        return "kill"
+    if text_lower.startswith(("/approve ", "/deny ", "/yes ", "/no ")) \
+            or text_lower in ("/approvals", "approvals"):
+        return "approvals"
+    if text_lower.startswith("/policy") or text_lower.startswith("/quiet"):
+        return "settings"
+    if text_lower.startswith(("/allow ", "/remove ")) or text_lower == "/peers":
+        return "peers"
+    if text_lower == "/whoami":
+        return "whoami"
+    if text_lower in ("/screen", "/readscreen") or "screenshot" in text_lower:
+        return "screen.view"
+    if text_lower.startswith(("/tap ", "/scroll ")):
+        return "screen.act"
+    if text_lower.startswith("/file"):
+        return "files"
+    if text_lower.startswith("/remind") or text_lower.startswith("remind me"):
+        return "remind"
+    if text_lower == "/digest":
+        return "digest"
+    if text_lower == "/forget":
+        return "forget"
+    return "question"
+
+
+def _role_allows(role, action):
+    return action in _ROLE_DEFAULTS.get(role, set())
+
+
+def _question_answer(text):
+    """Answer for a family/guest chat: words only, no tools, no machine."""
+    try:
+        from assistant.ai_brain import query_local_llm_chat
+        from assistant.config import get_setting
+        reply = query_local_llm_chat(
+            [{"role": "user", "content": str(text)}],
+            model=get_setting("llm_model", "qwen2.5:3b"))
+        return str(reply.get("content") if isinstance(reply, dict)
+                   else reply or "").strip() or "I have no answer for that."
+    except Exception:
+        return "I could not reach my local brain just now."
+
+
+# --- Channel workers -----------------------------------------------------
+def _enqueue_command(text, chat_id=""):
+    """Hand a command to the single worker. Returns how many are waiting,
+    or None when the queue is at its cap - the caller must tell the person
+    instead of silently dropping work."""
+    if _command_queue.qsize() >= MAX_QUEUED_COMMANDS:
+        return None
+    _command_queue.put((str(chat_id), text) if chat_id else text)
+    return _command_queue.qsize()
+
+
+def _command_worker():
+    """Run queued chat commands one after another, forever."""
+    from assistant import call_context
+    from assistant import chat_memory
+    from assistant.commands import execute_command
+    call_context.set_origin("channel")
+    while not _workers_stop.is_set():
+        try:
+            item = _command_queue.get(timeout=1)
+        except queue.Empty:
+            continue
+        chat_id, command = item if isinstance(item, tuple) else ("", item)
+        call_context.set_origin(chat_id.split(":", 1)[0] if ":" in chat_id
+                                else "channel")
+        try:
+            if chat_id:
+                call_context.set_chat_context(chat_memory.context(chat_id))
+            result = execute_command(command, auto_confirm=True)
+            if chat_id and isinstance(result, str) and result.strip():
+                chat_memory.remember(chat_id, "assistant", result)
+                if ":" in chat_id:
+                    deliver_reply(chat_id, result)
+        except Exception as error:
+            logger.error("Channel command error: %s", error)
+            if ":" in chat_id:
+                deliver_reply(chat_id, f"Error executing command: {error}")
+        finally:
+            call_context.clear_chat_context()
+            _command_queue.task_done()
+
+
+def _reminder_worker():
+    """Fire reminders the person asked for, back to the chat that asked.
+
+    Only /remind-style commands ever create these entries through this
+    module, so every message here is something the person scheduled
+    themselves - the quiet policy does not apply to promises VAVE was
+    asked to keep.
+    """
+    from assistant import reminders
+    while not _workers_stop.is_set():
+        try:
+            for entry in reminders.due():
+                deliver_reply(entry.get("chat_id", ""),
+                              f"⏰ Reminder: {entry.get('text', '')}")
+                reminders.fire(entry)
+        except Exception:
+            logger.debug("Reminder firing failed this round", exc_info=True)
+        _workers_stop.wait(15)
+
+
+def start_workers():
+    """Start the command and reminder workers. Safe to call repeatedly."""
+    global _command_thread, _reminder_thread
+    _workers_stop.clear()
+    if _command_thread is None or not _command_thread.is_alive():
+        _command_thread = threading.Thread(target=_command_worker, daemon=True,
+                                           name="channel-commands")
+        _command_thread.start()
+    if _reminder_thread is None or not _reminder_thread.is_alive():
+        _reminder_thread = threading.Thread(target=_reminder_worker, daemon=True,
+                                            name="channel-reminders")
+        _reminder_thread.start()
+    try:
+        from assistant.reliability import lifecycle
+        lifecycle.register_thread("channel_commands", _command_thread,
+                                  stop_workers)
+        lifecycle.register_thread("channel_reminders", _reminder_thread,
+                                  stop_workers)
+    except Exception:
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
+    return True
+
+
+def stop_workers():
+    """Stop the channel workers (tests and clean shutdown)."""
+    global _command_thread, _reminder_thread
+    _workers_stop.set()
+    current = threading.current_thread()
+    threads = (_command_thread, _reminder_thread)
+    _command_thread = None
+    _reminder_thread = None
+    for thread in threads:
+        if thread is not None and thread is not current and thread.is_alive():
+            thread.join(timeout=5)
+    try:
+        from assistant.reliability import lifecycle
+        lifecycle.unregister("channel_commands")
+        lifecycle.unregister("channel_reminders")
+    except Exception:
+        logger.debug("Best-effort step failed; continuing.", exc_info=True)
+
+
 def route_text(channel_name, sender, text):
     """Handle one inbound line. Returns the reply to send back, or None.
 
-    The same gate as the Telegram bridge: role decides the action, recall
-    questions are answered from this chat's memory, and family/guest chats
-    get words with no tools. Owner commands go to the single queue. A few
-    cheap actions (remind, forget, whoami, kill) are handled right here so
-    a lean channel stays useful; the rest of the bridge's verbs answer
-    honestly that they need the Telegram bridge.
+    Role decides the action, recall questions are answered from this
+    chat's memory, and family/guest chats get words with no tools. Owner
+    commands go to the single queue. A few cheap actions (remind, forget,
+    whoami, kill) are handled right here so a lean channel stays useful;
+    the richer verbs answer honestly that this channel cannot do them -
+    the mobile app and PWA are the full remote surface.
     """
     import re
-    import time
     from assistant import chat_memory
-    from assistant import telegram_sync
 
     text = str(text or "").strip()
     if not text:
@@ -105,8 +280,8 @@ def route_text(channel_name, sender, text):
     chat_id = f"{channel_name}:{sender}"
     role = peers_for(channel_name, sender)
 
-    action = telegram_sync._command_action(text.lower())
-    if not telegram_sync._role_allows(role, action):
+    action = _command_action(text.lower())
+    if not _role_allows(role, action):
         return "That one isn't available to this chat."
 
     chat_memory.remember(chat_id, "user", text)
@@ -144,13 +319,13 @@ def route_text(channel_name, sender, text):
         reply = "🚨 Kill switch activated. All tasks halted."
     elif role != "owner":
         # Family and guests get words, never the machine.
-        reply = telegram_sync._question_answer(text)
+        reply = _question_answer(text)
     elif action != "question" and action != "command":
         # The richer verbs (screen taps, approvals, policies) live in the
-        # Telegram bridge; say so instead of feeding them to the AI.
-        reply = "That one needs the VAVE Telegram bridge for now."
+        # mobile app / PWA; say so instead of feeding them to the AI.
+        reply = "That one isn't available on this channel. Use the VAVE app or PWA."
     else:
-        queued = telegram_sync._enqueue_command(text, chat_id)
+        queued = _enqueue_command(text, chat_id)
         reply = ("On it." if queued is not None else
                  "I'm still working through earlier commands. Try again in a bit.")
 

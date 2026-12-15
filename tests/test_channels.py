@@ -1,8 +1,8 @@
 """Channel adapters and the shared chat router.
 
-A message from any channel lands in the same gate as the Telegram bridge,
-adapters never touch the network while disabled, and the webhooks refuse
-their handshake unless the shared secret matches.
+A message from any channel lands in the same role gate, adapters never
+touch the network while disabled, and the webhooks refuse their handshake
+unless the shared secret matches.
 """
 
 import shutil
@@ -17,7 +17,6 @@ from assistant.channels import base, sms_twilio, whatsapp
 
 def _settings(**overrides):
     base_settings = {
-        "telegram_chat_id": "1000", "telegram_peers": [],
         "channel_peers": [
             {"channel": "whatsapp", "from": "+100", "role": "family"},
             {"channel": "sms", "from": "+200", "role": "owner"},
@@ -51,9 +50,9 @@ class RouterTests(unittest.TestCase):
         with mock.patch.object(base, "peers_for",
                                lambda c, s: "guest"), \
                 mock.patch.object(whatsapp, "_config", _settings()), \
-                mock.patch("assistant.telegram_sync._question_answer",
+                mock.patch("assistant.channels.base._question_answer",
                            return_value="words") as answer, \
-                mock.patch("assistant.telegram_sync._enqueue_command") as enqueue:
+                mock.patch("assistant.channels.base._enqueue_command") as enqueue:
             reply = base.route_text("whatsapp", "+999", "what is 2+2")
         self.assertEqual("words", reply)
         answer.assert_called_once()
@@ -66,7 +65,7 @@ class RouterTests(unittest.TestCase):
 
     def test_owner_commands_are_queued_on_the_single_queue(self):
         with mock.patch.object(base, "peers_for", lambda c, s: "owner"), \
-                mock.patch("assistant.telegram_sync._enqueue_command",
+                mock.patch("assistant.channels.base._enqueue_command",
                            return_value=1) as enqueue, \
                 mock.patch("assistant.chat_memory.remember"):
             reply = base.route_text("sms", "+200", "open notepad")
@@ -103,15 +102,11 @@ class DeliverReplyTests(unittest.TestCase):
         with mock.patch.object(base, "_registry", {}):
             self.assertFalse(base.deliver_reply("carrier:pigeon", "hello"))
 
-    def test_a_plain_chat_id_falls_back_to_telegram(self):
-        with mock.patch("assistant.config.get_setting",
-                        _settings(telegram_bot_token="123:real")), \
-                mock.patch("assistant.control.secrets.resolve_setting",
-                           side_effect=lambda v: v), \
-                mock.patch("assistant.telegram_sync.send_telegram_message",
-                           return_value=None) as send:
-            base.deliver_reply("1000", "hello")
-        send.assert_called_once()
+    def test_a_plain_chat_id_has_no_channel_and_is_dropped(self):
+        # Telegram (the only owner of plain chat ids) is decommissioned;
+        # an unprefixed reply now drops instead of falling back to it.
+        with mock.patch.object(base, "_registry", {"whatsapp": mock.MagicMock()}):
+            self.assertFalse(base.deliver_reply("1000", "hello"))
 
 
 class WhatsAppAdapterTests(unittest.TestCase):
