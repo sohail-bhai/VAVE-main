@@ -438,10 +438,17 @@ def coerce_args(func: Callable, kwargs: dict) -> dict:
     return coerced
 
 def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
-    call_context.check_cancelled()
     # The caller knows the name the model used; `func.__name__` is "<lambda>"
     # for some of them, which would look up the wrong policy.
     tool_name = _tool_name or func.__name__
+    try:
+        call_context.check_cancelled()
+    except Exception as error:
+        # Cancelled before anything ran: still an outcome. Recording it
+        # keeps router aggregations from reading the sink as "nothing
+        # happened" and inventing a success (Phase 2C WP6 fix).
+        _record_action(tool_name, exc=error)
+        raise
     origin = call_context.get_origin()
     typing = tool_name == "type_text" and "text" in kwargs
     logged_args = {**kwargs, "text": "[text omitted]"} if typing else kwargs
@@ -523,7 +530,11 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
         
     allowed, denial_kind = _evaluate_policy_detailed(tool_name, kwargs, origin)
     _denial_kind.set(None if allowed else denial_kind)
-    call_context.check_cancelled()
+    try:
+        call_context.check_cancelled()
+    except Exception as error:
+        _record_action(tool_name, exc=error)
+        raise
 
     if not allowed:
         audit.append({
@@ -577,13 +588,19 @@ def call_result(func: Callable, _tool_name: str = None, **kwargs):
     try:
         raw = call(func, _tool_name=_tool_name, **kwargs)
     except ToolDenied as error:
-        return from_exception(tool_name, error, denied_kind=_denial_kind.get())
+        result = from_exception(tool_name, error, denied_kind=_denial_kind.get())
     except Exception as error:
-        return from_exception(tool_name, error)
-    recorded = call_context.drain_actions_snapshot()
-    if len(recorded) > sink_before:
-        return recorded[-1]
-    return from_legacy(tool_name, raw, dry_run=dry_run_active())
+        result = from_exception(tool_name, error)
+    else:
+        recorded = call_context.drain_actions_snapshot()
+        if len(recorded) > sink_before:
+            return recorded[-1]
+        return from_legacy(tool_name, raw, dry_run=dry_run_active())
+    if len(call_context.drain_actions_snapshot()) == sink_before:
+        # call() raised before its recording site: mirror the outcome
+        # so sink consumers see it exactly once.
+        call_context.record_action(result)
+    return result
 
 
 # ---------------------------------------------------------------------------

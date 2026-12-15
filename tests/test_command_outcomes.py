@@ -152,6 +152,58 @@ class ChainPolicyTests(unittest.TestCase):
         record.assert_not_called()
 
 
+class _CancelToken:
+    def check(self):
+        raise call_context.Cancelled("cancelled mid-chain")
+
+
+class PartialAndUncertainChainTests(unittest.TestCase):
+    def _run_chain(self, mapping, text):
+        calls = []
+        fake = _fake_single(mapping, calls)
+        with mock.patch.object(commands, "execute_single_command", fake), \
+                mock.patch.object(commands, "speak"):
+            outcome = commands.execute_command_detailed(text)
+        return outcome, calls
+
+    def test_cancelled_after_partial_execution_is_partial_not_success(self):
+        def cancel():
+            with call_context.cancellation_scope(_CancelToken()):
+                guard.call_result(_ok_tool, _tool_name="open_app")
+
+        outcome, calls = self._run_chain({
+            "first": lambda: guard.call_result(_ok_tool, _tool_name="open_app"),
+            "second": cancel,
+            "third": lambda: guard.call_result(_ok_tool, _tool_name="open_app"),
+        }, "first then second then third")
+        self.assertEqual(calls, ["first", "second"])
+        self.assertTrue(outcome.partial)
+        self.assertFalse(outcome.recordable_success)
+        self.assertEqual(outcome.steps[1].status, ActionStatus.CANCELLED)
+
+    def test_uncertain_external_effect_stops_dependent_chain(self):
+        outcome, calls = self._run_chain({
+            "first": lambda: guard.call_result(lambda: "", _tool_name="x_tool"),
+            "second": lambda: guard.call_result(_ok_tool, _tool_name="open_app"),
+        }, "first then second")
+        self.assertEqual(calls, ["first"])
+        self.assertEqual(outcome.steps[0].status, ActionStatus.UNCERTAIN)
+        self.assertEqual(outcome.steps[1].status, ActionStatus.NOT_ATTEMPTED)
+
+    def test_adapters_never_reexecute_a_tool(self):
+        executions = []
+
+        def counting():
+            executions.append(1)
+            return "done"
+
+        def step():
+            guard.call_result(counting, _tool_name="open_app")
+
+        self._run_chain({"only step": step}, "only step")
+        self.assertEqual(len(executions), 1)
+
+
 class LearnedRoutineGatingTests(unittest.TestCase):
     """WP5/F-01: only effect-proven chains are ever counted."""
 
