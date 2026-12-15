@@ -187,8 +187,6 @@ approval.
 | `search_youtube` | `web.search` | low |
 | `semantic_search_google_drive` | `google.drive.read` | medium |
 | `send_email` | `google.gmail.send` | high |
-| `send_telegram_screenshot` | `system.notify` | low |
-| `send_telegram_update` | `system.notify` | low |
 | `set_volume` | `system.action` | low |
 | `shared_folders` | `filesystem.read` | medium |
 | `shutdown_laptop` | `system.power` | high |
@@ -215,4 +213,4 @@ approval.
 | `write_file` | `filesystem.write` | high |
 | `write_to_screen_line` | `system.input.control` | high |
 
-52 capabilities, 145 tools.
+52 capabilities, 143 tools.

@@ -60,7 +60,7 @@ class ControllerPolicyTests(VaveTestCase):
                 mock.patch("assistant.wakeword.ensure_started") as ensure, \
                 mock.patch("assistant.wakeword.pause_wakeword") as pause, \
                 mock.patch("assistant.interrupter.setup_interrupter"), \
-                mock.patch("assistant.telegram_sync.start_telegram_sync"):
+                mock.patch("assistant.channels.start_workers"):
             AssistantController(configure_speech_hooks=False,
                                 start_background_services=background_services,
                                 **options)
