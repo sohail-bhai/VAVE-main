@@ -253,6 +253,10 @@ _STOP_STATUSES = frozenset({
     ActionStatus.CANCELLED, ActionStatus.UNCERTAIN, ActionStatus.UNSUPPORTED,
 })
 
+# Public name for chain/loop policies: stop depending on a step with one
+# of these statuses; later steps are NOT_ATTEMPTED, never silently run.
+STOP_STATUSES = _STOP_STATUSES
+
 
 @dataclass(frozen=True)
 class CommandOutcome:

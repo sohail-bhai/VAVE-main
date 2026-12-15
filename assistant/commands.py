@@ -447,18 +447,86 @@ def _trim_request(command):
     return trimmed or text
 
 
-def execute_command(command, auto_confirm=False):
+def _aggregate_actions(actions, handled: bool):
+    """Collapse one step's guard-recorded tool outcomes into its effect.
+
+    The first stopping status (failed/blocked/approval/cancelled/
+    uncertain/unsupported) decides the step; otherwise the step is a
+    reported success — verified only if some action was independently
+    confirmed. No recorded actions means the handler acted outside the
+    guard path: handled, but evidence-free (None here, synthesised by
+    ``CommandOutcome.effective_result``).
     """
-    Main command router for VAVE Version 1.2.
-    Tries every fast-path handler first. Unknown commands fall through to the AI brain.
+    from assistant.execution_result import (
+        ActionResult, ActionStatus, STOP_STATUSES, Verification)
+
+    if not actions:
+        return None
+    for action in actions:
+        if action.status in STOP_STATUSES:
+            return action
+    if any(a.status is ActionStatus.DRY_RUN for a in actions) and not any(
+            a.status is ActionStatus.SUCCEEDED for a in actions):
+        # Rehearsal only: nothing executed, so nothing succeeded.
+        return next(a for a in actions
+                    if a.status is ActionStatus.DRY_RUN)
+    last = actions[-1]
+    verification = (Verification.VERIFIED
+                    if any(a.verification is Verification.VERIFIED for a in actions)
+                    else Verification.REPORTED)
+    return ActionResult(ActionStatus.SUCCEEDED, tool=last.tool,
+                        summary=last.summary, detail=last.detail,
+                        verification=verification)
+
+
+def execute_single_command_detailed(command, auto_confirm=False, as_said=None):
+    """``execute_single_command`` plus its canonical effect outcome.
+
+    Runs the identical routing; additionally captures the guard action
+    sink so callers can tell a failed/blocked/cancelled effect from a
+    merely handled command (Phase 2C WP3). Exceptions propagate
+    exactly as before (the controller owns them).
     """
+    from assistant.execution_result import CommandOutcome
+
+    with call_context.action_sink_scope() as sink:
+        handled = execute_single_command(
+            command, auto_confirm=auto_confirm, as_said=as_said)
+        actions = list(sink)
+    return CommandOutcome(handled=bool(handled),
+                          result=_aggregate_actions(actions, bool(handled)))
+
+
+def execute_command_detailed(command, auto_confirm=False):
+    """Main command router (Phase 2C WP3/WP4).
+
+    Same recognition, same spoken replies, same branches as the legacy
+    ``execute_command``. What changes is outcome honesty:
+
+    - ``handled`` (recognition) is reported separately from effect.
+    - ``should_continue`` is the controller lifecycle flag and is set
+      False ONLY by an explicit quit command — a failed chain no longer
+      masquerades as "stop listening" (it never did in practice, since
+      steps returned True; now that guarantee is structural).
+    - Dependent chains (``split_chain`` semantics: "then"/"and then"/";")
+      stop at the first step whose effect is failed, blocked,
+      approval-held, cancelled, uncertain, or unsupported; remaining
+      steps are NOT_ATTEMPTED and never run. There is no independent-step
+      form in ``split_chain``, so no continuation exception exists.
+    - Learned-routine recording still happens here (WP5 gates it on
+      recorded effect success).
+    """
+    from assistant.execution_result import (
+        ActionResult, ActionStatus, CommandOutcome, STOP_STATUSES,
+        chain_outcome)
+
     global _last_command
     as_said = str(command or "").strip()
     command = _trim_request(as_said)
 
     controlled = _handle_dry_run_control(command)
     if controlled is not None:
-        return controlled
+        return CommandOutcome(handled=True)
 
     rehearsal = _DRY_RUN_REQUEST_PATTERN.match(command)
     if rehearsal:
@@ -467,11 +535,11 @@ def execute_command(command, auto_confirm=False):
             request = _last_command
         if not request:
             speak("There is no earlier command to rehearse yet.")
-            return True
+            return CommandOutcome(handled=True)
         token = call_context.set_dry_run(True)
         try:
             speak("Dry run. I will plan this without taking consequential action.")
-            return execute_single_command(request, auto_confirm=True)
+            return execute_single_command_detailed(request, auto_confirm=True)
         finally:
             call_context.reset_dry_run(token)
 
@@ -484,9 +552,12 @@ def execute_command(command, auto_confirm=False):
             from assistant.guidance import stop_active
             if stop_active():
                 speak("Walkthrough stopped.")
-                return True
+                return CommandOutcome(handled=True)
         speak(f"Goodbye {get_setting('user_name', 'Sir')}.")
-        return False
+        return CommandOutcome(
+            handled=True, should_continue=False,
+            result=ActionResult(ActionStatus.SUCCEEDED, tool="quit",
+                                summary="conversation ended by user"))
 
     _last_command = command
     from assistant.command_chain import split_chain
@@ -502,10 +573,20 @@ def execute_command(command, auto_confirm=False):
     if len(steps) > 1:
         # A sentence that asks for two actions: run each step through the
         # normal router so a step with a fast path never reaches the model.
-        results = [execute_single_command(step, auto_confirm=auto_confirm)
-                   for step in steps]
-        ok = all(results)
-        if ok:
+        # Dependent-step policy (WP4): stop at the first non-success
+        # effect; the rest are NOT_ATTEMPTED, never executed.
+        effects = []
+        for step in steps:
+            outcome = execute_single_command_detailed(
+                step, auto_confirm=auto_confirm)
+            effects.append(outcome.effective_result)
+            if outcome.effective_result.status in STOP_STATUSES:
+                break
+        while len(effects) < len(steps):
+            effects.append(ActionResult(ActionStatus.NOT_ATTEMPTED,
+                                        tool=steps[len(effects)]))
+        outcome = chain_outcome(effects)
+        if outcome.ok:
             try:
                 from assistant import learned_routines
                 if learned_routines.record(as_said or command, steps):
@@ -513,9 +594,22 @@ def execute_command(command, auto_confirm=False):
                           "to make it one command.")
             except Exception:
                 logger.debug("Learned routine check skipped", exc_info=True)
-        return ok
-    return execute_single_command(command, auto_confirm=auto_confirm,
-                                  as_said=as_said)
+        return outcome
+    return execute_single_command_detailed(command, auto_confirm=auto_confirm,
+                                           as_said=as_said)
+
+
+def execute_command(command, auto_confirm=False):
+    """
+    Main command router for VAVE Version 1.2.
+    Tries every fast-path handler first. Unknown commands fall through to the AI brain.
+
+    Return contract (unchanged): True means "keep the conversation
+    going"; False means the user explicitly quit. Effect success is
+    available via ``execute_command_detailed`` — it is NOT encoded in
+    this boolean (Phase 2C).
+    """
+    return execute_command_detailed(command, auto_confirm=auto_confirm).should_continue
 
 
 def execute_single_command(command, auto_confirm=False, as_said=None):
