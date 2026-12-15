@@ -150,6 +150,30 @@ def desktop_blocked():
     return DesktopBlocked
 
 
+def _close_notepad_window(execution):
+    """Close the Notepad window this task opened, by its current title.
+
+    The title changes after Save As, and a Notepad left open keeps its tab
+    for Windows to restore on the next launch, which makes the next run see
+    an extra window. Closing by the stale title misses it.
+    """
+    from assistant import system_tasks
+    from assistant.desktop_execution import window_identity
+
+    try:
+        handle = execution.window.handle if execution.window else None
+        window = window_identity(handle) if handle else None
+        if window and "notepad" in window.title.lower():
+            system_tasks.close_window(window.title)
+            return
+    except Exception:
+        pass
+    try:
+        system_tasks.close_window("Untitled - Notepad")
+    except Exception:
+        pass
+
+
 class NotepadWorkflowTests(unittest.TestCase):
     """The real workflow: open Notepad -> type -> Save As -> verify."""
 
@@ -262,10 +286,7 @@ class NotepadWorkflowTests(unittest.TestCase):
         finally:
             import shutil
             shutil.rmtree(tempdir, ignore_errors=True)
-            try:
-                system_tasks.close_window("Untitled - Notepad")
-            except Exception:
-                pass
+            _close_notepad_window(execution)
 
     def test_a_look_alike_dialog_from_another_app_is_rejected(self):
         from assistant import system_tasks
@@ -312,7 +333,4 @@ class NotepadWorkflowTests(unittest.TestCase):
             # and the gate reports a resource outliving this test.
             if fixture.stdout is not None:
                 fixture.stdout.close()
-            try:
-                system_tasks.close_window("Untitled - Notepad")
-            except Exception:
-                pass
+            _close_notepad_window(execution)

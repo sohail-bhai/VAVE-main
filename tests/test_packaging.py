@@ -90,6 +90,7 @@ class StartupTests(unittest.TestCase):
         blocked = instance_guard.Lease("server", acquired=False, holder_pid=42)
         with (mock.patch.object(InstanceLock, "acquire", return_value=True),
               mock.patch.object(instance_guard, "acquire", return_value=blocked) as acquire,
+              mock.patch.object(vave_main, "_port_in_use", return_value=False),
               mock.patch.object(app, "_port_available") as port_available):
             self.assertEqual(1, app.main([]))
             self.assertEqual(1, vave_main.main(["--server"]))
