@@ -164,6 +164,33 @@ def handle_shortcut_command(command):
     return False
 
 
+def shortcut_rows(limit=None):
+    """[(trigger, expansion)] for the owner's own shortcuts, newest first.
+
+    The Ctrl+/ sheet lists these beside the hotkeys: a phrase the person
+    created is the easiest one to forget, and a shortcut nobody can find is a
+    shortcut that does not exist. Read-only, and quiet by design - the sheet
+    opens often, so a missing store shows an empty section, never an error.
+    """
+    store = _shortcut_store()
+    if store is None:
+        return []
+    try:
+        shortcuts = store.list_command_shortcuts() or []
+    except Exception:
+        logger.info("Could not list shortcuts for the sheet", exc_info=True)
+        return []
+    rows = []
+    for entry in shortcuts:
+        if not isinstance(entry, dict):
+            continue
+        trigger = str(entry.get("trigger") or "").strip()
+        expansion = str(entry.get("expansion") or "").strip()
+        if trigger and expansion:
+            rows.append((trigger, expansion))
+    return rows[:limit] if limit else rows
+
+
 def apply_shortcut(command):
     """Expand an exact shortcut match. Returns False when it is not a shortcut."""
     clean = str(command or "").strip().lower()
