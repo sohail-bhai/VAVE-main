@@ -155,24 +155,22 @@ class DailyBriefPushTests(VaveTestCase):
 
         def fake_deliver(now=None):
             delivered.append(now)
-            return {"text": "Today I recorded 1 request.", "sent": ["telegram"]}
+            return {"text": "Today I recorded 1 request.", "sent": ["ntfy"]}
 
         now = datetime.datetime(2026, 12, 15, 9, 0)
-        self.assertEqual(["telegram"],
+        self.assertEqual(["ntfy"],
                          brief_push.maybe_push(now=now, deliver=fake_deliver)["sent"])
         brief_push.maybe_push(now=now, deliver=fake_deliver)
         self.assertEqual(1, len(delivered))
         next_day = datetime.datetime(2026, 12, 16, 9, 0)
         self.assertTrue(brief_push.due(next_day))
 
-    def test_deliver_brief_uses_both_phone_channels(self):
-        telegram, ntfy = [], []
-        result = brief_push.deliver_brief(telegram_send=telegram.append,
-                                          ntfy_send=ntfy.append)
-        self.assertEqual(["telegram", "ntfy"], result["sent"])
+    def test_deliver_brief_uses_ntfy_channel(self):
+        ntfy = []
+        result = brief_push.deliver_brief(ntfy_send=ntfy.append)
+        self.assertEqual(["ntfy"], result["sent"])
         self.assertTrue(result["text"])
-        self.assertEqual(1, len(telegram))
-        self.assertEqual(telegram, ntfy)
+        self.assertEqual(1, len(ntfy))
 
     def test_an_unconfigured_brief_reports_no_channel(self):
         result = brief_push.deliver_brief()

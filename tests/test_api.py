@@ -1010,8 +1010,8 @@ class HealthRouteTests(unittest.TestCase):
         self.assertIsInstance(payload["ok"], bool)
 
 
-class ServerTelegramBridgeTests(unittest.TestCase):
-    def test_server_main_starts_and_stops_telegram_bridge(self):
+class ServerChannelWorkerTests(unittest.TestCase):
+    def test_server_main_starts_and_stops_channel_workers(self):
         from unittest import mock
         from assistant.api import app as api_app
 
@@ -1026,8 +1026,8 @@ class ServerTelegramBridgeTests(unittest.TestCase):
              mock.patch("uvicorn.run"), \
              mock.patch("assistant.idle_unload.start_idle_watcher") as start_idle, \
              mock.patch("assistant.idle_unload.stop_idle_watcher") as stop_idle, \
-             mock.patch("assistant.telegram_sync.start_telegram_sync") as start_tg, \
-             mock.patch("assistant.telegram_sync.stop_telegram_sync") as stop_tg:
+             mock.patch("assistant.channels.start_workers") as start_tg, \
+             mock.patch("assistant.channels.stop_workers") as stop_tg:
             rc = api_app.main(["--host", "127.0.0.1", "--port", "8765"])
 
         self.assertEqual(0, rc)

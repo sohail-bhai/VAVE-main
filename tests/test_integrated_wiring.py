@@ -148,7 +148,7 @@ class SettingsMixinAndTeardownTests(unittest.TestCase):
         ctrl.set_state = mock.Mock()
 
         with mock.patch("assistant.wakeword.stop_wakeword_engine"), \
-                mock.patch("assistant.telegram_sync.stop_telegram_sync"), \
+                mock.patch("assistant.channels.stop_workers"), \
                 mock.patch("assistant.idle_unload.stop_idle_watcher") as stop_idle:
             ctrl.stop()
 

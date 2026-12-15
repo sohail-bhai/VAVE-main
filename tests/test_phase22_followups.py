@@ -231,9 +231,6 @@ class ScopedApprovalTests(TempData):
         approvals._save(approvals._prune(approvals._load()))
         self.assertEqual(approvals._load()["grants"]["legacy"]["scope"], "once")
 
-    def test_notify_without_telegram_says_no(self):
-        self.assertFalse(approvals.notify_pending())
-
 
 class CloudPlanTests(unittest.TestCase):
     def test_a_json_plan_is_parsed_even_in_a_fence(self):

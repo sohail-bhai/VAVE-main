@@ -13,7 +13,7 @@ from pathlib import Path
 
 from assistant.control.executor import TaskExecutor
 from assistant.control.models import Decision, EventType
-from assistant.control.notifier import Notification, Notifier, TelegramChannel
+from assistant.control.notifier import Notification, Notifier
 from assistant.control.service import AGENT_STALE_SECONDS, ControlPlane
 from assistant.control.store import ControlStore
 from assistant.control.models import now
@@ -263,11 +263,19 @@ class NotifierTests(EventTestCase):
         self.assertEqual(before - 1, len(self.plane._subscribers))
 
 
-class TelegramChannelTests(EventTestCase):
+class TextChannelDeliveryTests(EventTestCase):
     def test_the_text_says_what_kind_of_thing_it_is(self):
+        # A stand-in text channel: the Notifier must hand it the one-line
+        # text form (TelegramChannel used to be that channel; it is gone).
         sent = []
-        channel = TelegramChannel(send=sent.append)
-        notifier = Notifier(self.plane, channels=[channel])
+
+        class _FakeTextChannel:
+            name = "fake-text"
+
+            def deliver(self, notification):
+                sent.append(notification.as_text())
+
+        notifier = Notifier(self.plane, channels=[_FakeTextChannel()])
         self.addCleanup(notifier.close)
 
         self.plane.request_capability("google.gmail.send")

@@ -58,7 +58,7 @@ class AsyncGrantTests(unittest.TestCase):
         with mock.patch("assistant.approvals.consume_grant",
                         return_value=True):
             allowed = broker.request_confirmation(
-                "run_terminal_command (destructive) with ...", "telegram",
+                "run_terminal_command (destructive) with ...", "mobile",
                 tool="run_terminal_command")
 
         self.assertTrue(allowed)
@@ -72,7 +72,7 @@ class AsyncGrantTests(unittest.TestCase):
         broker = confirm.ConfirmationBroker()
         with mock.patch("assistant.approvals.consume_grant") as consume:
             self.assertFalse(broker._ask_async_channel(
-                "delete a file", "telegram"))
+                "delete a file", "mobile"))
         consume.assert_not_called()
 
     def test_a_timed_out_question_is_kept_for_a_person(self):
@@ -84,10 +84,9 @@ class AsyncGrantTests(unittest.TestCase):
         broker.configure(mock.Mock())
         with mock.patch.object(queue_module.Queue, "get",
                                side_effect=queue_module.Empty), \
-                mock.patch("assistant.approvals.record") as record, \
-                mock.patch.object(broker, "_send_to_telegram"):
+                mock.patch("assistant.approvals.record") as record:
             allowed = broker._ask_async_channel(
-                "format the drive", "telegram", tool="run_shell",
+                "format the drive", "mobile", tool="run_shell",
                 tier="destructive")
 
         self.assertFalse(allowed)
@@ -101,9 +100,8 @@ class AsyncGrantTests(unittest.TestCase):
         bus = mock.Mock()
         broker.configure(bus)
         with mock.patch("assistant.approvals.consume_grant",
-                        return_value=False), \
-                mock.patch.object(broker, "_send_to_telegram"):
-            broker._ask_async_channel("delete a file", "telegram")
+                        return_value=False):
+            broker._ask_async_channel("delete a file", "mobile")
 
         bus.emit.assert_called_once()
 

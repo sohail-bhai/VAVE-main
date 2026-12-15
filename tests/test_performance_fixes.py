@@ -7,7 +7,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from assistant import brain_prompts, telegram_worker
+from assistant import brain_prompts
 from assistant.api.app import create_app
 from assistant.api.auth import ApiSecurity
 from assistant.api.routes_system import capture_screen_jpeg
@@ -117,12 +117,6 @@ class ScopedSystemPromptTests(unittest.TestCase):
         self.assertEqual("Desktop visible.", out)
         self.assertEqual(["analyze_screen", "read_screen", "list_windows", "take_screenshot"], captured["tools"])
         self.assertLess(len(captured["system"]), 2200)
-
-
-class TelegramConflictBackoffTests(unittest.TestCase):
-    def test_conflict_backoff_grows_exponentially_with_cap(self):
-        delays = [telegram_worker._next_conflict_delay(n) for n in (1, 2, 3, 4, 5, 6)]
-        self.assertEqual([30.0, 60.0, 120.0, 240.0, 300.0, 300.0], delays)
 
 
 if __name__ == "__main__":

@@ -2,23 +2,18 @@
 
 Two guarantees are under test here:
   - By default (or whenever pushes are not explicitly enabled) every automatic
-    notification is held back for the /digest pull instead of being sent.
+    notification is held back for the digest pull instead of being sent.
   - Quiet hours hold back everything except security events.
 """
 
-import io
-import json
 import os
 import queue
 import tempfile
 import time
 import unittest
-import urllib.error
-from unittest import mock
 
 from assistant import notify_policy
-from assistant import telegram_sync
-from assistant.control.notifier import Notification, TelegramChannel
+from assistant.channels import base as channels_base
 
 
 class DecideTests(unittest.TestCase):
@@ -94,59 +89,6 @@ class DigestBufferTests(unittest.TestCase):
         self.assertEqual(0, notify_policy.digest_count(path=self.path))
 
 
-class TelegramChannelQuietTests(unittest.TestCase):
-    """The real delivery path must never send without an explicit opt-in."""
-
-    def setUp(self):
-        self.sent = []
-        patcher = mock.patch("assistant.telegram_sync.send_telegram_message",
-                             side_effect=lambda token, chat, text, **kw:
-                             self.sent.append(text))
-        self.send = patcher.start()
-        self.addCleanup(patcher.stop)
-
-        settings = {"telegram_bot_token": "123:real", "telegram_chat_id": "42",
-                    "notify_telegram": False, "notify_telegram_policy": "off",
-                    "notify_quiet_hours": ""}
-        patcher = mock.patch("assistant.config.get_setting",
-                             side_effect=lambda key, default=None: settings.get(key, default))
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-        fd, self.path = tempfile.mkstemp(suffix=".json")
-        os.close(fd)
-        os.unlink(self.path)
-        patcher = mock.patch.object(notify_policy, "DIGEST_PATH", self.path)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        if os.path.exists(self.path):
-            os.unlink(self.path)
-
-    def _notification(self, urgency):
-        event = mock.Mock(type=mock.Mock(value="task.failed"), id="1",
-                          message="the thing failed", task_id="t", agent_id="a",
-                          capability=None, risk=None, approval_id=None,
-                          timestamp="now")
-        return Notification(event, urgency)
-
-    def test_nothing_is_sent_while_pushes_are_off(self):
-        channel = TelegramChannel()
-        for urgency in ("action", "done", "security"):
-            channel.deliver(self._notification(urgency))
-        self.assertEqual([], self.sent)
-        self.assertEqual(3, notify_policy.digest_count(self.path))
-
-    def test_opting_in_to_all_sends(self):
-        with mock.patch("assistant.config.get_setting",
-                        side_effect=lambda key, default=None: {
-                            "telegram_bot_token": "123:real", "telegram_chat_id": "42",
-                            "notify_telegram": True, "notify_telegram_policy": "all",
-                            "notify_quiet_hours": ""}.get(key, default)):
-            TelegramChannel().deliver(self._notification("done"))
-        self.assertEqual(1, len(self.sent))
-        self.assertEqual(0, notify_policy.digest_count(self.path))
-
-
 class CommandQueueCapTests(unittest.TestCase):
     """A burst of chat commands must not grow the queue without bound."""
 
@@ -155,51 +97,25 @@ class CommandQueueCapTests(unittest.TestCase):
         self.saved = []
         while True:
             try:
-                self.saved.append(telegram_sync._command_queue.get_nowait())
+                self.saved.append(channels_base._command_queue.get_nowait())
             except queue.Empty:
                 break
 
     def tearDown(self):
         while True:
             try:
-                telegram_sync._command_queue.get_nowait()
+                channels_base._command_queue.get_nowait()
             except queue.Empty:
                 break
         for item in self.saved:
-            telegram_sync._command_queue.put(item)
+            channels_base._command_queue.put(item)
 
     def test_the_twenty_first_command_is_refused_not_dropped_silently(self):
-        cap = telegram_sync.MAX_QUEUED_COMMANDS
+        cap = channels_base.MAX_QUEUED_COMMANDS
         for i in range(cap):
-            self.assertIsNotNone(telegram_sync._enqueue_command(f"cmd {i}"))
-        self.assertIsNone(telegram_sync._enqueue_command("one too many"))
-        self.assertEqual(cap, telegram_sync._command_queue.qsize())
-
-
-class RateLimitTests(unittest.TestCase):
-    """A 429 from Telegram is retried with its back-off, not lost."""
-
-    def _http_429(self):
-        body = io.BytesIO(json.dumps(
-            {"ok": False, "parameters": {"retry_after": 1}}).encode())
-        return urllib.error.HTTPError("https://api.telegram.org", 429,
-                                      "Too Many Requests", {}, body)
-
-    def test_a_rate_limited_send_is_retried(self):
-        ok = mock.MagicMock()
-        with mock.patch("urllib.request.urlopen",
-                        side_effect=[self._http_429(), ok]) as urlopen, \
-                mock.patch("time.sleep") as sleep:
-            telegram_sync.send_telegram_message("123:real", "42", "hello")
-        self.assertEqual(2, urlopen.call_count)
-        sleep.assert_called_once_with(1)
-
-    def test_a_persistent_429_gives_up_without_raising(self):
-        with mock.patch("urllib.request.urlopen",
-                        side_effect=self._http_429()) as urlopen, \
-                mock.patch("time.sleep"):
-            telegram_sync.send_telegram_message("123:real", "42", "hello")
-        self.assertEqual(3, urlopen.call_count)
+            self.assertIsNotNone(channels_base._enqueue_command(f"cmd {i}"))
+        self.assertIsNone(channels_base._enqueue_command("one too many"))
+        self.assertEqual(cap, channels_base._command_queue.qsize())
 
 
 if __name__ == "__main__":

@@ -251,12 +251,14 @@ class ToolSelectionTests(unittest.TestCase):
         self.assertIn("browse", names)
         self.assertIn("browser_wait_for_login", names)
 
-    def test_screenshot_request_keeps_telegram_route(self):
-        # The file alias must not steal "send me a screenshot" from Telegram.
+    def test_screenshot_request_uses_local_screenshot_tools(self):
+        # Telegram's screenshot-to-phone route is decommissioned (2C.1);
+        # "send me a screenshot" now offers the local screenshot tools.
         import assistant.ai_brain as ai_brain
         names = {t["function"]["name"]
                  for t in ai_brain.select_tools("send me a screenshot")}
-        self.assertIn("send_telegram_screenshot", names)
+        self.assertIn("take_screenshot", names)
+        self.assertNotIn("send_telegram_screenshot", names)
 
     def test_atomic_actions_are_offered_for_every_request(self):
         # The fallback strategy only exists if the fallback tools are sent.

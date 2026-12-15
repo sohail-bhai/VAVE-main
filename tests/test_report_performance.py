@@ -10,63 +10,6 @@ from unittest import mock
 from assistant.control.models import EventType
 
 
-class Perf01TelegramForwardTests(unittest.TestCase):
-    """PERF-01: forwarding a reply to Telegram must not stall speak()."""
-
-    def setUp(self):
-        from assistant import speech
-        self.speech = speech
-        self._was_enabled = speech._speech_enabled
-        speech.set_speech_enabled(False)
-        self.addCleanup(speech.set_speech_enabled, self._was_enabled)
-
-    def _settings(self):
-        return mock.patch(
-            "assistant.speech.get_setting",
-            side_effect=lambda key, default="": {
-                "telegram_bot_token": "T",
-                "telegram_chat_id": "C"}.get(key, default))
-
-    def test_speak_returns_while_send_is_still_blocked(self):
-        from assistant import call_context
-        started = threading.Event()
-        release = threading.Event()
-        finished = threading.Event()
-
-        def slow_send(token, chat_id, text):
-            started.set()
-            try:
-                self.assertTrue(release.wait(timeout=10))
-            finally:
-                finished.set()
-
-        token = call_context.set_origin("telegram")
-        try:
-            with mock.patch("assistant.telegram_sync.send_telegram_message",
-                            side_effect=slow_send), self._settings():
-                began = time.monotonic()
-                self.speech.speak("Done")
-                elapsed = time.monotonic() - began
-            self.assertLess(elapsed, 3.0)
-            self.assertTrue(started.wait(timeout=10))
-            release.set()
-            self.assertTrue(finished.wait(timeout=10))
-        finally:
-            call_context.reset_origin(token)
-
-    def test_non_telegram_origin_sends_nothing(self):
-        from assistant import call_context
-        token = call_context.set_origin("voice")
-        try:
-            with mock.patch("assistant.telegram_sync.send_telegram_message") as mock_send, \
-                    self._settings():
-                self.speech.speak("Done")
-                time.sleep(0.3)
-            mock_send.assert_not_called()
-        finally:
-            call_context.reset_origin(token)
-
-
 class Perf03SearchPruningTests(unittest.TestCase):
     """PERF-03: dependency folders are pruned from phone file search."""
 

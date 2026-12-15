@@ -13,7 +13,7 @@ from unittest import mock
 
 from assistant import call_context
 from assistant import chat_memory
-from assistant import telegram_sync
+from assistant.channels import base as channels_base
 
 
 class MemoryTests(unittest.TestCase):
@@ -71,7 +71,8 @@ class WorkerCarriesChatContextTests(unittest.TestCase):
     the reply; bare strings from older callers keep working."""
 
     def setUp(self):
-        telegram_sync._command_queue = queue.Queue()
+        channels_base._command_queue = queue.Queue()
+        channels_base._workers_stop.clear()
         fd, self.path = tempfile.mkstemp(suffix=".json")
         os.close(fd)
         os.unlink(self.path)
@@ -80,7 +81,8 @@ class WorkerCarriesChatContextTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def tearDown(self):
-        telegram_sync._command_queue = queue.Queue()
+        channels_base._workers_stop.set()
+        channels_base._command_queue = queue.Queue()
         if os.path.exists(self.path):
             os.unlink(self.path)
 
@@ -92,16 +94,14 @@ class WorkerCarriesChatContextTests(unittest.TestCase):
             return "opened notes.txt"
 
         chat_memory.remember("42", "user", "open the notes")
-        telegram_sync._enqueue_command("open them again", "42")
+        channels_base._enqueue_command("open them again", "42")
 
-        with mock.patch.object(telegram_sync, "execute_command", fake_execute), \
-                mock.patch.object(telegram_sync, "_telegram_active", True), \
-                mock.patch.object(telegram_sync, "speak", lambda *a: None):
-            thread = threading.Thread(target=telegram_sync._command_worker,
+        with mock.patch("assistant.commands.execute_command", fake_execute):
+            thread = threading.Thread(target=channels_base._command_worker,
                                       daemon=True)
             thread.start()
-            telegram_sync._command_queue.join()
-            telegram_sync._telegram_active = False
+            channels_base._command_queue.join()
+            channels_base._workers_stop.set()
             thread.join(timeout=3)
 
         self.assertIn("open the notes", seen["context"])
@@ -111,17 +111,15 @@ class WorkerCarriesChatContextTests(unittest.TestCase):
     def test_bare_string_commands_still_run(self):
         ran = []
 
-        telegram_sync._enqueue_command("plain old command")
+        channels_base._enqueue_command("plain old command")
 
-        with mock.patch.object(telegram_sync, "execute_command",
-                               lambda c, auto_confirm=False: ran.append(c)), \
-                mock.patch.object(telegram_sync, "_telegram_active", True), \
-                mock.patch.object(telegram_sync, "speak", lambda *a: None):
-            thread = threading.Thread(target=telegram_sync._command_worker,
+        with mock.patch("assistant.commands.execute_command",
+                        lambda c, auto_confirm=False: ran.append(c)):
+            thread = threading.Thread(target=channels_base._command_worker,
                                       daemon=True)
             thread.start()
-            telegram_sync._command_queue.join()
-            telegram_sync._telegram_active = False
+            channels_base._command_queue.join()
+            channels_base._workers_stop.set()
             thread.join(timeout=3)
 
         self.assertEqual(["plain old command"], ran)

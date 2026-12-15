@@ -51,8 +51,7 @@ class PushDeliveryTests(VaveTestCase):
         config.update_setting("web_push_vapid_private", "private-key")
         config.update_setting("web_push_vapid_subject", "mailto:vave@example.com")
         # Quiet policy: send everything, so the test is about delivery.
-        config.update_setting("notify_telegram", True)
-        config.update_setting("notify_telegram_policy", "all")
+        config.update_setting("notify_phone_policy", "all")
 
     def _subscribe(self, endpoint="https://push.example/device-1"):
         return self.client.post("/api/push/subscribe", json={

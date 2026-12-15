@@ -7,7 +7,7 @@ from unittest import mock
 
 
 class SilentRemoteSpeechTests(unittest.TestCase):
-    def test_mobile_and_telegram_origins_do_not_queue_desktop_audio(self):
+    def test_remote_origins_do_not_queue_desktop_audio(self):
         from assistant import call_context, speech
 
         pending = queue.Queue()
@@ -20,14 +20,15 @@ class SilentRemoteSpeechTests(unittest.TestCase):
              mock.patch.object(speech, "_speech_queue", pending), \
              mock.patch.object(speech, "_assistant_response_callback", fake_cb), \
              mock.patch.object(speech, "start_speech_thread"):
-            for origin in ("mobile", "telegram"):
+            for origin in ("mobile", "sms", "whatsapp"):
                 tok = call_context.set_origin(origin)
                 try:
                     speech.speak(f"Reply for {origin}")
                 finally:
                     call_context.reset_origin(tok)
             self.assertEqual(0, pending.qsize())
-            self.assertEqual(["Reply for mobile", "Reply for telegram"], seen_callbacks)
+            self.assertEqual(["Reply for mobile", "Reply for sms",
+                              "Reply for whatsapp"], seen_callbacks)
 
             tok = call_context.set_origin("voice")
             try:

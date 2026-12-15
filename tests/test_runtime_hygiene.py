@@ -57,21 +57,29 @@ class HistoryTrimTests(unittest.TestCase):
         self.assertEqual(kept[-1]["content"], "y" * 40000)
 
 
-class TelegramQueueTests(unittest.TestCase):
-    """Commands from the phone run one at a time, in the order they arrived."""
+class ChannelQueueTests(unittest.TestCase):
+    """Commands from chat channels run one at a time, in arrival order.
+
+    (Was TelegramQueueTests against the Telegram bridge's queue; the queue
+    and worker now live in assistant/channels/base with the same semantics.)
+    """
 
     def setUp(self):
-        from assistant import telegram_sync
+        from assistant.channels import base
 
-        self.telegram_sync = telegram_sync
-        telegram_sync._command_queue = queue.Queue()
+        self.channels_base = base
+        base._command_queue = queue.Queue()
+        base._workers_stop.clear()
+
+    def tearDown(self):
+        self.channels_base._workers_stop.set()
 
     def test_commands_are_queued_rather_than_each_given_a_thread(self):
-        first = self.telegram_sync._enqueue_command("open notepad")
-        second = self.telegram_sync._enqueue_command("lock the laptop")
+        first = self.channels_base._enqueue_command("open notepad")
+        second = self.channels_base._enqueue_command("lock the laptop")
 
         self.assertEqual((first, second), (1, 2))
-        self.assertEqual(self.telegram_sync._command_queue.qsize(), 2)
+        self.assertEqual(self.channels_base._command_queue.qsize(), 2)
 
     def test_the_worker_runs_them_in_order_and_one_at_a_time(self):
         ran = []
@@ -84,22 +92,18 @@ class TelegramQueueTests(unittest.TestCase):
             ran.append(command)
             running.pop()
 
-        self.telegram_sync._enqueue_command("first")
-        self.telegram_sync._enqueue_command("second")
+        self.channels_base._enqueue_command("first")
+        self.channels_base._enqueue_command("second")
 
-        with mock.patch.object(self.telegram_sync, "execute_command",
-                               fake_execute), \
-             mock.patch.object(self.telegram_sync, "_telegram_active", True):
-            worker = self.telegram_sync._command_worker
-            # Drain what is queued, then stop the loop.
-            with mock.patch.object(self.telegram_sync, "speak", lambda *a: None):
-                import threading
+        with mock.patch("assistant.commands.execute_command", fake_execute):
+            import threading
 
-                thread = threading.Thread(target=worker, daemon=True)
-                thread.start()
-                self.telegram_sync._command_queue.join()
-                self.telegram_sync._telegram_active = False
-                thread.join(timeout=3)
+            thread = threading.Thread(target=self.channels_base._command_worker,
+                                      daemon=True)
+            thread.start()
+            self.channels_base._command_queue.join()
+            self.channels_base._workers_stop.set()
+            thread.join(timeout=3)
 
         self.assertEqual(ran, ["first", "second"])
 
@@ -111,20 +115,17 @@ class TelegramQueueTests(unittest.TestCase):
             if command == "boom":
                 raise RuntimeError("tool exploded")
 
-        self.telegram_sync._enqueue_command("boom")
-        self.telegram_sync._enqueue_command("after")
+        self.channels_base._enqueue_command("boom")
+        self.channels_base._enqueue_command("after")
 
-        with mock.patch.object(self.telegram_sync, "execute_command",
-                               fake_execute), \
-             mock.patch.object(self.telegram_sync, "speak", lambda *a: None), \
-             mock.patch.object(self.telegram_sync, "_telegram_active", True):
+        with mock.patch("assistant.commands.execute_command", fake_execute):
             import threading
 
-            thread = threading.Thread(target=self.telegram_sync._command_worker,
+            thread = threading.Thread(target=self.channels_base._command_worker,
                                       daemon=True)
             thread.start()
-            self.telegram_sync._command_queue.join()
-            self.telegram_sync._telegram_active = False
+            self.channels_base._command_queue.join()
+            self.channels_base._workers_stop.set()
             thread.join(timeout=3)
 
         self.assertEqual(ran, ["boom", "after"])
