@@ -62,8 +62,7 @@ export interface SystemOverview {
     reason?: string;
     detail: string;
   };
-  telegram?: { configured: boolean };
-  integrations?: { home_assistant?: boolean; telegram?: boolean; google?: boolean };
+  integrations?: { home_assistant?: boolean; google?: boolean };
   addresses: string[];
 }
 

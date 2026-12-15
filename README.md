@@ -84,7 +84,7 @@ VAVE is architected as a modular, resilient, and framework-agnostic control fabr
 
 | Layer | Component | Description |
 | :--- | :--- | :--- |
-| **1. Goal Ingestion** | **Omni-Channel Interface** | Accepts human goals via natural voice (`pvporcupine` + `pyttsx3`), desktop GUI (`customtkinter`), remote Telegram bots, or CLI. |
+| **1. Goal Ingestion** | **Omni-Channel Interface** | Accepts human goals via natural voice (`pvporcupine` + `pyttsx3`), desktop GUI (`customtkinter`), the paired mobile app / PWA, or CLI. |
 | **2. Control Core** | **Brain & Intent Engine** | Powered by local LLMs (Ollama `qwen2.5`) with multi-step recursive reasoning, dynamic tool selection, and short/long-term ChromaDB vector memory. |
 | **3. Safety & Policy** | **Zero-Trust Guard (`guard.py`)** | Strict interception boundary evaluating every tool call against permission tiers (`safe`, `sensitive`, `destructive`). Emits append-only redacted audit logs. |
 | **4. Helper Network** | **Framework-Agnostic Mesh** | Coordinates native sub-agents, OpenClaw nodes, LangGraph pipelines, CrewAI swarms, and MCP servers without vendor lock-in. |
@@ -105,7 +105,7 @@ Never be locked into a single AI agent ecosystem. VAVE abstracts agent framework
 ### 2. 🛡️ Zero-Trust Safety & Human-in-the-Loop
 Autonomous agents should never have blanket access to your life or filesystem.
 - **Task-Scoped Micro-Permissions**: Temporary grants (e.g., Read + Write limited to `project/` for 30 minutes).
-- **Interactive Approval Modals**: Destructive or consequential actions (file modifications, code commits, database operations, emails, terminal execution) pause execution until approved via GUI card or Telegram prompt. A run with nobody at the keyboard stores the question and announces it as a Windows toast with **Approve** and **Deny** buttons (`assistant/uri_actions.py` registers the `vave://` link they open, which is exactly `main.py --approve`/`--deny` for that one question). The link carries that question's one-time nonce, so an id guessed - or read out of a screenshot - answers nothing, and every answer is written to the audit ledger with where it came from. Focus Mode silences the notice, never the question - except for a destructive or sensitive one, which breaks through.
+- **Interactive Approval Modals**: Destructive or consequential actions (file modifications, code commits, database operations, emails, terminal execution) pause execution until approved via GUI card, the mobile app / PWA, or a Windows toast. A run with nobody at the keyboard stores the question and announces it as a Windows toast with **Approve** and **Deny** buttons (`assistant/uri_actions.py` registers the `vave://` link they open, which is exactly `main.py --approve`/`--deny` for that one question). The link carries that question's one-time nonce, so an id guessed - or read out of a screenshot - answers nothing, and every answer is written to the audit ledger with where it came from. Focus Mode silences the notice, never the question - except for a destructive or sensitive one, which breaks through.
 - **Hardware Emergency Kill-Switch**: Instantly freeze all active tasks and revoke all temporary credentials at any moment with **`Ctrl+Alt+Shift+K`**.
 - **Tamper-Evident Audit Stream**: Every action is redacted of secrets and logged in real-time to an append-only audit ledger (`logs/audit.jsonl`).
 
@@ -124,7 +124,7 @@ Built for intense multi-tasking workflows (e.g. hackathons, CI builds, software 
 ### 4. 🌐 Unified Google Workspace & Cross-Device Fabric
 - **Natural Language Workspace Actions**: *"Find my Hackwave presentation and turn the research notes into a Google Doc."*
 - **Cross-Device File Resolution**: Searches across local drives, secondary laptops, connected storage, and Google Drive simultaneously.
-- **Context-Preserving Remote Sync**: Seamlessly transitions execution from your desktop to your mobile device via Telegram without losing state.
+- **Context-Preserving Remote Sync**: Tasks, approvals and chat/remote state stay in sync between the desktop and your paired phone (mobile app / PWA) without losing state.
 
 ### 5. 📜 The "System Log": Observable, Non-Opaque AI
 Say goodbye to cryptic terminal outputs and dangerous hallucinated hidden reasoning:
@@ -146,7 +146,7 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 
 ### 7. 🔐 Capability-Scoped Secrets & Token Lifecycle
 - **Zero Raw Secrets in Tools**: Credentials never leak into prompt history or tool arguments; references like `secret://<name>` resolve dynamically within the control plane.
-- **Capability Scoping**: Restricts credential resolution to matching tool capabilities (e.g. `google.*` or `telegram.*`). Unauthorized secret usage is caught and denied by the safety guard.
+- **Capability Scoping**: Restricts credential resolution to matching tool capabilities (e.g. `google.*` or `email.*`). Unauthorized secret usage is caught and denied by the safety guard.
 - **Device Token Expiry & Rotation**: 30-day token TTLs with dedicated rotation endpoint (`POST /api/auth/rotate`) and automatic revocation.
 
 ### 8. 📡 Real-Time Streaming & Persistent Alerts
@@ -203,10 +203,10 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - **Downloads inbox**: use `preview my downloads` to see the suggested folder and name for each file in Downloads, or `sort my downloads` to preview and then move after you confirm. Targets must sit inside `file_shares`; set `downloads_inbox_folders` to choose a folder per kind (images, documents, archives, audio, video, installers, other). A name clash gets a numbered name, never an overwrite, and `undo` moves the file back.
 
 ### 14b. Text/Remote Mode, Try It, Undo Toast and Daily Brief Push
-- **Text/Remote mode**: with no default microphone the dashboard shows `Text/Remote mode — no microphone configured.` on every page, and the Voice button explains instead of starting a listen that cannot work. Typed commands, API and Telegram stay fully available. `vave doctor` skips the microphone check when voice is off (`speech_enabled` and `wake_word_enabled` both false) instead of failing the machine.
+- **Text/Remote mode**: with no default microphone the dashboard shows `Text/Remote mode — no microphone configured.` on every page, and the Voice button explains instead of starting a listen that cannot work. Typed commands and the API stay fully available. `vave doctor` skips the microphone check when voice is off (`speech_enabled` and `wake_word_enabled` both false) instead of failing the machine.
 - **Try it**: a new profile shows a Home card with four real commands (time, screenshot, battery, daily brief). It hides after three recorded commands or when you click Hide (`try_it_dismissed`).
 - **Undo toast**: every action that registers an undo (or writes a durable receipt) shows a short toast with an Undo button, wherever you are in the dashboard.
-- **Daily brief to the phone**: say `send me the daily brief` to send it now, or set `daily_brief_push_enabled` to true with `daily_brief_push_hour` (0–23, default 18) to send it once a day. It uses Telegram when `telegram_bot_token` and `telegram_chat_id` are set, and ntfy when push is enabled.
+- **Daily brief to the phone**: say `send me the daily brief` to send it now, or set `daily_brief_push_enabled` to true with `daily_brief_push_hour` (0–23, default 18) to send it once a day. It uses ntfy when push is enabled.
 - **Learned routines**: after you run the same two-step chain three times, VAVE offers to save it. Say `save this routine` to add it to `routines` (or `do not save this routine` to stop the offer).
 
 ### 15. 🧪 Demo Content
@@ -316,39 +316,16 @@ day-to-day use in the repo checkout.
 ### 2. Configuration (`config.json`)
 Personalize names, models, and safety levels directly in `config.json`:
 
-The phone (Telegram bridge) is a **quiet companion**: by default it never
-messages you on its own. Everything it would have pushed is held back and can
-be pulled from the chat with `/digest`. Pushes are opt-in, text-only (never
-audio, never calls), and controllable from the phone itself:
+The phone (mobile app / PWA push) is a **quiet companion**: by default it
+never messages you on its own. Everything it would have pushed is held back
+in the digest that the daily brief and the app pull. Pushes are opt-in and
+text-only (never audio, never calls):
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `notify_telegram` | `false` | Master switch for any automatic push. `/policy urgent\|all` from the phone turns it on. |
-| `notify_telegram_policy` | `"off"` | `off` = nothing automatic, `urgent` = approvals and security events only, `all` = everything. |
-| `notify_quiet_hours` | `""` | Hours when no push may arrive except security events, e.g. `"08:30-17:00"`. Set with `/quiet HH:MM-HH:MM`. |
+| `notify_phone_policy` | `"off"` | `off` = nothing automatic, `urgent` = approvals and security events only, `all` = everything. (Pre-2C.1 profiles used `notify_telegram_policy`; it is still honored.) |
+| `notify_quiet_hours` | `""` | Hours when no push may arrive except security events, e.g. `"08:30-17:00"`. |
 
-Chat commands for this: `/policy` (show or set), `/quiet` (set quiet hours),
-`/digest` (pull what was held back).
-
-**Everything the chat can do** (Telegram; `/help` lists it live):
-
-- **Reminders:** `/remind in 20 minutes tea`, `/remind at 18:30 call mom every
-  day`, `/remind list`, `/remind cancel <id>`. They persist across restarts
-  and are the only thing that messages you first - because you asked.
-- **Chat memory:** recall questions like `what did I ask earlier` are answered
-  from this chat's own log (never the model); `/forget` clears it. The chat's
-  context rides along to the model without touching the voice session's
-  history.
-- **Files both ways:** `/file <path>` sends a file from your shared folders
-  (50 MB cap); sending a document lands it in `data/inbox/` (25 MB cap,
-  sanitized names).
-- **Remote screen:** `/screen` sends the desktop, `/tap <x> <y>` clicks the
-  point you name in that screenshot (scaled, clamped, audited),
-  `/scroll up|down`, `/readscreen`.
-- **Roles:** the paired chat is `owner` (everything). `/allow <chat_id>
-  family|guest` adds more: `family` may view/fetch (screen, files, reminders),
-  `guest` may only talk. `/whoami`, `/peers`, `/remove <id>`. Unknown chats
-  are not heard at all.
 - **Other channels** (`assistant/channels/`, all opt-in and silent until
   someone in that chat writes first): WhatsApp Cloud API
   (`whatsapp_*` settings, webhook `/api/webhooks/whatsapp`), Twilio SMS
@@ -356,9 +333,10 @@ Chat commands for this: `/policy` (show or set), `/quiet` (set quiet hours),
   voice calls (`voice_calls_enabled`, `/api/webhooks/voice`) - VAVE answers,
   takes one spoken instruction and speaks the reply; it never dials out.
   Senders get roles from `channel_peers`; unknown senders are guests.
+  Owner commands run on the channels' single queue; reminders asked for in
+  a chat fire back to that chat.
 - **Web Push to the PWA** (`web_push_enabled`): the phone subscribes only
-  when the server has it on, and pushes obey the same quiet policy as
-  Telegram. Delivery needs `pip install pywebpush py_vapid`.
+  when the server has it on, and pushes obey the same quiet policy. Delivery needs `pip install pywebpush py_vapid`.
 
 **Self-testing brain:** `python -m assistant.quality` runs one usefulness
 eval and records it in `data/quality_log.json`, flagging a pass-rate drop
@@ -378,7 +356,6 @@ opens the dashboard.
   "wake_word_enabled": true,
   "safety": {
     "voice": { "confirm_destructive": true },
-    "telegram": { "confirm_sensitive": true, "confirm_destructive": true }
   },
   "overwatch": {
     "max_z_order": 3,
@@ -643,8 +620,7 @@ Optional CLI overrides:
 "opencode_only_for_complex": true
 ```
 
-Paired Telegram commands: `/project <goal>`, `/status`, `/gaps`,
-`/approve_gap <id>`, `/approve_all_gaps`, and `/reject_gap <id>`. Only one
+Project and self-evolution jobs run from the desktop commands and the mobile app. Only one
 project/evolution job runs at a time, preventing concurrent edits.
 
 #### 🗝️ Credentials
@@ -677,7 +653,7 @@ python main.py --text "what time is it" --no-speech
 python main.py --text "remember to call the bank" --auto-approve-safe
 ```
 `python main.py --doctor --repair-safe` additionally repairs validated config,
-missing runtime directories, and stale Telegram locks, and drops settings this
+missing runtime directories, and drops settings this
 version never reads (it keeps `config.json.bak`). Review diagnostics before
 using repair mode. `--auto-approve-safe` never approves a sensitive or
 destructive action: those still wait in the approvals queue.
@@ -737,11 +713,11 @@ Natural-language planning still needs a configured local Ollama model.
 - [x] **Phase 3: Control Dashboard** — Ultra-minimalist ChatGPT-style dark mode UI, native in-app overlays, Live System Log, and dynamic confirmation cards.
 - [x] **Phase 4: Helper Network Fabric** — Agent registry with health and a kill switch, plus native and HTTP adapters that MCP, LangGraph and containerised agents plug into.
 - [x] **Stage 4.1: Zero-Trust Safety Hardening (Waves 0–4)**:
-  - Unified Emergency Stop (`hard_stop()`) wired across GUI, hotkey (`Ctrl+Alt+Shift+K`), Telegram (`/kill`), and API (`/api/emergency-stop`).
+  - Unified Emergency Stop (`hard_stop()`) wired across GUI, hotkey (`Ctrl+Alt+Shift+K`), chat `/kill` commands, and API (`/api/emergency-stop`).
   - Guard hard-deny policy protecting core system paths (`assistant/*`, `gui/*`, `config.json`, `data/secret.key`) and blocking destructive shell wipe commands (`rm -rf`, `del /f`, `format`).
   - Overwatch auto-click safety gating through Guard kill switch.
   - Honest desktop automation verification (`open_app`, `click_element`).
-  - Audit log secret redaction & Telegram 6-digit one-time pairing handshake.
+  - Audit log secret redaction & paired-device tokens.
   - Multi-monitor window snapping, bounded UIA node traversal (800 nodes), and turn-aware conversation history trimming.
 - [x] **Stage 4.5: Production Platform Foundations (Waves 5–9)**:
   - Device token 30-day TTL & rotation endpoint (`POST /api/auth/rotate`) + GUI management.
@@ -806,7 +782,7 @@ Natural-language planning still needs a configured local Ollama model.
   - **Free cloud brain, spread across providers.** Eleven free OpenAI-compatible tiers ship as presets, each with its own key (`cloud_api_keys`) and its own daily count, and a request that finds a provider spent, paused after a 429 or broken moves to the next. Only a fully spent chain hands the turn back to Ollama. Keys are stored per provider in `config.local.json`; the settings card shows the live failover order, gives every provider its own Save/Test/Get key/Remove row with its last check and today's count, and the same steps exist in a terminal (`--set-key <provider>`, `--test <provider>`, `--set-key <provider> --remove`). One click of **Test all** walks every saved key in order. A key its provider rejects is remembered and skipped until it is replaced, so a rotated key stops costing a failed round trip on every turn. The first-run wizard now offers one optional key on its third step, with the same Test button, so a small local model is not the end of the first ten minutes. Signup steps for every provider are in [docs/cloud-keys.md](docs/cloud-keys.md).
   - **Cloud vision for screen work (experimental).** Gemini, Groq and GitHub Models read a screen crop when one of them is keyed and `cloud_vision_enabled` is on; anything else falls through to the local moondream model. A hosted look costs one request from that provider's budget. It is written and unit-tested but has never been called against a live provider in this build, so the first real look is a test: `python -m assistant.cloud_brain --test-vision` sends a generated picture and prints the answer or the honest failure, `--test-vision <provider>` checks one provider's vision model, and the **Vision** button on a vision-capable row does the same from Settings.
   - **`vave doctor --repair`.** Fixes what can be fixed mechanically: creates the data, config and screenshot folders, prunes expired approvals, moves a corrupt `cloud_usage.json` aside and clears stray `.tmp` files. It never edits settings or touches notes, and it prints what it did.
-  - **Approvals that can be scoped.** `python main.py --approve <id> --always` allows that tool for an hour instead of one exact action (still one tool, still audited, still expiring). `--approvals --notify` sends the waiting list to Telegram, and the phone bridge answers the same queue with `/approvals`, `/approve <id>` (which re-runs the stored request) and `/deny <id>`.
+  - **Approvals that can be scoped.** `python main.py --approve <id> --always` allows that tool for an hour instead of one exact action (still one tool, still audited, still expiring). The mobile app and PWA answer the same queue from their approvals screens (`--approve <id>` re-runs the stored request).
   - **Shell blocklist, anchored.** `run_terminal_command` cuts a command into the segments a shell runs (`&&`, `||`, `;`, newline), strips wrappers such as `sudo` and `cmd /c`, then matches each segment from the start. `ls && rm -rf /` is refused; `echo halt` and `grep "rm -rf /" notes.txt` are not, because a word is not a command. Recursive deletes are judged by their target: root, home, wildcard and absolute drive paths are refused, `rm -rf ./build` is allowed. A guard against accidents, not a sandbox.
   - **Speed without guessing.** `assistant/fast_path.py` answers `open notepad`, a screenshot and the battery without a model call, through the guard like any other call. The app rule is an allowlist: only names the launcher already resolves, plus websites in `websites`, are answered here, so "open my project folder" still goes to the brain rather than becoming `open_app("my project folder")`. `assistant/cloud_plan.py` remains as a manual tool (`python -m assistant.cloud_plan "goal"`); it is deliberately not wired into `ask_ai`, because a second execution path that skips the conversation history, taint clearing and task journal was more complexity than the request it saved.
   - **Memory hygiene.** A repeated fact is stored once and the newest `memory_max_facts` (2,000) are kept; `python -m assistant.memory --prune` runs it on demand. New facts carry a timestamp.

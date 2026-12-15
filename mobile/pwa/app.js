@@ -447,7 +447,6 @@ function renderPcOverview(data) {
       <div class="kv-item"><div class="kv-k">Disk</div><div class="kv-v">${esc(disk)}</div></div>
       <div class="kv-item"><div class="kv-k">Ollama</div><div class="kv-v">${esc(modelText)}</div></div>
       <div class="kv-item"><div class="kv-k">Focus</div><div class="kv-v">${esc(focus.active ? "Focus active (" + focusRem + ")" : "Off")}</div></div>
-      <div class="kv-item"><div class="kv-k">Telegram</div><div class="kv-v">${data.telegram && data.telegram.configured ? "Active" : "Off"}</div></div>
     </div>
     <div class="divider"></div>
     <div class="kv-item">
@@ -860,7 +859,7 @@ function updatePushStatus() {
   const btnEl = $("btn-enable-push");
   if (!textEl || !btnEl) return;
   if (!("Notification" in window) || !("PushManager" in window)) {
-    textEl.textContent = "Browser notifications unavailable here (use Telegram for alerts).";
+    textEl.textContent = "Browser notifications unavailable here (use the VAVE app for alerts).";
     btnEl.hidden = true;
     return;
   }
@@ -868,7 +867,7 @@ function updatePushStatus() {
     textEl.textContent = "Browser notifications allowed.";
     btnEl.hidden = true;
   } else if (Notification.permission === "denied") {
-    textEl.textContent = "Blocked in browser settings — use Telegram or allow notifications.";
+    textEl.textContent = "Blocked in browser settings — use the VAVE app or allow notifications.";
     btnEl.hidden = true;
   } else {
     textEl.textContent = "Tap Enable to receive push alerts when approvals wait.";
