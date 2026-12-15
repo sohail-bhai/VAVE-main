@@ -123,10 +123,19 @@ def interpreter_warnings() -> list[str]:
     return warnings
 
 
-def modules(fast: bool) -> list[str]:
+def modules(fast: bool = False, slow: bool = False) -> list[str]:
+    """The module list for one of the three sets.
+
+    ``fast`` and ``slow`` are the two halves of the full set, chosen by the
+    same prefix list, so splitting the gate across two CI jobs needs no second
+    copy of the test names.
+    """
     chosen = []
     for path in sorted((ROOT / "tests").glob("test_*.py")):
-        if fast and path.stem.startswith(SLOW_PREFIXES):
+        is_slow = path.stem.startswith(SLOW_PREFIXES)
+        if fast and is_slow:
+            continue
+        if slow and not is_slow:
             continue
         chosen.append(f"tests.{path.stem}")
     return chosen
@@ -149,7 +158,11 @@ TEARDOWN_MARKERS = (
     "ResourceWarning: unclosed",
 )
 
-_FAILED_RE = re.compile(r"^(?:FAIL|ERROR): .+ \((?P<where>[^()]+)\)\s*$")
+# `.+?` and the first parenthesis group, not the last: a subTest failure reads
+# `FAIL: test_x (tests.a.Case.test_x) (instruction='...')`, and a greedy match
+# recorded the subTest argument as the test id - so the flaky list and the
+# quarantine compared values that are not test names at all.
+_FAILED_RE = re.compile(r"^(?:FAIL|ERROR): .+? \((?P<where>[^()\s]+)\)")
 _RAN_RE = re.compile(r"^Ran (\d+) tests? in ")
 
 
@@ -247,6 +260,21 @@ def run_lock_path() -> Path:
     return Path(tempfile.gettempdir()) / "vave-test-run.lock"
 
 
+def lock_is_held(path=None) -> bool:
+    """True when another process holds the test-run lock right now."""
+    try:
+        from assistant.filelock import hold
+    except Exception:
+        return False
+    try:
+        with hold(path or run_lock_path(), timeout=0):
+            return False
+    except TimeoutError:
+        return True
+    except OSError:
+        return False
+
+
 @contextlib.contextmanager
 def test_run_lock(timeout: float = 1800.0):
     """Hold the machine-wide test-run lock for one run.
@@ -263,6 +291,13 @@ def test_run_lock(timeout: float = 1800.0):
     except Exception:
         yield
         return
+    if lock_is_held():
+        # Said out loud: a gate that sits quiet for half an hour looks hung,
+        # and the reason is another run, not a broken suite.
+        print(f"[tests] waiting: another run holds {run_lock_path()}",
+              flush=True)
+        print("[tests]          two suites close each other's windows, so this "
+              "one starts when that run ends", flush=True)
     try:
         with hold(run_lock_path(), timeout=timeout):
             yield
@@ -284,12 +319,65 @@ def failed_test_ids(lines) -> list:
     return sorted(found)
 
 
+DETAIL_KEYS = 5
+DETAIL_LINES = 4
+
+
+def failure_details(lines, limit: int = DETAIL_LINES) -> dict:
+    """The last lines of each failure's traceback, keyed by test id.
+
+    A test id alone says what broke, never why. The reason is in the output
+    that run already printed and then threw away, so the next person pays for
+    a whole suite run to see it again. Keeping the tail of each traceback
+    makes the history answer "why" as well as "what".
+    """
+    details: dict = {}
+    current = None
+    for raw in lines:
+        text = str(raw)
+        stripped = text.strip()
+        match = _FAILED_RE.match(stripped)
+        if match:
+            current = match.group("where").strip()
+            details.setdefault(current, [])
+            continue
+        if _RAN_RE.match(stripped) or stripped.startswith(("OK", "FAILED")):
+            current = None
+            continue
+        if current is None:
+            continue
+        if not stripped or stripped.startswith(("----", "====")):
+            continue
+        details[current].append(stripped[:300])
+    trimmed = {}
+    for test, collected in details.items():
+        if collected:
+            trimmed[test] = "\n".join(collected[-limit:])[:600]
+    return trimmed
+
+
 def tests_run(lines) -> int:
     for line in lines:
         match = _RAN_RE.match(str(line).strip())
         if match:
             return int(match.group(1))
     return 0
+
+
+def dead_run_note(lines, status) -> str:
+    """Why a run with no test summary ended, in one line.
+
+    A run killed by a timeout, a crash or a closed console records "0 tests"
+    and nothing else, which reads like a green run in the history and tells
+    nobody what happened. The exit status and the last line of output are the
+    two facts a person needs to start looking.
+    """
+    if int(status or 0) == 0:
+        return ""
+    spoken = [str(line).strip() for line in lines if str(line).strip()]
+    tail = spoken[-1][:200] if spoken else ""
+    note = f"no test summary; exit {int(status)}"
+    return f"{note}; last line: {tail}" if tail else note
 
 
 def history_path() -> Path:
@@ -307,7 +395,7 @@ def load_history(path=None) -> list:
 
 
 def record_run(label: str, ran: int, failed, status: int = 0, path=None,
-               keep: int = 50) -> list:
+               keep: int = 50, note: str = "", details=None) -> list:
     """Append one run to the history and return the stored runs.
 
     ``status`` matters: a run that dies before unittest prints its summary has
@@ -316,13 +404,20 @@ def record_run(label: str, ran: int, failed, status: int = 0, path=None,
     """
     path = Path(path) if path else history_path()
     runs = load_history(path)
-    runs.append({
+    entry = {
         "when": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "set": label,
         "ran": int(ran),
         "failed": list(failed),
         "status": int(status),
-    })
+    }
+    if note:
+        entry["note"] = str(note)[:300]
+    kept = {test: str(text)[:600]
+            for test, text in list((details or {}).items())[:DETAIL_KEYS]}
+    if kept:
+        entry["details"] = kept
+    runs.append(entry)
     runs = runs[-keep:]
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -432,6 +527,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fast", action="store_true",
                         help="skip GUI, API, browser and model modules")
+    parser.add_argument("--slow", action="store_true",
+                        help="run only the slow modules --fast skips, as the "
+                             "second CI job does")
     parser.add_argument("--allow-teardown-noise", action="store_true",
                         help="do not fail the gate on leaked threads/sockets")
     parser.add_argument("--strict-warnings", action="store_true",
@@ -444,12 +542,19 @@ def main(argv=None) -> int:
     for warning in interpreter_warnings():
         print(f"[tests] warning: {warning}", flush=True)
 
-    chosen = modules(args.fast)
-    label = "fast" if args.fast else "full"
+    if args.fast and args.slow:
+        parser.error("--fast and --slow are the two halves of the full set; "
+                     "pick one, or run with neither for everything")
+
+    chosen = modules(args.fast, args.slow)
+    label = "slow" if args.slow else ("fast" if args.fast else "full")
     print(f"[tests] {label}: {len(chosen)} modules", flush=True)
     command = [sys.executable, "-m", "unittest", *chosen, *args.extra]
 
     child_env = dict(os.environ)
+    # Tell the tests they are inside a run that already owns this desktop, so
+    # a real-window test does not try to take the lock its own runner holds.
+    child_env["VAVE_TEST_UNDER_RUNNER"] = "1"
     if args.strict_warnings:
         child_env["PYTHONWARNINGS"] = "error::ResourceWarning"
 
@@ -508,7 +613,9 @@ def main(argv=None) -> int:
         if not args.allow_teardown_noise and status == 0:
             status = 1  # green suite, leaked resource: not a pass
 
-    runs = record_run(label, ran, failed, status=status)
+    runs = record_run(label, ran, failed, status=status,
+                      note=dead_run_note(lines, status),
+                      details=failure_details(lines))
     flaky = flaky_tests(runs)
     if flaky:
         print(f"[tests] flaky: {len(flaky)} test(s) failed in a recent run and "

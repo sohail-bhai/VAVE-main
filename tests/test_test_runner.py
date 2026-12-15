@@ -260,6 +260,17 @@ class DataFolderReportTests(VaveTestCase):
         self.assertEqual(["tests.test_x.Case.test_a", "tests.test_y.Case"],
                          run_tests.failed_test_ids(lines))
 
+    def test_a_subtest_failure_names_the_test_not_its_argument(self):
+        # Real line: the argument of a subTest lands in a second parenthesis
+        # group, and a greedy match recorded `instruction=''` as the test id.
+        lines = ["FAIL: test_offline (tests.test_a.Case.test_offline) "
+                 "(instruction='')",
+                 "FAIL: test_warm (tests.test_a.Case.test_warm)"]
+
+        self.assertEqual(["tests.test_a.Case.test_offline",
+                          "tests.test_a.Case.test_warm"],
+                         run_tests.failed_test_ids(lines))
+
     def test_the_test_count_is_read_from_the_summary(self):
         self.assertEqual(12, run_tests.tests_run(["...", "Ran 12 tests in 3.1s"]))
         self.assertEqual(0, run_tests.tests_run(["no summary"]))
@@ -284,6 +295,183 @@ class DataFolderReportTests(VaveTestCase):
             with mock.patch.dict(os.environ, {"VAVE_DATA_DIR": str(custom)}):
                 self.assertEqual(custom / "coverage.json",
                                  coverage_report._default_out_path())
+
+
+class RunLockReportTests(VaveTestCase):
+    """A gate that waits on another run must say so, not sit silent."""
+
+    def setUp(self):
+        super().setUp()
+        if run_tests is None:
+            self.skipTest("scripts/run_tests.py is not present")
+        self.lock = Path(self.temp_dir) / "run.lock"
+
+    def test_a_free_lock_is_not_held(self):
+        self.assertFalse(run_tests.lock_is_held(self.lock))
+
+    def test_a_held_lock_is_seen_before_waiting(self):
+        from assistant.filelock import hold
+
+        with hold(self.lock, timeout=1):
+            self.assertTrue(run_tests.lock_is_held(self.lock))
+
+    def test_the_wait_line_names_the_lock(self):
+        holder = mock.Mock()
+        holder.__enter__ = mock.Mock()
+        holder.__exit__ = mock.Mock(return_value=False)
+
+        def fake_hold(path, timeout=10.0):
+            if timeout == 0:
+                raise TimeoutError("held")
+            return holder
+
+        output = io.StringIO()
+        with mock.patch("assistant.filelock.hold", side_effect=fake_hold), \
+                mock.patch.dict(os.environ,
+                                {"VAVE_TEST_RUN_LOCK": str(self.lock)}), \
+                contextlib.redirect_stdout(output):
+            with run_tests.test_run_lock(timeout=1):
+                pass
+
+        self.assertIn("waiting: another run holds", output.getvalue())
+
+
+class FailureDetailTests(VaveTestCase):
+    """The history keeps why a test failed, not only its name."""
+
+    def setUp(self):
+        super().setUp()
+        if run_tests is None:
+            self.skipTest("scripts/run_tests.py is not present")
+
+    LINES = [
+        "....",
+        "======================================================================",
+        "FAIL: test_offline (tests.test_a.Case.test_offline)",
+        "----------------------------------------------------------------------",
+        "Traceback (most recent call last):",
+        "  File \"x.py\", line 5, in test_offline",
+        "    self.assertEqual(1, 2)",
+        "AssertionError: 1 != 2",
+        "",
+        "======================================================================",
+        "ERROR: test_warm (tests.test_a.Case.test_warm)",
+        "----------------------------------------------------------------------",
+        "Traceback (most recent call last):",
+        "RuntimeError: camera busy",
+        "",
+        "Ran 2 tests in 0.1s",
+        "FAILED (failures=1, errors=1)",
+    ]
+
+    def test_the_reason_of_each_failure_is_kept(self):
+        details = run_tests.failure_details(self.LINES)
+
+        self.assertIn("AssertionError: 1 != 2", details["tests.test_a.Case.test_offline"])
+        self.assertIn("RuntimeError: camera busy", details["tests.test_a.Case.test_warm"])
+        self.assertNotIn("Ran 2 tests", details["tests.test_a.Case.test_warm"])
+
+    def test_only_the_tail_of_a_long_traceback_is_kept(self):
+        lines = ["FAIL: test_x (tests.a.C.t)", "----"] + \
+            [f"line {n}" for n in range(20)]
+
+        kept = run_tests.failure_details(lines, limit=3)["tests.a.C.t"]
+
+        self.assertEqual("line 17\nline 18\nline 19", kept)
+
+    def test_a_run_without_failures_keeps_nothing(self):
+        self.assertEqual({}, run_tests.failure_details(["Ran 3 tests in 0.1s",
+                                                        "OK"]))
+
+    def test_record_run_keeps_the_reasons(self):
+        path = Path(self.temp_dir) / "history.json"
+
+        recorded = run_tests.record_run(
+            "fast", 2, ["tests.a.C.t"], status=1, path=path,
+            details={"tests.a.C.t": "AssertionError: 1 != 2"})
+
+        self.assertEqual("AssertionError: 1 != 2",
+                         recorded[-1]["details"]["tests.a.C.t"])
+
+
+class DeadRunTests(VaveTestCase):
+    """A run that died before its summary must still say what happened."""
+
+    def setUp(self):
+        super().setUp()
+        if run_tests is None:
+            self.skipTest("scripts/run_tests.py is not present")
+
+    def test_a_killed_run_records_the_exit_code_and_last_line(self):
+        note = run_tests.dead_run_note(["", "Traceback (most recent call last):",
+                                        "KeyboardInterrupt"], 1)
+
+        self.assertIn("no test summary", note)
+        self.assertIn("exit 1", note)
+        self.assertIn("KeyboardInterrupt", note)
+
+    def test_a_clean_run_gets_no_note(self):
+        self.assertEqual("", run_tests.dead_run_note(["Ran 5 tests"], 0))
+
+    def test_a_silent_run_still_says_the_exit_code(self):
+        self.assertEqual("no test summary; exit 3",
+                         run_tests.dead_run_note([], 3))
+
+    def test_record_run_keeps_the_note_and_omits_an_empty_one(self):
+        path = Path(self.temp_dir) / "history.json"
+
+        recorded = run_tests.record_run("fast", 0, [], status=1, path=path,
+                                        note="no test summary; exit 1")
+        plain = run_tests.record_run("fast", 5, [], status=0, path=path)
+
+        self.assertEqual("no test summary; exit 1", recorded[-1]["note"])
+        self.assertNotIn("note", plain[-1])
+
+
+class ModuleSetTests(VaveTestCase):
+    """--fast and --slow are the two halves of one list, not two lists."""
+
+    def setUp(self):
+        super().setUp()
+        if run_tests is None:
+            self.skipTest("scripts/run_tests.py is not present")
+        self.root = Path(self.temp_dir)
+        (self.root / "tests").mkdir()
+        for name in ("test_gui_app.py", "test_api_route.py", "test_notes.py",
+                     "test_helpers.py"):
+            (self.root / "tests" / name).write_text("", encoding="utf-8")
+
+    def test_the_slow_set_can_be_asked_for_by_name_alone(self):
+        with mock.patch.object(run_tests, "ROOT", self.root):
+            self.assertEqual(["tests.test_api_route", "tests.test_gui_app"],
+                             run_tests.modules(slow=True))
+
+    def _modules(self, fast=False, slow=False):
+        with mock.patch.object(run_tests, "ROOT", self.root):
+            return run_tests.modules(fast=fast, slow=slow)
+
+    def test_fast_skips_the_slow_modules(self):
+        self.assertEqual(["tests.test_helpers", "tests.test_notes"],
+                         self._modules(fast=True))
+
+    def test_slow_is_exactly_what_fast_skips(self):
+        self.assertEqual(["tests.test_api_route", "tests.test_gui_app"],
+                         self._modules(slow=True))
+
+    def test_the_two_halves_add_up_to_the_full_set(self):
+        fast = self._modules(fast=True)
+        slow = self._modules(slow=True)
+
+        self.assertEqual([], sorted(set(fast) & set(slow)))
+        self.assertEqual(sorted(self._modules()), sorted(fast + slow))
+
+    def test_fast_and_slow_together_are_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()) as error:
+            with self.assertRaises(SystemExit) as raised:
+                run_tests.main(["--fast", "--slow"])
+
+        self.assertEqual(2, raised.exception.code)
+        self.assertIn("pick one", error.getvalue())
 
 
 if __name__ == "__main__":
