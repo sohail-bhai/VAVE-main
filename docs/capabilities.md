@@ -74,6 +74,7 @@ approval.
 | `analyze_screen` | `system.screen.read` | medium |
 | `approve_and_implement_gap` | `coding.write` | high |
 | `ask_document` | `memory.read` | low |
+| `ask_my_files` | `memory.read` | low |
 | `ask_openclaw` | `agent.delegate` | high |
 | `browse` | `browser.navigate` | low |
 | `browser_ask_site` | `browser.interact` | high |
@@ -213,4 +214,4 @@ approval.
 | `write_file` | `filesystem.write` | high |
 | `write_to_screen_line` | `system.input.control` | high |
 
-52 capabilities, 143 tools.
+52 capabilities, 144 tools.

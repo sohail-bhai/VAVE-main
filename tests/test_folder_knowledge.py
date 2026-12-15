@@ -262,5 +262,110 @@ class FolderKnowledgeTests(unittest.TestCase):
         self.assertIn("already running", speak.call_args_list[-1].args[0])
 
 
+class QueryCollection(FakeCollection):
+    """FakeCollection plus the query surface the answer layer reads."""
+
+    def __init__(self):
+        super().__init__()
+        self.documents = {}
+
+    def upsert(self, documents=None, ids=None, metadatas=None):
+        super().upsert(documents=documents, ids=ids, metadatas=metadatas)
+        for chunk_id, text in zip(ids or [], documents or []):
+            self.documents[chunk_id] = text
+
+    def delete(self, ids=None):
+        super().delete(ids=ids)
+        for chunk_id in ids or []:
+            self.documents.pop(chunk_id, None)
+
+    def query(self, query_texts=None, n_results=5):
+        rows = [(self.documents[chunk_id], metadata)
+                for chunk_id, metadata in self.rows.items()
+                if chunk_id in self.documents]
+        rows = rows[:n_results]
+        return {"documents": [[text for text, _ in rows]],
+                "metadatas": [[metadata for _, metadata in rows]]}
+
+
+class AskOwnFilesTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.temp.name)
+        self.addCleanup(self.temp.cleanup)
+        self.collection = QueryCollection()
+
+    def _index(self, name, text, configured=None):
+        (self.folder / name).write_text(text, encoding="utf-8")
+        configured = [str(self.folder)] if configured is None else configured
+
+        def setting(key, default=None):
+            if key == "knowledge_folders":
+                return configured
+            return default
+
+        with mock.patch.object(folder_knowledge, "get_setting", side_effect=setting):
+            folder_knowledge.index_folder(self.folder, collection=self.collection)
+
+    def _ask(self, question):
+        with mock.patch.object(folder_knowledge, "get_setting",
+                               side_effect=lambda key, default=None: (
+                                   [str(self.folder)]
+                                   if key == "knowledge_folders" else default)):
+            return folder_knowledge.answer_question(
+                question, collection=self.collection)
+
+    def test_answer_cites_file_and_line_of_the_passage(self):
+        self._index("notes.md",
+                    "First line.\nThe launch code is blue-heron.\nLast line.")
+        result = self._ask("what is the launch code")
+        self.assertTrue(result["found"])
+        self.assertIn("blue-heron", result["answer"])
+        self.assertEqual(1, len(result["passages"]))
+        self.assertEqual("notes.md", result["passages"][0]["file"])
+        self.assertEqual(2, result["passages"][0]["line"])
+
+    def test_fact_not_in_any_file_is_not_found(self):
+        self._index("notes.md", "The launch code is blue-heron.")
+        result = self._ask("what is the wifi password")
+        self.assertFalse(result["found"])
+        self.assertIn("Not found", result["answer"])
+        self.assertEqual([], result["passages"])
+
+    def test_folder_not_in_knowledge_folders_is_never_searched(self):
+        self._index("notes.md", "The launch code is blue-heron.")
+        with mock.patch.object(folder_knowledge, "configured_folders",
+                               return_value=[]):
+            result = folder_knowledge.answer_question(
+                "what is the launch code", collection=self.collection)
+        self.assertFalse(result["found"])
+
+    def test_tool_text_lists_path_and_line(self):
+        self._index("notes.md", "Line one.\nThe launch code is blue-heron.")
+        with mock.patch.object(folder_knowledge, "_document_collection",
+                               return_value=self.collection):
+            with mock.patch.object(folder_knowledge, "get_setting",
+                                   side_effect=lambda key, default=None: (
+                                       [str(self.folder)]
+                                       if key == "knowledge_folders" else default)):
+                text = folder_knowledge.ask_my_files("launch code")
+        self.assertIn("blue-heron", text)
+        self.assertIn("notes.md:2", text)
+
+    def test_voice_phrase_answers_and_speaks(self):
+        self._index("notes.md", "The launch code is blue-heron.")
+        with mock.patch.object(folder_knowledge, "_document_collection",
+                               return_value=self.collection):
+            with mock.patch.object(folder_knowledge, "get_setting",
+                                   side_effect=lambda key, default=None: (
+                                       [str(self.folder)]
+                                       if key == "knowledge_folders" else default)):
+                with mock.patch("assistant.speech.speak") as speak:
+                    handled = folder_knowledge.handle_knowledge_request(
+                        "ask my files what is the launch code")
+        self.assertTrue(handled)
+        self.assertIn("blue-heron", speak.call_args.args[0])
+
+
 if __name__ == "__main__":
     unittest.main()

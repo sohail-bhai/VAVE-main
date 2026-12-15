@@ -199,6 +199,7 @@ TOOL_CAPABILITIES = {
     "add_note": "filesystem.write",
     "read_notes": "filesystem.read",
     "ask_document": "memory.read",
+    "ask_my_files": "memory.read",
     "start_overwatch": "system.input.control",
     "stop_overwatch": "system.notify",
     "disable_voice_input": "system.settings.write",

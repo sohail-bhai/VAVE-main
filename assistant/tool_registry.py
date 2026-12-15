@@ -185,6 +185,7 @@ def _build_available_functions():
     "send_email": email_tasks.send_email,
     "ingest_document": memory.ingest_document,
     "ask_document": lambda **kwargs: __import__("assistant.ai_brain", fromlist=[""]).ask_document(**kwargs),
+    "ask_my_files": lambda question="": __import__("assistant.folder_knowledge", fromlist=[""]).ask_my_files(question),
     "scroll": system_tasks.scroll,
     "drag_and_drop": system_tasks.drag_and_drop,
     "read_clipboard": system_tasks.read_clipboard,

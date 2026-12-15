@@ -82,19 +82,25 @@ def _read_text(path: Path, max_bytes: int) -> str:
         return handle.read(max_bytes)
 
 
-def _chunks(text: str) -> list:
-    text = " ".join(text.split())
-    if not text:
+def _chunk_spans(text: str) -> list:
+    """[(start, chunk)] over the real text, so each chunk keeps its position."""
+    if not text or not text.strip():
         return []
-    chunks = []
+    parts = []
     start = 0
     while start < len(text):
-        end = start + CHUNK_SIZE
-        chunks.append(text[start:end])
+        end = min(len(text), start + CHUNK_SIZE)
+        piece = text[start:end]
+        if piece.strip():
+            parts.append((start, piece))
         if end >= len(text):
             break
         start = max(start + 1, end - CHUNK_OVERLAP)
-    return chunks
+    return parts
+
+
+def _chunks(text: str) -> list:
+    return [piece for _, piece in _chunk_spans(text)]
 
 
 def _candidate_files(folder: Path):
@@ -164,16 +170,19 @@ def index_folder(folder: Path | str, max_files: int | None = None,
             report["skipped"] += 1
             continue
 
-        chunks = _chunks(text)
-        if not chunks:
+        spans = _chunk_spans(text)
+        if not spans:
             report["skipped"] += 1
             continue
+        chunks = [piece for _, piece in spans]
 
         relative = str(path.relative_to(folder)).replace("\\", "/")
         ids = [f"folder:{folder_key}:{relative}:{index}"
                for index in range(len(chunks))]
         metadatas = [{"source": str(path), "folder": str(folder),
-                      "file": relative} for _ in chunks]
+                      "file": relative,
+                      "line": text.count("\n", 0, start) + 1}
+                     for start, _ in spans]
         try:
             if hasattr(collection, "upsert"):
                 collection.upsert(documents=chunks, ids=ids,
@@ -315,4 +324,158 @@ def handle_knowledge_request(command: str) -> bool:
                   + ". Ask me to index my knowledge folders to refresh it.")
         return True
 
+    for prefix in ("ask my files about ", "ask my files ",
+                   "search my files for "):
+        if text.startswith(prefix):
+            question = text[len(prefix):].strip(" ?.!")
+            if question:
+                from assistant.speech import speak
+                speak(ask_my_files(question))
+                return True
+
     return False
+
+
+MAX_ANSWER_PASSAGES = 3
+_NOT_FOUND = "Not found in your indexed files."
+_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "that", "this", "you", "your", "are",
+    "was", "were", "how", "when", "where", "which", "who", "does",
+    "did", "can", "could", "would", "should", "from", "into", "about",
+    "have", "has", "had", "not", "but", "what", "why", "there", "their",
+    "they", "them", "its", "our", "out", "any", "all", "was", "were",
+})
+
+
+def _allowed_folders() -> set:
+    allowed = set()
+    for folder in configured_folders():
+        try:
+            allowed.add(str(folder.resolve()).lower())
+        except OSError:
+            allowed.add(str(folder).lower())
+    return allowed
+
+
+def _best_sentence(text: str, terms: set, max_sentences: int = 2) -> str:
+    """The sentences of a passage that best match the question's words."""
+    import re
+
+    sentences = [part.strip() for part in
+                 re.split(r"(?<=[.!?])\s+|\n+", str(text or ""))
+                 if part.strip()]
+    if not sentences:
+        return ""
+    scored = []
+    for index, sentence in enumerate(sentences):
+        words = set(re.findall(r"[a-z0-9]+", sentence.lower()))
+        scored.append((len(words & terms), -index, sentence))
+    scored.sort(reverse=True)
+    chosen = sorted(scored[:max_sentences], key=lambda item: -item[1])
+    answer = " ".join(item[2] for item in chosen)
+    return answer[:400]
+
+
+def answer_question(question: str, limit: int = MAX_ANSWER_PASSAGES,
+                    collection=None) -> dict:
+    """Answer from indexed files only: one short answer and at most 3 passages.
+
+    The answer is a sentence copied out of the matching passage, never a
+    generated one, so a fact that is not in the indexed files cannot be
+    invented. Only chunks whose folder is in knowledge_folders are used.
+    """
+    import re
+
+    clean = " ".join(str(question or "").split())
+    result = {"question": clean, "found": False, "answer": _NOT_FOUND,
+              "passages": []}
+    if not clean:
+        return result
+    allowed = _allowed_folders()
+    if not allowed:
+        return result
+    collection = collection if collection is not None else _document_collection()
+    if collection is None:
+        return result
+    try:
+        if hasattr(collection, "count") and collection.count() == 0:
+            return result
+        raw = collection.query(query_texts=[clean],
+                               n_results=max(int(limit) * 4, int(limit)))
+    except Exception as error:
+        logger.info("[Knowledge] Query failed: %s", error)
+        return result
+    if not isinstance(raw, dict):
+        return result
+    documents = raw.get("documents") or [[]]
+    metadatas = raw.get("metadatas") or [[]]
+    docs = documents[0] if documents else []
+    metas = metadatas[0] if metadatas else []
+    terms = {word for word in re.findall(r"[a-z0-9]+", clean.lower())
+             if len(word) > 2 and word not in _STOPWORDS}
+    passages = []
+    for text, metadata in zip(docs, metas):
+        if not isinstance(metadata, dict):
+            continue
+        folder = str(metadata.get("folder") or "").strip()
+        if not folder:
+            continue
+        try:
+            folder_key = str(Path(folder).resolve()).lower()
+        except OSError:
+            folder_key = folder.lower()
+        if folder_key not in allowed:
+            continue
+        body = str(text or "").strip()
+        if not body:
+            continue
+        words = set(re.findall(r"[a-z0-9]+", body.lower()))
+        try:
+            line = max(1, int(metadata.get("line") or 1))
+        except (TypeError, ValueError):
+            line = 1
+        passages.append({
+            "file": str(metadata.get("file") or Path(str(metadata.get("source") or "")).name),
+            "path": str(metadata.get("source") or ""),
+            "line": line,
+            "text": body[:400],
+            "_score": len(words & terms),
+        })
+    if not passages:
+        return result
+    # Highest word overlap first; ties keep the vector store's own order.
+    ranked = sorted(enumerate(passages),
+                    key=lambda item: (-item[1]["_score"], item[0]))
+    if not ranked or ranked[0][1]["_score"] <= 0:
+        return result
+    top = [entry for _, entry in ranked[:max(1, int(limit))]]
+    best = top[0]["text"]
+    if terms:
+        best = _best_sentence(top[0]["text"], terms) or best
+    answer = best
+    for entry in top:
+        # The chunk starts at metadata line; point at the line inside the
+        # chunk that actually carries the matching words.
+        base = entry["line"]
+        chosen, hits = 0, -1
+        for offset, textline in enumerate(entry["text"].splitlines() or [""]):
+            words = set(re.findall(r"[a-z0-9]+", textline.lower()))
+            count = len(words & terms)
+            if count > hits:
+                chosen, hits = offset, count
+        entry["line"] = base + chosen
+        entry.pop("_score", None)
+    result.update({"found": True, "answer": answer, "passages": top})
+    return result
+
+
+def ask_my_files(question: str) -> str:
+    """Tool entry: a short answer with the file and line of each passage."""
+    result = answer_question(question)
+    if not result["found"]:
+        return _NOT_FOUND
+    lines = [result["answer"]]
+    for passage in result["passages"]:
+        where = passage.get("path") or passage.get("file") or "?"
+        lines.append(f"- {where}:{passage['line']} - {passage['text'][:160]}")
+    return "\n".join(lines)

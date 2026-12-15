@@ -117,6 +117,25 @@ FILE_TOOLS = [
     {
         "type": "function",
         "function": {
+            "name": "ask_my_files",
+            "description": (
+                "Asks the user's own indexed folders (knowledge_folders) a question. "
+                "Returns one short answer and up to three passages, each with the "
+                "file path and line number. Use for questions about the user's own "
+                "files and notes. Says 'not found' when no indexed file contains it."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string", "description": "The question about the user's files"}
+                },
+                "required": ["question"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "organize_workspace",
             "description": "Arranges two applications side-by-side into a 50/50 split workspace layout on the primary display. Launches either app automatically if not open yet.",
             "parameters": {

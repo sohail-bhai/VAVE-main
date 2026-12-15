@@ -65,7 +65,7 @@ SAFE_TOOLS = [
     "search_web", "web_api_get", "get_weather", "get_schedule",
     "read_unread_emails", "summarize_gmail_inbox", "search_google_drive",
     "sync_google_drive", "semantic_search_google_drive",
-    "read_google_drive_file", "ask_document", "propose_new_feature",
+    "read_google_drive_file", "ask_document", "ask_my_files", "propose_new_feature",
     "scrape_project_ideas", "provide_morning_briefing",
     "gitlab_list_issues", "gitlab_read_issue", "gitlab_find_file",
     "gitlab_read_file", "remember_about_site",

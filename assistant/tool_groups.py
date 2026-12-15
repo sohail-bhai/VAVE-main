@@ -85,9 +85,9 @@ TOOL_GROUPS = {
     "files": (
         ("file", "folder", "document", "pdf", "photo", "picture", "download",
          "upload", "send me", "where did i put", "shared", "phone", "zip", "compress", "archive", "paste"),
-        ("find_local_path", "compress_to_zip", "copy_file_to_clipboard",
+        (         "find_local_path", "compress_to_zip", "copy_file_to_clipboard",
          "shared_folders", "list_shared_files", "find_shared_file", "read_file",
-         "write_file", "list_directory"),
+         "write_file", "list_directory", "ask_my_files"),
     ),
     "swarm": (
         ("swarm", "sub-agent", "sub agent", "parallel agents", "delegate",

@@ -433,6 +433,7 @@ UNTRUSTED_SOURCES = {
     "summarize_gmail_inbox": "your inbox",
     "read_google_drive_file": "a file from Drive",
     "ask_document": "a stored document",
+    "ask_my_files": "your files",
     "read_file": "a file on disk",
     "read_clipboard": "the clipboard",
 }
