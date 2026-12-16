@@ -455,7 +455,7 @@ main thread, workers emit through `EventBus`, icon-only buttons via
 | C-14 | `vave pair` pairing-code client | main.py _pair_args → API /api/pair/code | test_api_auth | Verified |  |
 | C-15 | Console script `vave …` subcommands | main.py _SUBCOMMANDS (gui/serve/once/smoke/doctor/approvals/approve/deny) | test_main_cli | Verified | Flag forms keep working. |
 | C-16 | `python -m assistant.cloud_brain [--set-key]` | assistant/cloud_brain.py CLI | test_cloud_brain | Verified | Key entry writes vault, never logs (repo rule). |
-| C-17 | `python -m assistant.mcp_server` (stdio) | assistant/mcp_server.py main() | test_mcp_server, test_mcp_limits | Verified | allowlist + max-calls limits; risky tools gated. |
+| C-17 | `python -m assistant.mcp_server` (stdio) | assistant/mcp_server.py main() | test_mcp_server, test_mcp_limits | Verified | allowlist + max-calls limits; risky tools gated. 2D note (status unchanged): origin `mcp` explicit policy — sensitive/destructive need plane/stored grant, else immediate deny; enumeration grants nothing (`test_origin_isolation` McpOriginPolicyTests). |
 | C-18 | Emergency keyboard shortcuts | assistant/hotkeys.py (push-to-talk etc.) | test_push_to_talk | Verified | README lists them; push_to_talk_hotkey config. |
 
 | ID | Script | Implementation | Tests | Status | Needs / gaps |
@@ -514,7 +514,7 @@ exists.
 | B-19 | Scheduled routines loop | assistant/routines.py Thread(_loop) over scheduled_routines | test_routines_and_workspace | Verified | Missed intervals run once, no backfill storm. |
 | B-20 | Walkthrough teach loop | assistant/walkthrough_teach.py Thread(self._loop) | test_walkthrough_teach | Unstable | GUI/app conditions. |
 | B-21 | App watcher threads (per watch) | assistant/app_watcher.py Thread(_run_watch) | test_app_watcher | Verified | Window-state polling. |
-| B-22 | Overwatch engine loop | assistant/overwatch/engine.py Thread(self._run_loop); configure() at bootstrap, start via tool | test_bootstrap (configure only) | Unverified | start/stop_overwatch tools zero direct tests; UIAutomation(optional import). |
+| B-22 | Overwatch engine loop | assistant/overwatch/engine.py Thread(self._run_loop); configure() at bootstrap, start via tool | test_bootstrap (configure only) | Unverified | start/stop_overwatch tools zero direct tests; UIAutomation(optional import). 2D note (status unchanged): click classified (`system.input.control`, not model-offered), explicit origin `overwatch`, scope/limiter/kill tested via fakes — live UIA click remains Unverified (D-13). |
 | B-23 | API server thread(s) | assistant/api/server.py Thread(self._run) uvicorn; TLS variant assistant/api/tls.py | test_api, test_api_tls | Verified |  |
 | B-24 | API auto-resume on startup | assistant/api/app.py Thread(_auto_resume) + config auto_resume_tasks | test_task_resume | Verified |  |
 | B-25 | Control executor (task threads + lease renew) | assistant/control/executor.py Thread(self._run_quietly), Thread(renew) | test_control_plane, test_executor | Verified | CancelToken between tool calls; ambiguous-failure stop. |
@@ -557,7 +557,7 @@ exists.
 | I-24 | Twilio Voice (TwiML gather) | assistant/channels/voice_twilio.py + /api/webhooks/voice* | test_channels | Unstable | Calling-a-phone-back flow; live call unproven here. |
 | I-25 | Web Push (VAPID) | assistant/web_push.py + /api/push/*; mobile/pwa sw.js | test_web_push, test_push_delivery | Unstable | Browser permission/SW live proof pending. |
 | I-26 | ntfy push (brief channel) | assistant/brief_push.py deliver_brief (ntfy_send seam) | test_dependability_round2 | Unstable | Needs ntfy_topic/server; ntfy only since 2C.1. |
-| I-27 | MCP stdio clients (external hosts) | assistant/mcp_server.py serve() JSON-RPC over stdio | test_mcp_server, test_mcp_limits | Verified | Real protocol loop in tests; allowlist + call caps. |
+| I-27 | MCP stdio clients (external hosts) | assistant/mcp_server.py serve() JSON-RPC over stdio | test_mcp_server, test_mcp_limits | Verified | Real protocol loop in tests; allowlist + call caps. 2D note (status unchanged): arguments cannot spoof origin (extra `origin` arg → TypeError, no execution); per-call origin `mcp` policy (`test_origin_isolation`). |
 | I-28 | OpenClaw CLI (external worker) | assistant/integrations/openclaw.py + assistant/openclaw.py bridge | test_openclaw, test_openclaw_integration | Unstable | CLI at E:\programs\openclaw default / config path; graceful absence. |
 | I-29 | OpenCode CLI | assistant/integrations/opencode.py | test_opencode_integration | Unstable | CLI presence gated. |
 | I-30 | Antigravity `agy` CLI (primary PM engine) | assistant/integrations/antigravity.py via project_manager engine dispatch | test_antigravity_integration | Unstable | No direct tool (D-08); availability-gated silently. |

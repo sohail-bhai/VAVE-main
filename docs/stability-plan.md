@@ -45,7 +45,24 @@ SMS/WhatsApp channels (their queue/gate/reminder workers absorbed the
 moved code in `06f7e73`). Parity gaps recorded in
 `docs/foundation/TELEGRAM_PARITY.md`, none implemented. **The F-07 bot
 token in pushed history still requires owner rotation** — deleting the
-code does not un-leak it. 2D not started.
+code does not un-leak it.
+
+**Phase 2D authorization & origin isolation (2026-12-15, commits `342beda`,
+`dfca680`, `795096f`, `3fd8535`, `5655aaa`, `5926fa4`).** Closed origin enum
+(`voice, desktop, mobile, routine, mcp, sms, whatsapp, voice_call,
+overwatch`); the guard's voice fallback and `call_context`'s ambient
+"voice" default deleted — unknown/missing origins get an inline
+deny-safe block. Explicit safety blocks for mcp/sms/whatsapp/voice_call
+(mobile mirror) and overwatch (scoped click); MCP confirmations are
+plane/stored-grant or immediate deny (no 60 s stall, F-02);
+`overwatch_auto_click` classified (`system.input.control`, not a model
+tool) with explicit origin (F-03); `auto_confirm` redefined
+conversational-only (F-08). `tests/test_origin_isolation.py` (46 tests)
+pins spoofing, concurrency, approval binding/expiry, taint, kill-switch
+and API-origin cases; found and fixed a grant-tier widening in
+`approvals._prune`. Capabilities 143→144 (overwatch internal). Scheduler
+dispatch still enters as `voice` (documented limitation, 2E). The F-07
+bot token in pushed history still requires owner rotation. 2E not started.
 
 Use the local `sohail` line for v1.8. Review pending changes with their owners
 and record the exact candidate commit before measuring it. Evaluate the

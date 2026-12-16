@@ -50,6 +50,12 @@ as a known limitation for 2E, because re-labelling it `routine` would
 silently widen scheduled execution to unchecked destructive tools.
 §4–§9 remain Proposed for 2E–2G.
 
+Commits: census/design `342beda`, enforcement `dfca680`, MCP `795096f`,
+overwatch `3fd8535`, auto_confirm `5655aaa`, security matrix `5926fa4`.
+Evidence: `tests/test_origin_isolation.py` (46 tests) plus the full
+suite gate; live-condition proof (real MCP host / UIA click) remains
+D-13 debt and is not claimed.
+
 ## 1. ToolResult (replaces bool/None/str returns at the guard boundary)
 
 ```python

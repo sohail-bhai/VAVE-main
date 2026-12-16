@@ -88,14 +88,17 @@ CORS off unless `api_cors_origins` set. Lifespan: auto-resume thread
 ### P6 — MCP
 `call_tool` (`mcp_server.py:111`): allowlist+budget **before** work; RISKY
 (capability risk HIGH/CRITICAL set) refused unless server launched
-`--allow-risky` (operator-at-launch decision, not per-call); origin `mcp`;
+`--allow-risky` (operator-at-launch decision, not per-call); origin `mcp`
+(Phase 2D: mobile-mirror block — safe runs, sensitive/destructive need a
+plane/stored grant, else immediate deny; enumeration grants nothing);
 taint cleared before/after; `guard.call`. Result stringified via `_as_text`.
 
 ### P7 — Chat channels (ex-Telegram)
 Role per sender (`channels.peers_for` over `channel_peers`; owner-only
 execution, family/guest get words); queue capped
 (`MAX_QUEUED_COMMANDS`, caller told on overflow — `channels/base.py`);
-worker sets origin per message (channel prefix), chat memory context, then
+worker sets the closed-enum origin per message (sms/whatsapp; voice-call
+prefix → `voice_call`, unprefixed → deny-safe), chat memory context, then
 `execute_command(command, auto_confirm=True)`. Confirmations: async broker
 only — GUI card in-session, stored approval (app/PWA/CLI) after the 60 s
 timeout. (Telegram's inline-button forwarding was removed in 2C.1.)
@@ -145,10 +148,12 @@ sub-agents act with voice policy.
 
 ### P14 — Overwatch auto-click
 RateLimiter (5/10 s) + 5 s per-rule click dedupe + kill-switch check, then
-`guard.call(_do_click, _tool_name="overwatch_auto_click")` (`engine.py:134`).
-The pseudo-tool is in **no** capability map and **no** tier registry:
-tier = `sensitive` (UNCLASSIFIED fallback), origin ambient. Works by
-accident of voice-fallback allowances, not by an explicit policy decision.
+`guard.call(_do_click, _tool_name="overwatch_auto_click")` under explicit
+origin `overwatch` (Phase 2D, F-03). Classified: capability
+`system.input.control` (deliberately not model-offered), tier `sensitive`
+(UNCLASSIFIED fallback, pinned by test), scoped safety block (safe+
+sensitive allowed behind rules/limiter/kill switch; destructive denied).
+Live UIA behaviour remains D-13 debt.
 
 ## 3. Orchestration ownership & nesting bounds
 
@@ -174,8 +179,10 @@ model behaviour. This is finding F-04 (P1) — see TARGET_ARCHITECTURE §4.
 |---|---|---|
 | voice (interactive) | spoken ask; shared `AFFIRMATIVE_RE` | listen window |
 | voice (non-interactive) | stored grant? → run once; else store + toast (`--approve <id>`, `vave://` URI actions) | immediate False after storing |
-| sms/whatsapp (chat channels) | async broker; answer stored approval in app/PWA/CLI | 60 s → stored |
-| desktop/mobile/routine/mcp | async: GUI card / phone; `mcp` has no listener → **stalls 60 s** then stores+False | 60 s |
+| desktop/mobile | async: GUI card / phone; unanswered → stored approval | 60 s |
+| sms/whatsapp/voice_call | async broker; answer stored approval in app/PWA/CLI | 60 s → stored |
+| mcp | plane/stored grant, else **immediate deny** (no listener to ask; Phase 2D) | none |
+| routine | no confirmation (user-created routines replay under effect rules, 2C) | — |
 | executor tasks | plane approval record; step stays in-turn (`_wait_for_approvals`) | `approval_timeout` (config) |
 
 Stored grants are consumed exactly once, matched on

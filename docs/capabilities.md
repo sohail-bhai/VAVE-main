@@ -153,6 +153,7 @@ approval.
 | `open_website` | `browser.navigate` | low |
 | `open_workspace_path` | `system.app.launch` | medium |
 | `organize_workspace` | `system.window.manage` | low |
+| `overwatch_auto_click` | `system.input.control` | high |
 | `press_hotkey` | `system.input.control` | high |
 | `press_key` | `system.input.control` | high |
 | `propose_new_feature` | `filesystem.write` | high |
@@ -213,4 +214,4 @@ approval.
 | `write_file` | `filesystem.write` | high |
 | `write_to_screen_line` | `system.input.control` | high |
 
-52 capabilities, 143 tools.
+52 capabilities, 144 tools.

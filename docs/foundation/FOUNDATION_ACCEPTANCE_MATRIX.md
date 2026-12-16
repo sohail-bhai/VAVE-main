@@ -55,6 +55,19 @@ restored `_evaluate_policy` seam (byte-identical returns).
 | 31 | Counts reconciled | tools 142, capabilities 143, keys 150, endpoints 117, services 30 (`TELEGRAM_PARITY.md` §4) | ✅ measured |
 | 32 | F-07 token still owed after decommission | TECHNICAL_DEBT F-07 update; ADR-0006 migration section | ⚠️ owner action |
 
+## Phase 2D rows (implemented 2026-12-15; commits `342beda`, `dfca680`, `795096f`, `3fd8535`, `5655aaa`, `5926fa4`)
+
+| # | Requirement | Evidence | Status |
+|---|---|---|---|
+| 33 | Closed origin enum; unknown/missing deny-safe; no voice inheritance | `call_context.KNOWN_ORIGINS` (default ""), guard inline deny-safe block, config blocks ×9; `test_origin_isolation` UnknownOrigin + ProducerCensus (source-scan) | ✅ gate |
+| 34 | MCP explicit policy (F-02): enumeration ≠ permission; grant-or-immediate-deny | broker mcp branch; `McpOriginPolicyTests` incl. bus-attached no-stall bound | ✅ gate |
+| 35 | Overwatch scoped authority (F-03): capability, origin, rules/limiter/kill scope | `system.input.control` (not model-offered); engine origin `overwatch`; `OverwatchScopeTests`. Live UIA click still D-13 — fixture evidence only | ✅ gate* |
+| 36 | auto_confirm semantics honest (F-08): conversational only | agent_loop/ai_brain docs + prompt rewrite; `AutoConfirmSemanticsTests` (sms destructive still gated, hard-deny supremacy) | ✅ gate |
+| 37 | Approvals: single-use under race, tool+tier binding, expiry after restart | `approvals._prune` tier-preservation fix (found by suite); `ApprovalBindingTests` | ✅ gate |
+| 38 | Concurrency/inheritance/taint/kill-switch/API-spoof + positive controls | `ConcurrencyAndInheritanceTests`, `TaintAuthorityTests`, `KillSwitchRevocationTests`, `ApiOriginSpoofTests`, `AuthorizedOperationsTests` (API auth edges: `test_api_auth`) | ✅ gate |
+| 39 | Full gate + smoke at 2D HEAD | 3,142 ran, OK (skipped=3), 725 s single-process; `--fast` 2,557 OK (skipped=3) 496 s; `--slow` subset green via full gate after one origin-token test fix; smoke 11/11 (freeze env) | ✅ gate |
+| 40 | F-07 owner action unchanged (token rotation in pushed history) | TECHNICAL_DEBT F-07; no 2D change | ⚠️ owner action |
+
 ## Verification run for this documentation drop
 
 - `python -m compileall -q main.py assistant gui vave_gui.py` — docs only,

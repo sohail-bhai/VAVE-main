@@ -368,6 +368,12 @@ opens the dashboard.
 }
 ```
 
+Every caller origin carries its own block under `safety` (`voice`,
+`desktop`, `mobile`, `routine`, `mcp`, `sms`, `whatsapp`, `voice_call`,
+`overwatch`). An origin with no block gets deny-safe limits — safe tools
+run, sensitive and destructive steps ask — never another origin's
+allowances (Phase 2D, ADR-0002).
+
 Model storage is machine-specific. In **Settings → AI Helpers → Local Ollama
 Model Directory**, choose an existing folder and click **Save & Apply**. VAVE
 stores this override in ignored `config.local.json`, applies `OLLAMA_MODELS` to

@@ -34,6 +34,9 @@ freeze env var note, one-writer rule for shared components
 - **Depends on:** 2C (denied vs error distinction).
 - **Exit:** F-02, F-03, F-08 closed; contract tests: unknown origin,
   mcp-sensitive confirm latency «60 s, overwatch classification pinned.
+- **Status:** implemented 2026-12-15 (`342beda`…`5926fa4`, docs WP7).
+  Deviations recorded in contracts §3/ADR-0002. The plan's D-08
+  typed-unavailable item was not in the 2D brief scope; carried to 2E.
 - **Risk note:** tightening unknown-origin default can break any
   forgotten origin — enum must be grep-complete over `set_origin` sites
   first (mechanical list in 2A evidence; re-run at 2D start).
