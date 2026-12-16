@@ -759,5 +759,88 @@ class ApiOriginSpoofTests(VaveTestCase):
         self.assertEqual(_origin_of(task), "mobile")
 
 
+class VoiceConfirmationTests(VaveTestCase):
+    """Interactive voice asks: ambient speech cannot consent (2E WP0).
+
+    Sensitive/destructive asks require echoing a one-time nonce; a
+    bare affirmative overheard from the room (television, another
+    person) must not authorize the action. Safe-tier asks keep the
+    plain affirmative path. Speech is mocked: no live microphone.
+    """
+
+    def setUp(self):
+        super().setUp()
+        from assistant import confirm
+        self._was_interactive = confirm.is_interactive()
+        confirm.set_interactive(True)
+        self.addCleanup(confirm.set_interactive, self._was_interactive)
+        self.spoken = []
+
+    def _ask(self, answer, tier="sensitive", tool="schedule_meeting"):
+        from unittest import mock
+        from assistant import confirm, speech
+        self.spoken.clear()
+        with mock.patch.object(speech, "speak",
+                               side_effect=self.spoken.append), \
+                mock.patch.object(speech, "listen", return_value=answer):
+            return confirm.ask("Run it?", "voice", tool=tool, tier=tier)
+
+    def _nonce_from_spoken(self):
+        import re
+        match = re.search(r"'(\d) (\d)' to approve", self.spoken[-1])
+        self.assertIsNotNone(match, self.spoken[-1])
+        return match.group(1) + match.group(2)
+
+    def _ask_echoing_nonce(self, spelled=False, tier="sensitive",
+                           tool="schedule_meeting"):
+        """Ask with a listener that answers whatever nonce THIS ask spoke
+        (each ask chooses a fresh nonce, like a real principal would)."""
+        from unittest import mock
+        from assistant import confirm, speech
+        words = {"0": "zero", "1": "one", "2": "two", "3": "three",
+                 "4": "four", "5": "five", "6": "six", "7": "seven",
+                 "8": "eight", "9": "nine"}
+
+        def answer():
+            nonce = self._nonce_from_spoken()
+            return (f"{words[nonce[0]]} {words[nonce[1]]}"
+                    if spelled else nonce)
+
+        self.spoken.clear()
+        with mock.patch.object(speech, "speak",
+                               side_effect=self.spoken.append), \
+                mock.patch.object(speech, "listen", side_effect=answer):
+            return confirm.ask("Run it?", "voice", tool=tool, tier=tier)
+
+    def test_ambient_affirmative_does_not_authorize_sensitive(self):
+        self.assertFalse(self._ask("yes please, go ahead"))
+
+    def test_echoing_the_nonce_authorizes_sensitive(self):
+        self.assertTrue(self._ask_echoing_nonce())
+
+    def test_spelled_nonce_authorizes_sensitive(self):
+        self.assertTrue(self._ask_echoing_nonce(spelled=True))
+
+    def test_wrong_digits_do_not_authorize_destructive(self):
+        from unittest import mock
+        from assistant import confirm, speech
+
+        def wrong_answer():
+            nonce = self._nonce_from_spoken()
+            return "00" if nonce != "00" else "11"
+
+        self.spoken.clear()
+        with mock.patch.object(speech, "speak",
+                               side_effect=self.spoken.append), \
+                mock.patch.object(speech, "listen", side_effect=wrong_answer):
+            self.assertFalse(confirm.ask("Run it?", "voice",
+                                         tool="write_file",
+                                         tier="destructive"))
+
+    def test_safe_tier_keeps_plain_affirmative(self):
+        self.assertTrue(self._ask("yes", tier="safe", tool="tell_time"))
+        self.assertNotIn("to approve", self.spoken[-1])
+
+
 if __name__ == "__main__":
     unittest.main()

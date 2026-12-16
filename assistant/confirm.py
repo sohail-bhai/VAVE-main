@@ -1,5 +1,6 @@
 import queue
 import re
+import secrets
 import threading
 import uuid
 import logging
@@ -20,6 +21,25 @@ WAIT_SECONDS = 60
 AFFIRMATIVE_RE = re.compile(
     r"\b(?:yes|yeah|yep|confirm(?:ed)?|sure|do it|proceed|go ahead|"
     r"okay|ok|affirmative)\b", re.IGNORECASE)
+
+
+_DIGIT_WORDS = {"zero": "0", "oh": "0", "one": "1", "two": "2",
+               "three": "3", "four": "4", "five": "5", "six": "6",
+               "seven": "7", "eight": "8", "nine": "9"}
+
+
+def _echoes_nonce(text: str, nonce: str) -> bool:
+    """True when the spoken answer contains the nonce, as digits or digit
+    words ("47", "four seven"). Anything else — including a bare
+    affirmative overheard from the room — is not consent."""
+    if not text:
+        return False
+    cleaned = str(text).lower()
+    if nonce in re.sub(r"\D", "", cleaned):
+        return True
+    words = re.findall(r"[a-z]+", cleaned)
+    spelled = "".join(_DIGIT_WORDS.get(word, "") for word in words)
+    return bool(spelled) and nonce in spelled
 
 
 def is_affirmative(text: str) -> bool:
@@ -113,6 +133,17 @@ class ConfirmationBroker:
             logger.warning("[VAVE] nothing was run. See: python main.py --approvals")
             _toast_stored_approval(entry, message, tool, tier)
             return False
+        if _is_security_alert(tool, tier):
+            # Ambient audio must not authorize a sensitive or destructive
+            # action: a television or another person saying "yes" during
+            # the listen window is not consent. The answer must echo a
+            # one-time nonce chosen for this ask; overheard speech cannot
+            # know it. (Phase 2E WP0 closure; 2D gate found the live-mic
+            # affirmative path nondeterministic under test as well.)
+            nonce = "".join(secrets.choice("0123456789") for _ in range(2))
+            speech.speak(f"{message} Say '{nonce[0]} {nonce[1]}' to approve.")
+            response = speech.listen()
+            return _echoes_nonce(response, nonce)
         speech.speak(message)
         response = speech.listen()
         return is_affirmative(response) if response else False

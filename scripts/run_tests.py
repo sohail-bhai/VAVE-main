@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -184,6 +186,26 @@ def data_dir() -> Path:
         return paths.data_root()
     except Exception:
         return ROOT / "data"
+
+
+def config_fingerprint() -> dict:
+    """SHA-256 (and size) of the real configuration files, keyed by name.
+
+    Phase 2E WP0: a gate run canonicalized the user's config.json once
+    (an endpoint under test called update_setting through a code path
+    with no CONFIG_FILE redirect). The runner now points the child at a
+    temporary state root AND verifies the real files byte-for-byte, so
+    a leak fails loudly instead of landing silently in user settings.
+    """
+    fingerprints = {}
+    for name in ("config.json", "config.local.json"):
+        path = ROOT / name
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        fingerprints[name] = (hashlib.sha256(data).hexdigest(), len(data))
+    return fingerprints
 
 
 def data_snapshot(directory=None) -> set:
@@ -555,15 +577,37 @@ def main(argv=None) -> int:
     # Tell the tests they are inside a run that already owns this desktop, so
     # a real-window test does not try to take the lock its own runner holds.
     child_env["VAVE_TEST_UNDER_RUNNER"] = "1"
+    # Isolated state root (Phase 2E WP0): config, data and logs resolve
+    # under a throwaway directory for the child process, so no test can
+    # write the real config.json/data even through a plain TestCase with
+    # no fixture redirect. The runner's own snapshots above still read
+    # the real files directly and are unaffected (env is child-only).
+    state_root = tempfile.mkdtemp(prefix="vave-test-state-")
+    child_env["VAVE_STATE_ROOT"] = state_root
     if args.strict_warnings:
         child_env["PYTHONWARNINGS"] = "error::ResourceWarning"
 
     before = data_snapshot()
     before_state = data_state()
-    with test_run_lock():
-        status, lines = run_suite(command, env=child_env)
+    config_before = config_fingerprint()
+    try:
+        with test_run_lock():
+            status, lines = run_suite(command, env=child_env)
+    finally:
+        shutil.rmtree(state_root, ignore_errors=True)
     after = data_snapshot()
     after_state = data_state()
+
+    config_after = config_fingerprint()
+    config_changed = config_after != config_before
+    if config_changed:
+        changed = sorted(
+            name for name in set(config_before) | set(config_after)
+            if config_before.get(name) != config_after.get(name))
+        print("[tests] FAIL: this run modified the real configuration: "
+              + ", ".join(changed), flush=True)
+        print("[tests]       tests must run under the isolated state root; "
+              "a write here reached user settings", flush=True)
 
     leaked = unexpected_new_files(before, after)
     if leaked:
@@ -579,6 +623,8 @@ def main(argv=None) -> int:
         print("[tests]       a store that was already there was changed, so the "
               "run used the user's data instead of its own folder", flush=True)
 
+    print(f"[tests] real config unchanged: "
+          f"{config_after == config_before}", flush=True)
     ran = tests_run(lines)
     failed = failed_test_ids(lines)
 
@@ -613,6 +659,8 @@ def main(argv=None) -> int:
         if not args.allow_teardown_noise and status == 0:
             status = 1  # green suite, leaked resource: not a pass
 
+    if config_changed:
+        status = 1  # a config write is never quarantinable
     runs = record_run(label, ran, failed, status=status,
                       note=dead_run_note(lines, status),
                       details=failure_details(lines))

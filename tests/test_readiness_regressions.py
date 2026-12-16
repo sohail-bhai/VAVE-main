@@ -89,6 +89,9 @@ class AuditLedgerAnchorTests(VaveTestCase):
         reset_bootstrap()
         self.addCleanup(reset_bootstrap)
         os.environ.pop("VAVE_DATA_DIR", None)
+        # The gate runner's isolated state root must not leak in either:
+        # this test measures the install-anchored default path.
+        os.environ.pop("VAVE_STATE_ROOT", None)
         # A working directory with an ordinary file named `logs`: the real
         # packaged-startup failure.
         scratch = tempfile.mkdtemp(prefix="vave-cwd-")

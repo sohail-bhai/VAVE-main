@@ -17,8 +17,22 @@ from pathlib import Path
 from unittest import mock
 
 
+def _without_state_root_override(testcase):
+    """Start from a clean VAVE_STATE_ROOT.
+
+    The gate runner (scripts/run_tests.py) isolates the child process
+    under a temporary state root; resolution precedence is what these
+    tests measure, so the runner's override must not leak in.
+    """
+    patcher = mock.patch.dict(os.environ)
+    patcher.start()
+    os.environ.pop("VAVE_STATE_ROOT", None)
+    testcase.addCleanup(patcher.stop)
+
+
 class ProfileResolutionTests(unittest.TestCase):
     def setUp(self):
+        _without_state_root_override(self)
         self.tmp = tempfile.mkdtemp(prefix="vave-profile-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
 
@@ -64,6 +78,7 @@ class WritableStateTests(unittest.TestCase):
     """The three surfaces the plan names: settings, notes, control db."""
 
     def setUp(self):
+        _without_state_root_override(self)
         self.tmp = tempfile.mkdtemp(prefix="vave-profile-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self._reloaded = []
@@ -192,6 +207,7 @@ class InstalledCopyTests(unittest.TestCase):
     """An installed copy must never keep state in the uninstaller's folder."""
 
     def setUp(self):
+        _without_state_root_override(self)
         self.tmp = tempfile.mkdtemp(prefix="vave-installed-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.root = Path(self.tmp) / "program"
