@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 from assistant import call_context
+from assistant import confirm as _confirm
 from assistant import guard
 from assistant import audit
 from assistant import memory
@@ -79,6 +80,10 @@ class VaveTestCase(unittest.TestCase):
         # Snapshot module-level state
         self._orig_kill_switch = guard._kill_switch
         self._orig_guard_bus = guard._bus
+        # create_app() wires the confirmation broker to its own bus;
+        # without this snapshot that bus leaks into later tests, whose
+        # async confirmations then stall on a bus nobody answers (60 s).
+        self._orig_broker_bus = _confirm._broker._bus
         self._orig_control_plane = service._control_plane
         self._orig_audit_path = audit._audit_path
 
@@ -113,6 +118,7 @@ class VaveTestCase(unittest.TestCase):
         # Restore module state
         guard._kill_switch = self._orig_kill_switch
         guard._bus = self._orig_guard_bus
+        _confirm._broker._bus = self._orig_broker_bus
         audit._audit_path = self._orig_audit_path
         _config.CONFIG_FILE = self._orig_config_file
         _config.LOCAL_CONFIG_FILE = self._orig_local_config_file

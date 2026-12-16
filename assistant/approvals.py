@@ -116,9 +116,16 @@ def _prune(data, now=None):
                 until = float(grant.get("until") or 0)
             except (TypeError, ValueError):
                 continue
+            # Phase 2D: keep the grant's recorded identity (tier/origin)
+            # through pruning. Dropping tier here silently widened every
+            # grant: _grant_matches then saw "not recorded" and matched
+            # any tier, so a sensitive-tier approval could answer a
+            # destructive-tier call of the same tool.
             row = {"until": until,
                    "scope": str(grant.get("scope") or "once"),
-                   "tool": str(grant.get("tool") or "")}
+                   "tool": str(grant.get("tool") or ""),
+                   "tier": str(grant.get("tier") or ""),
+                   "origin": str(grant.get("origin") or "")}
         else:
             try:
                 until = float(grant or 0)
