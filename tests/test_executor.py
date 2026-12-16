@@ -293,6 +293,16 @@ class BudgetPropagationTests(ExecutorTestCase):
         self.assertEqual(TaskStatus.FAILED,
                          self.plane.get_task(task.id).status)
 
+    def test_executor_cannot_nest_inside_itself(self):
+        self._root_budget({})
+        task = self.plane.create_task("One part", steps=["Searching"])
+        with call_context.orchestration_scope("executor"):
+            self.executor().run(task.id)
+        finished = self.plane.get_task(task.id)
+        self.assertEqual(TaskStatus.FAILED, finished.status)
+        self.assertIn("Orchestration budget", finished.summary)
+        self.assertIn("cycle", finished.summary)
+
     def test_deadline_expiring_mid_task_stops_it_honestly(self):
         budget = self._root_budget({}, deadline=3600)
         calls = []

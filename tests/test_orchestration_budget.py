@@ -259,6 +259,120 @@ class DeadlinePropagationTests(unittest.TestCase):
         self.assertTrue(result["timed_out"])
 
 
+class ScenarioTests(unittest.TestCase):
+    """Phase 2E WP7: §11 scenario pins not covered by WP2–WP4 suites."""
+
+    def setUp(self):
+        self.assertIsNone(call_context.current_budget())
+
+    def _budget(self, budget):
+        token = call_context._budget.set(budget)
+        self.addCleanup(call_context._budget.reset, token)
+        return budget
+
+    def test_indirect_recursion_agent_workflow_agent_refused(self):
+        from assistant.agent_loop import _agent_loop
+        with orchestration_scope("agent"):
+            with orchestration_scope("coding_workflow"):
+                out = _agent_loop([{"role": "user", "content": "hi"}])
+        self.assertTrue(out.startswith("Stopped:"), out)
+        self.assertIn("cycle", out)
+
+    def test_full_legitimate_chain_enters_at_default_depth(self):
+        # self_evolution -> project_manager -> coding_workflow -> sub_agent
+        # is the deepest legitimate chain; default depth 4 admits it.
+        budget = self._budget(OrchestrationBudget(
+            {"depth": 4, "children": 64, "concurrent": 8}))
+        with orchestration_scope("self_evolution"):
+            with orchestration_scope("project_manager"):
+                with orchestration_scope("coding_workflow"):
+                    with orchestration_scope("sub_agent"):
+                        self.assertEqual(
+                            call_context.orchestration_stack(),
+                            ("self_evolution", "project_manager",
+                             "coding_workflow", "sub_agent"))
+        self.assertEqual(budget.snapshot()["used"]["children"], 3)
+
+    def test_tool_call_budget_blocks_at_the_guard(self):
+        from assistant import guard
+        from assistant.execution_result import ActionStatus
+        budget = self._budget(OrchestrationBudget({"tool_calls": 1}))
+        self.assertTrue(budget.consume("tool_calls"))
+        executed = []
+        result = guard.call_result(
+            lambda: executed.append(1), _tool_name="tell_time")
+        self.assertEqual(result.status, ActionStatus.BLOCKED)
+        self.assertEqual(executed, [])
+
+    def test_side_effect_budget_blocks_after_policy_approval(self):
+        from assistant import guard
+        from assistant.execution_result import ActionStatus
+        budget = self._budget(OrchestrationBudget({"side_effects": 1}))
+        self.assertTrue(budget.consume("side_effects"))
+        executed = []
+        with patch.object(guard, "_evaluate_policy", return_value=True):
+            result = guard.call_result(
+                lambda: executed.append(1), _tool_name="open_app")
+        self.assertEqual(result.status, ActionStatus.BLOCKED)
+        self.assertEqual(executed, [])
+
+    def test_model_budget_exhausted_returns_none_without_transport(self):
+        from assistant import ai_brain
+        budget = self._budget(OrchestrationBudget({"model_calls": 1}))
+        self.assertTrue(budget.consume("model_calls"))
+        with patch("assistant.ai_brain.urllib.request.urlopen") as post:
+            out = ai_brain.query_local_llm_chat(
+                [{"role": "user", "content": "hi"}])
+        self.assertIsNone(out)
+        post.assert_not_called()
+
+    def test_cancelled_sub_agent_stops_honestly(self):
+        from assistant import swarm
+
+        class Token:
+            def check(self):
+                raise call_context.Cancelled("user stopped it")
+
+        with patch("assistant.ai_brain.query_local_llm_chat") as query:
+            with call_context.cancellation_scope(Token()):
+                out = swarm.run_sub_agent("r", "t")
+        self.assertTrue(out.startswith("Error: cancelled"), out)
+        query.assert_not_called()
+
+    def test_agent_loop_deadline_stops_before_model_call(self):
+        from assistant.agent_loop import _agent_loop
+        budget = self._budget(OrchestrationBudget({}, deadline_seconds=3600))
+        with orchestration_scope("router"):
+            budget._deadline = 0
+            with patch("assistant.agent_loop._brain") as brain:
+                out = _agent_loop([{"role": "user", "content": "hi"}])
+        self.assertIn("deadline", out)
+        brain.assert_not_called()
+
+    def test_dag_wave_concurrency_is_bounded(self):
+        import time as _time
+        from assistant import swarm
+        state = {"active": 0, "peak": 0}
+        lock = threading.Lock()
+
+        def fake_run(role, task, **kwargs):
+            with lock:
+                state["active"] += 1
+                state["peak"] = max(state["peak"], state["active"])
+            _time.sleep(0.05)
+            with lock:
+                state["active"] -= 1
+            return "ok"
+
+        nodes = [{"id": f"n{i}", "role": "r", "task": "t"}
+                 for i in range(6)]
+        with patch.object(swarm, "run_sub_agent", side_effect=fake_run):
+            result = swarm.run_swarm_dag(nodes)
+        self.assertTrue(result["ok"], result)
+        self.assertLessEqual(state["peak"], swarm._swarm_max_parallel())
+        self.assertGreaterEqual(state["peak"], 2)  # waves really overlap
+
+
 class SwarmCapTests(unittest.TestCase):
     def setUp(self):
         self.assertIsNone(call_context.current_budget())

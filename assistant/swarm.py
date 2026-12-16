@@ -148,7 +148,7 @@ def _run_sub_agent_body(role_prompt, task, max_steps=15, event_bus=None,
             _budget = call_context.current_budget()
             if _budget is not None:
                 _budget.check_deadline()
-        except call_context.CancelledError as error:
+        except call_context.Cancelled as error:
             outcome = f"Error: cancelled: {error}"
             break
         except call_context.BudgetExceeded as error:
