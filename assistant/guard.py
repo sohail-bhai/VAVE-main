@@ -251,6 +251,20 @@ def _is_hard_denied(tool_name: str, args: dict) -> tuple:
 
     return False, ""
 
+# Deny-safe default for missing/unknown origins (Phase 2D, ADR-0002).
+# Deliberately NOT a config entry: a block in config.json looks
+# authoritative, and an operator copying this there has then explicitly
+# chosen it — at which point it is their policy like any other.
+_DENY_SAFE_POLICY = {
+    "mode": "allow",
+    "allow_safe": True,
+    "allow_sensitive": False,
+    "allow_destructive": False,
+    "confirm_sensitive": True,
+    "confirm_destructive": True,
+}
+
+
 def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
     # Refusal kind travels via the _denial_kind ContextVar (set on every
     # False return below) so this function's signature and patch seam
@@ -261,13 +275,17 @@ def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
         return False
 
     policy = config.get_setting("safety", {})
-    # An origin added after this config.json was written ("desktop", say) has
-    # no block of its own. Falling back to the voice policy keeps the safe
-    # answer; the empty block would deny every action instead.
+    # Phase 2D (ADR-0002): an origin is trusted only when the operator has
+    # a safety block for it. The old fallback to the "voice" block meant
+    # every unlisted origin — a channel name, a typo, a future feature —
+    # silently inherited the local user's spoken-command privileges.
+    # Missing/unknown origins get the deny-safe block: safe tools run,
+    # sensitive and destructive ask (and a channel that cannot answer,
+    # like mcp, is denied by the broker immediately). No block, no
+    # inheritance.
     origin_policy = policy.get(origin)
     if not isinstance(origin_policy, dict) or not origin_policy:
-        fallback = policy.get("voice")
-        origin_policy = fallback if isinstance(fallback, dict) else {}
+        origin_policy = _DENY_SAFE_POLICY
     
     if origin_policy.get("mode") == "deny_all":
         _denial_kind.set("policy")

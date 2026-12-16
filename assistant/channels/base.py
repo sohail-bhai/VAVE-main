@@ -168,6 +168,16 @@ def _enqueue_command(text, chat_id=""):
     return _command_queue.qsize()
 
 
+# Wire prefix -> closed-enum origin (Phase 2D census). The chat-id
+# format itself ("<prefix>:<sender>") is unchanged: deliver_reply and
+# the channel registry route on it.
+_ORIGIN_FOR_PREFIX = {
+    "sms": "sms",
+    "whatsapp": "whatsapp",
+    "voice": "voice_call",
+}
+
+
 def _command_worker():
     """Run queued chat commands one after another, forever."""
     from assistant import call_context
@@ -180,8 +190,14 @@ def _command_worker():
         except queue.Empty:
             continue
         chat_id, command = item if isinstance(item, tuple) else ("", item)
-        call_context.set_origin(chat_id.split(":", 1)[0] if ":" in chat_id
-                                else "channel")
+        # Phase 2D: map the wire prefix to a closed-enum origin. Voice
+        # calls were labelled "voice" (the local mic principal) until
+        # now; they are a remote channel and get "voice_call". An
+        # unprefixed/unknown chat id keeps "channel", which has no
+        # safety block and therefore deny-safe limits in the guard.
+        _prefix = chat_id.split(":", 1)[0] if ":" in chat_id else ""
+        call_context.set_origin(
+            _ORIGIN_FOR_PREFIX.get(_prefix, "channel"))
         try:
             if chat_id:
                 call_context.set_chat_context(chat_memory.context(chat_id))

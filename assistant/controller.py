@@ -253,6 +253,7 @@ class AssistantController:
     def run_once(self):
         import threading
         import time
+        from assistant import call_context
         if not hasattr(self, 'audio_lock'):
             self.audio_lock = threading.Lock()
             
@@ -280,7 +281,18 @@ class AssistantController:
                     self.set_state(AssistantState.IDLE)
                     return True
                 with voice_reply():
-                    return self.process_command(command)
+                    # Phase 2D: the voice loop is a trusted entry point and
+                    # assigns the local interactive principal explicitly
+                    # (previously inherited from call_context's "voice"
+                    # default, which no longer exists). An origin already
+                    # set by the caller is respected.
+                    token = (call_context.set_origin("voice")
+                             if not call_context.get_origin() else None)
+                    try:
+                        return self.process_command(command)
+                    finally:
+                        if token is not None:
+                            call_context.reset_origin(token)
             finally:
                 self._listening = False
         finally:

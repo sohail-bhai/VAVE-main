@@ -173,10 +173,12 @@ def apply_download(entry: dict):
 
 def _confirm_move(message: str) -> bool:
     from assistant import call_context, confirm
+    # Phase 2D: missing origin stays missing (deny-safe) — never invent
+    # the local voice principal for a confirmation question.
     try:
-        origin = call_context.get_origin() or "voice"
+        origin = call_context.get_origin() or ""
     except Exception:
-        origin = "voice"
+        origin = ""
     return bool(confirm.ask(message, origin, tool="move_file", tier="sensitive"))
 
 

@@ -46,6 +46,7 @@ class ControllerTextCommandTests(unittest.TestCase):
         from assistant import call_context
 
         seen = {}
+        ambient = call_context.get_origin()
         controller = AssistantController(
             configure_speech_hooks=False, speech_enabled=False)
 
@@ -59,8 +60,10 @@ class ControllerTextCommandTests(unittest.TestCase):
                                           origin="desktop")
 
         self.assertEqual("desktop", seen["origin"])
-        # The contextvar is put back, so the next voice command is voice again.
-        self.assertEqual("voice", call_context.get_origin())
+        # The contextvar is put back to whatever it was before the call
+        # (harness ambient here; production's unset default is "" since
+        # Phase 2D — entry points assign explicitly instead of inheriting).
+        self.assertEqual(ambient, call_context.get_origin())
 
     def test_the_origin_defaults_to_voice(self):
         from assistant import call_context

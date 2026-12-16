@@ -453,6 +453,55 @@ DEFAULT_CONFIG = {
             "allow_destructive": True,
             "confirm_sensitive": False,
             "confirm_destructive": False
+        },
+        # Phase 2D (ADR-0002): every producer origin has an explicit
+        # block. Remote origins mirror mobile's limits; an older
+        # config.json without these blocks gets the same limits from
+        # the guard's inline deny-safe default, so nothing widens by
+        # omission. "mcp" additionally resolves confirmations as
+        # plane-grant-or-immediate-deny in the broker (no 60 s stall).
+        "mcp": {
+            "mode": "allow",
+            "allow_safe": True,
+            "allow_sensitive": False,
+            "allow_destructive": False,
+            "confirm_sensitive": True,
+            "confirm_destructive": True
+        },
+        "sms": {
+            "mode": "allow",
+            "allow_safe": True,
+            "allow_sensitive": False,
+            "allow_destructive": False,
+            "confirm_sensitive": True,
+            "confirm_destructive": True
+        },
+        "whatsapp": {
+            "mode": "allow",
+            "allow_safe": True,
+            "allow_sensitive": False,
+            "allow_destructive": False,
+            "confirm_sensitive": True,
+            "confirm_destructive": True
+        },
+        "voice_call": {
+            "mode": "allow",
+            "allow_safe": True,
+            "allow_sensitive": False,
+            "allow_destructive": False,
+            "confirm_sensitive": True,
+            "confirm_destructive": True
+        },
+        # The overwatch engine clicks only elements matching the user's
+        # own rules, behind a kill switch and a rate limiter; that
+        # scoping is its confirmation. Destructive stays denied.
+        "overwatch": {
+            "mode": "allow",
+            "allow_safe": True,
+            "allow_sensitive": True,
+            "allow_destructive": False,
+            "confirm_sensitive": False,
+            "confirm_destructive": True
         }
     },
     "overwatch": {

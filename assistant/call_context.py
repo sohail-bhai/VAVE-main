@@ -14,7 +14,21 @@ import contextvars
 import threading
 from contextlib import contextmanager
 
-_call_origin = contextvars.ContextVar("call_origin", default="voice")
+# Phase 2D (ADR-0002): the default is MISSING (""), never "voice". Code
+# that never set an origin used to inherit the local user's spoken-
+# command privileges; it now gets the guard's deny-safe policy. Trusted
+# entry points assign explicitly (controller sets "voice" for the local
+# interactive principal; GUI typed commands set "desktop").
+_call_origin = contextvars.ContextVar("call_origin", default="")
+
+# The closed producer enum (FOUNDATION_CONTRACTS §3 census). An origin
+# outside this set is still *handled* — deny-safe when it has no config
+# safety block — so future producers fail closed, not open. Tests assert
+# every set_origin call site uses a member of this set.
+KNOWN_ORIGINS = frozenset({
+    "voice", "desktop", "mobile", "routine", "mcp",
+    "sms", "whatsapp", "voice_call", "overwatch",
+})
 _cancellation = contextvars.ContextVar("cancellation", default=None)
 _task_grant_check = contextvars.ContextVar("task_grant_check", default=None)
 

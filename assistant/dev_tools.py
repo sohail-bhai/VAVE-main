@@ -84,7 +84,9 @@ def git_auto_commit_and_push(push=False, paths=None):
     speak("Changes committed successfully.")
     res_str = f"Committed {', '.join(paths)}: {commit_msg}"
     if push:
-        origin = call_context.get_origin() or "desktop"
+        # Phase 2D: missing origin stays missing (deny-safe) — never
+        # invent a trusted local origin for a confirmation question.
+        origin = call_context.get_origin() or ""
         if confirm.ask("Push this commit to the remote repository?",
                        origin, tool="git_auto_commit_and_push"):
             speak("Pushing to remote.")

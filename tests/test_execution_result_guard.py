@@ -39,6 +39,14 @@ class _FakeToken:
 class CallResultTests(unittest.TestCase):
     def setUp(self):
         guard.set_kill_switch(False)
+        # Phase 2D: the ambient origin default is missing (deny-safe),
+        # not "voice". These tests exercise result normalisation under
+        # the local voice principal, so assign it explicitly — the same
+        # thing VaveTestCase does for harness-based tests.
+        self._origin_token = call_context.set_origin("voice")
+
+    def tearDown(self):
+        call_context.reset_origin(self._origin_token)
 
     def test_success_string(self):
         result = guard.call_result(_str_tool, _tool_name="open_app")

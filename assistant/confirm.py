@@ -132,6 +132,16 @@ class ConfirmationBroker:
             logger.info("[VAVE] acting on a stored approval (%s)", origin)
             return True
 
+        # Phase 2D (F-02): an MCP host cannot answer a broker question —
+        # it has no user at a card or phone. Waiting out the full timeout
+        # would stall the host protocol for a minute per denied call, so
+        # mcp resolves here: stored/plane grant (above, and in guard
+        # before the confirm tier) or an immediate honest deny.
+        if origin == "mcp":
+            logger.info("[VAVE] MCP confirmation denied without a grant: %s",
+                        tool or message[:80])
+            return False
+
         # Short enough to type back on a phone. Only one phone command runs at a
         # time, so a 6-character id is plenty to avoid a clash.
         req_id = uuid.uuid4().hex[:6]

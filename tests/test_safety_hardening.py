@@ -169,12 +169,14 @@ class TestWave2HighSafetyAndHonesty(unittest.TestCase):
             return CommandOutcome(handled=True)
         mock_exec.side_effect = capture_origin
 
-        self.assertEqual(call_context.get_origin(), "voice")
+        # Reset must restore the AMBIENT origin (the harness sets "voice"
+        # in setUp; production's unset default is "" since Phase 2D —
+        # asserted directly in test_origin_isolation.py).
+        ambient = call_context.get_origin()
         handled = commands.check_routines("run work routine")
         self.assertTrue(handled)
         self.assertEqual(origins_during_exec, ["routine", "routine"])
-        # Origin must be restored to voice after routine completes
-        self.assertEqual(call_context.get_origin(), "voice")
+        self.assertEqual(call_context.get_origin(), ambient)
 
     @mock.patch("assistant.commands.speak")
     @mock.patch("assistant.commands.get_setting")
@@ -188,11 +190,11 @@ class TestWave2HighSafetyAndHonesty(unittest.TestCase):
             raise RuntimeError("Routine exploded")
         mock_exec.side_effect = crash_exec
 
-        self.assertEqual(call_context.get_origin(), "voice")
+        ambient = call_context.get_origin()
         with self.assertRaises(RuntimeError):
             commands.check_routines("run crash routine")
-        # Origin must STILL be reset to voice
-        self.assertEqual(call_context.get_origin(), "voice")
+        # Origin must STILL be reset to the ambient value
+        self.assertEqual(call_context.get_origin(), ambient)
 
     def test_write_command_does_not_hijack_to_raw_typing(self):
         from assistant import commands
