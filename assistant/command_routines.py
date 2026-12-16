@@ -7,8 +7,22 @@ re-exports every name here so its callers do not change at all.
 """
 from __future__ import annotations
 
+import contextvars
 import logging
 logger = logging.getLogger(__name__)
+
+
+class _QuitRoutine(Exception):
+    """A routine step quit the conversation. Caught in
+    ``commands.execute_single_command_detailed`` and turned into the
+    canonical should_continue=False outcome (Phase 2C closure)."""
+
+
+# A routine step may itself name another routine. Bound the nesting so a
+# pair of routines that invoke each other terminates instead of recursing
+# (and re-running side effects) forever.
+_replay_depth = contextvars.ContextVar("vave_routine_replay_depth", default=0)
+MAX_REPLAY_DEPTH = 3
 
 # commands re-exports these names at the bottom of its module, so the
 # import must be lazy (deferred to first attribute access) to avoid a
@@ -59,14 +73,38 @@ def check_routines(command):
     for routine_name, commands_list in routines.items():
         r_name = routine_name.lower().strip()
         if clean == r_name or clean in (f"run {r_name}", f"start {r_name}", f"activate {r_name}", f"routine {r_name}", f"run routine {r_name}"):
+            if _replay_depth.get() >= MAX_REPLAY_DEPTH:
+                commands.speak("That routine calls routines that call routines. "
+                               "I stopped instead of looping.")
+                return True
             commands.speak(f"Running routine: {routine_name.title()}")
             token = commands.call_context.set_origin("routine")
+            depth_token = _replay_depth.set(_replay_depth.get() + 1)
             try:
+                # Phase 2C closure: replay consumes canonical outcomes, not
+                # the legacy handled-boolean. Steps are a dependent
+                # sequence (the owner uttered them together), so the first
+                # failed/blocked/approval-held/cancelled/uncertain/
+                # unsupported or unrecognized step stops the replay; later
+                # steps never run, so their effects cannot duplicate or
+                # cascade from a broken prerequisite. A quit step raises
+                # _QuitRoutine so the controller lifecycle flag survives.
+                from assistant.execution_result import STOP_STATUSES
                 for cmd in commands_list:
-                    if not commands.execute_command(cmd, auto_confirm=True):
-                        return False
+                    outcome = commands.execute_command_detailed(
+                        cmd, auto_confirm=True)
+                    if not outcome.should_continue:
+                        raise _QuitRoutine()
+                    effect = outcome.effective_result
+                    if not outcome.handled or effect.status in STOP_STATUSES:
+                        commands.speak(
+                            f"Routine stopped: '{cmd}' did not complete"
+                            + (f" - {effect.summary}" if effect.summary else "")
+                            + ". Remaining steps were not run.")
+                        return True
                 return True
             finally:
+                _replay_depth.reset(depth_token)
                 commands.call_context.reset_origin(token)
             
     return False

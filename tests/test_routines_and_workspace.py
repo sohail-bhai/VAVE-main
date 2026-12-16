@@ -61,10 +61,12 @@ class CommandRoutingRoutinesAndSplitTests(unittest.TestCase):
 
         self.assertEqual(mock_org.call_count, len(test_phrases))
 
-    @mock.patch("assistant.commands.execute_command", return_value=True)
+    @mock.patch("assistant.commands.execute_command_detailed")
     @mock.patch("assistant.commands.speak")
     @mock.patch("assistant.commands.get_setting")
     def test_check_routines_execution(self, mock_get_setting, mock_speak, mock_exec):
+        from assistant.execution_result import CommandOutcome
+        mock_exec.return_value = CommandOutcome(handled=True)
         mock_get_setting.return_value = {
             "dev mode": ["split screen code and cmd", "set volume to 30"],
             "focus mode": ["set volume to 20", "open chatgpt"]

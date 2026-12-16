@@ -487,12 +487,20 @@ def execute_single_command_detailed(command, auto_confirm=False, as_said=None):
     merely handled command (Phase 2C WP3). Exceptions propagate
     exactly as before (the controller owns them).
     """
-    from assistant.execution_result import CommandOutcome
+    from assistant.execution_result import ActionResult, ActionStatus, CommandOutcome
 
-    with call_context.action_sink_scope() as sink:
-        handled = execute_single_command(
-            command, auto_confirm=auto_confirm, as_said=as_said)
-        actions = list(sink)
+    try:
+        with call_context.action_sink_scope() as sink:
+            handled = execute_single_command(
+                command, auto_confirm=auto_confirm, as_said=as_said)
+            actions = list(sink)
+    except _QuitRoutine:
+        # A routine step quit the conversation; the legacy boolean used to
+        # swallow this (returning "not handled"), Phase 2C closure honors it.
+        return CommandOutcome(
+            handled=True, should_continue=False,
+            result=ActionResult(ActionStatus.SUCCEEDED, tool="quit",
+                                summary="routine step quit by user"))
     return CommandOutcome(handled=bool(handled),
                           result=_aggregate_actions(actions, bool(handled)))
 
@@ -576,16 +584,25 @@ def execute_command_detailed(command, auto_confirm=False):
         # Dependent-step policy (WP4): stop at the first non-success
         # effect; the rest are NOT_ATTEMPTED, never executed.
         effects = []
+        quit_seen = False
         for step in steps:
             outcome = execute_single_command_detailed(
                 step, auto_confirm=auto_confirm)
             effects.append(outcome.effective_result)
+            if not outcome.should_continue:
+                quit_seen = True
+                break
             if outcome.effective_result.status in STOP_STATUSES:
                 break
         while len(effects) < len(steps):
             effects.append(ActionResult(ActionStatus.NOT_ATTEMPTED,
                                         tool=steps[len(effects)]))
         outcome = chain_outcome(effects)
+        if quit_seen:
+            outcome = CommandOutcome(handled=outcome.handled,
+                                     result=outcome.result,
+                                     steps=outcome.steps,
+                                     should_continue=False)
         if outcome.ok:
             try:
                 from assistant import learned_routines
@@ -947,7 +964,7 @@ from assistant.command_handlers import (  # noqa: E402,F401
     open_website,
     youtube_search,
 )
-from assistant.command_routines import check_routines  # noqa: E402,F401
+from assistant.command_routines import _QuitRoutine, check_routines  # noqa: E402,F401
 from assistant.command_shortcuts import (  # noqa: E402,F401
     _SHORTCUT_CREATE2_PATTERN,
     _SHORTCUT_CREATE_PATTERN,
