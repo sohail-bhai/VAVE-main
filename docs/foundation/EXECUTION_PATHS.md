@@ -113,9 +113,12 @@ GUI posts via `ui_queue`). Missed intervals run once (no backfill storm).
 ### P10 — Coding workflow
 Planner LLM → file-task DAG (`coding_agents.py` role prompts are pure data);
 workers under `threading.Semaphore(max(1, coding_max_parallel_agents=3))`;
-failed dependency → dependent skipped with reason (`coding_workflow.py:641`);
-each task via `run_sub_agent(prompt, …, max_steps, event_bus)` — **tools arg
-not passed → unrestricted toolset** (P12 fence). Optional
+failed dependency → dependent skipped with reason; test commands run as
+bounded subprocesses (`run_test_command`, runner allow-list).
+each task via `run_sub_agent(..., tools=coding_tools(),
+prepare_call=_prepare_project_call(project_path))` — restricted to
+read/write/list, anchored inside the project root (escape raises before
+the tool runs). Optional
 `git_auto_commit_and_push(push=False)` when `commit=True` and `ok` and not dry-run.
 
 ### P11 — Project manager
@@ -129,7 +132,7 @@ Audit records via `_audit_project` (origin-tagged).
 
 ### P12 — Swarm / sub-agents
 `spawn_parallel_agents(task_list)` (`swarm.py:353`): parses JSON/literal
-list from model output, spawns **one thread per element, no cap**, joins all.
+list from model output, spawns **one thread per element, no cap**, joins all (F-05; capped in 2E WP3).
 `run_sub_agent` (max_steps=15): unrestricted tools unless caller passes
 `tools` (`_allowed_tool_names`, :71); executes via
 `guard.coerce_args` + `guard.call`, `str(result)[:2000]`;
@@ -159,9 +162,9 @@ Live UIA behaviour remains D-13 debt.
 
 | Orchestrator | Max steps/loops | Parallelism bound | Nesting guard | Cancellation |
 |---|---|---|---|---|
-| agent_loop (P3) | 15 steps | sequential | none | budget/repeat detection |
-| executor (P4) | plan steps | 1 thread/task, claims | authorizer grants | CancelToken between calls |
-| coding_workflow (P10) | `max_cycles=3` | Semaphore ≤3 (config) | none (sub-agents unrestricted) | dep-failure skip |
+| agent_loop (P3) | 12 steps (param) | sequential | none | `should_continue` between turns/tools |
+| executor (P4) | plan steps × attempts | pool ≤ `max_parallel`/task, 1 task thread | authorizer grants; checkpoint resume cap | CancelToken between calls/attempts |
+| coding_workflow (P10) | `max_cycles=3`, `max_fixes=2` | Semaphore ≤3 (config) | sub-agents confined (tools+paths) | dep-failure skip; `_stop` n/a |
 | ProjectManager (P11) | ≤10 loops | single-flight lock | `_MANAGER_LOCK` | kill switch only |
 | swarm (P12) | 15/sub-agent | **none** | none | join-all; kill switch in guard |
 | self_evolution (P13) | gap pipeline | 1 gap/call | freeze flag | n/a while frozen |
@@ -172,6 +175,46 @@ Live UIA behaviour remains D-13 debt.
 themselves (all are unrestricted registry tools; PM lock stops only
 PM-inside-PM). The only global brakes are guard tiers/confirmations and
 model behaviour. This is finding F-04 (P1) — see TARGET_ARCHITECTURE §4.
+
+### 3a. Ownership census (2E WP1, verified against code 2026-12-16)
+
+| Component | Request owner | Plan | Execute | Children | Retries | Cancel | Approve | Complete | Persist |
+|---|---|---|---|---|---|---|---|---|---|
+| Router (`commands`, via controller) | voice/desktop/routine caller | deterministic handlers | handlers via `guard.call` | learned-routine replay (effect-gated, 2C) | none (single pass; chain stops per 2C) | `Cancelled` between chained steps | guard tiers | `CommandOutcome` consumed by latency bench/CLI | config routines via tools |
+| `ai_brain.ask_ai` | user utterance | — (delegates) | `fast_path` or `_agent_loop` | — | model fallback chain (`chat_with_fallback`) | propagates `Cancelled` | guard (in loop) | spoken final text (REPORTED) | `conversation_history` (memory) |
+| `agent_loop._agent_loop` | `ask_ai` / executor runner | model itself (+step split) | tools via `guard.call` | **any registry tool, incl. orchestrators (F-04 vector)** | none explicit (model-driven, ≤12 steps) | `should_continue` callback | guard per tool call | model final text | action sink → router effect record (2C) |
+| `Planner` (control) | task goal | LLM → steps (≤MAX_STEPS) | — | — | one-shot fallback to single step | n/a (pure) | n/a | plan returned | steps in control store (executor) |
+| `TaskExecutor` | control-plane task row | Planner | runner per step (`guard`-mediated tools) | step pool threads (no contextvar propagation as of WP1) | `max_attempts` w/ effects-guard (ambiguous ⇒ stop) | `CancelToken` per task + approvals wait | plane approvals (`_wait_for_approvals`) | graph done ⇒ `complete_task`; step fail ⇒ `fail_task` | store steps/checkpoint/attempts |
+| `swarm.run_sub_agent` | parent orchestrator | model itself | tools via `guard.call` (unrestricted iff `tools=None`) | **any registry tool (F-04 vector)** | none (≤15 steps) | guard kill only, per tool call | guard tiers | final text / "max steps" string | event bus status only |
+| `swarm.spawn_parallel_agents` / `run_swarm_dag` | model/tool caller | caller-supplied list/DAG | sub-agents | **unbounded threads (F-05)** | none | join-all (kill via guard only) | guard tiers per sub-agent | all joined; DAG ok = all nodes ok | none |
+| `swarm.run_actor_critic` | tool caller | critic loop ≤3 | sub-agents sequentially | sub-agents | critic cycles ≤3 | guard kill only | guard tiers | APPROVED verdict string | none |
+| `coding_workflow.run_workflow` | tool/PM caller | `plan_work` LLM → DAG | sub-agents (confined tools+paths) | wave workers ≤Semaphore(3) | cycles ≤3 + fixes ≤2 (failed+dependents only) | dep-failure skip; no external stop | guard tiers (write=sensitive) | report ok = tasks+tests pass | stats/lessons files |
+| `ProjectManager` | `manage_coding_project` tool | manager loop ≤10 | engine per task (antigravity/opencode/openclaw subprocess, else `run_workflow`) | engine tasks sequential | critique cycles within loop cap | kill switch only (`_stop_requested`) | guard tiers; PM audit | per-task status; engine result recorded as-is (D-08: silent engine fallback, WP6) | `_audit_project` records; task list in memory |
+| `self_evolution` | gap store / approve call | gap → edit plan | isolated worktree edits + test gate subprocess | none (no workflow/sub-agent invocation found) | `implement_all_approved_gaps` loops ≤3 | freeze choke pre-entry | human approve-gap step | preview/apply record | worktree + gap store |
+| `coding_supervisor.Workflow` | **no production caller** (tests, `scripts/pm_proof.py`) | fixed 4-stage | sandbox copy verify → plane-capability apply → git commit | none | none | `threading.Event` | control-plane capability (`CAPABILITY`) | journal status dict | journal in memory |
+| Scheduler (`routines.run_due`) | config `scheduled_routines` (opt-in) | — | dispatch → GUI queue → `handle_text_command` **default origin voice (WP6)** | router children | none (next interval) | kill switch in guard | guard tiers as voice | state timestamp after dispatch | `_state_path` timestamps (filelock) |
+| External engines (`integrations/*`) | PM delegation | engine-internal | subprocess CLI (`safe_cli_command`, timeout, cwd) | engine-internal | none | timeout only | engine-internal (outside guard) | `{ok, output/error}` dict to PM | engine-internal |
+
+### 3b. Invocation graph — BEFORE (2E WP1 census)
+
+```text
+voice/desktop ─ controller.handle_text_command(origin) ─ router ─ guard.call ─ tools
+                     │                                  └─ ask_ai ─ _agent_loop ─ guard.call ─ tools ──┐
+channels ────────────┘ (queue, origin per channel)                                                      │
+routines (timer) ── dispatch ──► handle_text_command [origin defaults to VOICE] ──► router (as above)  │
+API/plane tasks ─ TaskExecutor ─ pool.map (NO contextvar copy) ─ runner ─ _agent_loop/run_task_step ──┘
+MCP ─ guard.call direct (origin mcp)
+RECURSION VECTORS (unrestricted toolsets):
+  _agent_loop tools ─► run_coding_workflow / manage_coding_project / spawn_parallel_agents / run_swarm_dag
+  sub_agent tools (tools=None) ─► same set ─► sub_agent ─► … (bounded only by per-loop max_steps × levels)
+  PM ─► delegate ─► run_workflow ─► sub_agents (confined) ; PM ─► engine subprocess (D-08 silent fallback)
+LEGITIMATE NESTING: agent→swarm(1 level, confined by caller tools) · agent→workflow→sub_agents(confined)
+  PM→workflow→sub_agents · executor→agent_loop(1 level) · swarm DAG waves (siblings, not nested)
+```
+
+After-graph: filled at 2E WP7 close once WP2–WP6 wiring lands (budget scopes
+at each owner above; orchestrator tools excluded from sub-agent default
+toolset; scheduler dispatched as routine).
 
 ## 4. Confirmation behaviour by channel (one broker, different tempos)
 
