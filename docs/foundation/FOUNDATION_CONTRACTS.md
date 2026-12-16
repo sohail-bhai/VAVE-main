@@ -29,6 +29,27 @@ normalisation cover all guard-routed calls (brain/agent/swarm/executor
 tools), while handlers calling implementations directly report
 "handled, evidence none" — visible as such, never upgraded.
 
+## Phase 2D implementation status (2026-12-15, ADR-0002)
+
+Implemented: §3 closed origin enum with deny-safe unknown handling (the
+ambient `voice` fallback is deleted from `guard._evaluate_policy` and the
+`call_context` default is now missing `""`); explicit safety blocks for
+`mcp`, `sms`, `whatsapp`, `voice_call`, `overwatch` in config defaults;
+`mcp` confirmations resolve plane-grant-or-immediate-deny (no 60 s broker
+stall); `overwatch_auto_click` classified (`system.input.control`) and
+the engine sets origin `overwatch`; `auto_confirm` semantics corrected to
+conversational-only (the injected prompt no longer claims an exception —
+guard/broker were always the decision). Deviations from §3 as proposed:
+`executor` is not an origin (the executor passes the *task's* origin);
+`voice_call` replaces the channels worker's old `voice` prefix for voice
+calls; unknown-origin policy is an inline deny-safe block in guard, not a
+config entry; an origin with an operator-written safety block in config
+counts as known (config is operator-trusted input); the scheduler still
+enters through `handle_text_command`'s explicit `voice` default — flagged
+as a known limitation for 2E, because re-labelling it `routine` would
+silently widen scheduled execution to unchecked destructive tools.
+§4–§9 remain Proposed for 2E–2G.
+
 ## 1. ToolResult (replaces bool/None/str returns at the guard boundary)
 
 ```python
@@ -70,18 +91,53 @@ class CommandOutcome:
 
 ## 3. Origin policy completeness
 
-- Closed origin enum: `voice, desktop, mobile, routine, mcp, (+ channel names sms/whatsapp; `telegram` removed in 2C.1),
-  executor, overwatch`.
-- Each origin **must** have: policy block (allow/confirm per tier),
-  confirmation channel (`spoken | gui | async | plane | none-deny`),
-  taint behaviour.
-- Unknown origin → **deny-safe default** (confirm destructive+sensitive,
-  allow safe only) — *not* voice. `mcp` gets an explicit block mirroring
-  mobile + immediate-deny confirmation (no 60 s stall, F-08).
-- `overwatch_auto_click` becomes a classified tool (capability
-  `desktop.click`exists-style mapping, tier sensitive, origin
-  `overwatch`, confirm-channel `none-deny` beyond kill switch +
-  rate limiter) or is replaced by a real registered tool (F-03).
+Closed origin enum (2D census, code-read): `voice, desktop, mobile,
+routine, mcp, sms, whatsapp, voice_call, overwatch`. `telegram` removed
+in 2C.1 (no producer remains; a stale config block is inert). `executor`
+is not an origin — the control executor passes the task's origin through.
+
+Authority source per origin (who may set it, and why it is trusted):
+
+| Origin | Set by | Principal / authority |
+|---|---|---|
+| `voice` | controller trusted entry (`handle_text_command` default param; `process_command` when unset) | local interactive user (mic or terminal) |
+| `desktop` | GUI typed-command path (`handle_text_command(origin="desktop")`) | local GUI user |
+| `mobile` | control executor (`_origin_of` default; `task.origin` is never client-set — verified: no API route reads an origin field) | paired device token (`api/auth.py`) |
+| `mcp` | `mcp_server` per request (`set_origin("mcp")`) | host process holding the server config; RISKY gate + budget before any tool call |
+| `sms` / `whatsapp` | channels worker (`<channel>:<sender>` prefix; sender verified by gateway config) | verified external sender identity |
+| `voice_call` | channels worker `voice:` prefix (renamed from `voice` in 2D) | call-platform identity |
+| `routine` | `command_routines.check_routines` replay | user-created routine definition in config |
+| `overwatch` | overwatch engine thread (2D) | user's own click rules + kill switch + rate limiter |
+
+Inheritance: coding workflows, swarm, self-evolution and project manager
+set no origin of their own; `spawn_thread` copies contextvars, so they
+run under the *caller's* origin and can never exceed it (WP6-tested).
+Background services execute no tools; their confirm fallbacks now pass
+missing origin `""` (deny-safe) instead of inventing `voice`/`desktop`.
+
+Policy + confirmation channel per origin (config `safety` blocks):
+
+| Origin | Safe | Sensitive | Destructive | Confirmation channel |
+|---|---|---|---|---|
+| `voice` | allow | allow | confirm (spoken) | spoken prompt, else stored approval |
+| `desktop` | allow | allow | confirm | async broker + GUI card |
+| `mobile` | allow | confirm | confirm | async broker → stored approval (phone/CLI/GUI) |
+| `routine` | allow | allow | allow | none (user-created; replay gated by 2C effect rules) |
+| `mcp` | allow | confirm | confirm | plane grant else **immediate deny** (no broker stall) |
+| `sms`/`whatsapp`/`voice_call` | allow | confirm | confirm | async broker → stored approval |
+| `overwatch` | allow | allow | deny (confirm flag set, unreachable) | none beyond kill switch + rate limiter; capability `system.input.control` |
+| unknown/missing | allow | confirm | confirm | async broker; missing never inherits `voice` |
+
+Taint behaviour is origin-independent: after an untrusted read, destructive
+and outward-reaching tools ask via the broker (immediate deny for `mcp`)
+under every origin. Hard-deny tools and the plane capability check run
+before all origin policy, for every origin, without exception.
+
+`auto_confirm` (F-08 resolution): a conversational flag for the model
+loop only — it suppresses permission *questions in chat*. It never
+touched guard policy, and the Phase 2D prompt text no longer claims an
+exception. Semantic authority remains: hard-deny > plane capability
+grants > origin tiers > confirm broker.
 
 ## 4. Orchestration budget
 
