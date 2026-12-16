@@ -68,6 +68,11 @@ orchestration tools by default; opt-in per role). This kills the
 recursion class (F-04) without removing any feature: every current
 capability remains reachable, just depth-bounded.
 
+*Status (Phase 2E): implemented in the "remain tools but depth-bounded"
+form — PM and swarm entry points are budget-scoped children under the
+router/executor root (ADR-0003 Accepted). `coding_supervisor` remains
+unwired by explicit deferral (F-11, revisit trigger recorded there).*
+
 ## 5. What does not change
 
 Safety layer files (`guard/confirm/audit/overwatch`) keep their roles;

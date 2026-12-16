@@ -145,7 +145,7 @@ touched guard policy, and the Phase 2D prompt text no longer claims an
 exception. Semantic authority remains: hard-deny > plane capability
 grants > origin tiers > confirm broker.
 
-## 4. Orchestration budget
+## 4. Orchestration budget (original proposal; see as-implemented note below)
 
 ```python
 @dataclass
@@ -162,6 +162,31 @@ class OrchestrationBudget:
   (`run_coding_workflow`, `manage_coding_project`, `spawn_parallel_agents`,
   `run_swarm_dag`); roles opt in explicitly. `run_sub_agent(tools=None)`
   stops meaning "unrestricted" (F-04).
+
+**As implemented (Phase 2E, ADR-0003 Accepted).** The dataclass sketch
+above was superseded during implementation review. The live budget
+(`call_context.OrchestrationBudget`) carries: depth (default 4),
+child tasks (64), concurrency (8), model calls (400), tool calls (600),
+retries (12), subprocesses (32), side effects (120), and an optional
+root deadline (disabled by default). Defaults sit ~2–3× above the
+largest legitimate chain (interactive agent → workflow → sub-agents;
+PM → workflow → sub-agents; self-evolution → PM → workflow →
+sub-agents at exactly depth 4) so existing workflows are unaffected;
+0 disables any single limit. Counters are lock-guarded and the budget
+object is shared by reference through `spawn_thread`, so children
+spend from — and can never reset — the root allowance; the ancestor
+stack is context-scoped and the same orchestrator kind cannot nest
+inside itself (cycle refusal). Spending points: `ai_brain` model calls,
+`guard.call` tool calls + sensitive/destructive side effects, executor
+and coding fix-loop retries, test-command and PM-delegation
+subprocesses. Refusal is typed (`BudgetExceeded` naming the resource)
+and each entry maps it to its honest outcome (stopped text / `Error:` /
+`ok: False` / failed task). **Deliberately absent:** token/cost
+counters — no provider in this codebase reports reliable consumption,
+and invented accounting would be fiction. Remote/external agents are
+bounded at the controlling boundary (one subprocess spend per
+delegation); what an external process does internally cannot be
+metered from here and is not claimed otherwise.
 
 ## 5. Service lifecycle
 

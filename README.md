@@ -578,6 +578,29 @@ runners; shell chaining and redirection are refused. Because the workflow
 changes project files, it runs under the high-risk `coding.write` capability
 and voice/model invocation requires destructive-tier confirmation.
 
+##### Orchestration budget
+
+Every root request (voice/text command, planned task) shares one budget
+across everything it spawns — sub-agents, swarm fan-out, coding workflows,
+project-manager delegations — so nesting cannot multiply limits. Defaults
+sit ~2–3× above the largest legitimate chain; `0` disables a limit:
+```json
+"orchestration_max_depth": 4,
+"orchestration_max_child_tasks": 64,
+"orchestration_max_concurrent": 8,
+"orchestration_max_model_calls": 400,
+"orchestration_max_tool_calls": 600,
+"orchestration_max_retries": 12,
+"orchestration_max_subprocesses": 32,
+"orchestration_max_side_effects": 120,
+"orchestration_deadline_seconds": 0,
+"swarm_max_parallel": 4
+```
+An orchestrator cannot nest inside itself, and sub-agents cannot invoke
+other orchestrators. Exhaustion stops the work honestly ("Stopped: …" /
+`ok: false` / failed task) instead of resetting the counters. There are no
+token/cost counters: no provider here reports reliable consumption.
+
 #### 🚀 Manager Mode & Self-Evolution
 Open **Projects** in desktop dashboard to run higher-level Manager Mode. VAVE
 turns goal into bounded Vision Spec, delegates tasks, runs real test command,

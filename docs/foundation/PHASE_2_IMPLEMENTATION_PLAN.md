@@ -43,14 +43,23 @@ freeze env var note, one-writer rule for shared components
 
 ## 2E — Orchestration bounds & canonical pick
 
-- **Status (2026-12-16): WP0 preflight complete; implementation STOPPED.**
-  Per brief §0C, F-07 owner confirmation (credential rotation) has not been
-  provided, so only isolated local preflight was done: test-isolation
-  investigation + runner state-root isolation with config fingerprinting
-  (F-13 resolved), nonce-echo voice confirmation for sensitive/destructive
-  tiers (F-14 resolved), and re-verification of learned-routine canonical
-  replay. Full gate 3,149 OK (skipped=3) with real config byte-identical.
-  WP1–WP7 not begun; resume only on owner F-07 confirmation.
+- **Status (2026-12-16): IMPLEMENTED (WP0–WP7) under the owner's §0C
+  override for isolated local development.** Commits `19e7b83`…(2E HEAD).
+  WP0: runner `VAVE_STATE_ROOT` isolation + config fingerprint (F-13),
+  nonce-echo voice confirmation (F-14), learned-routine replay
+  re-verified. WP1: ownership census + before-graph. WP2: shared
+  `OrchestrationBudget` contract + guard/ai_brain spending. WP3:
+  budget-scoped entries, cycle rule, sub-agent toolset exclusion, swarm
+  caps. WP4: executor pool context propagation, deadline/cancel
+  propagation, retry/subprocess budgets. WP5: ADR-0003 Accepted;
+  `coding_supervisor` explicitly DEFERRED (F-11 stays open with revisit
+  trigger — transactional apply in `coding_workflow`). WP6: D-08 engine
+  fallback labelled; scheduler dispatched as `routine` with
+  confirmation-gated sensitive/destructive defaults. WP7: §11 scenario
+  tests + this documentation set + full gate. **F-04, F-05 resolved;
+  F-11 deferred by recorded decision; F-07 unchanged (owner action).**
+  Registry statuses unchanged by 2E (no live-proof claims); phase stops
+  here — no automatic 2F.
 
 - **Scope:** `OrchestrationBudget` in call_context + spawn propagation;
   swarm fan-out cap (config `swarm_max_parallel`, semaphore);

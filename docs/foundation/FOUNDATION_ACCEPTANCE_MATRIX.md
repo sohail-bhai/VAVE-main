@@ -68,12 +68,26 @@ restored `_evaluate_policy` seam (byte-identical returns).
 | 39 | Full gate + smoke at 2D HEAD | 3,142 ran, OK (skipped=3), 725 s single-process; `--fast` 2,557 OK (skipped=3) 496 s; `--slow` subset green via full gate after one origin-token test fix; smoke 11/11 (freeze env) | ✅ gate |
 | 40 | F-07 owner action unchanged (token rotation in pushed history) | TECHNICAL_DEBT F-07; no 2D change | ⚠️ owner action |
 
+## Phase 2E rows (implemented 2026-12-16, isolated local development under owner §0C override; commits `19e7b83`…`ecbf3ce` + WP7)
+
+| # | Requirement | Evidence | Status |
+|---|---|---|---|
+| 41 | Shared `OrchestrationBudget`: depth/children/concurrency/model/tool/retry/subprocess/side-effects/deadline; children inherit, never reset; typed refusal | `call_context.OrchestrationBudget`; `tests/test_orchestration_budget.py` contract tests (atomicity under threads, spawn inheritance, non-reset) | ✅ gate |
+| 42 | Recursion controls: same-kind cycle refusal (direct + indirect), depth bound, legitimate deepest chain admitted | `orchestration_scope` cycle/depth; scenario tests (agent↔workflow indirect, self_evolution→PM→workflow→sub_agent at depth 4) | ✅ gate |
+| 43 | Sub-agent default toolset excludes orchestrator tools; explicit toolsets unchanged | `swarm._allowed_tool_names(None)` minus `ORCHESTRATOR_TOOL_NAMES`; entry tests | ✅ gate |
+| 44 | Swarm bounds: `spawn_parallel_agents` capped (`swarm_max_parallel`, default 4) with truncation stated in report; DAG waves semaphore-bounded (peak-concurrency test) | `swarm._swarm_max_parallel`; `SwarmCapTests`, DAG scenario | ✅ gate |
+| 45 | Cancellation/deadline propagation: executor pool context copies (origin/taint/budget/stack), step deadline stop without retry, sub-agent + agent-loop deadline/cancel stops, subprocess timeout capped by deadline | `executor._run_graph` per-step `base_ctx.copy().run`; `BudgetPropagationTests`; deadline scenarios | ✅ gate |
+| 46 | Honesty: budget exhaustion is each entry's honest outcome (never silent success/reset); PM engine substitution labelled `[engine unavailable]`/`[engine diverted]` (D-08); scheduler under `routine` origin with confirmation-gated defaults | WP3 wrappers; `test_project_manager` fallback tests; `test_origin_isolation` routine tests; GUI/main dispatch origin | ✅ gate |
+| 47 | Consolidation decision (F-11): `coding_supervisor` DEFERRED with evidence + revisit trigger, not silent limbo; F-04/F-05 resolved | ADR-0003 amendment (Accepted); TECHNICAL_DEBT F-04/F-05 RESOLVED (2E), F-11 decision record; zero-production-caller grep re-verified | ✅ docs |
+| 48 | Full gate + isolated smoke at 2E HEAD; real config fingerprint unchanged | run recorded in 2E final report (gate OK skipped=3; smoke 11/11 under isolated `VAVE_STATE_ROOT`) | ✅ gate |
+| 49 | F-07 unchanged: rotation NOT confirmed; local dev only; no push | owner §0C override scope; TECHNICAL_DEBT F-07 | ⚠️ owner action |
+
 ## Verification run for this documentation drop
 
 - `python -m compileall -q main.py assistant gui vave_gui.py` — docs only,
   but run to keep the gate honest.
 - Doc-consistency tests: `test_readme_sync`, `test_report_architecture`,
   `test_config_contract`, `test_tool_schemas` (targeted, fast).
-- `python main.py --smoke-test` with `VAVE_DISABLE_SELF_MODIFICATION=1`.
+- `python main.py --smoke-test` with `VAVE_DISABLE_SELF_MODIFICATION=1` under an isolated `VAVE_STATE_ROOT` (Phase 2E rule).
 - Mechanical re-checks cited in findings were re-runnable greps/AST scans;
   scripts under `%TEMP%\vave-phase2-*` (kept out of the repo by design).

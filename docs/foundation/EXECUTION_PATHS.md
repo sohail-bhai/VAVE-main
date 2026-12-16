@@ -192,7 +192,7 @@ model behaviour. This is finding F-04 (P1) — see TARGET_ARCHITECTURE §4.
 | `ProjectManager` | `manage_coding_project` tool | manager loop ≤10 | engine per task (antigravity/opencode/openclaw subprocess, else `run_workflow`) | engine tasks sequential | critique cycles within loop cap | kill switch only (`_stop_requested`) | guard tiers; PM audit | per-task status; engine result recorded as-is (D-08: silent engine fallback, WP6) | `_audit_project` records; task list in memory |
 | `self_evolution` | gap store / approve call | gap → edit plan | isolated worktree edits + test gate subprocess | none (no workflow/sub-agent invocation found) | `implement_all_approved_gaps` loops ≤3 | freeze choke pre-entry | human approve-gap step | preview/apply record | worktree + gap store |
 | `coding_supervisor.Workflow` | **no production caller** (tests, `scripts/pm_proof.py`) | fixed 4-stage | sandbox copy verify → plane-capability apply → git commit | none | none | `threading.Event` | control-plane capability (`CAPABILITY`) | journal status dict | journal in memory |
-| Scheduler (`routines.run_due`) | config `scheduled_routines` (opt-in) | — | dispatch → GUI queue → `handle_text_command` **default origin voice (WP6)** | router children | none (next interval) | kill switch in guard | guard tiers as voice | state timestamp after dispatch | `_state_path` timestamps (filelock) |
+| Scheduler (`routines.run_due`) | config `scheduled_routines` (opt-in) | — | dispatch → GUI queue / main-loop lambda → `handle_text_command(origin="routine")` (2E WP6; was voice/desktop default) | router children | none (next interval) | kill switch in guard | routine block: safe runs, sensitive/destructive ask (unanswered ask does not run) | state timestamp after dispatch | `_state_path` timestamps (filelock) |
 | External engines (`integrations/*`) | PM delegation | engine-internal | subprocess CLI (`safe_cli_command`, timeout, cwd) | engine-internal | none | timeout only | engine-internal (outside guard) | `{ok, output/error}` dict to PM | engine-internal |
 
 ### 3b. Invocation graph — BEFORE (2E WP1 census)
@@ -212,9 +212,16 @@ LEGITIMATE NESTING: agent→swarm(1 level, confined by caller tools) · agent→
   PM→workflow→sub_agents · executor→agent_loop(1 level) · swarm DAG waves (siblings, not nested)
 ```
 
-After-graph: filled at 2E WP7 close once WP2–WP6 wiring lands (budget scopes
-at each owner above; orchestrator tools excluded from sub-agent default
-toolset; scheduler dispatched as routine).
+AFTER (2E WP2–WP6 landed): every owner above enters `orchestration_scope`
+under ONE root budget created at the router/executor root and shared by
+reference through `spawn_thread` (executor pool workers get per-step
+context copies). Same-kind orchestrator nesting is a typed cycle refusal;
+mixed nesting is depth-bounded (default 4); sub-agent default toolset
+excludes orchestrator tools; swarm fan-out capped
+(`swarm_max_parallel`) with truncation stated in the report; scheduler
+dispatched as `routine`; PM engine substitution labelled in result text
+(D-08). Exhaustion surfaces as each entry's honest outcome — never a
+silent reset (see ADR-0003 amendment).
 
 ## 4. Confirmation behaviour by channel (one broker, different tempos)
 
