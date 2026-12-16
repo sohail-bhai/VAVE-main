@@ -466,6 +466,16 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
         # happened" and inventing a success (Phase 2C WP6 fix).
         _record_action(tool_name, exc=error)
         raise
+    # Phase 2E orchestration budget: every guarded call spends from the
+    # root request's shared tool-call allowance. No active budget (legacy
+    # direct calls) = unlimited, unchanged behavior.
+    _budget = call_context.current_budget()
+    if _budget is not None and not _budget.consume("tool_calls"):
+        _denial_kind.set("budget")
+        error = ToolDenied(
+            "orchestration tool-call budget exhausted for this request")
+        _record_action(tool_name, exc=error)
+        raise error
     origin = call_context.get_origin()
     typing = tool_name == "type_text" and "text" in kwargs
     logged_args = {**kwargs, "text": "[text omitted]"} if typing else kwargs
@@ -574,6 +584,13 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
     logger.info(f"Guard approved {tool_name} for origin {origin}")
     try:
         call_context.check_cancelled()
+        if tier_of(tool_name) in ("sensitive", "destructive"):
+            _budget = call_context.current_budget()
+            if _budget is not None and not _budget.consume("side_effects"):
+                _denial_kind.set("budget")
+                raise ToolDenied(
+                    "orchestration side-effect budget exhausted "
+                    "for this request")
         result = func(**kwargs)
         audit.append({
             "event": "tool_call_success",

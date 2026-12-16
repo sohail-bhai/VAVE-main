@@ -343,8 +343,24 @@ DEFAULT_CONFIG = {
     "openclaw_cli_path": "",
     "opencode_only_for_complex": True,
     "coding_max_parallel_agents": 3,
-    "coding_test_timeout_seconds": 300,
     "coding_test_command": "",
+    "coding_test_timeout_seconds": 300,
+
+    # Orchestration budget (Phase 2E, ADR-0003): one root request's shared
+    # limits, inherited by every child it spawns. 0 = unlimited. Defaults
+    # sit ~2-3x above the largest legitimate chain (interactive agent ->
+    # workflow -> sub-agents, or PM -> workflow -> sub-agents) so existing
+    # workflows are unaffected; rationale in FOUNDATION_CONTRACTS.
+    "orchestration_max_depth": 4,
+    "orchestration_max_child_tasks": 64,
+    "orchestration_max_concurrent": 8,
+    "orchestration_max_model_calls": 400,
+    "orchestration_max_tool_calls": 600,
+    "orchestration_max_retries": 12,
+    "orchestration_max_subprocesses": 32,
+    "orchestration_max_side_effects": 120,
+    "orchestration_deadline_seconds": 0,  # 0 disables the root deadline
+    "swarm_max_parallel": 4,
 
     # Background health sweep cadence in seconds. 0 disables it.
     "health_sweep_seconds": 60,

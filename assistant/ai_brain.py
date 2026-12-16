@@ -199,6 +199,14 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None, *, timeout=No
     timeouts with OllamaInferenceTimeout. Standalone queries return None on
     transport failure.
     """
+    # Phase 2E orchestration budget: every model call (local or cloud)
+    # spends from the root request's shared allowance. Exhausted returns
+    # None, the existing unreachable-model outcome callers already handle.
+    from assistant import call_context as _call_context
+    if not _call_context.consume("model_calls"):
+        logger.info("[VAVE] orchestration model-call budget exhausted "
+                    "for this request")
+        return None
     rehearsing = guard.dry_run_active()
     if rehearsing and cloud_brain.is_cloud_model(model):
         return None
