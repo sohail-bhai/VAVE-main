@@ -10,6 +10,7 @@ local model, and so a future remote helper can be plugged in without touching
 the control plane.
 """
 
+import contextvars
 import logging
 import os
 import threading
@@ -397,10 +398,18 @@ class TaskExecutor:
 
                 batch = ready[:self.max_parallel]
                 origin = _origin_of(task)
-                results = list(pool.map(
-                    lambda step: self._run_step(task_id, step, outcomes, token,
-                                                origin),
-                    batch))
+                # Phase 2E: ThreadPoolExecutor threads do not inherit
+                # contextvars. Each step runs in its own copy of this
+                # thread's context, so origin, taint and the shared
+                # orchestration budget/stack reach the worker (and a
+                # step's own sets never leak into siblings).
+                base_ctx = contextvars.copy_context()
+
+                def _run_one(step):
+                    return base_ctx.copy().run(
+                        self._run_step, task_id, step, outcomes, token, origin)
+
+                results = list(pool.map(_run_one, batch))
 
                 for step, (ok, outcome) in zip(batch, results):
                     if not ok:
@@ -458,6 +467,9 @@ class TaskExecutor:
 
                 try:
                     token.check()
+                    _budget = call_context.current_budget()
+                    if _budget is not None:
+                        _budget.check_deadline()
                     result = StepResult.of(self._call_runner(
                         step.label, self._context(outcomes), agent=agent,
                         token=token, task_id=task_id, record=effects))
@@ -465,6 +477,14 @@ class TaskExecutor:
                     self.plane.finish_step(task_id, step.position,
                                            detail="Stopped part-way.", failed=True)
                     return False, stopped
+                except call_context.BudgetExceeded as error:
+                    # A deadline is not retryable: stop the step (and, via
+                    # the graph, the task) with the real reason.
+                    self.plane.finish_step(
+                        task_id, step.position,
+                        detail=f"Stopped: {error}", failed=True)
+                    return False, RuntimeError(
+                        f"Orchestration budget: {error}")
                 except Exception as error:
                     logger.warning("Step %s of task %s failed on attempt %s: %s",
                                    step.position, task_id, attempt, error)
@@ -473,6 +493,8 @@ class TaskExecutor:
                     if effects:
                         return self._ambiguous_failure(task_id, step, effects)
                     if attempt < self.max_attempts and not token.cancelled:
+                        if not call_context.consume("retries"):
+                            break
                         self.plane.record(
                             f"That didn't work. Trying '{step.label}' again.",
                             task_id=task_id)
@@ -487,6 +509,8 @@ class TaskExecutor:
                     if effects:
                         return self._ambiguous_failure(task_id, step, effects)
                     if attempt < self.max_attempts and not token.cancelled:
+                        if not call_context.consume("retries"):
+                            break
                         time.sleep(self.backoff * (2 ** (attempt - 1)))
                         continue
                     break

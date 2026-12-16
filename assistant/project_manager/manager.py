@@ -221,6 +221,14 @@ class ProjectManager:
             )
             return task.result
 
+        # Phase 2E: every engine delegation is a subprocess spend from
+        # the root budget, whatever engine it routes to.
+        from assistant import call_context as _call_context
+        if not _call_context.consume("subprocesses"):
+            task.status = "failed"
+            task.result = "Error: orchestration subprocess budget exhausted."
+            return task.result
+
         prompt = task.prompt
         if extra_context:
             prompt = f"{prompt}\n\n[MANAGER CRITIQUE FROM PREVIOUS CYCLE]\n{extra_context}"

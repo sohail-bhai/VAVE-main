@@ -208,6 +208,57 @@ class EntryWiringTests(unittest.TestCase):
                 self.assertEqual(swarm.run_sub_agent("r", "t"), "ok")
 
 
+class DeadlinePropagationTests(unittest.TestCase):
+    """WP4: an expired root deadline stops sub-agents and caps subprocesses."""
+
+    def setUp(self):
+        self.assertIsNone(call_context.current_budget())
+
+    def _budget(self, budget):
+        token = call_context._budget.set(budget)
+        self.addCleanup(call_context._budget.reset, token)
+        return budget
+
+    def test_sub_agent_stops_at_deadline_before_calling_model(self):
+        from assistant import swarm
+        budget = self._budget(OrchestrationBudget({}, deadline_seconds=3600))
+        with patch("assistant.ai_brain.query_local_llm_chat") as query:
+            with orchestration_scope("agent"):
+                budget._deadline = 0
+                out = swarm.run_sub_agent("r", "t")
+        self.assertTrue(out.startswith("Error: orchestration budget"), out)
+        query.assert_not_called()
+
+    def test_test_command_subprocess_budget_blocks_without_running(self):
+        import sys
+        from assistant.coding_workflow import run_test_command
+        budget = self._budget(OrchestrationBudget({"subprocesses": 1}))
+        self.assertTrue(budget.consume("subprocesses"))  # spend the one slot
+        with patch("assistant.coding_workflow.subprocess.run") as run:
+            result = run_test_command(f"{sys.executable} -m unittest", ".")
+        run.assert_not_called()
+        self.assertIn("subprocess budget", result["blocked"])
+
+    def test_test_command_timeout_capped_by_deadline(self):
+        import subprocess as sp
+        import sys
+        from assistant.coding_workflow import run_test_command
+        self._budget(OrchestrationBudget({}, deadline_seconds=7))
+        seen = {}
+
+        def fake_run(*args, **kwargs):
+            seen.update(kwargs)
+            raise sp.TimeoutExpired("slow", kwargs.get("timeout"))
+
+        with patch("assistant.coding_workflow.subprocess.run",
+                   side_effect=fake_run):
+            result = run_test_command(f"{sys.executable} -m unittest", ".",
+                                      timeout=300)
+        self.assertLessEqual(seen["timeout"], 7)
+        self.assertGreaterEqual(seen["timeout"], 1)
+        self.assertTrue(result["timed_out"])
+
+
 class SwarmCapTests(unittest.TestCase):
     def setUp(self):
         self.assertIsNone(call_context.current_budget())

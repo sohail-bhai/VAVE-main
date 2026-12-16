@@ -302,6 +302,17 @@ def _agent_loop_body(conversation, extra_messages=None, auto_confirm=False, max_
 
     for step in range(max_steps):
         _keep_going()
+        _budget = call_context.current_budget()
+        if _budget is not None and _budget.deadline_exceeded():
+            reason = "orchestration deadline exceeded"
+            if return_details:
+                return {"outcome": "failed",
+                        "output": f"Stopped: {reason}.",
+                        "reason": reason,
+                        "tools": [p[0] for p in performed],
+                        "steps": step + 1,
+                        "verified_steps": list(confirmed)}
+            return f"Stopped: {reason}."
         if desktop_used and time.monotonic() >= desktop.deadline:
             return desktop_blocked("The desktop task reached its time limit.", step)
 

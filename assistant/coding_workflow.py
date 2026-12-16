@@ -25,7 +25,7 @@ import threading
 import time
 from pathlib import Path
 
-from assistant import audit, events, guard
+from assistant import audit, call_context, events, guard
 from assistant.config import get_setting
 from assistant.swarm import (
     _verdict_approved,
@@ -532,6 +532,15 @@ def run_test_command(command, cwd=".", timeout=None):
         timeout = max(1, min(7200, int(timeout)))
     except (TypeError, ValueError):
         timeout = 300
+    # Phase 2E: test subprocesses spend from the root budget, and the
+    # root deadline caps how long one may run.
+    _budget = call_context.current_budget()
+    if _budget is not None:
+        if not _budget.consume("subprocesses"):
+            result["blocked"] = "orchestration subprocess budget exhausted"
+            result["output"] = result["blocked"]
+            return result
+        timeout = _budget.subprocess_timeout(timeout)
     try:
         env = dict(os.environ)
         env.setdefault("CI", "1")  # stop npm/jest entering watch mode
@@ -978,6 +987,11 @@ def _run_workflow_body(goal, project_path=".", max_cycles=3, max_fixes=2,
             "timed_out": False, "blocked": "",
         }]
         for attempt in range(1, max(1, int(max_fixes)) + 1):
+            if not call_context.consume("retries"):
+                warnings.append(
+                    "Fix retries stopped: orchestration retry budget "
+                    "exhausted.")
+                break
             _emit(event_bus,
                   f"Fixing {len(evidence)} failure(s), attempt {attempt}",
                   phase="fix", cycle=cycle_number, attempt=attempt)

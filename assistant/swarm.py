@@ -143,6 +143,17 @@ def _run_sub_agent_body(role_prompt, task, max_steps=15, event_bus=None,
     extra = {"tools": tools} if tools is not None else {}
     allowed_tools = _allowed_tool_names(tools)
     for step in range(max_steps):
+        try:
+            call_context.check_cancelled()
+            _budget = call_context.current_budget()
+            if _budget is not None:
+                _budget.check_deadline()
+        except call_context.CancelledError as error:
+            outcome = f"Error: cancelled: {error}"
+            break
+        except call_context.BudgetExceeded as error:
+            outcome = f"Error: orchestration budget: {error}"
+            break
         response = query_local_llm_chat(history, model=chosen_model, **extra)
         if not response:
             outcome = "Agent failed."

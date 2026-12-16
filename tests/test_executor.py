@@ -253,6 +253,64 @@ class TaskOriginTests(ExecutorTestCase):
         self.assertEqual("desktop", self.store.get_task(task.id).origin)
 
 
+class BudgetPropagationTests(ExecutorTestCase):
+    """Phase 2E WP4: the root budget reaches pool workers, retries spend
+    from it, and an expired deadline stops the task with the reason."""
+
+    def _root_budget(self, limits, deadline=0):
+        budget = call_context.OrchestrationBudget(
+            limits, deadline_seconds=deadline)
+        token = call_context._budget.set(budget)
+        self.addCleanup(call_context._budget.reset, token)
+        return budget
+
+    def test_worker_threads_inherit_the_root_budget(self):
+        seen = []
+
+        def runner(instruction, context):
+            seen.append(call_context.current_budget())
+            return "Done."
+
+        budget = self._root_budget({})
+        task = self.plane.create_task("Tidy", steps=["One", "Two"])
+        with call_context.orchestration_scope("router"):
+            self.executor(runner).run(task.id)
+        self.assertEqual([budget, budget], seen)
+        self.assertEqual(TaskStatus.COMPLETED,
+                         self.plane.get_task(task.id).status)
+
+    def test_retry_budget_stops_retries_early(self):
+        def runner(instruction, context):
+            raise RuntimeError("always broken")
+
+        self._root_budget({"retries": 1})
+        task = self.plane.create_task("One part", steps=["Searching"])
+        with call_context.orchestration_scope("router"):
+            self.executor(runner, max_attempts=3).run(task.id)
+        # Attempt 1 fails, the single retry is spent, attempt 2 fails and
+        # the budget refuses a third: two attempts, not three.
+        self.assertEqual(2, self.store.list_steps(task.id)[0].attempts)
+        self.assertEqual(TaskStatus.FAILED,
+                         self.plane.get_task(task.id).status)
+
+    def test_deadline_expiring_mid_task_stops_it_honestly(self):
+        budget = self._root_budget({}, deadline=3600)
+        calls = []
+
+        def runner(instruction, context):
+            calls.append(instruction)
+            budget._deadline = 0  # expire the root deadline mid-task
+            return "Done."
+
+        task = self.plane.create_task("Two parts", steps=["One", "Two"])
+        with call_context.orchestration_scope("router"):
+            self.executor(runner).run(task.id)
+        finished = self.plane.get_task(task.id)
+        self.assertEqual(["One"], calls)
+        self.assertEqual(TaskStatus.FAILED, finished.status)
+        self.assertIn("Orchestration budget", finished.summary)
+
+
 class ApprovalTests(ExecutorTestCase):
     def test_work_pauses_until_the_user_approves(self):
         task = self.plane.create_task("Two parts",
