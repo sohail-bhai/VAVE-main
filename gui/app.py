@@ -241,7 +241,8 @@ class VaveDashboardApp(ctk.CTk):
             # A routine fires on its own thread; run it through the UI queue so
             # command handling stays on Tk's thread.
             if routines.start(lambda command: ui_queue.post(
-                    lambda: self.handle_user_command(command))):
+                    lambda: self.handle_user_command(
+                        command, origin="routine"))):
                 count = len(routines.load_routines())
                 store.add_system_log(
                     f"Routine scheduler ready: {count} routine(s) configured.",
@@ -786,7 +787,7 @@ class VaveDashboardApp(ctk.CTk):
         store.refresh_approvals()
         NotificationsModal(self, on_navigate=self.navigate_to)
 
-    def handle_user_command(self, command_text: str):
+    def handle_user_command(self, command_text: str, origin: str = "desktop"):
         cmd_clean = command_text.strip()
         if not cmd_clean:
             return
@@ -806,7 +807,7 @@ class VaveDashboardApp(ctk.CTk):
             try:
                 # Typed in the dashboard: confirm through the approval card,
                 # not by speaking a question into the microphone.
-                self.controller.handle_text_command(cmd_clean, origin="desktop")
+                self.controller.handle_text_command(cmd_clean, origin=origin)
             except Exception as ex:
                 logger.error(f"Error handling command: {ex}")
                 self.event_bus.emit(EVENT_ERROR, f"Could not complete '{cmd_clean}'.")

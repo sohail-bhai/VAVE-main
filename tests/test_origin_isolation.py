@@ -679,9 +679,24 @@ class AuthorizedOperationsTests(_NoLiveMicMixin, VaveTestCase):
         self.assertEqual(result.status, ActionStatus.SUCCEEDED)
         self.assertEqual(executed, ["voice"])
 
-    def test_routine_destructive_runs(self):
+    def test_routine_destructive_requires_confirmation(self):
+        # Phase 2E WP6: scheduled routines run unattended and must not
+        # hold destructive authority by default — it asks (and an
+        # unanswered ask does not run).
         from assistant.execution_result import ActionStatus
         result, executed = self._call("write_file", "routine")
+        self.assertEqual(result.status, ActionStatus.APPROVAL_REQUIRED)
+        self.assertEqual(executed, [])
+
+    def test_routine_sensitive_requires_confirmation(self):
+        from assistant.execution_result import ActionStatus
+        result, executed = self._call("open_app", "routine")
+        self.assertEqual(result.status, ActionStatus.APPROVAL_REQUIRED)
+        self.assertEqual(executed, [])
+
+    def test_routine_safe_runs(self):
+        from assistant.execution_result import ActionStatus
+        result, executed = self._call("tell_time", "routine")
         self.assertEqual(result.status, ActionStatus.SUCCEEDED)
         self.assertEqual(executed, ["routine"])
 

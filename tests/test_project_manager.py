@@ -138,8 +138,27 @@ Good luck!
         pm = ProjectManager(llm_caller=MagicMock())
         task = ManagerTask(id="t_simple", engine="opencode", prompt="Fix typo in readme header")
         res = pm.delegate_task(task, project_path=".")
-        self.assertEqual(res, "Swarm completed simple task.")
+        # D-08 honesty: the diverted result must label the substitution.
+        self.assertTrue(res.startswith("[engine diverted]"), res)
+        self.assertIn("Swarm completed simple task.", res)
         mock_opencode.assert_not_called()
+        mock_cw.assert_called_once()
+
+    @patch(
+        "assistant.coding_workflow.run_workflow",
+        return_value={"ok": True, "report": "Swarm did the work."},
+    )
+    @patch("assistant.integrations.antigravity.is_antigravity_available",
+           return_value=False)
+    def test_delegate_task_antigravity_unavailable_labels_fallback(
+            self, mock_avail, mock_cw):
+        pm = ProjectManager(llm_caller=MagicMock())
+        task = ManagerTask(id="t1", engine="antigravity",
+                           prompt="Build the thing")
+        res = pm.delegate_task(task, project_path=".")
+        self.assertTrue(res.startswith("[engine unavailable]"), res)
+        self.assertIn("antigravity", res)
+        self.assertIn("Swarm did the work.", res)
         mock_cw.assert_called_once()
 
     @patch("assistant.integrations.openclaw.is_openclaw_available", return_value=True)

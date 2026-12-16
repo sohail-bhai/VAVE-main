@@ -411,7 +411,10 @@ def main(argv=None):
         warm_start()
         resume_interrupted_tasks()
         knowledge_refresh.start(say=print)
-        routines.start(controller.handle_text_command)
+        # Scheduled routines are unattended: dispatch them under the
+        # routine origin (Phase 2E WP6), never the awake-user voice one.
+        routines.start(lambda command: controller.handle_text_command(
+            command, origin="routine"))
         brief_push.start()
         controller.run_forever()
         return 0

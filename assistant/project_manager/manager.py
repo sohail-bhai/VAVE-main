@@ -234,6 +234,12 @@ class ProjectManager:
             prompt = f"{prompt}\n\n[MANAGER CRITIQUE FROM PREVIOUS CYCLE]\n{extra_context}"
 
         engine = (task.engine or "antigravity").lower().strip()
+        # D-08 honesty (Phase 2E WP6): if the requested engine cannot run
+        # here and the local workflow substitutes for it, the result text
+        # must say so — a silent substitution reads as the requested
+        # engine having done the work.
+        requested_engine = engine
+        fallback_note = ""
         logger.info("ProjectManager: Delegating '%s' to engine '%s'", task.id, engine)
         task.status = "running"
 
@@ -248,6 +254,10 @@ class ProjectManager:
                     str(res.get("error", "Antigravity task failed.")),
                 )
             logger.warning("Antigravity CLI not available, falling back to vave_swarm")
+            fallback_note = (
+                f"[engine unavailable] '{requested_engine}' is not "
+                "available on this machine; fell back to the local "
+                "vave_swarm coding workflow.\n")
 
         if engine == "opencode":
             from assistant.config import get_setting
@@ -262,6 +272,10 @@ class ProjectManager:
                     task.id,
                 )
                 engine = "vave_swarm"
+                fallback_note = (
+                    "[engine diverted] opencode quota preserved for "
+                    "complex tasks; this standard task ran on the "
+                    "local vave_swarm workflow.\n")
             else:
                 from assistant.integrations.opencode import is_opencode_available, run_opencode
                 if is_opencode_available():
@@ -273,6 +287,10 @@ class ProjectManager:
                         str(res.get("error", "OpenCode execution failed.")),
                     )
                 logger.warning("OpenCode not available, falling back to vave_swarm")
+                fallback_note = (
+                    f"[engine unavailable] '{requested_engine}' is not "
+                    "available on this machine; fell back to the local "
+                    "vave_swarm coding workflow.\n")
 
         if engine == "openclaw":
             from assistant.integrations.openclaw import is_openclaw_available, run_openclaw
@@ -285,6 +303,10 @@ class ProjectManager:
                     str(res.get("error", "OpenClaw execution failed.")),
                 )
             logger.warning("OpenClaw not available, falling back to vave_swarm")
+            fallback_note = (
+                f"[engine unavailable] '{requested_engine}' is not "
+                "available on this machine; fell back to the local "
+                "vave_swarm coding workflow.\n")
 
         # Default / vave_swarm
         from assistant.coding_workflow import run_workflow
@@ -294,10 +316,13 @@ class ProjectManager:
             project_path=project_path,
             max_cycles=1,
         )
+        report = str(result.get("report", ""))
+        if fallback_note:
+            report = fallback_note + report
         return self._finish_delegation(
             task,
             bool(result.get("ok")),
-            str(result.get("report", "")),
+            report,
             "VAVE coding workflow did not complete successfully.",
         )
 

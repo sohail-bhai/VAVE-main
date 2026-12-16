@@ -462,13 +462,19 @@ DEFAULT_CONFIG = {
             "confirm_sensitive": False,
             "confirm_destructive": True
         },
+        # Phase 2E WP6: scheduled routines execute unattended, so they
+        # must not inherit a present-human's authority: sensitive and
+        # destructive work asks first, and an unanswered ask does not
+        # run. A config.json
+        # with its own routine block keeps that block (user config is
+        # preserved); this default governs configs without one.
         "routine": {
             "mode": "allow",
             "allow_safe": True,
-            "allow_sensitive": True,
-            "allow_destructive": True,
-            "confirm_sensitive": False,
-            "confirm_destructive": False
+            "allow_sensitive": False,
+            "allow_destructive": False,
+            "confirm_sensitive": True,
+            "confirm_destructive": True
         },
         # Phase 2D (ADR-0002): every producer origin has an explicit
         # block. Remote origins mirror mobile's limits; an older
