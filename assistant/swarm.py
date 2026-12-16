@@ -68,10 +68,34 @@ def _parse_swarm_args(raw_args):
             logger.debug("Best-effort step failed; continuing.", exc_info=True)
     return {}
 
+ORCHESTRATOR_TOOL_NAMES = frozenset({
+    "spawn_parallel_agents", "run_swarm_dag", "run_actor_critic",
+    "run_actor_critic_research", "run_coding_workflow",
+    "manage_coding_project",
+})
+
+
+def _swarm_max_parallel() -> int:
+    try:
+        return max(1, int(get_setting("swarm_max_parallel", 4) or 4))
+    except Exception:
+        return 4
+
+
 def _allowed_tool_names(tools):
-    """Names this sub-agent may execute, or None for legacy unrestricted use."""
+    """Names this sub-agent may execute.
+
+    Phase 2E (ADR-0003): the default (tools=None) toolset excludes the
+    orchestrator entry points — a sub-agent must never spawn another
+    generation of orchestrators. Legitimate nesting goes through the
+    scoped entries, bounded by the shared budget's depth/child limits.
+    """
     if tools is None:
-        return None
+        try:
+            from assistant.ai_brain import AVAILABLE_FUNCTIONS
+            return set(AVAILABLE_FUNCTIONS) - ORCHESTRATOR_TOOL_NAMES
+        except Exception:
+            return set()
     if tools is False:
         return set()
     allowed = set()
@@ -85,6 +109,21 @@ def _allowed_tool_names(tools):
 
 
 def run_sub_agent(role_prompt, task, max_steps=15, event_bus=None,
+                  agent_id="", model=None, tools=None, prepare_call=None):
+    """Budget-scoped entry (Phase 2E): every sub-agent spends child +
+    concurrency slots from the root budget for its whole lifetime."""
+    try:
+        with call_context.orchestration_scope("sub_agent"):
+            return _run_sub_agent_body(
+                role_prompt, task, max_steps=max_steps, event_bus=event_bus,
+                agent_id=agent_id, model=model, tools=tools,
+                prepare_call=prepare_call)
+    except call_context.BudgetExceeded as error:
+        logger.info("[Sub-Agent] orchestration budget refused entry: %s", error)
+        return f"Error: orchestration budget: {error}"
+
+
+def _run_sub_agent_body(role_prompt, task, max_steps=15, event_bus=None,
                   agent_id="", model=None, tools=None, prepare_call=None):
     from assistant.ai_brain import query_local_llm_chat, AVAILABLE_FUNCTIONS
     role_prompt = role_prompt_for(role_prompt)
@@ -209,6 +248,17 @@ def topological_levels(nodes):
 
 
 def run_swarm_dag(nodes, max_steps: int = 15, event_bus=None):
+    try:
+        with call_context.orchestration_scope("swarm"):
+            return _run_swarm_dag_body(nodes, max_steps=max_steps,
+                                       event_bus=event_bus)
+    except call_context.BudgetExceeded as error:
+        logger.info("[Swarm] orchestration budget refused DAG: %s", error)
+        return {"ok": False, "results": {},
+                "report": f"Error: orchestration budget: {error}"}
+
+
+def _run_swarm_dag_body(nodes, max_steps: int = 15, event_bus=None):
     """Run composite work as a dependency graph of sub-agents.
 
     Each node: {"id": ..., "role": ..., "task": ..., "needs": [...]}. Waves
@@ -242,6 +292,7 @@ def run_swarm_dag(nodes, max_steps: int = 15, event_bus=None):
 
     results = {}
     results_lock = threading.Lock()
+    _dag_slots = threading.Semaphore(max(1, _swarm_max_parallel()))
 
     def _deps_of(node):
         raw = (node or {}).get("needs", []) or []
@@ -270,9 +321,10 @@ def run_swarm_dag(nodes, max_steps: int = 15, event_bus=None):
                 prompt_task = ("Completed dependencies:\n"
                                + "\n".join(context_lines)
                                + f"\n\nYOUR TASK: {prompt_task}")
-            output = run_sub_agent(node.get("role", "Helpful AI"), prompt_task,
-                                   max_steps=max_steps, event_bus=event_bus,
-                                   agent_id=node_id)
+            with _dag_slots:
+                output = run_sub_agent(node.get("role", "Helpful AI"), prompt_task,
+                                       max_steps=max_steps, event_bus=event_bus,
+                                       agent_id=node_id)
             outcome = {"ok": not _swarm_failed(output), "output": output}
         with results_lock:
             results[node_id] = outcome
@@ -303,6 +355,22 @@ def _verdict_approved(evaluation):
 
 
 def run_actor_critic(goal, actor_role="Coder", critic_role="Verifier",
+                     max_iterations: int = 3, max_steps: int = 15,
+                     event_bus=None):
+    try:
+        with call_context.orchestration_scope("swarm"):
+            return _run_actor_critic_body(
+                goal, actor_role=actor_role, critic_role=critic_role,
+                max_iterations=max_iterations, max_steps=max_steps,
+                event_bus=event_bus)
+    except call_context.BudgetExceeded as error:
+        logger.info("[Swarm] orchestration budget refused actor-critic: %s", error)
+        return {"approved": False,
+                "output": f"Error: orchestration budget: {error}",
+                "iterations": 0, "verdicts": []}
+
+
+def _run_actor_critic_body(goal, actor_role="Coder", critic_role="Verifier",
                      max_iterations: int = 3, max_steps: int = 15,
                      event_bus=None):
     """Generator proposes, critic disposes, until approval or the cap.
@@ -351,6 +419,15 @@ def run_actor_critic(goal, actor_role="Coder", critic_role="Verifier",
 
 
 def spawn_parallel_agents(task_list):
+    try:
+        with call_context.orchestration_scope("swarm"):
+            return _spawn_parallel_agents_body(task_list)
+    except call_context.BudgetExceeded as error:
+        logger.info("[Swarm] orchestration budget refused spawn: %s", error)
+        return f"Error: orchestration budget: {error}"
+
+
+def _spawn_parallel_agents_body(task_list):
     import ast
     if isinstance(task_list, str):
         cleaned = task_list.strip()
@@ -371,6 +448,11 @@ def spawn_parallel_agents(task_list):
             return "Error: task_list must be a valid list of dictionaries."
     if not isinstance(task_list, list):
         return "Error: task_list must be a valid list of dictionaries."
+    cap = _swarm_max_parallel()
+    truncated = 0
+    if cap and len(task_list) > cap:
+        truncated = len(task_list) - cap
+        task_list = task_list[:cap]
     logger.info(f"[Swarm] Spawning {len(task_list)} parallel agents...")
     results = {}
     def worker(index, role, task):
@@ -385,11 +467,24 @@ def spawn_parallel_agents(task_list):
 
     for thread in threads: thread.join()
     combined_report = "Parallel Execution Results:\n"
+    if truncated:
+        combined_report += (f"[Truncated: {truncated} agent(s) not run — "
+                            f"swarm_max_parallel={cap}]\n")
     for name, res in results.items():
         combined_report += f"\n--- {name} ---\n{res}\n"
     return combined_report
 
 def run_actor_critic_research(topic, max_iterations=3):
+    try:
+        with call_context.orchestration_scope("swarm"):
+            return _run_actor_critic_research_body(topic,
+                                                    max_iterations=max_iterations)
+    except call_context.BudgetExceeded as error:
+        logger.info("[Swarm] orchestration budget refused research: %s", error)
+        return f"Error: orchestration budget: {error}"
+
+
+def _run_actor_critic_research_body(topic, max_iterations=3):
     logger.info(f"[Swarm] Initiating Actor-Critic Research on: {topic}")
     actor_prompt = "You are an elite Deep Web Researcher. Use tools like search_web, read_file, scroll, and click to find specific, factual information on the requested topic. Write a highly detailed, perfect report."
     critic_prompt = "You are a harsh Critic. If the research report lacks details, specific facts, or citations, reply REJECTED and list exactly what must be fixed. If it is flawless and fully detailed, reply APPROVED."

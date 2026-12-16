@@ -4,8 +4,10 @@ One root request, one budget: children inherit it by reference through
 spawn_thread, counters are lock-guarded, and depth/cycle/child limits
 refuse entry with a typed BudgetExceeded naming the resource.
 """
+import json
 import threading
 import unittest
+from unittest.mock import patch
 
 from assistant import call_context
 from assistant.call_context import (
@@ -145,6 +147,81 @@ class BudgetContractTests(unittest.TestCase):
         self.assertEqual(budget.subprocess_timeout(60), 60)
         short = OrchestrationBudget({}, deadline_seconds=1)
         self.assertLessEqual(short.subprocess_timeout(60), 1)
+
+
+class EntryWiringTests(unittest.TestCase):
+    """WP3: orchestrator entries are budget-scoped and refuse honestly."""
+
+    def setUp(self):
+        self.assertIsNone(call_context.current_budget())
+
+    def _budget(self, limits):
+        budget = OrchestrationBudget(limits)
+        token = call_context._budget.set(budget)
+        self.addCleanup(call_context._budget.reset, token)
+        return budget
+
+    def test_agent_cannot_nest_inside_agent(self):
+        from assistant.agent_loop import _agent_loop
+        with orchestration_scope("agent"):
+            out = _agent_loop([{"role": "user", "content": "hi"}])
+        self.assertTrue(out.startswith("Stopped:"), out)
+        self.assertIn("cycle", out)
+
+    def test_coding_workflow_cannot_nest_inside_itself(self):
+        from assistant.coding_workflow import run_workflow
+        with orchestration_scope("coding_workflow"):
+            result = run_workflow("build a thing", project_path=".")
+        self.assertFalse(result["ok"])
+        self.assertIn("orchestration budget", result["report"])
+
+    def test_project_manager_cannot_nest_inside_itself(self):
+        from assistant.project_manager.manager import manage_coding_project
+        with orchestration_scope("project_manager"):
+            out = json.loads(manage_coding_project("build a thing"))
+        self.assertFalse(out["ok"])
+        self.assertIn("Orchestration budget", out["error"])
+
+    def test_sub_agents_share_child_budget_and_exhaust_honestly(self):
+        from assistant import swarm
+        self._budget({"children": 1})
+        done = {"content": "done"}
+        with patch("assistant.ai_brain.query_local_llm_chat",
+                   return_value=done):
+            with orchestration_scope("agent"):
+                self.assertEqual(swarm.run_sub_agent("r", "t"), "done")
+                refused = swarm.run_sub_agent("r", "t")
+        self.assertTrue(refused.startswith("Error: orchestration budget"),
+                        refused)
+
+    def test_default_sub_agent_toolset_excludes_orchestrators(self):
+        from assistant import swarm
+        allowed = swarm._allowed_tool_names(None)
+        self.assertFalse(allowed & swarm.ORCHESTRATOR_TOOL_NAMES)
+        self.assertIn("read_file", allowed)
+
+    def test_legitimate_agent_to_sub_agent_nesting_succeeds(self):
+        from assistant import swarm
+        with patch("assistant.ai_brain.query_local_llm_chat",
+                   return_value={"content": "ok"}):
+            with orchestration_scope("agent"):
+                self.assertEqual(swarm.run_sub_agent("r", "t"), "ok")
+
+
+class SwarmCapTests(unittest.TestCase):
+    def setUp(self):
+        self.assertIsNone(call_context.current_budget())
+
+    def test_spawn_truncates_to_cap_and_says_so(self):
+        from assistant import swarm
+        from assistant.config import get_setting
+        cap = swarm._swarm_max_parallel()
+        tasks = [{"role": "r", "task": f"t{i}"} for i in range(cap + 2)]
+        with patch.object(swarm, "run_sub_agent", return_value="ok"):
+            report = swarm.spawn_parallel_agents(tasks)
+        self.assertIn(f"[Truncated: 2 agent(s) not run", report)
+        self.assertIn("Agent_0", report)
+        self.assertNotIn(f"Agent_{cap + 1}", report)
 
 
 if __name__ == "__main__":

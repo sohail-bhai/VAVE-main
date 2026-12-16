@@ -291,7 +291,7 @@ class TaskExecutor:
 
     def _run_quietly(self, task_id):
         try:
-            self.run(task_id)
+            self.run(task_id)  # budget-scoped; BudgetExceeded fails the task
         except Exception:
             # A background thread must not die silently, and it must not take
             # the process with it either.
@@ -299,6 +299,19 @@ class TaskExecutor:
             self.plane.fail_task(task_id, "Something went wrong while working on this.")
 
     def run(self, task_id):
+        """Budget-scoped entry (Phase 2E, ADR-0003): a planned task run is
+        an orchestrator kind sharing one root budget across its graph;
+        refusal fails the task honestly instead of raising."""
+        try:
+            with call_context.orchestration_scope("executor"):
+                return self._run_inner(task_id)
+        except call_context.BudgetExceeded as error:
+            logger.warning(
+                "Task %s refused by orchestration budget: %s", task_id, error)
+            return self.plane.fail_task(
+                task_id, f"Orchestration budget: {error}")
+
+    def _run_inner(self, task_id):
         """Work a task to completion on the calling thread.
 
         Steps form a graph: everything whose dependencies are done runs, up to

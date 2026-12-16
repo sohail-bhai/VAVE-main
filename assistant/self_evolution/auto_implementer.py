@@ -339,6 +339,29 @@ def implement_capability(
     gate_command=None,
     integrate: bool = True,
 ) -> Dict[str, Any]:
+    """Budget-scoped entry (Phase 2E, ADR-0003): self-evolution is an
+    orchestrator kind; its nested project-manager runs spend from the
+    same root budget instead of minting parallel ones."""
+    from assistant import call_context
+    try:
+        with call_context.orchestration_scope("self_evolution"):
+            return _implement_capability_body(
+                gap_id, project_path=project_path, max_loops=max_loops,
+                gate_command=gate_command, integrate=integrate)
+    except call_context.BudgetExceeded as error:
+        logger.info(
+            "AutoImplementer: orchestration budget refused gap %s: %s",
+            gap_id, error)
+        return {"ok": False, "error": f"Orchestration budget: {error}"}
+
+
+def _implement_capability_body(
+    gap_id: str,
+    project_path: str = None,
+    max_loops: int = 3,
+    gate_command=None,
+    integrate: bool = True,
+) -> Dict[str, Any]:
     """Execute autonomous implementation and verification for an approved capability gap.
 
     The build runs on its own branch in a separate worktree. The test gate runs

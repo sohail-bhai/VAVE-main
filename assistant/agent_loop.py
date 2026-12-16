@@ -126,6 +126,31 @@ def _opened_window(tool, args, result):
 def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps=12,
                 should_continue=None, authorize=None, resolve_secrets=None,
                 tools=None, return_details=False):
+    """Budget-scoped entry (Phase 2E, ADR-0003): the interactive agent is
+    an orchestrator kind — it cannot nest inside itself, and every model/
+    tool call it makes spends from the root request's shared budget.
+    Exhaustion becomes the honest stopped outcome, not an exception."""
+    try:
+        with call_context.orchestration_scope("agent"):
+            return _agent_loop_body(
+                conversation, extra_messages=extra_messages,
+                auto_confirm=auto_confirm, max_steps=max_steps,
+                should_continue=should_continue, authorize=authorize,
+                resolve_secrets=resolve_secrets, tools=tools,
+                return_details=return_details)
+    except call_context.BudgetExceeded as error:
+        logger.info("[agent] orchestration budget stopped the loop: %s", error)
+        output = f"Stopped: {error}."
+        if return_details:
+            return {"outcome": "failed", "output": output,
+                    "reason": str(error), "tools": [], "steps": 0,
+                    "verified_steps": []}
+        return output
+
+
+def _agent_loop_body(conversation, extra_messages=None, auto_confirm=False, max_steps=12,
+                should_continue=None, authorize=None, resolve_secrets=None,
+                tools=None, return_details=False):
     """Run the tool-calling loop over `conversation`, which is mutated in place.
 
     `extra_messages` are injected into the payload just before the latest user

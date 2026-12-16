@@ -703,7 +703,20 @@ class ProjectManager:
 
 
 def manage_coding_project(goal: str, project_path: str = ".", max_loops: int = 3) -> str:
-    """Convenience tool wrapper to execute autonomous project management loop."""
-    manager = ProjectManager()
-    res = manager.run_managed_project(goal=goal, project_path=project_path, max_loops=max_loops)
-    return json.dumps(res, indent=2)
+    """Convenience tool wrapper to execute autonomous project management loop.
+
+    Budget-scoped entry (Phase 2E, ADR-0003): the project manager is an
+    orchestrator kind — it cannot nest inside itself, and engines it
+    delegates to spend from the same root budget.
+    """
+    from assistant import call_context
+    try:
+        with call_context.orchestration_scope("project_manager"):
+            manager = ProjectManager()
+            res = manager.run_managed_project(goal=goal, project_path=project_path, max_loops=max_loops)
+            return json.dumps(res, indent=2)
+    except call_context.BudgetExceeded as error:
+        logger.info("[ProjectManager] orchestration budget refused: %s", error)
+        return json.dumps(
+            {"ok": False, "error": f"Orchestration budget: {error}"},
+            indent=2)

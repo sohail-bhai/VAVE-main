@@ -197,7 +197,16 @@ class AssistantController:
         token = call_context.set_origin(origin) if origin else None
         try:
             self.events.emit(EVENT_STATUS, "Processing text command.")
-            return self.process_command(command_text)
+            try:
+                # Phase 2E: the router is the root of one request's
+                # orchestration tree; every nested orchestrator below
+                # spends from the budget created here.
+                with call_context.orchestration_scope("router"):
+                    return self.process_command(command_text)
+            except call_context.BudgetExceeded as error:
+                logger.warning(
+                    "Orchestration budget refused command: %s", error)
+                return False
         finally:
             if token is not None:
                 call_context.reset_origin(token)

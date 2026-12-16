@@ -814,6 +814,28 @@ def _build_report(goal, project_path, plan, cycles, ok, artifacts):
 def run_workflow(goal, project_path=".", max_cycles=3, max_fixes=2,
                  event_bus=None, test_command="", max_steps=15,
                  record=True, lessons=True):
+    """Budget-scoped entry (Phase 2E, ADR-0003): the workflow is an
+    orchestrator kind — one workflow per request tree, its sub-agents
+    spending from the same root budget."""
+    from assistant import call_context
+    try:
+        with call_context.orchestration_scope("coding_workflow"):
+            return _run_workflow_body(
+                goal, project_path=project_path, max_cycles=max_cycles,
+                max_fixes=max_fixes, event_bus=event_bus,
+                test_command=test_command, max_steps=max_steps,
+                record=record, lessons=lessons)
+    except call_context.BudgetExceeded as error:
+        logger.info("[CodingWorkflow] orchestration budget refused: %s", error)
+        return {"ok": False,
+                "report": f"Error: orchestration budget: {error}",
+                "cycles": 0, "plan": [], "artifacts": {"cycles": []},
+                "warnings": []}
+
+
+def _run_workflow_body(goal, project_path=".", max_cycles=3, max_fixes=2,
+                 event_bus=None, test_command="", max_steps=15,
+                 record=True, lessons=True):
     """Run the full Plan -> Code -> Test -> Review -> Fix loop.
 
     Returns {"ok", "report", "cycles", "plan", "artifacts", "warnings"}.
