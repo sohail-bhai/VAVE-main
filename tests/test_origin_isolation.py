@@ -131,5 +131,96 @@ class McpOriginPolicyTests(VaveTestCase):
         self.assertEqual(call_context.get_origin(), "voice")
 
 
+class _FakeControl:
+    def __init__(self):
+        self.clicks = []
+        self.focused = 0
+
+    def Click(self, waitTime=None):
+        self.clicks.append(call_context.get_origin())
+
+    def SetFocus(self):
+        self.focused += 1
+
+
+class OverwatchScopeTests(VaveTestCase):
+    """F-03: overwatch clicks are classified, scoped, origin-explicit."""
+
+    def _engine_and_element(self, auto_click=True, rid=(1, 2)):
+        from assistant.overwatch.engine import OverwatchEngine
+        from assistant.overwatch.rules import OverwatchRule
+        engine = OverwatchEngine()
+        rule = OverwatchRule(target_text="submit", auto_click=auto_click,
+                             require_focus=False, pattern="exact")
+        control = _FakeControl()
+        element = {"name": "Submit", "runtime_id": rid, "control": control}
+        return engine, rule, element, control
+
+    def test_capability_registered_not_model_offered(self):
+        from assistant.control import capabilities
+        from assistant.tool_registry import AVAILABLE_FUNCTIONS
+        from assistant.ai_brain import LLM_TOOLS
+        self.assertEqual("system.input.control",
+                         capabilities.capability_for_tool("overwatch_auto_click"))
+        self.assertTrue(capabilities.is_known("system.input.control"))
+        self.assertNotIn("overwatch_auto_click", AVAILABLE_FUNCTIONS)
+        offered = [item["function"]["name"] for item in LLM_TOOLS]
+        self.assertNotIn("overwatch_auto_click", offered)
+        # Unclassified by tier registry means sensitive, never safe-by-default.
+        self.assertNotEqual("safe", guard.tier_of("overwatch_auto_click"))
+
+    def test_click_runs_under_overwatch_origin(self):
+        engine, rule, element, control = self._engine_and_element()
+        engine._handle_match(element, rule)
+        self.assertEqual(control.clicks, ["overwatch"])
+        # Ambient origin restored afterwards (harness sets "voice").
+        self.assertEqual(call_context.get_origin(), "voice")
+
+    def test_rule_without_auto_click_never_clicks(self):
+        engine, rule, element, control = self._engine_and_element(
+            auto_click=False)
+        engine._handle_match(element, rule)
+        self.assertEqual(control.clicks, [])
+
+    def test_rate_limiter_blocks_burst(self):
+        from assistant.overwatch.limits import RateLimiter
+        engine, rule, element, control = self._engine_and_element()
+        engine.limiter = RateLimiter(max_actions=1, interval=60.0)
+        engine._handle_match(element, rule)
+        second = dict(element, runtime_id=(9, 9))
+        engine._handle_match(second, rule)
+        self.assertEqual(len(control.clicks), 1)
+
+    def test_same_element_deduped_within_window(self):
+        engine, rule, element, control = self._engine_and_element()
+        engine._handle_match(element, rule)
+        engine._handle_match(element, rule)
+        self.assertEqual(len(control.clicks), 1)
+
+    def test_kill_switch_blocks_click(self):
+        engine, rule, element, control = self._engine_and_element()
+        guard.set_kill_switch(True)
+        try:
+            engine._handle_match(element, rule)
+        finally:
+            guard.set_kill_switch(False)
+        self.assertEqual(control.clicks, [])
+
+    def test_overwatch_origin_cannot_run_destructive(self):
+        # The overwatch block allows its scoped sensitive click but must
+        # never become a general-purpose allow: a destructive tool under
+        # this origin still asks (and, unanswered here, is refused).
+        from assistant.execution_result import ActionStatus
+        executed = []
+        token = call_context.set_origin("overwatch")
+        try:
+            result = guard.call_result(
+                _recording_tool(executed), _tool_name="write_file")
+        finally:
+            call_context.reset_origin(token)
+        self.assertEqual(result.status, ActionStatus.APPROVAL_REQUIRED)
+        self.assertEqual(executed, [])
+
+
 if __name__ == "__main__":
     unittest.main()

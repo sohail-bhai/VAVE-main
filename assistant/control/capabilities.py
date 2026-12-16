@@ -121,6 +121,11 @@ TOOL_CAPABILITIES = {
     "scroll": "system.input.control",
     "drag_and_drop": "system.input.control",
     "find_and_click_text": "system.input.control",
+    # Phase 2D (F-03): the overwatch engine's scoped click is a classified
+    # internal call, not a model tool — deliberately absent from
+    # AVAILABLE_FUNCTIONS/LLM_TOOLS. It shares the click capability so
+    # plane grants/risk read consistently wherever it is evaluated.
+    "overwatch_auto_click": "system.input.control",
     "choose_from_list": "system.input.control",
     "media_control": "system.action",
     "snap_window": "system.window.manage",

@@ -130,8 +130,18 @@ class OverwatchEngine:
                 ctrl.SetFocus()
             ctrl.Click(waitTime=0.1)
 
+        # Phase 2D (F-03): run under the explicit "overwatch" origin
+        # (its scoped safety block), never the ambient voice default
+        # this thread used to inherit. The stray name= kwarg is gone:
+        # guard.call passes kwargs raw, so it made every click a
+        # TypeError swallowed by the generic except below.
+        from assistant import call_context
+        token = call_context.set_origin("overwatch")
         try:
-            guard.call(_do_click, _tool_name="overwatch_auto_click", name=element["name"])
+            try:
+                guard.call(_do_click, _tool_name="overwatch_auto_click")
+            finally:
+                call_context.reset_origin(token)
             self._recent_clicks[rid] = time.time()
             logger.info(f"Overwatch auto-clicked: {element['name']}")
             
