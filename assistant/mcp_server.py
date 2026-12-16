@@ -14,6 +14,13 @@ Safety is not bolted on afterwards: every call still goes through
 `guard.call`, and a high or critical capability is refused unless the operator
 started the server with `--allow-risky`. An external model asking to delete
 files is exactly the case this server must not silently allow.
+
+Phase 2D (ADR-0002, F-02): requests run under origin `mcp` with its own
+safety block (mobile mirror). Safe tools run; sensitive and destructive
+tiers need a control-plane grant (or a stored approval) — the confirm
+broker denies immediately for `mcp` instead of stalling the host for a
+minute, and seeing a tool in `tools/list` grants nothing by itself:
+permission is decided per call, at the guard.
 """
 
 from __future__ import annotations
