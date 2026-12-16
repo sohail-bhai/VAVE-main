@@ -156,7 +156,7 @@ class TestWave2HighSafetyAndHonesty(unittest.TestCase):
 
     @mock.patch("assistant.commands.speak")
     @mock.patch("assistant.commands.get_setting")
-    @mock.patch("assistant.commands.execute_command")
+    @mock.patch("assistant.commands.execute_command_detailed")
     def test_routine_origin_resets_after_execution(self, mock_exec, mock_get_setting, mock_speak):
         from assistant import commands
         mock_get_setting.return_value = {
@@ -164,8 +164,9 @@ class TestWave2HighSafetyAndHonesty(unittest.TestCase):
         }
         origins_during_exec = []
         def capture_origin(*args, **kwargs):
+            from assistant.execution_result import CommandOutcome
             origins_during_exec.append(call_context.get_origin())
-            return True
+            return CommandOutcome(handled=True)
         mock_exec.side_effect = capture_origin
 
         self.assertEqual(call_context.get_origin(), "voice")
@@ -177,7 +178,7 @@ class TestWave2HighSafetyAndHonesty(unittest.TestCase):
 
     @mock.patch("assistant.commands.speak")
     @mock.patch("assistant.commands.get_setting")
-    @mock.patch("assistant.commands.execute_command")
+    @mock.patch("assistant.commands.execute_command_detailed")
     def test_routine_origin_resets_even_on_exception(self, mock_exec, mock_get_setting, mock_speak):
         from assistant import commands
         mock_get_setting.return_value = {
