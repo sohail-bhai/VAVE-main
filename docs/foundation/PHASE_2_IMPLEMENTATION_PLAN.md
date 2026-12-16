@@ -43,6 +43,15 @@ freeze env var note, one-writer rule for shared components
 
 ## 2E — Orchestration bounds & canonical pick
 
+- **Status (2026-12-16): WP0 preflight complete; implementation STOPPED.**
+  Per brief §0C, F-07 owner confirmation (credential rotation) has not been
+  provided, so only isolated local preflight was done: test-isolation
+  investigation + runner state-root isolation with config fingerprinting
+  (F-13 resolved), nonce-echo voice confirmation for sensitive/destructive
+  tiers (F-14 resolved), and re-verification of learned-routine canonical
+  replay. Full gate 3,149 OK (skipped=3) with real config byte-identical.
+  WP1–WP7 not begun; resume only on owner F-07 confirmation.
+
 - **Scope:** `OrchestrationBudget` in call_context + spawn propagation;
   swarm fan-out cap (config `swarm_max_parallel`, semaphore);
   sub-agent default toolset excludes orchestration tools; ADR-0003
