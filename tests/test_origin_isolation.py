@@ -222,5 +222,67 @@ class OverwatchScopeTests(VaveTestCase):
         self.assertEqual(executed, [])
 
 
+class AutoConfirmSemanticsTests(VaveTestCase):
+    """F-08: auto_confirm is conversational only — never authorization."""
+
+    def test_remote_destructive_still_gated_on_routine_style_path(self):
+        # The channels worker executes with auto_confirm=True (routine-
+        # style). That flag reaches only the model prompt; the guard —
+        # the boundary asserted here — never sees it. An sms-origin
+        # destructive call still requires confirmation.
+        from assistant.execution_result import ActionStatus
+        executed = []
+        token = call_context.set_origin("sms")
+        try:
+            result = guard.call_result(
+                _recording_tool(executed), _tool_name="write_file")
+        finally:
+            call_context.reset_origin(token)
+        self.assertEqual(result.status, ActionStatus.APPROVAL_REQUIRED)
+        self.assertEqual(executed, [])
+
+    def test_hard_deny_not_bypassed_by_any_confirm_path(self):
+        # Even with a confirmation granted, hard-deny invariants win —
+        # the property auto_confirm's old prompt text misrepresented.
+        from assistant.execution_result import ActionStatus
+        with mock.patch.object(guard.confirm, "ask", return_value=True):
+            result = guard.call_result(
+                lambda key=None, value=None: "changed",
+                _tool_name="update_setting",
+                key="safety.voice.allow_safe", value=True)
+        self.assertEqual(result.status, ActionStatus.BLOCKED)
+
+    def _capture_first_turn(self, auto_confirm):
+        from assistant import ai_brain
+        captured = []
+
+        def fake(messages, model=None, tools=None):
+            captured.append([dict(m) for m in messages])
+            return {"role": "assistant", "content": "All done."}
+
+        with mock.patch.object(ai_brain, "chat_with_fallback",
+                               side_effect=fake), \
+             mock.patch("assistant.agent_loop.select_model",
+                        return_value="fixture"):
+            ai_brain._agent_loop(
+                [{"role": "user", "content": "hello there"}],
+                auto_confirm=auto_confirm, tools=None, max_steps=2,
+                return_details=True)
+        return captured[0] if captured else []
+
+    def test_injected_prompt_states_real_authority(self):
+        messages = self._capture_first_turn(auto_confirm=True)
+        texts = [str(m.get("content") or "") for m in messages]
+        joined = "\n".join(texts)
+        self.assertIn("still decide what may run", joined)
+        self.assertNotIn("CRITICAL EXCEPTION", joined)
+        self.assertNotIn("IGNORE the rule", joined)
+
+    def test_no_routine_prompt_without_auto_confirm(self):
+        messages = self._capture_first_turn(auto_confirm=False)
+        joined = "\n".join(str(m.get("content") or "") for m in messages)
+        self.assertNotIn("routine step", joined)
+
+
 if __name__ == "__main__":
     unittest.main()

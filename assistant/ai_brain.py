@@ -564,6 +564,10 @@ def ask_ai(command, auto_confirm=False):
     """
     Handles conversational requests by routing them to the local LLM.
     Supports tool calling and short-term memory.
+
+    `auto_confirm` is conversational only (Phase 2D, F-08): it stops the
+    model asking permission in chat. Authorization still happens per
+    tool call in guard.call — see agent_loop.
     """
     global conversation_history
     init_history()
@@ -695,6 +699,11 @@ def run_task_step(instruction, context="", auto_confirm=True,
 
     Raises RuntimeError if the local model cannot be reached, so the control
     plane can record an honest failure instead of a silent success.
+
+    `auto_confirm=True` (the default here) is conversational only
+    (Phase 2D, F-08): routine steps should not stall on chatty model
+    questions, but guard policy, origin tiers and approvals still
+    decide what runs.
     """
     if not context:
         call_context.clear_taint()

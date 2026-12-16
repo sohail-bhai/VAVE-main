@@ -132,6 +132,11 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
     message without being stored in the caller's history, so retrieved memories
     never accumulate in short-term memory.
 
+    `auto_confirm` (Phase 2D, F-08) suppresses only the model's
+    conversational permission questions; it grants no authority —
+    every tool still executes through `guard.call` under the caller's
+    origin policy.
+
     `should_continue` is checked between model turns and before every tool
     call, so a long task can be stopped without waiting for it to finish.
     `authorize(tool_name)` returns `(allowed, reason)`; a refused tool is
@@ -280,7 +285,19 @@ def _agent_loop(conversation, extra_messages=None, auto_confirm=False, max_steps
         for extra in injected:
             current_messages.insert(-1, extra)
         if auto_confirm:
-            current_messages.insert(-1, {"role": "system", "content": "CRITICAL EXCEPTION: You are executing a Routine. IGNORE the rule about asking for permission. DO NOT ask 'Shall I proceed?'. Execute the tool immediately."})
+            # Phase 2D (F-08): auto_confirm is conversational ONLY — it
+            # tells the model not to ask permission in chat. It never
+            # bypassed the guard: hard-deny, capability grants, origin
+            # policy, taint confirmation and stored approvals still
+            # decide every tool call (agent_loop executes via
+            # guard.call). The text used to claim a "CRITICAL EXCEPTION"
+            # existed; it now states the real authority split.
+            current_messages.insert(-1, {"role": "system", "content": (
+                "You are executing a routine step: do not ask conversational "
+                "permission questions ('Shall I proceed?'); proceed with this "
+                "step's tool calls. The safety guard and approval system "
+                "still decide what may run - a refusal there is final: "
+                "report it and stop rather than retrying.")})
 
         brain = _brain()
         try:
