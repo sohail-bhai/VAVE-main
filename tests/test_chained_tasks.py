@@ -52,8 +52,11 @@ class ScriptedModel:
 
 class ChainedTaskTests(unittest.TestCase):
     def setUp(self):
-        from assistant import ai_brain
+        from assistant import ai_brain, call_context
 
+        # Phase 2D: ambient origin is missing (deny-safe); these scenarios
+        # model the local voice principal, so assign it explicitly.
+        self._origin_token = call_context.set_origin("voice")
         self.ai_brain = ai_brain
         self.executed = []
 
@@ -69,6 +72,10 @@ class ChainedTaskTests(unittest.TestCase):
              "type_text", "press_key", "get_weather", "take_screenshot",
              "remember_fact", "add_note")
         }
+
+    def tearDown(self):
+        from assistant import call_context
+        call_context.reset_origin(self._origin_token)
 
     def _run(self, request, replies, verdicts=()):
         model = ScriptedModel(replies, verdicts)
@@ -353,8 +360,9 @@ class ProgressCheckTests(unittest.TestCase):
     """An action that changed nothing must be reported as such."""
 
     def setUp(self):
-        from assistant import ai_brain
+        from assistant import ai_brain, call_context
 
+        self._origin_token = call_context.set_origin("voice")
         self.ai_brain = ai_brain
         self.executed = []
 
@@ -367,6 +375,10 @@ class ProgressCheckTests(unittest.TestCase):
 
         self.fake_tools = {name: record(name) for name in
                            ("browser_click", "browser_elements")}
+
+    def tearDown(self):
+        from assistant import call_context
+        call_context.reset_origin(self._origin_token)
 
     def test_an_unchanged_page_is_called_out(self):
         model = ScriptedModel([

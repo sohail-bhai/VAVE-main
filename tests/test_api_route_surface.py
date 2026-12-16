@@ -182,6 +182,11 @@ def _is_open(method, path):
 class ApiRouteInventoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from assistant import confirm as _confirm
+        cls._orig_broker_bus = _confirm._broker._bus
+        _confirm._broker._bus = None
+        cls.addClassCleanup(setattr, _confirm._broker, "_bus",
+                            cls._orig_broker_bus)
         cls.root = Path(tempfile.mkdtemp(prefix="vave-route-inventory-"))
         cls.store = ControlStore(cls.root / "control.db")
         cls.plane = ControlPlane(store=cls.store)

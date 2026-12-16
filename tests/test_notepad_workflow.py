@@ -52,12 +52,20 @@ class DialogOwnershipTests(unittest.TestCase):
     OWNERS = {}
 
     def setUp(self):
+        from assistant import call_context
         from assistant.desktop_execution import Window
 
+        # Phase 2D: ambient origin is missing (deny-safe); model the
+        # local voice principal explicitly.
+        self._origin_token = call_context.set_origin("voice")
         self.PINNED = Window(100, 1, "Untitled - Notepad")
         self.IDENTITIES = {}
         self.OWNERS = {}
         self.FG = {"handle": 100}
+
+    def tearDown(self):
+        from assistant import call_context
+        call_context.reset_origin(self._origin_token)
 
     def _execution(self):
         from assistant import desktop_execution as desktop
@@ -187,6 +195,12 @@ class NotepadWorkflowTests(unittest.TestCase):
         # a product bug. Ask first; the gate itself always runs them.
         from tests.desktop_quiet import require_free_desktop
         require_free_desktop(self)
+        from assistant import call_context
+        self._origin_token = call_context.set_origin("voice")
+
+    def tearDown(self):
+        from assistant import call_context
+        call_context.reset_origin(self._origin_token)
 
     def test_open_notepad_type_save_as_verifies_exact_contents(self):
         from assistant import desktop_execution, system_tasks

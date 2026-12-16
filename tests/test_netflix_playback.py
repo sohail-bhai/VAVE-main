@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from assistant import ai_brain, commands, config, desktop_execution as desktop, system_tasks
+from assistant import ai_brain, call_context, commands, config, desktop_execution as desktop, system_tasks
 from tests.test_desktop_execution import DesktopFixture, listing
 
 
@@ -69,6 +69,15 @@ class NetflixFixture(DesktopFixture):
 
 
 class NetflixPlaybackTests(unittest.TestCase):
+    def setUp(self):
+        # Phase 2D: the netflix handler requires a local origin
+        # (desktop/voice); ambient is missing by default, so assign the
+        # voice principal these scenarios model.
+        self._origin_token = call_context.set_origin("voice")
+
+    def tearDown(self):
+        call_context.reset_origin(self._origin_token)
+
     def run_request(self, host, phrase):
         with host, patch.object(commands, "speak") as speak, \
              patch.object(commands, "ask_ai") as generic:

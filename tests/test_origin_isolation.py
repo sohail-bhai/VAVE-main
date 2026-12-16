@@ -284,7 +284,23 @@ class AutoConfirmSemanticsTests(VaveTestCase):
         self.assertNotIn("routine step", joined)
 
 
-class UnknownOriginTests(VaveTestCase):
+class _NoLiveMicMixin:
+    """Voice confirmations must not reach the live microphone.
+
+    confirm._interactive defaults True; once an earlier suite has
+    initialized the speech recognizer, a voice ask transcribes room
+    audio and an incidental "yes"/"ok" approves. Non-interactive
+    mode answers from stored grants or denies, deterministically.
+    """
+
+    def setUp(self):
+        super().setUp()
+        from assistant import confirm
+        confirm.set_interactive(False)
+        self.addCleanup(confirm.set_interactive, True)
+
+
+class UnknownOriginTests(_NoLiveMicMixin, VaveTestCase):
     """Unknown/missing/legacy origins fail closed (deny-safe), never voice."""
 
     def _call(self, tool_name, origin):
@@ -475,7 +491,7 @@ class ProducerCensusTests(VaveTestCase):
         self.assertEqual(_ORIGIN_FOR_PREFIX["voice"], "voice_call")
 
 
-class ApprovalBindingTests(VaveTestCase):
+class ApprovalBindingTests(_NoLiveMicMixin, VaveTestCase):
     """Stored grants: single-use, identity-bound, expiry enforced."""
 
     def _grant(self, message, tool="write_file", tier="destructive",
@@ -577,7 +593,7 @@ class KillSwitchRevocationTests(VaveTestCase):
         self.assertEqual(executed, [])
 
 
-class TaintAuthorityTests(VaveTestCase):
+class TaintAuthorityTests(_NoLiveMicMixin, VaveTestCase):
     """Untrusted content raises the bar; it can never lower it."""
 
     def _call(self, tool_name, origin):
@@ -644,7 +660,7 @@ class ToolOutputSpoofTests(VaveTestCase):
         self.assertEqual(executed, ["mobile"])  # only the safe call ran
 
 
-class AuthorizedOperationsTests(VaveTestCase):
+class AuthorizedOperationsTests(_NoLiveMicMixin, VaveTestCase):
     """Positive controls: legitimate origins keep working unchanged."""
 
     def _call(self, tool_name, origin):

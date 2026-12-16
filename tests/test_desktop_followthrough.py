@@ -8,6 +8,16 @@ from unittest import mock
 
 
 class DesktopFollowthroughTests(unittest.TestCase):
+    def setUp(self):
+        from assistant import call_context
+        # Phase 2D: netflix/local-origin checks need an explicit local
+        # principal; ambient origin is missing (deny-safe) by default.
+        self._origin_token = call_context.set_origin("voice")
+
+    def tearDown(self):
+        from assistant import call_context
+        call_context.reset_origin(self._origin_token)
+
     def test_close_hides_overlays_and_delayed_reply_cannot_show_the_orb(self):
         from gui import app
         from gui.overlay import PresenceOverlay

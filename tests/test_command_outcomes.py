@@ -24,6 +24,18 @@ def _error_tool():
     return "Error: it broke"
 
 
+class _VoicePrincipalMixin:
+    """Phase 2D: ambient origin is missing (deny-safe); these scenarios
+    model the local voice principal, so assign it explicitly (the
+    pre-2D ambient default these tests were written against)."""
+
+    def setUp(self):
+        self._origin_token = call_context.set_origin("voice")
+
+    def tearDown(self):
+        call_context.reset_origin(self._origin_token)
+
+
 def _fake_single(mapping, calls):
     def fake(command, auto_confirm=False, as_said=None):
         calls.append(command)
@@ -32,7 +44,7 @@ def _fake_single(mapping, calls):
     return fake
 
 
-class DetailedSingleTests(unittest.TestCase):
+class DetailedSingleTests(_VoicePrincipalMixin, unittest.TestCase):
     def test_tool_failure_is_effect_failure_but_conversation_continues(self):
         calls = []
         fake = _fake_single(
@@ -68,7 +80,7 @@ class DetailedSingleTests(unittest.TestCase):
                 commands.execute_command_detailed("do the thing")
 
 
-class QuitSemanticsTests(unittest.TestCase):
+class QuitSemanticsTests(_VoicePrincipalMixin, unittest.TestCase):
     def test_quit_is_the_only_stop(self):
         with mock.patch.object(commands, "speak"):
             outcome = commands.execute_command_detailed("quit")
@@ -77,7 +89,7 @@ class QuitSemanticsTests(unittest.TestCase):
             self.assertFalse(commands.execute_command("quit"))
 
 
-class ChainPolicyTests(unittest.TestCase):
+class ChainPolicyTests(_VoicePrincipalMixin, unittest.TestCase):
     def _run_chain(self, mapping, text):
         calls = []
         fake = _fake_single(mapping, calls)
@@ -156,7 +168,7 @@ class _CancelToken:
         raise call_context.Cancelled("cancelled mid-chain")
 
 
-class PartialAndUncertainChainTests(unittest.TestCase):
+class PartialAndUncertainChainTests(_VoicePrincipalMixin, unittest.TestCase):
     def _run_chain(self, mapping, text):
         calls = []
         fake = _fake_single(mapping, calls)

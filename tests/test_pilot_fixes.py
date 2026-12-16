@@ -18,8 +18,11 @@ class _LoopStub(unittest.TestCase):
     """The model seam tests use, with captured tool calls."""
 
     def setUp(self):
-        from assistant import ai_brain
+        from assistant import ai_brain, call_context
 
+        # Phase 2D: ambient origin is missing (deny-safe); the loop
+        # scenarios model the local voice principal.
+        self._origin_token = call_context.set_origin("voice")
         self.ai_brain = ai_brain
         self.executed = []
 
@@ -31,6 +34,10 @@ class _LoopStub(unittest.TestCase):
 
         self.fakes = {"open_app": rec("open_app"),
                       "tell_time": rec("tell_time")}
+
+    def tearDown(self):
+        from assistant import call_context
+        call_context.reset_origin(self._origin_token)
 
     def _run(self, replies, tools=None, max_steps=8, request="do the thing"):
         queue = list(replies)

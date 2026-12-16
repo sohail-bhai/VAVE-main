@@ -20,6 +20,11 @@ from assistant.control.store import ControlStore
 
 class ControlPlaneHardeningTests(unittest.TestCase):
     def setUp(self):
+        from assistant import confirm as _confirm
+        self._orig_broker_bus = _confirm._broker._bus
+        _confirm._broker._bus = None
+        self.addCleanup(setattr, _confirm._broker, "_bus",
+                        self._orig_broker_bus)
         self.tempdir = tempfile.mkdtemp(prefix="vave-cp-hardening-")
         self.db_path = Path(self.tempdir) / "control.db"
         self.store = ControlStore(self.db_path)

@@ -83,7 +83,11 @@ class VaveTestCase(unittest.TestCase):
         # create_app() wires the confirmation broker to its own bus;
         # without this snapshot that bus leaks into later tests, whose
         # async confirmations then stall on a bus nobody answers (60 s).
+        # Snapshot AND detach: preserving a leaked bus would keep the
+        # leak alive inside harness tests too (Phase 2D gate finding).
+        # Tests that need a bus attach their own in setUp.
         self._orig_broker_bus = _confirm._broker._bus
+        _confirm._broker._bus = None
         self._orig_control_plane = service._control_plane
         self._orig_audit_path = audit._audit_path
 

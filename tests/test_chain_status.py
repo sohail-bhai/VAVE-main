@@ -33,6 +33,10 @@ class DesktopChainCase(unittest.TestCase):
     """Window identity faked; everything about the chain is real."""
 
     def setUp(self):
+        from assistant import call_context
+        # Phase 2D: netflix/local-origin checks need an explicit local
+        # principal; ambient origin is missing (deny-safe) by default.
+        self._origin_token = call_context.set_origin("voice")
         ledger = self.enterContext(tempfile.TemporaryDirectory(prefix="vave-chain-"))
         self.audit_path = Path(ledger) / "audit.jsonl"
         self.enterContext(mock.patch.multiple(
@@ -45,6 +49,10 @@ class DesktopChainCase(unittest.TestCase):
             patcher = mock.patch.object(desktop_execution, target, replacement)
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        from assistant import call_context
+        call_context.reset_origin(self._origin_token)
 
     def execution(self):
         execution = DesktopExecution()

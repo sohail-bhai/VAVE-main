@@ -116,6 +116,11 @@ class ShortcutCommandTests(unittest.TestCase):
 
 class ShortcutApiTests(unittest.TestCase):
     def setUp(self):
+        from assistant import confirm as _confirm
+        self._orig_broker_bus = _confirm._broker._bus
+        _confirm._broker._bus = None
+        self.addCleanup(setattr, _confirm._broker, "_bus",
+                        self._orig_broker_bus)
         self.tempdir = tempfile.mkdtemp(prefix="vave-shortcut-api-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)

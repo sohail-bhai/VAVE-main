@@ -144,8 +144,11 @@ class LoopTests(unittest.TestCase):
     """End to end at the model seam, with the tool calls captured, not run."""
 
     def setUp(self):
-        from assistant import ai_brain
+        from assistant import ai_brain, call_context
 
+        # Phase 2D: ambient origin is missing (deny-safe); the loop
+        # scenarios model the local voice principal.
+        self._origin_token = call_context.set_origin("voice")
         self.ai_brain = ai_brain
         self.executed = []
 
@@ -157,6 +160,10 @@ class LoopTests(unittest.TestCase):
 
         self.fakes = {"open_app": rec("open_app"),
                       "type_text": rec("type_text")}
+
+    def tearDown(self):
+        from assistant import call_context
+        call_context.reset_origin(self._origin_token)
 
     def _run(self, request, replies):
         queue = list(replies)

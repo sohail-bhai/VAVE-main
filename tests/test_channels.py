@@ -193,6 +193,11 @@ class WebhookEndpointTests(unittest.TestCase):
         from assistant.control.executor import TaskExecutor
         from assistant.control.service import ControlPlane
         from assistant.control.store import ControlStore
+        from assistant import confirm as _confirm
+        self._orig_broker_bus = _confirm._broker._bus
+        _confirm._broker._bus = None
+        self.addCleanup(setattr, _confirm._broker, "_bus",
+                        self._orig_broker_bus)
 
         self.tempdir = tempfile.mkdtemp(prefix="vave-channels-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")

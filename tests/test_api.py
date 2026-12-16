@@ -21,6 +21,13 @@ from assistant.control.store import ControlStore
 
 class ApiTestCase(unittest.TestCase):
     def setUp(self):
+        from assistant import confirm as _confirm
+        # create_app wires the broker to this app's bus; snapshot+detach
+        # so a dead app's bus cannot stall later suites (60 s confirms).
+        self._orig_broker_bus = _confirm._broker._bus
+        _confirm._broker._bus = None
+        self.addCleanup(setattr, _confirm._broker, "_bus",
+                        self._orig_broker_bus)
         from assistant.safety_stop import reset_hard_stop
         reset_hard_stop()
         self.tempdir = tempfile.mkdtemp(prefix="vave-api-test-")

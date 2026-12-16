@@ -11,6 +11,11 @@ from assistant import workspace_start
 
 class WorkspaceStartTests(unittest.TestCase):
     def setUp(self):
+        from assistant import call_context
+        # Phase 2D: workspace steps run through guard.call; ambient
+        # origin is missing (deny-safe) by default. This command is
+        # dispatched under the local voice principal.
+        self._origin_token = call_context.set_origin("voice")
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.folder = Path(temp.name)
@@ -23,6 +28,10 @@ class WorkspaceStartTests(unittest.TestCase):
             "tabs": ["https://example.com/a", "https://example.com/a",
                      "https://example.com/b"],
         }
+
+    def tearDown(self):
+        from assistant import call_context
+        call_context.reset_origin(self._origin_token)
 
     def _settings(self, workspaces=None, routines=None):
         workspaces = {"work": self.spec} if workspaces is None else workspaces

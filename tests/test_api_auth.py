@@ -14,6 +14,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from assistant import confirm as _confirm
 from assistant.api import create_app
 from assistant.api.auth import ApiSecurity, PairingError, TokenBucket, hash_token
 from assistant.control.executor import TaskExecutor
@@ -24,6 +25,11 @@ from assistant.control.store import ControlStore
 
 class SecurityTestCase(unittest.TestCase):
     def setUp(self):
+        # create_app() wires the confirmation broker to the app's bus;
+        # restore the previous bus afterwards so later suites do not
+        # stall on a dead app's event bus (Phase 2D gate finding; the
+        # VaveTestCase harness does the same for its own tests).
+        self._orig_broker_bus = _confirm._broker._bus
         self.tempdir = tempfile.mkdtemp(prefix="vave-auth-test-")
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)
@@ -31,6 +37,7 @@ class SecurityTestCase(unittest.TestCase):
                                      runner=lambda instruction, context: "done")
 
     def tearDown(self):
+        _confirm._broker._bus = self._orig_broker_bus
         self.store.close()
         shutil.rmtree(self.tempdir, ignore_errors=True)
 

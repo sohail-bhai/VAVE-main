@@ -79,6 +79,11 @@ class AgentHttpAuthTests(unittest.TestCase):
         from fastapi.testclient import TestClient
         from assistant.api.app import create_app
         from assistant.api.auth import ApiSecurity
+        from assistant import confirm as _confirm
+        self._orig_broker_bus = _confirm._broker._bus
+        _confirm._broker._bus = None
+        self.addCleanup(setattr, _confirm._broker, "_bus",
+                        self._orig_broker_bus)
 
         self.root = Path(tempfile.mkdtemp(prefix="vave-agent-http-"))
         patcher = mock.patch.dict("os.environ", {"VAVE_DATA_DIR": str(self.root)})
