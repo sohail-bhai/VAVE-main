@@ -179,6 +179,9 @@ DEFAULT_CONFIG = {
     "whatsapp_access_token": "",
     "whatsapp_phone_number_id": "",
     "whatsapp_verify_token": "",
+    # Meta app secret: verifies X-Hub-Signature-256 on inbound WhatsApp
+    # posts (raw-body HMAC). Vault-only once migrated; empty disables inbound.
+    "whatsapp_app_secret": "",
     "whatsapp_api_version": "v20.0",
     "sms_enabled": False,
     "twilio_account_sid": "",

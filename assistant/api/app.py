@@ -522,17 +522,43 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     # -- channel webhooks (opt-in; assistant/channels/) --------------------
 
     def _check_twilio_signature(request, form):
-        """Refuse a forged Twilio webhook when an auth token is configured."""
+        """Verify a Twilio webhook. Fail closed (Phase 2G L7): without a
+        resolvable auth token the inbound route is disabled, never open."""
         auth = get_setting("twilio_auth_token", "")
         if not auth or str(auth).startswith("secret://"):
             from assistant.control.secrets import resolve_setting
-            auth = resolve_setting(auth)
+            auth = resolve_setting(auth, capability="channels.sms.verify")
         if not auth or str(auth).startswith("secret://"):
-            return
+            raise HTTPException(
+                status_code=503,
+                detail="Inbound channel is not configured (no Twilio auth token).")
         from assistant.channels import sms_twilio
         signature = request.headers.get("x-twilio-signature", "")
         if not sms_twilio.validate_signature(auth, str(request.url),
                                             form, signature):
+            raise HTTPException(status_code=403, detail="Bad signature.")
+
+    def _check_whatsapp_signature(request, raw_body):
+        """Verify Meta's X-Hub-Signature-256 over the raw body (Phase 2G L7).
+
+        Fail closed: no resolvable app secret means inbound WhatsApp is
+        disabled. The GET verify-token handshake is separate and never
+        authenticates a POST.
+        """
+        import hashlib
+        import hmac as _hmac
+        secret = get_setting("whatsapp_app_secret", "")
+        if not secret or str(secret).startswith("secret://"):
+            from assistant.control.secrets import resolve_setting
+            secret = resolve_setting(secret, capability="channels.whatsapp.verify")
+        if not secret or str(secret).startswith("secret://"):
+            raise HTTPException(
+                status_code=503,
+                detail="Inbound WhatsApp is not configured (no app secret).")
+        expected = "sha256=" + _hmac.new(
+            str(secret).encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+        supplied = request.headers.get("x-hub-signature-256", "")
+        if not _hmac.compare_digest(expected, supplied):
             raise HTTPException(status_code=403, detail="Bad signature.")
 
     @app.post("/api/webhooks/voice", tags=["channels"])
@@ -577,8 +603,10 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     async def whatsapp_inbound(request: Request):
         """One inbound WhatsApp message -> the shared chat router -> a reply."""
         from assistant.channels import route_text, whatsapp
+        raw_body = await request.body()
+        _check_whatsapp_signature(request, raw_body)
         try:
-            payload = await request.json()
+            payload = json.loads(raw_body.decode("utf-8"))
         except Exception:
             raise HTTPException(status_code=400, detail="Expected JSON.")
         for sender, text in whatsapp.parse_inbound(payload):

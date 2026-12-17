@@ -33,7 +33,8 @@ SECRET_KEYS = frozenset({
     "telegram_bot_token", "telegram_chat_id", "email_app_password",
     "featherless_api_key", "cloud_api_key", "cloud_api_keys",
     "gitlab_token", "openai_api_key", "anthropic_api_key",
-    "whatsapp_access_token", "whatsapp_verify_token",
+    "whatsapp_access_token", "whatsapp_verify_token", "whatsapp_app_secret",
+    "github_token", "homeassistant_token", "ntfy_topic",
     "twilio_account_sid", "twilio_auth_token",
     "web_push_vapid_private",
     # A paired remote dashboard's token: it drives another machine's control

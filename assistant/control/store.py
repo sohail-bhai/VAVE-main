@@ -533,6 +533,37 @@ class ControlStore:
         return [dict(row) for row in
                 self._rows("SELECT * FROM secrets ORDER BY name")]
 
+    # -- migration recovery (Phase 2G): encrypted originals for one operation
+
+    def save_secret_recovery(self, operation_id, name, ciphertext, created_at=None):
+        self._write(
+            "INSERT INTO secret_recovery (operation_id, name, ciphertext, created_at)"
+            " VALUES (?, ?, ?, ?) ON CONFLICT(operation_id, name) DO NOTHING",
+            (operation_id, name, ciphertext, created_at or time.time()),
+        )
+
+    def get_secret_recovery(self, operation_id, name):
+        row = self._row(
+            "SELECT * FROM secret_recovery WHERE operation_id = ? AND name = ?",
+            (operation_id, name))
+        return dict(row) if row is not None else None
+
+    def delete_secret_recovery(self, operation_id, name=None):
+        if name is None:
+            self._write("DELETE FROM secret_recovery WHERE operation_id = ?",
+                        (operation_id,))
+        else:
+            self._write(
+                "DELETE FROM secret_recovery WHERE operation_id = ? AND name = ?",
+                (operation_id, name))
+
+    def list_secret_recovery(self, operation_id=None):
+        if operation_id is None:
+            return [dict(r) for r in self._rows("SELECT * FROM secret_recovery ORDER BY created_at")]
+        return [dict(r) for r in self._rows(
+            "SELECT * FROM secret_recovery WHERE operation_id = ? ORDER BY name",
+            (operation_id,))]
+
     def delete_secret(self, name):
         secret = self.get_secret(name)
         if secret is not None:

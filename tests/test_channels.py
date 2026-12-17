@@ -228,27 +228,71 @@ class WebhookEndpointTests(unittest.TestCase):
         self.assertEqual("abc", ok.text)
         self.assertEqual(403, bad.status_code)
 
+    def _whatsapp_post(self, payload, secret=None, tamper=False):
+        import hashlib
+        import hmac as _hmac
+        import json as _json
+        body = _json.dumps(payload).encode("utf-8")
+        headers = {}
+        if secret is not None:
+            sig = _hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+            headers["x-hub-signature-256"] = "sha256=" + ("0" * 64 if tamper else sig)
+        return self.client.post("/api/webhooks/whatsapp", content=body,
+                                headers={"content-type": "application/json", **headers})
+
     def test_whatsapp_inbound_reaches_the_router_and_replies(self):
         payload = {"entry": [{"changes": [{"value": {"messages": [
             {"from": "+100", "type": "text", "text": {"body": "hello"}}]}}]}]}
-        with mock.patch("assistant.channels.route_text",
+        with mock.patch("assistant.api.app.get_setting",
+                        _settings(whatsapp_app_secret="appsecret")), \
+                mock.patch("assistant.channels.route_text",
                         return_value="hi there") as route, \
                 mock.patch("assistant.channels.whatsapp.send",
                            return_value=True) as send:
-            res = self.client.post("/api/webhooks/whatsapp", json=payload)
+            res = self._whatsapp_post(payload, secret="appsecret")
         self.assertEqual(200, res.status_code)
         route.assert_called_once()
         send.assert_called_once_with("+100", "hi there")
 
+    def test_whatsapp_unsigned_post_is_refused_before_routing(self):
+        # Phase 2G L7: no app secret configured -> inbound disabled (503),
+        # and a bad signature -> 403. Neither may reach the chat router.
+        payload = {"entry": [{"changes": [{"value": {"messages": [
+            {"from": "+100", "type": "text", "text": {"body": "hello"}}]}}]}]}
+        with mock.patch("assistant.api.app.get_setting",
+                        _settings(whatsapp_app_secret="")), \
+                mock.patch("assistant.channels.route_text") as route:
+            res = self._whatsapp_post(payload)
+            self.assertEqual(503, res.status_code)
+            route.assert_not_called()
+        with mock.patch("assistant.api.app.get_setting",
+                        _settings(whatsapp_app_secret="appsecret")), \
+                mock.patch("assistant.channels.route_text") as route:
+            res = self._whatsapp_post(payload, secret="appsecret", tamper=True)
+            self.assertEqual(403, res.status_code)
+            route.assert_not_called()
+
     def test_sms_inbound_answers_with_twiml(self):
         with mock.patch("assistant.api.app.get_setting",
-                        _settings(twilio_auth_token="")), \
+                        _settings(twilio_auth_token="ttoken")), \
+                mock.patch("assistant.channels.sms_twilio.validate_signature",
+                           return_value=True), \
                 mock.patch("assistant.channels.route_text",
                            return_value="hi <there>"):
             res = self.client.post("/api/webhooks/sms",
                                    data={"From": "+200", "Body": "hello"})
         self.assertEqual(200, res.status_code)
         self.assertIn("<Message>hi &lt;there&gt;</Message>", res.text)
+
+    def test_sms_without_auth_token_is_disabled_not_open(self):
+        # Phase 2G L7: missing token fails closed before routing.
+        with mock.patch("assistant.api.app.get_setting",
+                        _settings(twilio_auth_token="")), \
+                mock.patch("assistant.channels.route_text") as route:
+            res = self.client.post("/api/webhooks/sms",
+                                   data={"From": "+200", "Body": "hello"})
+        self.assertEqual(503, res.status_code)
+        route.assert_not_called()
 
     def test_sms_inbound_rejects_a_bad_signature(self):
         with mock.patch("assistant.api.app.get_setting",

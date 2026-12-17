@@ -226,6 +226,8 @@ class RedactionTests(SecretTestCase):
 
 class ConfigImportTests(SecretTestCase):
     def test_credentials_move_out_of_config_and_leave_references(self):
+        # Phase 2G (ADR-0006): retired telegram residue is flagged, never
+        # copied; active credentials move and leave exact references.
         config = {"telegram_bot_token": "12345:abcdef",
                   "email_app_password": "hunter2"}
 
@@ -233,12 +235,56 @@ class ConfigImportTests(SecretTestCase):
             config_get=lambda key, default="": config.get(key, default),
             config_set=lambda key, value: config.__setitem__(key, value))
 
-        self.assertEqual(["telegram_bot_token", "email_app_password"], moved)
-        self.assertEqual("secret://telegram_bot_token", config["telegram_bot_token"])
-        self.assertEqual("12345:abcdef", self.secrets.reveal("telegram_bot_token", capability="telegram.send"))
+        self.assertEqual(["email_app_password"], moved)
+        self.assertEqual("12345:abcdef", config["telegram_bot_token"])
+        self.assertFalse(self.secrets.has("telegram_bot_token"))
+        self.assertEqual("secret://email_app_password", config["email_app_password"])
+        self.assertEqual("hunter2", self.secrets.reveal("email_app_password", capability="google.gmail.send"))
+        self.assertEqual([], self.store.list_secret_recovery())
+
+    def test_preview_classifies_without_copying_or_moving(self):
+        config = {"telegram_bot_token": "12345:abcdef",
+                  "email_app_password": "hunter2",
+                  "cloud_api_key": "secret://missing_one"}
+        preview = self.secrets.preview_config_secrets(
+            config_get=lambda key, default="": config.get(key, default))
+        self.assertEqual("retired", preview["telegram_bot_token"])
+        self.assertEqual("plaintext", preview["email_app_password"])
+        self.assertEqual("missing_reference", preview["cloud_api_key"])
+        self.assertFalse(self.secrets.has("email_app_password"))
+        self.assertEqual("hunter2", config["email_app_password"])
+
+    def test_divergent_existing_row_is_never_overwritten(self):
+        self.secrets.put("email_app_password", "vault-value")
+        config = {"email_app_password": "different-config-value"}
+        moved = self.secrets.import_from_config(
+            config_get=lambda key, default="": config.get(key, default),
+            config_set=lambda key, value: config.__setitem__(key, value))
+        self.assertEqual([], moved)
+        self.assertEqual("different-config-value", config["email_app_password"])
+        self.assertEqual("vault-value",
+                         self.secrets.reveal("email_app_password", capability="*"))
+
+    def test_cloud_map_moves_per_provider_not_as_one_blob(self):
+        config = {"cloud_api_keys": {"groq": "g-key", "gemini": "gm-key"}}
+        moved = self.secrets.import_from_config(
+            config_get=lambda key, default="": config.get(key, default),
+            config_set=lambda key, value: config.__setitem__(key, value))
+        self.assertEqual(["cloud_api_keys_gemini", "cloud_api_keys_groq"], moved)
+        self.assertEqual("secret://cloud_api_keys_groq", config["cloud_api_keys"]["groq"])
+        self.assertEqual("g-key", self.secrets.reveal(
+            "cloud_api_keys_groq", capability="model.cloud.chat"))
+        with self.assertRaises(PermissionError):
+            self.secrets.reveal("cloud_api_keys_groq", capability="shell.run")
+
+    def test_put_only_if_absent_refuses_overwrite(self):
+        self.secrets.put("thing", "one")
+        with self.assertRaises(ValueError):
+            self.secrets.put("thing", "two", only_if_absent=True)
+        self.assertEqual("one", self.secrets.reveal("thing", capability="*"))
 
     def test_an_empty_setting_is_left_alone(self):
-        config = {"telegram_bot_token": "", "email_app_password": ""}
+        config = {"email_app_password": ""}
 
         moved = self.secrets.import_from_config(
             config_get=lambda key, default="": config.get(key, default),
@@ -247,7 +293,7 @@ class ConfigImportTests(SecretTestCase):
         self.assertEqual([], moved)
 
     def test_importing_twice_does_not_re_import_a_reference(self):
-        config = {"telegram_bot_token": "12345:abcdef", "email_app_password": ""}
+        config = {"email_app_password": "hunter2"}
         get = lambda key, default="": config.get(key, default)
         put = lambda key, value: config.__setitem__(key, value)
 
@@ -255,7 +301,7 @@ class ConfigImportTests(SecretTestCase):
         moved = self.secrets.import_from_config(config_get=get, config_set=put)
 
         self.assertEqual([], moved)
-        self.assertEqual("12345:abcdef", self.secrets.reveal("telegram_bot_token", capability="telegram.send"))
+        self.assertEqual("hunter2", self.secrets.reveal("email_app_password", capability="google.gmail.send"))
 
 
 class ScopedSecretTests(SecretTestCase):

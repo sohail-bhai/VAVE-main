@@ -289,4 +289,17 @@ MIGRATIONS = [
         ("agent_tokens", "expires_at",
          "ALTER TABLE agent_tokens ADD COLUMN expires_at REAL DEFAULT 0"),
     ]),
+    # Phase 2G (ADR-0005): encrypted originals held only for the duration of
+    # one config->vault migration operation. Rows are deleted on verified
+    # publication or abort; a leftover row means the operation was
+    # interrupted and the stage is resumable, never silently dropped.
+    ("0026_secret_recovery", """
+        CREATE TABLE IF NOT EXISTS secret_recovery (
+            operation_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            ciphertext TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            PRIMARY KEY (operation_id, name)
+        );
+    """),
 ]

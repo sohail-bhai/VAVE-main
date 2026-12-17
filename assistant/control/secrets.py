@@ -16,6 +16,8 @@ import os
 import re
 import stat
 import threading
+import time
+import uuid
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -36,14 +38,50 @@ DEFAULT_KEY_PATH = _paths.data_root() / "secret.key"
 KEY_ENVIRONMENT_VARIABLE = "VAVE_SECRET_KEY"
 
 # Credentials that currently sit in config.json, and the names & scopes they take here.
+# Phase 2G widened this from the two legacy rows to every active source and
+# retired Telegram (ADR-0006): telegram names are flagged, never copied.
 CONFIG_SECRETS = {
-    "telegram_bot_token": ("telegram_bot_token", "system.notify,telegram.*"),
     "email_app_password": ("email_app_password", "google.gmail.*,email.*"),
+    "featherless_api_key": ("featherless_api_key", "model.cloud.*,cloud.*"),
+    "cloud_api_key": ("cloud_api_key", "model.cloud.*,cloud.*"),
+    "openai_api_key": ("openai_api_key", "model.cloud.*,cloud.*"),
+    "anthropic_api_key": ("anthropic_api_key", "model.cloud.*,cloud.*"),
+    "gitlab_token": ("gitlab_token", "gitlab.*"),
+    "github_token": ("github_token", "github.*"),
+    "homeassistant_token": ("homeassistant_token", "homeassistant.*"),
+    "whatsapp_access_token": ("whatsapp_access_token", "channels.whatsapp.*"),
+    "whatsapp_verify_token": ("whatsapp_verify_token", "channels.whatsapp.*"),
+    "whatsapp_app_secret": ("whatsapp_app_secret", "channels.whatsapp.*"),
+    "twilio_account_sid": ("twilio_account_sid", "channels.sms.*,channels.voice.*"),
+    "twilio_auth_token": ("twilio_auth_token", "channels.sms.*,channels.voice.*"),
+    "web_push_vapid_private": ("web_push_vapid_private", "push.*"),
+    "vave_server_token": ("vave_server_token", "remote.*"),
+    "ntfy_topic": ("ntfy_topic", "notify.*"),
 }
+
+# The per-provider map (cloud_api_keys) becomes one secret per provider:
+# cloud_api_keys_<provider>, never the whole map as a single credential.
+CLOUD_MAP_SETTING = "cloud_api_keys"
+CLOUD_MAP_PREFIX = "cloud_api_keys_"
+CLOUD_MAP_SCOPE = "model.cloud.*,cloud.*"
+
+RETIRED_CONFIG_SECRETS = frozenset({"telegram_bot_token", "telegram_chat_id"})
 
 
 class SecretNotFound(Exception):
     """A reference pointed at a secret that does not exist."""
+
+
+class SecretCorrupt(SecretNotFound):
+    """The row exists but cannot be read with this key (wrong/corrupt).
+
+    A subclass of SecretNotFound so existing handlers keep working, while
+    migration and diagnostics can tell 'missing' from 'unreadable'.
+    """
+
+
+class SecretKeyError(Exception):
+    """The key file exists but is empty/unusable. Never silently replaced."""
 
 
 def _default_key_path() -> Path:
@@ -66,17 +104,38 @@ def load_key(path=None):
         return _coerce_key(from_environment)
 
     key_path = Path(path) if path else _default_key_path()
-    if key_path.exists():
-        return _coerce_key(key_path.read_text().strip())
-
-    key = Fernet.generate_key()
     key_path.parent.mkdir(parents=True, exist_ok=True)
-    key_path.write_bytes(key)
-    try:
-        key_path.chmod(stat.S_IRUSR | stat.S_IWUSR)      # 0600
-    except OSError:
-        logger.warning("Could not restrict permissions on %s", key_path)
-    return key
+    # Exclusive create: two processes bootstrapping a fresh profile converge
+    # on the winner's key instead of each writing their own (Phase 2G L2).
+    # chmod before writing content, so the key is never briefly world-readable
+    # where the filesystem honours modes.
+    while True:
+        try:
+            fd = os.open(str(key_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                         0o600)
+        except FileExistsError:
+            content = ""
+            for _ in range(50):  # winner may still be writing its first bytes
+                content = key_path.read_text(encoding="utf-8").strip()
+                if content:
+                    break
+                time.sleep(0.02)
+            if not content:
+                raise SecretKeyError(
+                    f"Secret key file {key_path.name} is empty; refusing to "
+                    "replace it silently (existing ciphertext would be lost).")
+            return _coerce_key(content)
+        key = Fernet.generate_key()
+        try:
+            os.write(fd, key)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        try:
+            key_path.chmod(stat.S_IRUSR | stat.S_IWUSR)      # 0600
+        except OSError:
+            logger.warning("Could not restrict permissions on %s", key_path)
+        return key
 
 
 # A passphrase has to become a Fernet key somehow, and one SHA-256 of it is
@@ -142,12 +201,19 @@ class SecretStore:
 
     # -- keeping ------------------------------------------------------------
 
-    def put(self, name, value, description="", allowed_capabilities=""):
-        """Store or replace a secret. The value never comes back out of here."""
+    def put(self, name, value, description="", allowed_capabilities="",
+            only_if_absent=False):
+        """Store or replace a secret. The value never comes back out of here.
+
+        ``only_if_absent`` is compare-and-insert for migration staging: an
+        existing row raises ValueError instead of being overwritten.
+        """
         if not name:
             raise ValueError("A secret needs a name.")
 
         with self._lock:
+            if only_if_absent and self.store.get_secret(name) is not None:
+                raise ValueError(f"Secret '{name}' already exists.")
             self.store.save_secret(
                 name=name,
                 ciphertext=self._fernet.encrypt(str(value).encode("utf-8")).decode(),
@@ -212,7 +278,7 @@ class SecretStore:
                         row["ciphertext"].encode()).decode("utf-8")
                 except InvalidToken:
                     pass
-            raise SecretNotFound(
+            raise SecretCorrupt(
                 f"'{name}' cannot be read with this key. Was the key replaced?"
             ) from error
 
@@ -275,47 +341,159 @@ class SecretStore:
 
     # -- migration ----------------------------------------------------------
 
-    def resolve_setting(self, value, default=""):
+    def resolve_setting(self, value, default="", capability=""):
         """Resolve ``secret://`` references in a value, or return ``default``.
 
         Unlike :meth:`resolve`, a failure here never propagates and never
         leaks the reference: an outbound integration must not build a request
         from an unresolved ``secret://`` reference (that yields a permanent
         HTTP 404 on every poll). If nothing can be resolved, ``default`` is
-        returned.
+        returned. ``capability`` binds the lookup to the consuming feature
+        (Phase 2G G05): scoped secrets refuse an empty capability instead of
+        the old blanket ``*``; unscoped secrets still resolve.
         """
         if not isinstance(value, str) or "secret://" not in value:
             return value
         try:
-            return self.resolve(value, capability="*")
+            return self.resolve(value, capability=capability)
         except Exception as error:                       # missing key/secret/db
             logger.warning("Could not resolve secret reference: %s", error)
             return default
 
-    def import_from_config(self, config_get=None, config_set=None):
-        """Move credentials out of config.json and leave references behind."""
+    # -- config migration (Phase 2G L3, ADR-0005 protocol) -----------------
+
+    def _migration_units(self, config_get, config_set=None):
+        """(unit_id, name, scope, value, publish) for every bound source.
+
+        ``publish(ref)`` writes the reference back for that unit (a no-op in
+        preview). Values are read fresh here so preview and apply classify
+        the same bytes.
+        """
+        def publish_setting(setting):
+            def publish(ref):
+                if config_set is not None:
+                    config_set(setting, ref)
+            return publish
+
+        def publish_map_entry(provider):
+            def publish(ref):
+                if config_set is None:
+                    return
+                current = config_get(CLOUD_MAP_SETTING, {}) or {}
+                updated = dict(current)
+                updated[provider] = ref
+                config_set(CLOUD_MAP_SETTING, updated)
+            return publish
+
+        units = []
+        for setting, (name, scope) in CONFIG_SECRETS.items():
+            units.append((setting, name, scope, config_get(setting, ""),
+                          publish_setting(setting)))
+        raw_map = config_get(CLOUD_MAP_SETTING, {}) or {}
+        if isinstance(raw_map, dict):
+            for provider in sorted(raw_map):
+                unit_id = f"{CLOUD_MAP_SETTING}[{provider}]"
+                clean = re.sub(r"[^A-Za-z0-9_.-]", "_", str(provider).strip().lower())
+                units.append((unit_id, f"{CLOUD_MAP_PREFIX}{clean}",
+                              CLOUD_MAP_SCOPE, raw_map.get(provider, ""),
+                              publish_map_entry(provider)))
+        return units
+
+    def _classify(self, name, value):
+        text = "" if value is None else str(value)
+        if not text.strip():
+            return "empty"
+        refs = REFERENCE.findall(text)
+        if refs and REFERENCE.fullmatch(text.strip()):
+            return "already_reference" if self.has(refs[0]) else "missing_reference"
+        if refs:
+            return "embedded_reference"
+        row = self.store.get_secret(name)
+        if row is None:
+            return "plaintext"
+        try:
+            existing = self.reveal(name, capability="*")
+        except SecretCorrupt:
+            return "corrupt"
+        except SecretNotFound:
+            return "plaintext"
+        return "duplicate_equal" if existing == text else "divergent"
+
+    def preview_config_secrets(self, config_get=None):
+        """Read-only census: unit -> status. Never shows values."""
+        if config_get is None:
+            from assistant.config import get_setting
+            config_get = get_setting
+        result = {}
+        for unit_id, name, _scope, value, _pub in self._migration_units(config_get):
+            result[unit_id] = self._classify(name, value)
+        for setting in sorted(RETIRED_CONFIG_SECRETS):
+            if config_get(setting, ""):
+                result[setting] = "retired"
+        return result
+
+    def import_from_config(self, config_get=None, config_set=None,
+                           preview_only=False):
+        """Move credentials out of config, leaving references behind.
+
+        ADR-0005 protocol per unit: encrypted recovery record, staged
+        compare-and-insert, cold verify by decrypting and comparing exact
+        bytes, only then publish the reference. Existing equal rows are
+        reused; divergent or corrupt rows are conflicts and are never
+        overwritten. Retired (Telegram) residue is flagged in preview and
+        never copied. Returns the moved secret names (legacy contract).
+        """
         if config_get is None or config_set is None:
             from assistant.config import get_setting, update_setting
             config_get = config_get or get_setting
             config_set = config_set or update_setting
+        if preview_only:
+            return []
+
+        units = self._migration_units(config_get, config_set)
 
         moved = []
-        for setting, spec in CONFIG_SECRETS.items():
-            if isinstance(spec, tuple):
-                name, allowed_caps = spec
-            else:
-                name, allowed_caps = spec, ""
-            value = config_get(setting, "")
-            if not value or str(value).startswith("secret://"):
+        for unit_id, name, scope, value, publish in units:
+            text = "" if value is None else str(value)
+            if not text.strip() or REFERENCE.search(text):
                 continue
-            self.put(name, value, description=f"Moved out of config.json ({setting}).",
-                     allowed_capabilities=allowed_caps)
-            config_set(setting, f"secret://{name}")
+            status = self._classify(name, text)
+            if status in ("divergent", "corrupt"):
+                logger.warning("Config migration conflict for %s (%s); "
+                               "leaving both copies untouched", unit_id, status)
+                continue
+            if status == "duplicate_equal":
+                publish(f"secret://{name}")
+                moved.append(name)
+                continue
+            operation_id = f"migrate-{uuid.uuid4().hex[:16]}"
+            created = False
+            try:
+                self.store.save_secret_recovery(
+                    operation_id, name,
+                    self._fernet.encrypt(text.encode("utf-8")).decode())
+                self.put(name, text,
+                         description=f"Moved out of config ({unit_id}).",
+                         allowed_capabilities=scope, only_if_absent=True)
+                created = True
+                if self.reveal(name, capability="*") != text:
+                    raise SecretCorrupt(f"verify mismatch for {name}")
+                recovery = self.store.get_secret_recovery(operation_id, name)
+                if recovery is None or self._fernet.decrypt(
+                        recovery["ciphertext"].encode()).decode("utf-8") != text:
+                    raise SecretCorrupt(f"recovery verify mismatch for {name}")
+            except Exception:
+                if created:
+                    self.delete(name)
+                self.store.delete_secret_recovery(operation_id)
+                raise
+            publish(f"secret://{name}")
+            self.store.delete_secret_recovery(operation_id)
             moved.append(name)
         return moved
 
 
-def resolve_setting(value, default=""):
+def resolve_setting(value, default="", capability=""):
     """Resolve ``secret://`` references in a config value at the last moment.
 
     The outbound integrations (e-mail) read a token or password straight
@@ -328,7 +506,8 @@ def resolve_setting(value, default=""):
     if not isinstance(value, str) or "secret://" not in value:
         return value
     try:
-        return _shared_secret_store().resolve_setting(value, default=default)
+        return _shared_secret_store().resolve_setting(
+            value, default=default, capability=capability)
     except Exception as error:                            # store/key unavailable
         logger.warning("Could not open secret store to resolve reference: %s",
                        error)
@@ -336,7 +515,15 @@ def resolve_setting(value, default=""):
 
 
 _shared_store = None
+_shared_store_profile = None
 _shared_lock = threading.Lock()
+
+
+def _profile_key():
+    try:
+        return (str(_paths.data_dir().resolve()), str(_default_key_path()))
+    except Exception:
+        return (str(_default_key_path()),)
 
 
 def _shared_secret_store():
@@ -347,19 +534,30 @@ def _shared_secret_store():
     handles on Windows (database is locked) and re-runs every migration on
     every lookup.
     """
-    global _shared_store
+    global _shared_store, _shared_store_profile
+    profile = _profile_key()
     with _shared_lock:
+        if _shared_store is not None and _shared_store_profile != profile:
+            old, _shared_store = _shared_store, None
+            closer = getattr(old.store, "close", None)
+            if callable(closer):
+                try:
+                    closer()
+                except Exception:
+                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
         if _shared_store is None:
             from assistant.control.store import ControlStore
             _shared_store = SecretStore(ControlStore(), key=load_key())
+            _shared_store_profile = profile
         return _shared_store
 
 
 def reset_shared_store():
     """Drop the cached store, closing it. Tests call this between data dirs."""
-    global _shared_store
+    global _shared_store, _shared_store_profile
     with _shared_lock:
         store, _shared_store = _shared_store, None
+        _shared_store_profile = None
     if store is not None:
         closer = getattr(store.store, "close", None)
         if callable(closer):
