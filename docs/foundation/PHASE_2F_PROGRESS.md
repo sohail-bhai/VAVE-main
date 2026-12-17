@@ -61,11 +61,21 @@ browser worker context/cleanup, notifier bounded queue, API lifespan
 
 ## Gates
 
-- Pre-fix fast run: 3 failures (queue cap, guard policy, doctor repair) +
-  teardown sqlite warnings - all addressed above; re-run pending.
-- Final: compile, smoke (`VAVE_DISABLE_SELF_MODIFICATION=1`), full gate x2
-  at fixed revision, exit codes recorded in final report.
+- Fast runs during recovery exposed: queue-cap regression (fixed),
+  ambient-config guard test (pinned), doctor nested-lock failure (fixed via
+  `_write_lock`; raw `filelock.hold` re-entrancy was tried and reverted -
+  holder-detection tests require non-reentrancy), unclosed `ControlStore`
+  in `test_channels` fixtures (closed in tearDown).
+- Final gates at `d04953c`: compileall exit 0; smoke 11/11 exit 0
+  (`VAVE_DISABLE_SELF_MODIFICATION=1`); full `scripts/run_tests.py` twice —
+  3,195 tests OK (skipped=3), exit 0 both runs (706s, 683s), zero teardown
+  noise, zero `WinError 10054`, real config unchanged (runner-reported and
+  SHA-256 re-verified).
+- Soak: 120 register/start/stop cycles of a managed worker — threads 1→1,
+  established sockets 0→0, managed registry 0→0, RSS 23.2→23.2 MB
+  post-warm-up. Synthetic lifecycle-only evidence; not a production soak.
 
 ## Next action
 
-Run fast gate, then commit WP packages with explicit paths, then full gates.
+Phase 2F complete at `d04953c` (+docs close-out). Phase 2G not started;
+F-07 remains open.
