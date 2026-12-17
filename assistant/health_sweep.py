@@ -50,30 +50,20 @@ def start(interval_seconds=None):
         _stop.clear()
         _thread = threading.Thread(target=_loop, args=(interval_seconds,),
                                    daemon=True, name="vave-health-sweep")
-        _thread.start()
-        try:
-            from assistant.reliability import lifecycle
-
-            lifecycle.register_thread("health_sweep", _thread, stop)
-        except Exception:
-            logger.debug("Best-effort step failed; continuing.", exc_info=True)
+        from assistant.reliability import lifecycle
+        lifecycle.start_thread("health_sweep", _thread, _stop.set)
         return True
 
 
 def stop():
-    """Stop the sweep thread. Tests only; production threads live forever."""
-    global _thread
-    _stop.set()
+    from assistant.reliability import lifecycle
     with _lock:
-        thread, _thread = _thread, None
-    if thread is not None:
+        _stop.set()
+        thread = _thread
+    if thread is not None and thread is not threading.current_thread():
         thread.join(timeout=5)
-    try:
-        from assistant.reliability import lifecycle
-
-        lifecycle.unregister("health_sweep")
-    except Exception:
-        logger.debug("Best-effort step failed; continuing.", exc_info=True)
+        if not thread.is_alive():
+            lifecycle.unregister("health_sweep", thread)
 
 
 def running():

@@ -203,7 +203,8 @@ def start(say=None) -> bool:
         _stop.clear()
         _thread = threading.Thread(target=_loop, args=(say,), daemon=True,
                                    name="vave-knowledge-refresh")
-        _thread.start()
+        from assistant.reliability import lifecycle
+        lifecycle.start_thread("knowledge_refresh", _thread, _stop.set)
     logger.info("[Knowledge] Auto-refresh every %s minutes",
                 get_setting(INTERVAL_SETTING, 0))
     return True
@@ -212,9 +213,17 @@ def start(say=None) -> bool:
 def stop() -> None:
     """Stop the daemon (used by tests and clean shutdown)."""
     global _thread
-    _stop.set()
     with _lock:
-        _thread = None
+        _stop.set()
+        thread = _thread
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=2)
+        if not thread.is_alive():
+            from assistant.reliability import lifecycle
+            lifecycle.unregister("knowledge_refresh", thread)
+            with _lock:
+                if _thread is thread:
+                    _thread = None
 
 
 def reset_state() -> None:

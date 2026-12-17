@@ -1,6 +1,7 @@
 import time
 from contextlib import nullcontext
 import threading
+from assistant.reliability import lifecycle
 try:
     import uiautomation as auto
 except (ImportError, Exception):
@@ -43,18 +44,19 @@ class OverwatchEngine:
                 pattern=r.get("pattern", "exact")
             ))
             
+    @lifecycle.serialized
     def start(self):
-        if self._active:
+        if self._active or (self._thread and self._thread.is_alive()):
             return
         self._active = True
         self._stop_event.clear()
         self._reload_rules()
         self._thread = threading.Thread(target=self._run_loop, daemon=True, name="OverwatchEngine")
-        self._thread.start()
-        # Registered so a shutdown can ask for a stop and wait for the thread,
-        # instead of leaving a scanning loop behind on a daemon thread.
-        from assistant.reliability import lifecycle
-        lifecycle.register_thread("overwatch", self._thread, stop=self.stop)
+        try:
+            lifecycle.start_thread("overwatch", self._thread, self.stop)
+        except BaseException:
+            self._active = False
+            raise
         if self._bus:
             self._bus.emit(events.EVENT_OVERWATCH_STATE, "Overwatch activated.")
 
@@ -63,7 +65,6 @@ class OverwatchEngine:
         self._active = False
         self._stop_event.set()
         thread = self._thread
-        self._thread = None
         if thread is not None and thread.is_alive():
             if thread is threading.current_thread():
                 # stop() from inside the loop would deadlock on its own join.
@@ -72,8 +73,9 @@ class OverwatchEngine:
             if thread.is_alive():
                 logger.warning("Overwatch thread did not stop within %.1fs",
                                JOIN_TIMEOUT)
-        from assistant.reliability import lifecycle
-        lifecycle.unregister("overwatch")
+                return
+        if thread is None or not thread.is_alive():
+            lifecycle.unregister("overwatch", thread)
         if self._bus:
             self._bus.emit(events.EVENT_OVERWATCH_STATE, "Overwatch stopped.")
             

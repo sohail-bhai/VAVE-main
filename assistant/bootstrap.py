@@ -17,6 +17,7 @@ from assistant import guard
 from assistant import confirm
 from assistant import overwatch
 import logging
+from assistant.reliability import lifecycle
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,7 @@ _bootstrapped = False
 _shutdown_registered = False
 
 
+@lifecycle.serialized
 def bootstrap_safety(event_bus: Optional[events.EventBus] = None,
                      audit_path: Optional[Path] = None,
                      max_bytes: int = 5_000_000,
@@ -140,7 +142,6 @@ def resume_interrupted_tasks() -> int:
         from assistant.control.executor import get_executor
         resumed = get_executor().resume_interrupted()
     except Exception as error:
-        import logging
         logging.getLogger(__name__).info("Task auto-resume skipped: %s", error)
         return 0
     if resumed:
@@ -171,6 +172,16 @@ def shutdown_runtime() -> None:
     try:
         from assistant.reliability import lifecycle
 
-        lifecycle.shutdown_all(join_timeout=5)
+        confirm.cancel_pending()
+        remaining = lifecycle.shutdown_all(join_timeout=5)
+        if not remaining:
+            import sys
+            executor = sys.modules.get("assistant.control.executor")
+            service = sys.modules.get("assistant.control.service")
+            if executor is not None:
+                executor.reset_executor()
+            if service is not None:
+                service.reset_control_plane()
+        return remaining
     except Exception:
         logger.debug("Best-effort step failed; continuing.", exc_info=True)

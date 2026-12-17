@@ -255,11 +255,22 @@ class RemoteControlPlane:
         self._stop_stream.clear()
         self._stream = threading.Thread(target=self._follow_events,
                                         name="vave-remote-events", daemon=True)
-        self._stream.start()
+        from assistant.reliability import lifecycle
+        lifecycle.start_thread(f"remote:{id(self)}", self._stream, self._stop_stream.set)
 
     def close(self):
         """Stop listening. The other computer carries on working."""
         self._stop_stream.set()
+        stream, self._stream = self._stream, None
+        if stream is not None and stream is not threading.current_thread():
+            stream.join(timeout=5)
+        try:
+            from assistant.reliability import lifecycle
+
+            if stream is None or not stream.is_alive():
+                lifecycle.unregister(f"remote:{id(self)}", stream)
+        except Exception:
+            logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _follow_events(self):
         """Keep the event stream open, reconnecting when it drops.
@@ -282,7 +293,10 @@ class RemoteControlPlane:
                 with connect(self._socket_url(), open_timeout=10) as socket:
                     wait = FIRST_RETRY_SECONDS
                     while not self._stop_stream.is_set():
-                        message = socket.recv(timeout=30)
+                        try:
+                            message = socket.recv(timeout=1)
+                        except TimeoutError:
+                            continue
                         event = _to_event(json.loads(message))
                         if event.id != seen:
                             self._publish(event)
@@ -291,7 +305,7 @@ class RemoteControlPlane:
             except Exception:
                 if self._stop_stream.is_set():
                     return
-                time.sleep(wait)
+                self._stop_stream.wait(wait)
                 wait = min(wait * 2, MAX_RETRY_SECONDS)
 
     def _poll_events(self):

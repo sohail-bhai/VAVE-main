@@ -8,6 +8,7 @@ bridge used); reminders asked for in a chat fire back to that chat.
 
 import logging
 import queue
+from assistant.reliability import lifecycle
 import threading
 import time
 
@@ -20,8 +21,8 @@ _registry_lock = threading.Lock()
 # same mouse and keyboard the moment two texts arrive together is the
 # failure this queue exists to prevent. A stuck loop plus an impatient
 # chat user must not grow the queue forever.
-_command_queue: "queue.Queue" = queue.Queue()
 MAX_QUEUED_COMMANDS = 20
+_command_queue: "queue.Queue" = queue.Queue(maxsize=MAX_QUEUED_COMMANDS)
 _workers_stop = threading.Event()
 _command_thread = None
 _reminder_thread = None
@@ -164,7 +165,10 @@ def _enqueue_command(text, chat_id=""):
     instead of silently dropping work."""
     if _command_queue.qsize() >= MAX_QUEUED_COMMANDS:
         return None
-    _command_queue.put((str(chat_id), text) if chat_id else text)
+    try:
+        _command_queue.put_nowait((str(chat_id), text) if chat_id else text)
+    except queue.Full:
+        return None
     return _command_queue.qsize()
 
 
@@ -235,46 +239,40 @@ def _reminder_worker():
         _workers_stop.wait(15)
 
 
+_worker_lock = threading.RLock()
+
+
 def start_workers():
-    """Start the command and reminder workers. Safe to call repeatedly."""
+    """Serialize creation and roll back if the second worker fails."""
     global _command_thread, _reminder_thread
-    _workers_stop.clear()
-    if _command_thread is None or not _command_thread.is_alive():
-        _command_thread = threading.Thread(target=_command_worker, daemon=True,
-                                           name="channel-commands")
-        _command_thread.start()
-    if _reminder_thread is None or not _reminder_thread.is_alive():
-        _reminder_thread = threading.Thread(target=_reminder_worker, daemon=True,
-                                            name="channel-reminders")
-        _reminder_thread.start()
-    try:
-        from assistant.reliability import lifecycle
-        lifecycle.register_thread("channel_commands", _command_thread,
-                                  stop_workers)
-        lifecycle.register_thread("channel_reminders", _reminder_thread,
-                                  stop_workers)
-    except Exception:
-        logger.debug("Best-effort step failed; continuing.", exc_info=True)
+    with _worker_lock:
+        workers = (_command_thread, _reminder_thread)
+        if _workers_stop.is_set() and any(t and t.is_alive() for t in workers):
+            return False
+        _workers_stop.clear()
+        try:
+            if _command_thread is None or not _command_thread.is_alive():
+                _command_thread = threading.Thread(target=_command_worker, daemon=True, name="channel-commands")
+                lifecycle.start_thread("channel_commands", _command_thread, _workers_stop.set)
+            if _reminder_thread is None or not _reminder_thread.is_alive():
+                _reminder_thread = threading.Thread(target=_reminder_worker, daemon=True, name="channel-reminders")
+                lifecycle.start_thread("channel_reminders", _reminder_thread, _workers_stop.set)
+        except BaseException:
+            stop_workers()
+            raise
     return True
 
 
 def stop_workers():
-    """Stop the channel workers (tests and clean shutdown)."""
-    global _command_thread, _reminder_thread
-    _workers_stop.set()
-    current = threading.current_thread()
-    threads = (_command_thread, _reminder_thread)
-    _command_thread = None
-    _reminder_thread = None
-    for thread in threads:
-        if thread is not None and thread is not current and thread.is_alive():
-            thread.join(timeout=5)
-    try:
-        from assistant.reliability import lifecycle
-        lifecycle.unregister("channel_commands")
-        lifecycle.unregister("channel_reminders")
-    except Exception:
-        logger.debug("Best-effort step failed; continuing.", exc_info=True)
+    with _worker_lock:
+        _workers_stop.set()
+        workers = (("channel_commands", _command_thread), ("channel_reminders", _reminder_thread))
+    for name, thread in workers:
+        if thread is not None and thread is not threading.current_thread():
+            if thread.is_alive():
+                thread.join(timeout=5)
+            if not thread.is_alive():
+                lifecycle.unregister(name, thread)
 
 
 def route_text(channel_name, sender, text):

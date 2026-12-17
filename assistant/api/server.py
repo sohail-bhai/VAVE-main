@@ -13,6 +13,7 @@ travels over the network to be produced.
 
 import logging
 import threading
+from assistant.reliability import lifecycle
 import time
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ class LocalServer:
         self.tls_enabled = bool(tls_enabled)
         self._server = None
         self._thread = None
+        self._resource = None
         self._security = None
         self._error = ""
 
@@ -66,11 +68,14 @@ class LocalServer:
 
     # -- lifecycle ---------------------------------------------------------
 
+    @lifecycle.serialized
     def start(self, timeout=10.0):
         """Start listening. Returns True once the port is actually open."""
         if self.running:
             return True
 
+        if self._thread is not None and self._thread.is_alive():
+            return False
         self._error = ""
         try:
             import uvicorn
@@ -99,7 +104,6 @@ class LocalServer:
         # Held here as well as inside the app, so the GUI can mint a pairing
         # code without going back through HTTP to reach it.
         self._security = ApiSecurity(plane.store)
-        app = create_app(control=plane, security=self._security)
 
         ssl_kwargs = {}
         if self.tls_enabled:
@@ -115,8 +119,9 @@ class LocalServer:
                 logger.warning("Cannot start HTTPS listener: %s", self._error)
                 return False
 
+        app = create_app(control=plane, security=self._security)
         config = uvicorn.Config(app, host=self.host, port=self.port,
-                                log_level="warning", lifespan="off",
+                                log_level="warning", lifespan="on", timeout_graceful_shutdown=3,
                                 **ssl_kwargs)
         self._server = uvicorn.Server(config)
         # Uvicorn installs signal handlers by default, which only the main
@@ -125,7 +130,12 @@ class LocalServer:
 
         self._thread = threading.Thread(target=self._run, daemon=True,
                                         name="vave-api")
-        self._thread.start()
+        self._resource = f"api:{id(self)}"
+        try:
+            lifecycle.start_thread(self._resource, self._thread, self._signal_stop)
+        except BaseException:
+            app.state.notifier.close()
+            raise
 
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -136,6 +146,7 @@ class LocalServer:
                 return False
             time.sleep(0.05)
 
+        self.stop()
         self._error = f"The server did not start within {int(timeout)} seconds."
         return False
 
@@ -174,12 +185,22 @@ class LocalServer:
             self._error = str(error)
             logger.exception("Phone connection stopped unexpectedly.")
 
+    def _signal_stop(self):
+        if self._server is not None:
+            self._server.should_exit = True
+
     def stop(self):
         """Stop listening. Paired phones keep their tokens for next time."""
         if self._server is not None:
             self._server.should_exit = True
         if self._thread is not None:
-            self._thread.join(timeout=5)
+            if self._thread.ident is not None:
+                self._thread.join(timeout=5)
+            if self._thread.is_alive():
+                self._error = "Server is still stopping"
+                return
+            if self._resource is not None:
+                lifecycle.unregister(self._resource, self._thread)
         self._server = None
         self._thread = None
 

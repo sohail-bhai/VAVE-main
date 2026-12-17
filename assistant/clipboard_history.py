@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+from assistant.reliability import lifecycle
 import time
 from typing import Dict, List, Optional
 
@@ -146,6 +147,7 @@ class ClipboardWatcher:
             return {"recorded": False, "reason": "error"}
         return record_clipboard_entry(content if isinstance(content, str) else "", source="poll")
 
+    @lifecycle.serialized
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
             return
@@ -158,10 +160,14 @@ class ClipboardWatcher:
 
         self._thread = threading.Thread(
             target=_loop, daemon=True, name="vave-clipboard-watcher")
-        self._thread.start()
+        lifecycle.start_thread(f"clipboard_history:{id(self)}", self._thread, self._stop_event.set)
 
     def stop(self) -> None:
         self._stop_event.set()
         if self._thread is not None and self._thread.is_alive():
+            if self._thread is threading.current_thread():
+                return
             self._thread.join(timeout=2.0)
+            if self._thread.is_alive():
+                return
         self._thread = None

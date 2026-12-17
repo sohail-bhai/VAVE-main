@@ -20,6 +20,7 @@ _wakeword_thread = None
 _wakeword_active = False
 _wakeword_callback = None
 _wakeword_stop = threading.Event()
+_wakeword_lock = threading.RLock()
 
 def _load_wakeword_model():
     """Build an openwakeword model, or return None with a plain-English reason.
@@ -326,23 +327,25 @@ def ensure_started():
 
 def start_wakeword_engine(callback):
     global _wakeword_thread, _wakeword_active, _wakeword_callback
-    _wakeword_callback = callback
-    _wakeword_active = True
-    _wakeword_stop.clear()
-    
-    if not is_running():
+    with _wakeword_lock:
+        _wakeword_callback = callback
+        _wakeword_active = True
+        if is_running():
+            return
+        _wakeword_stop.clear()
         _wakeword_thread = threading.Thread(
             target=_wakeword_worker,
             daemon=True,
             name="vave-wakeword",
         )
-        _wakeword_thread.start()
-        try:
-            from assistant.reliability import lifecycle
+        from assistant.reliability import lifecycle
 
-            lifecycle.register_thread("wakeword", _wakeword_thread, stop_wakeword_engine)
-        except Exception:
-            logger.debug("Best-effort step failed; continuing.", exc_info=True)
+        try:
+            lifecycle.start_thread("wakeword", _wakeword_thread, stop_wakeword_engine)
+        except RuntimeError:
+            # A worker is already registered (duplicate start): keep the
+            # new callback, do not orphan this unstarted thread.
+            _wakeword_thread = None
 
 def pause_wakeword():
     global _wakeword_active
@@ -356,9 +359,10 @@ def resume_wakeword():
 def stop_wakeword_engine():
     """Stop and join wake-word worker. Safe when it was never started."""
     global _wakeword_thread, _wakeword_active
-    _wakeword_active = False
-    _wakeword_stop.set()
-    thread, _wakeword_thread = _wakeword_thread, None
+    with _wakeword_lock:
+        _wakeword_active = False
+        _wakeword_stop.set()
+        thread, _wakeword_thread = _wakeword_thread, None
     if (
         thread is not None
         and thread is not threading.current_thread()
@@ -368,6 +372,7 @@ def stop_wakeword_engine():
     try:
         from assistant.reliability import lifecycle
 
-        lifecycle.unregister("wakeword")
+        if thread is None or not thread.is_alive():
+            lifecycle.unregister("wakeword", thread)
     except Exception:
         logger.debug("Best-effort step failed; continuing.", exc_info=True)

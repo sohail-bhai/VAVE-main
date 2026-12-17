@@ -252,7 +252,7 @@ def check_ollama():
             CheckStatus.WARNING,
             "local AI service is unreachable; voice-only commands still work",
             critical=False,
-            details={"url": base, "error": str(error)[:300]},
+            details={"error": type(error).__name__},
         )
     installed = {
         str(item.get("name", ""))
@@ -432,18 +432,18 @@ def check_remote_channels():
 
 def check_lifecycle():
     resources = lifecycle.snapshot()
-    dead = [item["name"] for item in resources if not item["alive"]]
+    dead = [item["name"] for item in resources if not item["alive"] or item.get("state") == "degraded"]
     if dead:
         return HealthCheck(
             "lifecycle",
             CheckStatus.WARNING,
-            f"{len(dead)} managed background worker(s) are not alive",
+            f"{len(dead)} managed background worker(s) stopped unexpectedly or degraded",
             details={"dead": dead, "registered": len(resources)},
         )
     return HealthCheck(
         "lifecycle",
         CheckStatus.OK,
-        f"{len(resources)} managed background worker(s) healthy",
+        f"{len(resources)} managed background worker(s) running",
         details={"resources": resources},
     )
 

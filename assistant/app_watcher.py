@@ -420,13 +420,25 @@ class AppWatchManager:
                     self._events.pop(oldest, None)
 
         thread = threading.Thread(
-            target=self._run_watch,
+            target=self._run_watch_guarded,
             args=(watch_id, snap, stop_evt),
             daemon=True,
             name=f"vave-watch-{watch_id[:6]}",
         )
-        thread.start()
+        from assistant.reliability import lifecycle
+        lifecycle.start_thread(f"app_watch:{watch_id}", thread, stop_evt.set)
         return dict(record)
+
+    def _run_watch_guarded(self, watch_id: str, initial: WindowProbeSnapshot, stop_evt: threading.Event) -> None:
+        try:
+            self._run_watch(watch_id, initial, stop_evt)
+        finally:
+            try:
+                from assistant.reliability import lifecycle
+
+                lifecycle.unregister(f"app_watch:{watch_id}", threading.current_thread())
+            except Exception:
+                logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
     def _run_watch(self, watch_id: str, initial: WindowProbeSnapshot, stop_evt: threading.Event) -> None:
         saw_busy = bool(initial.busy)

@@ -134,13 +134,22 @@ def start() -> bool:
         _stop.clear()
         _thread = threading.Thread(target=_loop, daemon=True,
                                    name="vave-brief-push")
-        _thread.start()
+        from assistant.reliability import lifecycle
+        lifecycle.start_thread("brief_push", _thread, _stop.set)
     return True
 
 
 def stop() -> None:
     """Tests and clean shutdown."""
     global _thread
-    _stop.set()
     with _lock:
-        _thread = None
+        _stop.set()
+        thread = _thread
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=2)
+        if not thread.is_alive():
+            from assistant.reliability import lifecycle
+            lifecycle.unregister("brief_push", thread)
+            with _lock:
+                if _thread is thread:
+                    _thread = None

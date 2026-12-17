@@ -21,12 +21,21 @@ import queue
 
 logger = logging.getLogger(__name__)
 
-_pending: "queue.Queue" = queue.Queue()
+_pending: "queue.Queue" = queue.Queue(maxsize=1024)
+
+
+def _offer(item) -> bool:
+    try:
+        _pending.put_nowait(item)
+        return True
+    except queue.Full:
+        logger.warning("UI queue saturated; dropping one callback")
+        return False
 
 
 def post(callback) -> None:
     """Run `callback` on the UI thread, soon. Safe from any thread."""
-    _pending.put(callback)
+    _offer(callback)
 
 
 def post_to(widget, callback) -> None:
@@ -43,7 +52,7 @@ def post_to(widget, callback) -> None:
             return
         callback()
 
-    _pending.put(guarded)
+    _offer(guarded)
 
 
 def drain(limit: int = 100) -> None:

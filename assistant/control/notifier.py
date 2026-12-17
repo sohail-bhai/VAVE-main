@@ -137,17 +137,39 @@ class Notifier:
         self._history = []
         self._history_limit = history
         self._lock = threading.RLock()
-        self._queue = queue.Queue()
+        self._queue = queue.Queue(maxsize=256)
+        self._closing = threading.Event()
+        self.delivery_overflow = 0
         self._worker = threading.Thread(target=self._deliver_loop,
                                         daemon=True, name="vave-notifier")
-        self._worker.start()
+        from assistant.reliability import lifecycle
+        self._resource = f"notifier:{id(self)}"
         self._unsubscribe = plane.subscribe(self._on_event)
+        try:
+            lifecycle.start_thread(self._resource, self._worker, self._signal_close)
+        except BaseException:
+            self._unsubscribe()
+            raise
+
+    def _signal_close(self):
+        with self._lock:
+            if self._closing.is_set():
+                return
+            self._closing.set()
+            unsubscribe, self._unsubscribe = self._unsubscribe, None
+        if unsubscribe is not None:
+            unsubscribe()
 
     def close(self):
-        if self._unsubscribe is not None:
-            self._unsubscribe()
-            self._unsubscribe = None
-        self._queue.put(None)
+        self._signal_close()
+        if self._worker is not threading.current_thread():
+            self._worker.join(timeout=5)
+        if not self._worker.is_alive():
+            from assistant.reliability import lifecycle
+            lifecycle.unregister(self._resource, self._worker)
+            return True
+        logger.warning("Notification delivery still draining")
+        return False
 
     def flush(self, timeout=10.0):
         """Wait until everything queued so far is delivered. True if so.
@@ -156,7 +178,13 @@ class Notifier:
         never needs it (delivery is fire-and-forget by design).
         """
         done = threading.Event()
-        self._queue.put((_FlushMarker, done))
+        with self._lock:
+            if self._closing.is_set():
+                return False
+            try:
+                self._queue.put_nowait((_FlushMarker, done))
+            except queue.Full:
+                return False
         return done.wait(timeout)
 
     def add_channel(self, channel):
@@ -212,13 +240,24 @@ class Notifier:
         # with no network takes the full request timeout) must never stall the
         # thread that recorded the event. Order is preserved; failures contained.
         for channel in channels:
-            self._queue.put((channel, notification))
+            with self._lock:
+                if self._closing.is_set():
+                    return
+                try:
+                    self._queue.put_nowait((channel, notification))
+                except queue.Full:
+                    self.delivery_overflow += 1
+                    if self.delivery_overflow == 1:
+                        logger.warning("Push queue saturated; consult notification history")
 
     def _deliver_loop(self):
         while True:
-            item = self._queue.get()
-            if item is None:
-                return
+            try:
+                item = self._queue.get(timeout=0.1)
+            except queue.Empty:
+                if self._closing.is_set() and self._queue.empty():
+                    return
+                continue
             if isinstance(item, tuple) and item and item[0] is _FlushMarker:
                 item[1].set()
                 continue

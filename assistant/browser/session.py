@@ -13,6 +13,9 @@ import concurrent.futures
 import functools
 import logging
 import queue
+import contextvars
+from assistant import call_context
+from assistant.reliability import lifecycle
 import threading
 from pathlib import Path
 
@@ -63,57 +66,93 @@ class _BrowserThread:
     itself (nested helpers like find() inside click()) run inline.
     """
 
-    def __init__(self, timeout=DEFAULT_WORKER_TIMEOUT):
+    def __init__(self, timeout=DEFAULT_WORKER_TIMEOUT, cleanup=None):
         self._timeout = timeout
-        self._queue = queue.Queue()
+        self._cleanup = cleanup
         self._thread = None
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._stop = threading.Event()
+        self._queue = queue.Queue(maxsize=32)
 
-    def _worker(self):
-        while True:
-            item = self._queue.get()
-            if item is None:
-                return
-            func, args, kwargs, future = item
-            if future.cancelled():
-                continue
+    def _worker(self, pending, stop):
+        name = f"browser:{id(pending)}"
+        try:
+            while not stop.is_set():
+                try:
+                    future, context, func, args, kwargs = pending.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                if stop.is_set():
+                    future.cancel()
+                    break
+                if not future.set_running_or_notify_cancel():
+                    continue
+                try:
+                    context.run(call_context.check_cancelled)
+                    future.set_result(context.run(func, *args, **kwargs))
+                except BaseException as error:
+                    future.set_exception(error)
+        finally:
+            while True:
+                try:
+                    pending.get_nowait()[0].cancel()
+                except queue.Empty:
+                    break
             try:
-                future.set_result(func(*args, **kwargs))
-            except BaseException as error:
-                if not future.done():
-                    try:
-                        future.set_exception(error)
-                    except Exception:
-                        logger.debug("Best-effort step failed; continuing.", exc_info=True)
+                if self._cleanup:
+                    self._cleanup()
+            finally:
+                lifecycle.unregister(name, threading.current_thread())
 
     def _ensure(self):
         with self._lock:
             if self._thread is None or not self._thread.is_alive():
+                self._queue = queue.Queue(maxsize=32)
+                self._stop = threading.Event()
                 self._thread = threading.Thread(
-                    target=self._worker, daemon=True, name="vave-browser")
-                self._thread.start()
+                    target=self._worker, args=(self._queue, self._stop),
+                    daemon=True, name="vave-browser")
+                lifecycle.start_thread(f"browser:{id(self._queue)}", self._thread, self._stop.set)
+            elif self._stop.is_set():
+                raise BrowserUnavailable("Previous browser session is still stopping.")
             return self._thread
 
+    def close(self):
+        with self._lock:
+            worker = self._thread
+            self._stop.set()
+        if worker and worker is not threading.current_thread():
+            worker.join(timeout=5)
+            if worker.is_alive():
+                raise TimeoutError("Browser cleanup still pending; effects uncertain.")
+
     def call(self, func, *args, timeout=None, **kwargs):
-        worker = self._ensure()
-        if threading.get_ident() == worker.ident:
-            return func(*args, **kwargs)
-        future = concurrent.futures.Future()
-        self._queue.put((func, args, kwargs, future))
+        call_context.check_cancelled()
+        with self._lock:
+            worker = self._ensure()
+            if threading.current_thread() is worker:
+                return func(*args, **kwargs)
+            future = concurrent.futures.Future()
+            try:
+                self._queue.put_nowait((future, contextvars.copy_context(), func, args, kwargs))
+            except queue.Full:
+                raise BrowserUnavailable("Browser request queue is full.") from None
         limit = self._timeout if timeout is None else timeout
         try:
-            if limit is None:
-                return future.result()
             return future.result(timeout=limit)
         except concurrent.futures.TimeoutError:
-            # The worker is wedged: abandon it so the next call gets a fresh
-            # thread instead of queueing behind a corpse forever. (The stuck
-            # thread is a daemon; it dies with the process.)
+            if future.done():
+                return future.result()
+            future.cancel()
             with self._lock:
                 if self._thread is worker:
-                    self._thread = None
+                    self._stop.set()
+                    # Stateless workers can restart with a separate queue.
+                    # Profile owners must finish cleanup before reuse.
+                    if self._cleanup is None:
+                        self._thread = None
             raise concurrent.futures.TimeoutError(
-                f"Browser worker did not respond within {limit}s.") from None
+                f"Browser worker exceeded {limit}s; effects uncertain.") from None
 
 
 def _on_browser_thread(method):
@@ -125,7 +164,8 @@ def _on_browser_thread(method):
         except concurrent.futures.TimeoutError:
             # Handles are bonded to the dead worker; drop them so the next
             # start() relaunches instead of driving a corpse cross-thread.
-            self._abandon_browser()
+            if not isinstance(self._worker, _BrowserThread):
+                self._abandon_browser()
             raise
     return wrapper
 
@@ -143,7 +183,7 @@ class BrowserSession:
         self._page = None
         self._elements = []
         self._lock = threading.RLock()
-        self._worker = _BrowserThread()
+        self._worker = _BrowserThread(cleanup=self._close_handles)
 
     # -- lifecycle ----------------------------------------------------------
 
@@ -222,11 +262,13 @@ class BrowserSession:
                           else self._context.new_page())
             return self._page
 
-    @_on_browser_thread
     def close(self):
+        self._worker.close()
+
+    def _close_handles(self):
         """Shut the browser down. The profile, and its logins, survive."""
         with self._lock:
-            for closer in (self._context, self._playwright):
+            for closer in (self._context,):
                 try:
                     if closer is not None:
                         closer.close() if hasattr(closer, "close") else closer.stop()
@@ -405,7 +447,7 @@ class BrowserSession:
 
         return self._fill_text(target, body_text, submit)
 
-    def _fill_text(self, target, text, submit=False):
+    def _fill_text(self, target, text, submit=False, verify=False):
         """Fill the resolved handle and submit from that same field."""
         match = self.find(target)
         label = match["label"]
@@ -431,7 +473,12 @@ class BrowserSession:
 
         # Playwright fills text inputs, textareas and contenteditable elements.
         # Let fill failures surface rather than sending keys to the page's focus.
+        call_context.check_cancelled()
         handle.fill(text)
+        if verify:
+            actual = handle.evaluate("node => node.isContentEditable ? node.innerText : node.value")
+            if actual != text:
+                raise LookupError("Browser field did not retain the requested text; form may be partially filled.")
         if submit:
             handle.press("Enter")
             self._settle()
@@ -508,7 +555,10 @@ class BrowserSession:
         """Fill several boxes at once. `fields` is {label or number: value}."""
         filled = []
         for target, value in fields.items():
-            result = self._fill_text(target, str(value))
+            call_context.check_cancelled()
+            if self._worker._stop.is_set():
+                raise BrowserUnavailable("Form cancelled; earlier edits may remain.")
+            result = self._fill_text(target, str(value), verify=True)
             if result.get("warning"):
                 raise LookupError(result["warning"])
             filled.append(result["typed_into"])

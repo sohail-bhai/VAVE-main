@@ -305,7 +305,7 @@ def _get_piper_voice():
 import queue
 import threading
 
-_speech_queue = queue.Queue()
+_speech_queue = queue.Queue(maxsize=64)
 _speech_thread = None
 _speech_stop_event = None
 _speech_lock = threading.RLock()
@@ -550,13 +550,16 @@ def start_speech_thread():
                 daemon=True,
                 name="vave-speech-output",
             )
-            _speech_thread.start()
             try:
                 from assistant.reliability import lifecycle
 
-                lifecycle.register_thread("speech_output", _speech_thread, stop_speech_thread)
-            except Exception:
-                logger.debug("Best-effort step failed; continuing.", exc_info=True)
+                lifecycle.start_thread("speech_output", _speech_thread, stop_speech_thread)
+            except RuntimeError:
+                # Runtime is closing (or a worker is already registered):
+                # leave the thread unstarted and the slot clear.
+                _speech_thread = None
+                _speech_stop_event = None
+                raise
 
 
 def _drain_speech_queue(target_queue):
@@ -593,7 +596,7 @@ def stop_speech_thread():
         drained = _drain_speech_queue(retired_queue)
         # Swap in a clean queue so even if a timed-out old worker finishes
         # later, a fresh start_speech_thread() never contends on its sentinel.
-        _speech_queue = queue.Queue()
+        _speech_queue = queue.Queue(maxsize=64)
         if stop_event is not None:
             stop_event.set()
         if thread is not None and thread.is_alive():
@@ -606,7 +609,8 @@ def stop_speech_thread():
     try:
         from assistant.reliability import lifecycle
 
-        lifecycle.unregister("speech_output")
+        if thread is None or not thread.is_alive():
+            lifecycle.unregister("speech_output", thread)
     except Exception:
         logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
@@ -659,7 +663,11 @@ def speak(text):
         return
 
     with _speech_lock:
-        start_speech_thread()
+        try:
+            start_speech_thread()
+        except RuntimeError:
+            logger.debug("Speech worker unavailable (runtime stopping)")
+            return
         target_queue = _speech_queue
 
     allow_barge_in = _voice_reply.get()
@@ -684,7 +692,14 @@ def speak(text):
             _barge_in("note_speech_finished")
         _notify(_speech_finished_callback, t)
 
-    target_queue.put((text, start_cb, end_cb))
+    with _speech_lock:
+        if target_queue is not _speech_queue:
+            logger.warning("Speech cancelled during shutdown")
+            return
+        try:
+            target_queue.put_nowait((text, start_cb, end_cb))
+        except queue.Full:
+            logger.warning("Speech queue full; declining new audio")
 
 def _stt_engine():
     return str(get_setting("stt_engine", "auto") or "auto").lower()

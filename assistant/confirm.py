@@ -299,5 +299,11 @@ def ask(message: str, origin: str, tool: str = "", tier: str = "") -> bool:
 def resolve(req_id: str, approved: bool) -> bool:
     return _broker.resolve(req_id, approved)
 
+def cancel_pending():
+    """Wake in-memory waiters with denial. Persisted approvals stay intact."""
+    for request_id in _broker.list_pending():
+        _broker.resolve(request_id, False)
+
+
 def list_pending() -> list:
     return _broker.list_pending()

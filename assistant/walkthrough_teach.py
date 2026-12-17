@@ -33,6 +33,7 @@ import json
 import logging
 import re
 import threading
+from assistant.reliability import lifecycle
 import time
 
 logger = logging.getLogger(__name__)
@@ -101,12 +102,13 @@ class _ClickWatcher:
         self._thread = None
         self._was_down = False
 
+    @lifecycle.serialized
     def start(self):
         if self._thread is not None:
             return
         self._thread = threading.Thread(target=self._loop,
                                         name="vave-teach-clicks", daemon=True)
-        self._thread.start()
+        lifecycle.start_thread(f"walkthrough_teach:{id(self)}", self._thread, self._stop.set)
 
     def stop(self):
         self._stop.set()

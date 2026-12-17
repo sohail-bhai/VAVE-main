@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from assistant.reliability import lifecycle
 import time
 import urllib.parse
 import urllib.request
@@ -108,6 +109,7 @@ class IdleModelUnloader:
             return True
         return False
 
+    @lifecycle.serialized
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
             return
@@ -123,12 +125,16 @@ class IdleModelUnloader:
 
         self._thread = threading.Thread(
             target=_runner, daemon=True, name="vave-idle-model-unloader")
-        self._thread.start()
+        lifecycle.start_thread(f"idle_unload:{id(self)}", self._thread, self._stop_event.set)
 
     def stop(self) -> None:
         self._stop_event.set()
         if self._thread is not None and self._thread.is_alive():
+            if self._thread is threading.current_thread():
+                return
             self._thread.join(timeout=2.0)
+            if self._thread.is_alive():
+                return
         self._thread = None
 
 

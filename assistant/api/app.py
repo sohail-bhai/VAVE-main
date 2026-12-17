@@ -177,8 +177,14 @@ def create_app(control=None, executor=None, security=None, notifier=None):
                     logger.debug(f"[API] Task auto-resume skipped: {error}")
 
             threading.Thread(target=_auto_resume, daemon=True, name="api-task-auto-resume").start()
-        yield
-        app_watcher.stop_all()
+        try:
+            yield
+        finally:
+            try:
+                app_watcher.stop_all()
+            finally:
+                if notifier is None:
+                    alerts.close()
 
     app = FastAPI(
         title="VAVE Control Plane",
@@ -923,6 +929,8 @@ def main(argv=None):
                     stop_channels()
                 except Exception:
                     logger.debug("Chat channel workers shutdown note", exc_info=True)
+            from assistant.bootstrap import shutdown_runtime
+            shutdown_runtime()
     return 0
 
 

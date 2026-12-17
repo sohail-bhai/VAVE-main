@@ -109,23 +109,20 @@ def start(interval_seconds=None):
             daemon=True,
             name="vave-reliability-supervisor",
         )
-        _thread.start()
-        lifecycle.register_thread("reliability_supervisor", _thread, stop)
+        from assistant.reliability import lifecycle
+        lifecycle.start_thread("reliability_supervisor", _thread, _stop.set)
         return True
 
 
 def stop():
-    global _thread
-    _stop.set()
+    from assistant.reliability import lifecycle
     with _lock:
-        thread, _thread = _thread, None
-    if (
-        thread is not None
-        and thread is not threading.current_thread()
-        and thread.is_alive()
-    ):
+        _stop.set()
+        thread = _thread
+    if thread is not None and thread is not threading.current_thread():
         thread.join(timeout=5)
-    lifecycle.unregister("reliability_supervisor")
+        if not thread.is_alive():
+            lifecycle.unregister("reliability_supervisor", thread)
 
 
 def running():

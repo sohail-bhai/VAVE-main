@@ -145,12 +145,33 @@ class TaskExecutor:
             # restarts, while started work may be picked back up.
             self._mark_run_intent(task_id)
 
-            thread = threading.Thread(target=self._run_quietly, args=(task_id,),
+            # Propagate only orchestration bounds across a durable submission.
+            # Origin and grants must be rebuilt from the persisted task.
+            parent = call_context.current_budget()
+            stack = call_context.orchestration_stack()
+
+            def run_bound():
+                try:
+                    with call_context.inherit_budget(parent, stack):
+                        self._run_quietly(task_id)
+                finally:
+                    lifecycle.unregister(resource, threading.current_thread())
+                    with self._lock:
+                        if self._threads.get(task_id) is threading.current_thread():
+                            self._threads.pop(task_id, None)
+
+            thread = threading.Thread(target=run_bound,
                                       name=f"task-{task_id[:8]}", daemon=True)
             self._threads[task_id] = thread
             # Started under the lock, so a second caller sees a live thread
             # rather than one registered but not yet running.
-            thread.start()
+            from assistant.reliability import lifecycle
+            resource = f"executor:{id(self)}:{task_id}"
+            try:
+                lifecycle.start_thread(resource, thread, lambda: self.stop(task_id, "Runtime shutdown"))
+            except BaseException:
+                self._threads.pop(task_id, None)
+                raise
         return task
 
     def _mark_run_intent(self, task_id):
@@ -270,9 +291,9 @@ class TaskExecutor:
                 except Exception:
                     logger.exception("Could not renew the claim on task %s", task_id)
 
-        threading.Thread(target=renew, name=f"lease-{task_id[:8]}",
-                         daemon=True).start()
-        return done
+        worker = threading.Thread(target=renew, name=f"lease-{task_id[:8]}", daemon=True)
+        worker.start()
+        return done, worker
 
     def stop(self, task_id, reason="You stopped this."):
         """Stop a running task now, without waiting for the current step."""
@@ -338,16 +359,21 @@ class TaskExecutor:
                 # Another process holds a live lease on it.
                 return self.plane.get_task(task_id)
             self._tokens[task_id] = token
-        keep_claim = self._keep_claim(task_id, token)
-
+        lease = None
         try:
+            lease = self._keep_claim(task_id, token)
             steps = self.plane.store.list_steps(task_id)
             if not steps:
                 # A goal with no plan is still work: treat the goal as the step.
                 return self._run_single(task, token)
             return self._run_graph(task, steps, token)
         finally:
-            keep_claim.set()
+            if lease is not None:
+                done, worker = lease
+                done.set()
+                worker.join(timeout=2)
+                if worker.is_alive():
+                    logger.warning("Lease renewal still stopping")
             with self._lock:
                 self._tokens.pop(task_id, None)
             self.plane.release_claim(task_id, self.owner)
@@ -386,7 +412,7 @@ class TaskExecutor:
                     token.cancel()
                     return self.plane.cancel_task(task_id, halted)
 
-                if not self._wait_for_approvals(task_id):
+                if not self._wait_for_approvals(task_id, token):
                     return self.plane.get_task(task_id)
 
                 ready = [step for step in remaining

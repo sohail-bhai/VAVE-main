@@ -541,6 +541,13 @@ class VaveDashboardApp(ctk.CTk):
             stop.set()
         self._dismiss_desktop_overlays()
         try:
+            self.controller.stop()
+        except Exception:
+            logger.warning("Controller stop failed", exc_info=True)
+        finally:
+            from assistant.bootstrap import shutdown_runtime
+            shutdown_runtime()
+        try:
             if self.tray:
                 self.tray.stop()
         except Exception:
@@ -1165,15 +1172,4 @@ class VaveDashboardApp(ctk.CTk):
                 "VAVE is still running. Use the tray icon to bring it back.",
                 "info")
             return
-        self.listening_active = False
-        try:
-            self.controller.stop()
-        except Exception:
-            logger.debug("Best-effort step failed; continuing.", exc_info=True)
-        try:
-            from assistant.bootstrap import shutdown_runtime
-
-            shutdown_runtime()
-        except Exception:
-            logger.debug("Best-effort step failed; continuing.", exc_info=True)
         self._quit()

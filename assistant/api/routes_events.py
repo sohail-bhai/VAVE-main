@@ -30,6 +30,29 @@ from assistant.api.auth import bearer_token
 SSE_TICKET_TTL = 30
 
 
+async def _receive_or_disconnect(websocket, queue):
+    """A silent stream still needs to observe a peer closing its socket."""
+    async def disconnected():
+        while True:
+            if (await websocket.receive())["type"] == "websocket.disconnect":
+                raise WebSocketDisconnect()
+
+    receive = asyncio.create_task(disconnected())
+    message = asyncio.create_task(queue.get())
+    try:
+        done, _ = await asyncio.wait((receive, message), timeout=25,
+                                     return_when=asyncio.FIRST_COMPLETED)
+        if receive in done:
+            receive.result()
+        if message in done:
+            return message.result()
+        raise asyncio.TimeoutError
+    finally:
+        for task in (receive, message):
+            task.cancel()
+        await asyncio.gather(receive, message, return_exceptions=True)
+
+
 def make_ticket_store():
     """``(mint, redeem)`` over one app instance's live tickets.
 
@@ -209,12 +232,12 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
                 await websocket.send_json(item)
             while True:
                 try:
-                    payload = await asyncio.wait_for(queue.get(), timeout=25.0)
+                    payload = await _receive_or_disconnect(websocket, queue)
                     await websocket.send_json(payload)
                 except asyncio.TimeoutError:
                     await websocket.send_json({"type": "ping", "time": time.time()})
-        except WebSocketDisconnect:
-            pass
+        except (WebSocketDisconnect, asyncio.CancelledError):
+            return
         except Exception:
             logger.exception("Notification stream failed")
         finally:
@@ -254,12 +277,12 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
 
             while True:
                 try:
-                    payload = await asyncio.wait_for(queue.get(), timeout=25.0)
+                    payload = await _receive_or_disconnect(websocket, queue)
                     await websocket.send_json(payload)
                 except asyncio.TimeoutError:
                     await websocket.send_json({"type": "ping", "time": time.time()})
-        except WebSocketDisconnect:
-            pass
+        except (WebSocketDisconnect, asyncio.CancelledError):
+            return
         except Exception:
             logger.exception("Activity stream failed")
         finally:
@@ -288,12 +311,12 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
         try:
             while True:
                 try:
-                    payload = await asyncio.wait_for(queue.get(), timeout=25.0)
+                    payload = await _receive_or_disconnect(websocket, queue)
                     await websocket.send_json(payload)
                 except asyncio.TimeoutError:
                     await websocket.send_json({"type": "ping", "time": time.time()})
-        except WebSocketDisconnect:
-            pass
+        except (WebSocketDisconnect, asyncio.CancelledError):
+            return
         except Exception:
             logger.exception("Event stream failed")
         finally:

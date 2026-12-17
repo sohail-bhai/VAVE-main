@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from assistant.reliability import lifecycle
 import time
 from contextlib import contextmanager
 
@@ -100,6 +101,7 @@ class BargeInMonitor:
 
     # -- lifecycle ---------------------------------------------------------
 
+    @lifecycle.serialized
     def start(self) -> bool:
         if self._thread is not None and self._thread.is_alive():
             return True
@@ -109,14 +111,14 @@ class BargeInMonitor:
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, daemon=True,
                                         name="vave-barge-in")
-        self._thread.start()
+        lifecycle.start_thread(f"barge_in:{id(self)}", self._thread, self._stop.set)
         logger.info("[VAVE] Acoustic barge-in watching the microphone.")
         return True
 
     def stop(self) -> None:
         self._stop.set()
         self._speaking.clear()
-        thread, self._thread = self._thread, None
+        thread = self._thread
         if thread is not None and thread.is_alive():
             if thread is threading.current_thread():
                 return
