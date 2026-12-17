@@ -239,16 +239,19 @@ class OrchestrationBudget:
     @classmethod
     def from_config(cls):
         from assistant.config import get_setting
-        limits = {}
-        for resource, key in cls._LIMIT_KEYS.items():
+        from assistant.config_defaults import DEFAULT_CONFIG
+        import math
+
+        def positive(key, fallback):
             try:
-                limits[resource] = int(get_setting(key, 0) or 0)
+                value = float(get_setting(key, fallback))
+                return value if math.isfinite(value) and value >= 1 else fallback
             except Exception:
-                limits[resource] = 0
-        try:
-            deadline = float(get_setting("orchestration_deadline_seconds", 0) or 0)
-        except Exception:
-            deadline = 0
+                return fallback
+
+        limits = {resource: int(positive(key, DEFAULT_CONFIG[key]))
+                  for resource, key in cls._LIMIT_KEYS.items()}
+        deadline = positive("orchestration_deadline_seconds", 3600)
         return cls(limits, deadline)
 
     def limit(self, resource) -> int:
@@ -311,6 +314,29 @@ class OrchestrationBudget:
 
 _budget = contextvars.ContextVar("orchestration_budget", default=None)
 _orchestration_stack = contextvars.ContextVar("orchestration_stack", default=())
+
+
+@contextmanager
+def inherit_budget(parent, stack):
+    budget_token = _budget.set(parent)
+    stack_token = _orchestration_stack.set(stack)
+    try:
+        yield
+    finally:
+        _orchestration_stack.reset(stack_token)
+        _budget.reset(budget_token)
+
+
+def bounded_timeout(cap):
+    """Honor the active deadline at blocking transport boundaries."""
+    check_cancelled()
+    budget = current_budget()
+    if budget is None or budget.remaining() is None:
+        return cap
+    remaining = budget.remaining()
+    if remaining <= 0:
+        raise BudgetExceeded("deadline")
+    return min(cap, remaining)
 
 
 def current_budget():

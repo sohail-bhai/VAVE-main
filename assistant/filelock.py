@@ -75,6 +75,10 @@ def hold(path, timeout: float = 10.0):
     """Hold the exclusive lock on ``path`` (created if missing) for the block.
 
     Raises TimeoutError when another process keeps the lock past ``timeout``.
+    Deliberately not re-entrant: on Windows a second handle conflicts even
+    in one process, and callers rely on that to detect a holder (including
+    tests). Composition that must nest uses the config writer lock, which
+    tracks its holder explicitly.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

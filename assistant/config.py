@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -285,10 +286,9 @@ def validate_config(config_data: dict) -> tuple[dict, list]:
 def create_default_config() -> dict:
     # First run on a fresh profile: the directory may not exist yet.
     CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(
-        json.dumps(DEFAULT_CONFIG, indent=4),
-        encoding="utf-8"
-    )
+    with _write_lock():
+        if not CONFIG_FILE.exists():
+            _atomic_write_text(CONFIG_FILE, json.dumps(DEFAULT_CONFIG, indent=4), ".config.")
 
 def deep_merge(base: dict, override: dict) -> dict:
     merged = base.copy()
@@ -444,15 +444,42 @@ def load_config() -> dict:
         _config_validation_issues = issues
         return _config_cache
 
+_writer = threading.local()
+
+
+@contextmanager
+def _write_lock():
+    """One strict OS lock across read, validation and nested save_config."""
+    from assistant.filelock import hold
+    with _config_lock:
+        if getattr(_writer, "active", False):
+            yield
+            return
+        with hold(str(CONFIG_FILE) + ".lock"):
+            _writer.active = True
+            try:
+                yield
+            finally:
+                _writer.active = False
+
+
 def save_config(config, create_backup=True):
+    with _write_lock():
+        _save_config_locked(config, create_backup)
+
+
+def _save_config_locked(config, create_backup=True):
     data = json.dumps(config, indent=4)
     if create_backup and CONFIG_FILE.exists():
-        previous = CONFIG_FILE.read_text(encoding="utf-8", errors="replace")
-        _atomic_write_text(
-            _config_backup_path(),
-            previous,
-            ".config-backup.",
-        )
+        previous = CONFIG_FILE.read_text(encoding="utf-8")
+        try:
+            valid = isinstance(json.loads(previous), dict)
+        except ValueError:
+            valid = False
+        if valid:
+            _atomic_write_text(_config_backup_path(), previous, ".config-backup.")
+        else:
+            _atomic_write_text(Path(str(CONFIG_FILE) + ".corrupt"), previous, ".config-corrupt.")
     _atomic_write_text(CONFIG_FILE, data, ".config.")
     global _config_mtime, _backup_mtime
     with _config_lock:
@@ -490,7 +517,8 @@ def repair_config():
     Existing config is retained as ``config.json.bak`` by ``save_config``.
     Returns a machine-readable result for `vave doctor --repair-safe`.
     """
-    with _config_lock:
+    from assistant.filelock import hold
+    with _write_lock(), hold(str(LOCAL_CONFIG_FILE) + ".lock"):
         source = "default"
         raw = {}
         try:
@@ -523,7 +551,7 @@ def repair_config():
         for key in [k for k in list(sanitized) if k in LOCAL_SETTING_KEYS]:
             sanitized.pop(key)
         if moved:
-            local_config, _ = _read_local_config()
+            local_config = _read_json_object(LOCAL_CONFIG_FILE) if LOCAL_CONFIG_FILE.exists() else {}
             local_config = {**moved, **local_config}
             local_config, _ = validate_config(local_config)
             _atomic_write_text(LOCAL_CONFIG_FILE,
@@ -660,8 +688,8 @@ def update_setting(key: str, value) -> None:
     # orders processes. A GUI and a CLI run share config.json, and a
     # read-modify-write with only the thread lock could lose one side's
     # change to the other's.
-    from assistant.filelock import locked
-    with _config_lock, locked(CONFIG_FILE):
+    with _write_lock():
+        reset_config_cache()
         # Work on a copy: load_config() returns the shared cache, and the
         # secret-stripping below used to destroy cached credentials in memory.
         config = copy.deepcopy(load_config())
@@ -679,8 +707,9 @@ def update_setting(key: str, value) -> None:
 
 def _update_local_setting(key, value):
     global _local_mtime
-    with _config_lock:
-        local_config, _ = _read_local_config()
+    from assistant.filelock import hold
+    with _config_lock, hold(str(LOCAL_CONFIG_FILE) + ".lock"):
+        local_config = _read_json_object(LOCAL_CONFIG_FILE) if LOCAL_CONFIG_FILE.exists() else {}
         local_config[key] = value
         local_config, issues = validate_config(local_config)
         rejected = [item for item in issues if item.get("path") == key]

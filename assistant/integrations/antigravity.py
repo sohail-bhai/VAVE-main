@@ -8,6 +8,7 @@ import logging
 import os
 import shutil
 import subprocess
+from assistant.call_context import bounded_timeout
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -118,7 +119,7 @@ def run_antigravity_task(
             cwd=target_dir,
             capture_output=True,
             text=True,
-            timeout=timeout,
+            timeout=bounded_timeout(timeout),
             encoding="utf-8",
             errors="replace",
             check=False,

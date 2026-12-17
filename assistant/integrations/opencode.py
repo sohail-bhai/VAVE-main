@@ -8,6 +8,7 @@ import logging
 import os
 import shutil
 import subprocess
+from assistant.call_context import bounded_timeout
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -65,7 +66,7 @@ def list_opencode_models(timeout: int = 15) -> list[str]:
             safe_cli_command(cli, "models"),
             capture_output=True,
             text=True,
-            timeout=timeout,
+            timeout=bounded_timeout(timeout),
             check=False,
         )
         if proc.returncode == 0:
@@ -169,7 +170,7 @@ def run_opencode(
             cwd=work_dir,
             capture_output=True,
             text=True,
-            timeout=timeout,
+            timeout=bounded_timeout(timeout),
             encoding="utf-8",
             errors="replace",
             check=False,

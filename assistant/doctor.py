@@ -224,12 +224,13 @@ def repair() -> List[str]:
     if config_path.exists():
         try:
             from assistant.config import DEFAULT_CONFIG, save_config
-            from assistant.filelock import locked
+            from assistant.config import _write_lock
 
             # Read and write under the same lock the settings writer takes: a
             # dashboard changing a setting at the same moment would otherwise
-            # have its update replaced by this file.
-            with locked(config_path):
+            # have its update replaced by this file. _write_lock (not the raw
+            # file lock) because save_config nesting inside it is tracked.
+            with _write_lock():
                 raw = json.loads(config_path.read_text(encoding="utf-8"))
                 unknown = (sorted(set(raw) - set(DEFAULT_CONFIG))
                            if isinstance(raw, dict) else [])

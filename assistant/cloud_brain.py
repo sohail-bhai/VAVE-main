@@ -585,7 +585,8 @@ def _post(candidate, payload, timeout=None):
         data=json.dumps(payload).encode("utf-8"),
         headers=headers,
     )
-    timeout = timeout or _number("cloud_timeout_seconds", 60)
+    from assistant import call_context
+    timeout = call_context.bounded_timeout(float(timeout or _number("cloud_timeout_seconds", 60)))
     try:
         with urllib.request.urlopen(request, timeout=float(timeout)) as response:
             return json.loads(response.read().decode("utf-8"))

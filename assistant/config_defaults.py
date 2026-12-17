@@ -347,7 +347,7 @@ DEFAULT_CONFIG = {
     "coding_test_timeout_seconds": 300,
 
     # Orchestration budget (Phase 2E, ADR-0003): one root request's shared
-    # limits, inherited by every child it spawns. 0 = unlimited. Defaults
+    # limits, inherited by every child it spawns. Nonpositive values use safe defaults. Defaults
     # sit ~2-3x above the largest legitimate chain (interactive agent ->
     # workflow -> sub-agents, or PM -> workflow -> sub-agents) so existing
     # workflows are unaffected; rationale in FOUNDATION_CONTRACTS.
@@ -359,7 +359,7 @@ DEFAULT_CONFIG = {
     "orchestration_max_retries": 12,
     "orchestration_max_subprocesses": 32,
     "orchestration_max_side_effects": 120,
-    "orchestration_deadline_seconds": 0,  # 0 disables the root deadline
+    "orchestration_deadline_seconds": 3600,  # bounded production root
     "swarm_max_parallel": 4,
 
     # Background health sweep cadence in seconds. 0 disables it.
