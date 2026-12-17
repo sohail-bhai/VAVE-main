@@ -78,13 +78,14 @@ class WritableStateTests(unittest.TestCase):
     """The three surfaces the plan names: settings, notes, control db."""
 
     def setUp(self):
-        _without_state_root_override(self)
         self.tmp = tempfile.mkdtemp(prefix="vave-profile-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self._reloaded = []
         # Registered first so it runs last: the modules are reloaded only
         # after the mocks are gone, back under real conditions.
         self.addCleanup(self._restore_modules)
+        # LIFO: restore the runner's isolated root before reloading paths.
+        _without_state_root_override(self)
         self._readonly = mock.patch(
             "assistant.paths._install_writable", return_value=False)
         self._readonly.start()
@@ -96,6 +97,8 @@ class WritableStateTests(unittest.TestCase):
     def _restore_modules(self):
         for module in self._reloaded:
             importlib.reload(module)
+            if module.__name__ == "assistant.config" and os.environ.get("VAVE_STATE_ROOT"):
+                self.assertEqual(module.CONFIG_FILE.parent, Path(os.environ["VAVE_STATE_ROOT"]).resolve())
 
     def test_settings_round_trip_through_the_profile_config(self):
         import assistant.config as config

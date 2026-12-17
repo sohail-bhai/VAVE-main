@@ -211,6 +211,8 @@ class WebhookEndpointTests(unittest.TestCase):
                                             security=self.security))
 
     def tearDown(self):
+        self.client.close()
+        self.plane.close()
         shutil.rmtree(self.tempdir, ignore_errors=True)
 
     def test_whatsapp_handshake_requires_the_verify_token(self):
@@ -306,6 +308,8 @@ class VoiceCallTests(unittest.TestCase):
                                rate_limit_per_minute=10000)
         client = TestClient(create_app(control=plane, executor=executor,
                                        security=security))
+        self.addCleanup(plane.close)
+        self.addCleanup(client.close)
         with mock.patch("assistant.channels.voice_twilio.enabled",
                         return_value=False):
             res = client.post("/api/webhooks/voice", data={"From": "+200"})

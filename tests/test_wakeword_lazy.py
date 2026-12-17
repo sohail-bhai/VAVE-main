@@ -15,13 +15,11 @@ from tests.support import VaveTestCase
 
 class EngineStartPolicyTests(unittest.TestCase):
     def setUp(self):
-        wakeword.pause_wakeword()
-        wakeword._wakeword_thread = None
+        wakeword.stop_wakeword_engine()
         wakeword._wakeword_callback = None
 
     def tearDown(self):
-        wakeword.pause_wakeword()
-        wakeword._wakeword_thread = None
+        wakeword.stop_wakeword_engine()
         wakeword._wakeword_callback = None
 
     def test_ensure_started_needs_a_callback(self):

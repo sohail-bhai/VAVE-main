@@ -77,3 +77,49 @@ fixes): config load ~54–58 ms, controller construct ~187 ms, GUI app
    their own subsets — a service missing from one entry point is a
    silent behavioural difference between voice/GUI/API modes (e.g.
    routines dispatch differs: controller vs ui_queue).
+
+## Phase 2F addendum (register-or-exempt, ADR-0004)
+
+Implemented after the table above (table rows B-xx keep their Phase 2A
+classification; this section is the current state):
+
+- `lifecycle.start_thread(name, thread, stop)` reserves the name and starts
+  atomically under the registry lock; a failed start releases the slot, a
+  live duplicate raises `RuntimeError`, and `_closing` rejects starts during
+  `shutdown_all`. Stops unregister only their own thread identity, so a
+  stuck worker stays visible as `degraded` and blocks duplicates instead of
+  being silently dropped. `lifecycle.serialized` serializes concurrent
+  start/stop entry points (bootstrap, API server, overwatch).
+- Registered now (in addition to B-04/B-05/B-10/B-13/B-22): brief_push,
+  routines, knowledge_refresh, health_sweep (already), clipboard_history,
+  idle_unload, barge_in, browser worker (per session; cleanup runs on the
+  worker thread), executor task threads (per task; lease-renewal worker is
+  joined on completion), notifier delivery, app watches (self-unregister on
+  natural finish), API server (uvicorn thread, lifespan on,
+  `timeout_graceful_shutdown=3`), remote event follower (joins on close),
+  walkthrough_teach, speech_output and wakeword (atomic start; previously
+  registered after start, wakeword without a lock).
+- Exempt by design: one-shot threads (auto-resume B-24, warm-start B-29,
+  spawn wrappers B-31), scoped `ThreadPoolExecutor` blocks, per-connection
+  asyncio tasks (SSE receive race cancelled on disconnect), GUI-owned voice
+  listener (stop token owned by the dashboard; process-lifetime), tray icon
+  thread (GUI process-lifetime).
+- Queues bounded: channels 20 (refuses with `None` so the caller tells the
+  user), speech 64 (saturation notified, not enqueued), GUI UI 1024 (drop +
+  warning; callbacks are disposable telemetry, never durable work),
+  browser worker 32, notifier bounded with close-drain semantics.
+  Approvals, tasks and completions stay DB-backed, never queue-backed.
+- Shutdown order (`bootstrap.shutdown_runtime`): cancel pending
+  confirmations, `shutdown_all` (reverse registration, stop hooks, joins),
+  then reset executor/control-plane singletons only when no worker remains.
+  Emergency stop (guard kill switch / plane stop) is unchanged and distinct.
+- Orchestration roots (WP0): `OrchestrationBudget.from_config` falls back to
+  `DEFAULT_CONFIG` limits on any invalid/nonpositive value, so a failed
+  config lookup can no longer produce an unlimited root; background task
+  submission inherits the parent budget+stack via `inherit_budget`, and
+  durable resume re-roots a fresh bounded budget. `bounded_timeout` honours
+  the active deadline at cloud/subprocess boundaries.
+- Config writes take one strict OS lock (`config._write_lock`) across
+  read-modify-write and nested `save_config`; the raw `filelock.hold` stays
+  non-reentrant because other callers/tests rely on detecting a holder.
+  Doctor repair nests through `_write_lock`, not the raw lock.

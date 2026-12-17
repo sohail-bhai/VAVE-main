@@ -68,7 +68,23 @@ class TestGuardHardDeny(unittest.TestCase):
     def setUp(self):
         reset_hard_stop()
         call_context.clear_taint()
-        self._token = call_context.set_origin("routine")  # routine has allow_destructive: true
+        self._token = call_context.set_origin("routine")
+        # Pin the policy these hard-deny cases argue against: an allow-all
+        # routine block. The shipped default is confirm-based, so without
+        # this the verdict depends on whatever config an earlier test left
+        # in the cache (and on a confirmation broker nobody configured).
+        from assistant import config as _config
+        self._real_get_setting = _config.get_setting
+        allow_all = {"mode": "allow", "allow_safe": True,
+                     "allow_sensitive": True, "allow_destructive": True,
+                     "confirm_sensitive": False, "confirm_destructive": False}
+        policy = {"routine": allow_all, "voice": allow_all}
+        real = self._real_get_setting
+        patcher = mock.patch.object(
+            _config, "get_setting",
+            side_effect=lambda key, default=None: policy if key == "safety" else real(key, default))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self):
         call_context.clear_taint()

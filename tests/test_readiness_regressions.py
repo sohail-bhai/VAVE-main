@@ -91,6 +91,9 @@ class AuditLedgerAnchorTests(VaveTestCase):
         os.environ.pop("VAVE_DATA_DIR", None)
         # The gate runner's isolated state root must not leak in either:
         # this test measures the install-anchored default path.
+        state_env = mock.patch.dict(os.environ)
+        state_env.start()
+        self.addCleanup(state_env.stop)
         os.environ.pop("VAVE_STATE_ROOT", None)
         # A working directory with an ordinary file named `logs`: the real
         # packaged-startup failure.
