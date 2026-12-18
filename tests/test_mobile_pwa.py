@@ -18,6 +18,47 @@ from assistant.control.store import ControlStore
 MOBILE_DIR = Path(__file__).resolve().parent.parent / "mobile" / "pwa"
 
 
+def _serve_in_thread(server):
+    """Run uvicorn's serve loop in a thread, closing leftover transports.
+
+    uvicorn can leave an accepted connection's transport unclosed when the
+    loop stops while a request task is still finishing (seen with the mobile
+    PWA's SSE stream under the Playwright browser). Close them on this loop
+    before the loop goes away, so teardown emits no ResourceWarning.
+    """
+    import asyncio
+    import gc
+    import threading
+
+    def run():
+        loop_factory = getattr(asyncio, "SelectorEventLoop", asyncio.new_event_loop)
+        loop = loop_factory()
+        asyncio.set_event_loop(loop)
+        try:
+            loop.run_until_complete(server.serve())
+        finally:
+            try:
+                loop.run_until_complete(loop.shutdown_asyncgens())
+            except Exception:
+                pass
+            for _ in range(4):
+                for obj in gc.get_objects():
+                    if (isinstance(obj, asyncio.BaseTransport)
+                            and getattr(obj, "_loop", None) is loop
+                            and getattr(obj, "_sock", None) is not None
+                            and not obj.is_closing()):
+                        obj.close()
+                try:
+                    loop.run_until_complete(asyncio.sleep(0.02))
+                except Exception:
+                    break
+            loop.close()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread
+
+
 class MobilePwaTests(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.mkdtemp(prefix="vave-mobile-test-")
@@ -157,11 +198,12 @@ class MobilePwaTests(unittest.TestCase):
             runner=lambda instruction, _ctx: "The answer is 4.",
         )
         app = create_app(control=self.plane, security=self.guard, executor=runner)
-        config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", lifespan="off")
+        config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning",
+                                lifespan="off", timeout_graceful_shutdown=1,
+                                timeout_keep_alive=1, http="h11")
         server = uvicorn.Server(config)
         server.install_signal_handlers = lambda: None
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
+        thread = _serve_in_thread(server)
 
         try:
             deadline = time.monotonic() + 10.0
@@ -205,6 +247,9 @@ class MobilePwaTests(unittest.TestCase):
                 finally:
                     browser.close()
         finally:
+            # Let the server loop observe the browser's closed connections and
+            # close their transports before the loop stops (teardown hygiene).
+            time.sleep(0.5)
             server.should_exit = True
             thread.join(timeout=5)
 
@@ -236,11 +281,12 @@ class MobilePwaTests(unittest.TestCase):
             runner=lambda instruction, _ctx: f"Done: {instruction}",
         )
         app = create_app(control=self.plane, security=self.guard, executor=runner)
-        config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", lifespan="off")
+        config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning",
+                                lifespan="off", timeout_graceful_shutdown=1,
+                                timeout_keep_alive=1, http="h11")
         server = uvicorn.Server(config)
         server.install_signal_handlers = lambda: None
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
+        thread = _serve_in_thread(server)
 
         console_errors = []
         page_errors = []
@@ -328,6 +374,9 @@ class MobilePwaTests(unittest.TestCase):
                     finally:
                         browser.close()
         finally:
+            # Let the server loop observe the browser's closed connections and
+            # close their transports before the loop stops (teardown hygiene).
+            time.sleep(0.5)
             server.should_exit = True
             thread.join(timeout=5)
 
