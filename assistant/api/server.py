@@ -33,6 +33,7 @@ class LocalServer:
                 tls_enabled = False
         self.tls_enabled = bool(tls_enabled)
         self._server = None
+        self._app = None
         self._thread = None
         self._resource = None
         self._security = None
@@ -120,6 +121,7 @@ class LocalServer:
                 return False
 
         app = create_app(control=plane, security=self._security)
+        self._app = app
         config = uvicorn.Config(app, host=self.host, port=self.port,
                                 log_level="warning", lifespan="on", timeout_graceful_shutdown=3,
                                 **ssl_kwargs)
@@ -134,7 +136,11 @@ class LocalServer:
         try:
             lifecycle.start_thread(self._resource, self._thread, self._signal_stop)
         except BaseException:
+            signal_fn = getattr(app.state, "signal_shutdown", None)
+            if callable(signal_fn):
+                signal_fn()
             app.state.notifier.close()
+            self._app = None
             raise
 
         deadline = time.monotonic() + timeout
@@ -186,13 +192,20 @@ class LocalServer:
             logger.exception("Phone connection stopped unexpectedly.")
 
     def _signal_stop(self):
+        app = getattr(self, "_app", None)
+        if app is not None:
+            signal_fn = getattr(app.state, "signal_shutdown", None)
+            if callable(signal_fn):
+                try:
+                    signal_fn()
+                except Exception:
+                    logger.debug("Could not signal app shutdown.", exc_info=True)
         if self._server is not None:
             self._server.should_exit = True
 
     def stop(self):
         """Stop listening. Paired phones keep their tokens for next time."""
-        if self._server is not None:
-            self._server.should_exit = True
+        self._signal_stop()
         if self._thread is not None:
             if self._thread.ident is not None:
                 self._thread.join(timeout=5)
@@ -201,7 +214,11 @@ class LocalServer:
                 return
             if self._resource is not None:
                 lifecycle.unregister(self._resource, self._thread)
+        app = getattr(self, "_app", None)
+        if app is not None and getattr(app.state, "notifier", None) is not None:
+            app.state.notifier.close()
         self._server = None
+        self._app = None
         self._thread = None
 
     # -- pairing -----------------------------------------------------------

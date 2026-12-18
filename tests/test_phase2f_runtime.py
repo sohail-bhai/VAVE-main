@@ -141,3 +141,83 @@ class OwnershipTests(unittest.TestCase):
             self.assertFalse(owner.is_alive())
             self.assertFalse(server.running)
             gc.collect()
+
+    def test_local_server_with_open_sse_stream_drains_promptly_on_stop(self):
+        from assistant.api.server import LocalServer
+        from assistant.control.service import reset_control_plane
+
+        server = LocalServer(host="127.0.0.1", port=0, tls_enabled=False)
+        self.addCleanup(reset_control_plane)
+        self.addCleanup(server.stop)
+        with mock.patch("assistant.api.app.get_setting", side_effect=lambda k, d=None:
+                        False if k == "auto_resume_tasks" else d):
+            self.assertTrue(server.start(), server.error)
+            owner = server._thread
+            port = server._server.servers[0].sockets[0].getsockname()[1]
+
+            opened = threading.Event()
+            stream_errors = []
+
+            def _read_sse():
+                try:
+                    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                    with opener.open(
+                        f"http://127.0.0.1:{port}/api/events/stream", timeout=5
+                    ) as resp:
+                        for line in resp:
+                            if b"event: connected" in line:
+                                opened.set()
+                except Exception as exc:
+                    stream_errors.append(exc)
+
+            client_thread = threading.Thread(target=_read_sse, daemon=True)
+            client_thread.start()
+            self.assertTrue(opened.wait(timeout=3.0), "SSE stream did not connect")
+
+            started = time.monotonic()
+            server.stop()
+            elapsed = time.monotonic() - started
+            client_thread.join(timeout=3.0)
+
+            self.assertLess(elapsed, 2.5, f"SSE stop took {elapsed:.2f}s")
+            self.assertFalse(owner.is_alive())
+            self.assertFalse(server.running)
+            self.assertFalse(client_thread.is_alive())
+            self.assertEqual([], stream_errors)
+            gc.collect()
+
+    def test_executor_shutdown_prevents_release_claim_after_store_close(self):
+        from assistant.control.executor import TaskExecutor
+        from assistant.control.service import ControlPlane
+        from assistant.control.store import ControlStore
+
+        with tempfile.TemporaryDirectory() as folder:
+            store = ControlStore(Path(folder) / "control.db")
+            plane = ControlPlane(store=store)
+            step_started = threading.Event()
+            allow_finish = threading.Event()
+            uncaught = []
+            orig_hook = threading.excepthook
+
+            def capture(args):
+                uncaught.append(args)
+
+            threading.excepthook = capture
+            try:
+                def runner(instruction, context):
+                    step_started.set()
+                    allow_finish.wait(timeout=2.0)
+                    return "Done."
+
+                executor = TaskExecutor(plane=plane, runner=runner, max_attempts=1)
+                task = executor.start("Slow teardown check", steps=["Step 1"])
+                self.assertTrue(step_started.wait(timeout=2.0))
+                allow_finish.set()
+                # Closing the store immediately after completion must drain the
+                # executor worker thread before clearing SQLite _connection.
+                store.close()
+                self.assertEqual([], uncaught)
+                self.assertFalse(any(t.is_alive() for t in executor._threads.values()))
+            finally:
+                threading.excepthook = orig_hook
+                store.close()

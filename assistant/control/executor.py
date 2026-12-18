@@ -126,6 +126,8 @@ class TaskExecutor:
         self.lease_seconds = lease_seconds
         # Identifies this executor in the task claims, across processes.
         self.owner = f"{os.getpid()}:{uuid.uuid4().hex[:12]}"
+        if callable(getattr(self.plane, "register_cleanup", None)):
+            self.plane.register_cleanup(self.shutdown)
 
     # -- running ------------------------------------------------------------
 
@@ -302,6 +304,24 @@ class TaskExecutor:
         if token is not None:
             token.cancel()
         return self.plane.cancel_task(task_id, reason)
+
+    def shutdown(self, timeout=5.0):
+        """Cancel active task tokens and join running worker threads."""
+        with self._lock:
+            tokens = list(self._tokens.values())
+            threads = [
+                thread for thread in self._threads.values()
+                if thread is not threading.current_thread()
+            ]
+        for token in tokens:
+            token.cancel()
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        for thread in threads:
+            if not thread.is_alive():
+                continue
+            remaining = max(0.0, deadline - time.monotonic())
+            thread.join(timeout=remaining)
+        return not any(thread.is_alive() for thread in threads)
 
     def wait(self, task_id, timeout=60):
         """Block until a submitted task's thread finishes. Returns the task."""
@@ -836,7 +856,9 @@ def get_executor(plane=None, runner=None):
 
 
 def reset_executor():
-    """Drop the shared executor. Used by tests."""
+    """Shut down and drop the shared executor. Used by shutdown/tests."""
     global _executor
     with _executor_lock:
-        _executor = None
+        current, _executor = _executor, None
+    if current is not None:
+        current.shutdown()

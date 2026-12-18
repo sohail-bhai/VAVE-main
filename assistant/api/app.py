@@ -47,7 +47,7 @@ from assistant.api.auth import (
     bearer_token,
 )
 from assistant.api.errors import error_body, install_error_handlers
-from assistant.api.routes_events import make_ticket_store  # noqa: E402
+from assistant.api.routes_events import ShutdownSignal, make_ticket_store  # noqa: E402
 from assistant.control.capabilities import catalog
 from assistant.control.models import EventType
 from assistant.control.notifier import Notifier, NtfyChannel
@@ -161,12 +161,16 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     alerts = notifier if notifier is not None else Notifier(
         plane, channels=[WebPushChannel(), NtfyChannel()])
     app_watcher = get_app_watcher(plane) if is_shared_plane else AppWatchManager(plane=plane)
+    shutdown_signal = ShutdownSignal()
+    if callable(getattr(plane, "register_cleanup", None)):
+        plane.register_cleanup(shutdown_signal.signal)
         # The channels are always attached so held-back notifications reach
         # the digest the app pulls. Whether anything is ever *pushed* is
         # decided inside each channel (enable switch + notify policy).
 
     @asynccontextmanager
     async def lifespan(app_instance: FastAPI):
+        resume_thread = None
         if get_setting("auto_resume_tasks", True):
             def _auto_resume():
                 try:
@@ -176,15 +180,27 @@ def create_app(control=None, executor=None, security=None, notifier=None):
                 except Exception as error:
                     logger.debug(f"[API] Task auto-resume skipped: {error}")
 
-            threading.Thread(target=_auto_resume, daemon=True, name="api-task-auto-resume").start()
+            resume_thread = threading.Thread(target=_auto_resume, daemon=True, name="api-task-auto-resume")
+            resume_thread.start()
         try:
             yield
         finally:
             try:
-                app_watcher.stop_all()
+                shutdown_signal.signal()
             finally:
-                if notifier is None:
-                    alerts.close()
+                try:
+                    if resume_thread is not None and resume_thread.is_alive():
+                        resume_thread.join(timeout=2.0)
+                finally:
+                    try:
+                        app_watcher.stop_all()
+                    finally:
+                        try:
+                            if notifier is None:
+                                alerts.close()
+                        finally:
+                            if executor is None and hasattr(runner, "shutdown"):
+                                runner.shutdown(timeout=5.0)
 
     app = FastAPI(
         title="VAVE Control Plane",
@@ -213,6 +229,8 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     app.state.security = guard
     app.state.notifier = alerts
     app.state.app_watcher = app_watcher
+    app.state.shutdown_signal = shutdown_signal
+    app.state.signal_shutdown = shutdown_signal.signal
 
     install_error_handlers(app)
 
@@ -698,7 +716,8 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     register_agent_routes(app, plane)
     register_activity_routes(app, plane, alerts)
     register_system_routes(app, plane, get_setting_fn=get_setting, local_addresses_fn=local_addresses, app_watcher=app_watcher)
-    register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
+    register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket,
+                          shutdown_signal=shutdown_signal)
 
     # -- mobile PWA client ---------------------------------------------------
     # Mounted last so /m never shadows an API route. The pages are public;

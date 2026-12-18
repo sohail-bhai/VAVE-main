@@ -51,12 +51,34 @@ class ControlPlane(DeviceMethods, HelperMethods, TaskMethods, AccessMethods):
         self.secret_broker = SecretBroker(self)
         self.event_bus = event_bus
         self._lock = threading.RLock()
+        self._cleanups = []
         self._subscribers = []
         self._stopped = False
+        if callable(getattr(self.store, "on_close", None)):
+            self.store.on_close(self.close)
         self.local_device = self._register_local_device()
 
+    def register_cleanup(self, callback):
+        """Register an idempotent cleanup hook to run before store closure."""
+        if not callable(callback):
+            return
+        with self._lock:
+            if callback not in self._cleanups:
+                self._cleanups.append(callback)
+
     def close(self):
-        """Release underlying store and resources."""
+        """Release owned workers/subscribers, then close the underlying store."""
+        while True:
+            with self._lock:
+                if not self._cleanups:
+                    break
+                cleanups = list(self._cleanups)
+                self._cleanups.clear()
+            for callback in reversed(cleanups):
+                try:
+                    callback()
+                except Exception:
+                    logger.debug("ControlPlane cleanup failed; continuing.", exc_info=True)
         with self._lock:
             if hasattr(self, "store") and self.store:
                 try:

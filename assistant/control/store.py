@@ -80,6 +80,9 @@ class ControlStore:
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._connection.execute("PRAGMA journal_mode = WAL")
         self._lock = threading.RLock()
+        self._close_lifecycle_lock = threading.RLock()
+        self._close_hooks = []
+        self._draining_hooks = False
         self._last_rate_limit_prune = 0.0
 
         with self._lock:
@@ -107,18 +110,44 @@ class ControlStore:
         self.checkpoint("TRUNCATE")
         return True
 
-    def close(self):
+    def on_close(self, callback):
+        """Register a callback to run before the SQLite connection closes."""
+        if not callable(callback):
+            return
         with self._lock:
-            if self._connection:
-                try:
-                    self._connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                except Exception:
-                    logger.debug("Best-effort WAL checkpoint on close skipped.", exc_info=True)
-                try:
-                    self._connection.close()
-                except Exception:
-                    logger.debug("Best-effort step failed; continuing.", exc_info=True)
-                self._connection = None
+            if callback not in self._close_hooks:
+                self._close_hooks.append(callback)
+
+    def close(self):
+        with self._close_lifecycle_lock:
+            if self._draining_hooks:
+                return
+            self._draining_hooks = True
+            try:
+                while True:
+                    with self._lock:
+                        if not self._close_hooks:
+                            break
+                        hooks = list(self._close_hooks)
+                        self._close_hooks.clear()
+                    for hook in reversed(hooks):
+                        try:
+                            hook()
+                        except Exception:
+                            logger.debug("Store pre-close cleanup failed; continuing.", exc_info=True)
+            finally:
+                self._draining_hooks = False
+            with self._lock:
+                if self._connection:
+                    try:
+                        self._connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                    except Exception:
+                        logger.debug("Best-effort WAL checkpoint on close skipped.", exc_info=True)
+                    try:
+                        self._connection.close()
+                    except Exception:
+                        logger.debug("Best-effort step failed; continuing.", exc_info=True)
+                    self._connection = None
 
     def __enter__(self):
         return self

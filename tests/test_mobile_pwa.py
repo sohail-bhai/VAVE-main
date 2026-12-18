@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -19,20 +20,11 @@ MOBILE_DIR = Path(__file__).resolve().parent.parent / "mobile" / "pwa"
 
 
 def _serve_in_thread(server):
-    """Run uvicorn's serve loop in a thread, closing leftover transports.
-
-    uvicorn can leave an accepted connection's transport unclosed when the
-    loop stops while a request task is still finishing (seen with the mobile
-    PWA's SSE stream under the Playwright browser). Close them on this loop
-    before the loop goes away, so teardown emits no ResourceWarning.
-    """
+    """Run uvicorn on the platform default event loop without transport sweeps."""
     import asyncio
-    import gc
-    import threading
 
     def run():
-        loop_factory = getattr(asyncio, "SelectorEventLoop", asyncio.new_event_loop)
-        loop = loop_factory()
+        loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         try:
             loop.run_until_complete(server.serve())
@@ -41,20 +33,9 @@ def _serve_in_thread(server):
                 loop.run_until_complete(loop.shutdown_asyncgens())
             except Exception:
                 pass
-            for _ in range(4):
-                for obj in gc.get_objects():
-                    if (isinstance(obj, asyncio.BaseTransport)
-                            and getattr(obj, "_loop", None) is loop
-                            and getattr(obj, "_sock", None) is not None
-                            and not obj.is_closing()):
-                        obj.close()
-                try:
-                    loop.run_until_complete(asyncio.sleep(0.02))
-                except Exception:
-                    break
             loop.close()
 
-    thread = threading.Thread(target=run, daemon=True)
+    thread = threading.Thread(target=run, daemon=True, name="mobile-pwa-uvicorn")
     thread.start()
     return thread
 
@@ -65,10 +46,23 @@ class MobilePwaTests(unittest.TestCase):
         self.store = ControlStore(Path(self.tempdir) / "control.db")
         self.plane = ControlPlane(store=self.store)
         self.guard = ApiSecurity(self.store, require_auth=True, trust_local=False)
-        self.client = TestClient(create_app(control=self.plane, security=self.guard))
+        self.client = self._open_client()
+
+    def _open_client(self, executor=None):
+        app = create_app(control=self.plane, security=self.guard, executor=executor)
+        client = TestClient(app)
+        client.__enter__()
+        return client
+
+    def _close_client(self):
+        client = getattr(self, "client", None)
+        if client is not None:
+            self.client = None
+            client.__exit__(None, None, None)
 
     def tearDown(self):
-        self.client.close()
+        self._close_client()
+        self.plane.close()
         self.store.close()
         # Credential lookups during requests open the shared vault store;
         # close it with the test so no connection outlives the module.
@@ -76,6 +70,21 @@ class MobilePwaTests(unittest.TestCase):
         reset_shared_store()
         import shutil
         shutil.rmtree(self.tempdir, ignore_errors=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        leaked = [
+            t.name for t in threading.enumerate()
+            if t.is_alive() and (
+                t.name == "vave-notifier"
+                or t.name == "mobile-pwa-uvicorn"
+                or t.name == "api-task-auto-resume"
+                or t.name.startswith("task-")
+                or t.name.startswith("lease-")
+            )
+        ]
+        if leaked:
+            raise AssertionError(f"MobilePwaTests leaked background threads: {leaked}")
 
     def _headers(self):
         code = self.guard.issue_pairing_code()["code"]
@@ -141,10 +150,11 @@ class MobilePwaTests(unittest.TestCase):
         source.write_text("Demo on Friday.", encoding="utf-8")
         output = directory / "Agenda - summary.md"
         runner = TaskExecutor(plane=self.plane, approval_timeout=5, max_attempts=1)
+        self.addCleanup(runner.shutdown)
         self.plane.add_policy_rule("filesystem.read", "allow")
         self.plane.add_policy_rule("filesystem.write", "require_approval")
-        self.client.close()
-        self.client = TestClient(create_app(control=self.plane, security=self.guard, executor=runner))
+        self._close_client()
+        self.client = self._open_client(executor=runner)
         headers = self._headers()
         goal = "summarize Agenda.txt and save the summary"
 
@@ -203,10 +213,10 @@ class MobilePwaTests(unittest.TestCase):
             planner=planner,
             runner=lambda instruction, _ctx: "The answer is 4.",
         )
+        self.addCleanup(runner.shutdown)
         app = create_app(control=self.plane, security=self.guard, executor=runner)
         config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning",
-                                lifespan="off", timeout_graceful_shutdown=1,
-                                timeout_keep_alive=1, http="h11")
+                                lifespan="on", timeout_graceful_shutdown=3)
         server = uvicorn.Server(config)
         server.install_signal_handlers = lambda: None
         thread = _serve_in_thread(server)
@@ -253,11 +263,10 @@ class MobilePwaTests(unittest.TestCase):
                 finally:
                     browser.close()
         finally:
-            # Let the server loop observe the browser's closed connections and
-            # close their transports before the loop stops (teardown hygiene).
-            time.sleep(0.5)
+            app.state.signal_shutdown()
             server.should_exit = True
             thread.join(timeout=5)
+            self.assertFalse(thread.is_alive())
 
     def test_mobile_pwa_remote_deck_pc_control_files_and_responsive_layout(self):
         import base64
@@ -286,10 +295,10 @@ class MobilePwaTests(unittest.TestCase):
             planner=planner,
             runner=lambda instruction, _ctx: f"Done: {instruction}",
         )
+        self.addCleanup(runner.shutdown)
         app = create_app(control=self.plane, security=self.guard, executor=runner)
         config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning",
-                                lifespan="off", timeout_graceful_shutdown=1,
-                                timeout_keep_alive=1, http="h11")
+                                lifespan="on", timeout_graceful_shutdown=3)
         server = uvicorn.Server(config)
         server.install_signal_handlers = lambda: None
         thread = _serve_in_thread(server)
@@ -380,11 +389,10 @@ class MobilePwaTests(unittest.TestCase):
                     finally:
                         browser.close()
         finally:
-            # Let the server loop observe the browser's closed connections and
-            # close their transports before the loop stops (teardown hygiene).
-            time.sleep(0.5)
+            app.state.signal_shutdown()
             server.should_exit = True
             thread.join(timeout=5)
+            self.assertFalse(thread.is_alive())
 
         self.assertEqual([], page_errors)
         self.assertEqual([], console_errors)

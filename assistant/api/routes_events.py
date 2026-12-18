@@ -30,7 +30,40 @@ from assistant.api.auth import bearer_token
 SSE_TICKET_TTL = 30
 
 
-async def _receive_or_disconnect(websocket, queue):
+class ShutdownSignal:
+    """Thread-safe wake-up broadcast for active SSE and WebSocket streams."""
+
+    def __init__(self):
+        self.closed = threading.Event()
+        self._lock = threading.Lock()
+        self._waiters = {}
+
+    def register(self, loop: asyncio.AbstractEventLoop) -> asyncio.Event:
+        evt = asyncio.Event()
+        with self._lock:
+            if self.closed.is_set():
+                evt.set()
+                return evt
+            self._waiters[id(evt)] = (loop, evt)
+        return evt
+
+    def unregister(self, evt: asyncio.Event) -> None:
+        with self._lock:
+            self._waiters.pop(id(evt), None)
+
+    def signal(self) -> None:
+        self.closed.set()
+        with self._lock:
+            waiters = list(self._waiters.values())
+        for loop, evt in waiters:
+            try:
+                if not loop.is_closed():
+                    loop.call_soon_threadsafe(evt.set)
+            except RuntimeError:
+                pass
+
+
+async def _receive_or_disconnect(websocket, queue, stop_evt=None):
     """A silent stream still needs to observe a peer closing its socket."""
     async def disconnected():
         while True:
@@ -39,18 +72,23 @@ async def _receive_or_disconnect(websocket, queue):
 
     receive = asyncio.create_task(disconnected())
     message = asyncio.create_task(queue.get())
+    stop_task = asyncio.create_task(stop_evt.wait()) if stop_evt is not None else None
+    tasks = (receive, message, stop_task) if stop_task is not None else (receive, message)
     try:
-        done, _ = await asyncio.wait((receive, message), timeout=25,
+        done, _ = await asyncio.wait(tasks, timeout=25,
                                      return_when=asyncio.FIRST_COMPLETED)
+        if stop_task is not None and (stop_task in done or stop_evt.is_set()):
+            raise WebSocketDisconnect()
         if receive in done:
             receive.result()
         if message in done:
             return message.result()
         raise asyncio.TimeoutError
     finally:
-        for task in (receive, message):
-            task.cancel()
-        await asyncio.gather(receive, message, return_exceptions=True)
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def make_ticket_store():
@@ -81,7 +119,8 @@ def make_ticket_store():
     return mint, redeem
 
 
-def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket):
+def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket,
+                          shutdown_signal=None):
     async def _authenticate_ws(websocket: WebSocket, token: str = "", ticket: str = "") -> bool:
         """Authenticate a WebSocket using a single-use stream ticket or bearer token."""
         if ticket:
@@ -145,10 +184,34 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
                 pass
 
         unsubscribe = plane.subscribe(on_event)
+        stop_evt = shutdown_signal.register(loop) if shutdown_signal is not None else None
+
+        async def _next_event_or_stop():
+            get_task = asyncio.create_task(queue.get())
+            stop_task = asyncio.create_task(stop_evt.wait()) if stop_evt is not None else None
+            tasks = (get_task, stop_task) if stop_task is not None else (get_task,)
+            try:
+                done, _ = await asyncio.wait(
+                    tasks,
+                    timeout=1.0 if limit else 15.0,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if stop_task is not None and (stop_task in done or stop_evt.is_set()):
+                    return None, True
+                if get_task in done:
+                    return get_task.result(), False
+                raise asyncio.TimeoutError
+            finally:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
 
         async def event_generator():
             sent = 0
             try:
+                if stop_evt is not None and stop_evt.is_set():
+                    return
                 yield f"event: connected\ndata: {json.dumps({'status': 'connected'})}\n\n"
                 sent += 1
                 if limit and sent >= limit:
@@ -163,23 +226,30 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
                 while True:
                     if limit and sent >= limit:
                         break
+                    if stop_evt is not None and stop_evt.is_set():
+                        break
                     if await request.is_disconnected():
                         break
                     # A caller that asked for N events wants them now, not
                     # one every fifteen seconds: a keepalive counts toward the
                     # limit and the wait is short when a limit is set.
                     try:
-                        data = await asyncio.wait_for(
-                            queue.get(), timeout=1.0 if limit else 15.0)
+                        data, stopped = await _next_event_or_stop()
+                        if stopped:
+                            break
                         yield f"event: activity\ndata: {json.dumps(data)}\n\n"
                         sent += 1
                     except asyncio.TimeoutError:
+                        if stop_evt is not None and stop_evt.is_set():
+                            break
                         yield f"event: ping\ndata: {json.dumps({'time': time.time()})}\n\n"
                         sent += 1
             except asyncio.CancelledError:
                 pass
             finally:
                 unsubscribe()
+                if shutdown_signal is not None and stop_evt is not None:
+                    shutdown_signal.unregister(stop_evt)
 
         return StreamingResponse(
             event_generator(),
@@ -227,12 +297,13 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
                 pass        # a slow phone must not stall the control plane
 
         channel = alerts.add_channel(SocketChannel())
+        stop_evt = shutdown_signal.register(loop) if shutdown_signal is not None else None
         try:
             for item in reversed(alerts.recent(limit=10)):
                 await websocket.send_json(item)
             while True:
                 try:
-                    payload = await _receive_or_disconnect(websocket, queue)
+                    payload = await _receive_or_disconnect(websocket, queue, stop_evt=stop_evt)
                     await websocket.send_json(payload)
                 except asyncio.TimeoutError:
                     await websocket.send_json({"type": "ping", "time": time.time()})
@@ -242,6 +313,8 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
             logger.exception("Notification stream failed")
         finally:
             alerts.remove_channel(channel)
+            if shutdown_signal is not None and stop_evt is not None:
+                shutdown_signal.unregister(stop_evt)
 
     @app.websocket("/ws/activity")
     async def activity_stream(websocket: WebSocket, token: str = "", ticket: str = ""):
@@ -269,6 +342,7 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
                 pass  # A slow client must not stall the control plane.
 
         unsubscribe = plane.subscribe(on_event)
+        stop_evt = shutdown_signal.register(loop) if shutdown_signal is not None else None
 
         try:
             # Send recent history first so a client opens with context.
@@ -277,7 +351,7 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
 
             while True:
                 try:
-                    payload = await _receive_or_disconnect(websocket, queue)
+                    payload = await _receive_or_disconnect(websocket, queue, stop_evt=stop_evt)
                     await websocket.send_json(payload)
                 except asyncio.TimeoutError:
                     await websocket.send_json({"type": "ping", "time": time.time()})
@@ -287,6 +361,8 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
             logger.exception("Activity stream failed")
         finally:
             unsubscribe()
+            if shutdown_signal is not None and stop_evt is not None:
+                shutdown_signal.unregister(stop_evt)
 
     async def _stream(websocket, token, ticket, keep):
         """Shared plumbing for the event sockets."""
@@ -308,10 +384,11 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
                 pass
 
         unsubscribe = plane.subscribe(on_event)
+        stop_evt = shutdown_signal.register(loop) if shutdown_signal is not None else None
         try:
             while True:
                 try:
-                    payload = await _receive_or_disconnect(websocket, queue)
+                    payload = await _receive_or_disconnect(websocket, queue, stop_evt=stop_evt)
                     await websocket.send_json(payload)
                 except asyncio.TimeoutError:
                     await websocket.send_json({"type": "ping", "time": time.time()})
@@ -321,3 +398,5 @@ def register_event_routes(app, plane, alerts, guard, mint_ticket, redeem_ticket)
             logger.exception("Event stream failed")
         finally:
             unsubscribe()
+            if shutdown_signal is not None and stop_evt is not None:
+                shutdown_signal.unregister(stop_evt)

@@ -153,6 +153,8 @@ class Notifier:
         except BaseException:
             self._unsubscribe()
             raise
+        if callable(getattr(plane, "register_cleanup", None)):
+            plane.register_cleanup(self.close)
 
     def _signal_close(self):
         with self._lock:
