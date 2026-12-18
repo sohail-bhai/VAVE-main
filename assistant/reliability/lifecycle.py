@@ -104,6 +104,11 @@ def snapshot():
     ]
 
 
+def active_names() -> list[str]:
+    """Names of managed resources whose worker thread is still alive."""
+    return sorted(item["name"] for item in snapshot() if item.get("alive"))
+
+
 def shutdown_all(join_timeout=5.0):
     """Ask every managed service to stop, then join its worker thread."""
     global _closing

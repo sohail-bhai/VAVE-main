@@ -70,6 +70,32 @@ def _close_apps_opened_by_the_run() -> None:
               f"{sorted(set(closed))}", flush=True)
 
 
+def _report_and_stop_managed_threads() -> None:
+    """Catch managed worker threads leaked past test teardown (and stop them).
+
+    Registered at package-import time so atexit (LIFO) runs this *after* any
+    runtime shutdown_runtime hook registered during tests. Non-bootstrap unit
+    tests that start a managed worker (e.g. Notifier/LocalServer) without
+    closing it surface here for `scripts/run_tests.py`.
+    """
+    if not os.environ.get("VAVE_TEST_UNDER_RUNNER"):
+        return
+    try:
+        from assistant.reliability import lifecycle
+    except Exception:
+        return
+    leftover = lifecycle.active_names()
+    if not leftover:
+        return
+    print(f"\nLeftover managed threads: {', '.join(leftover)}", flush=True)
+    try:
+        lifecycle.shutdown_all(join_timeout=2.0)
+    except Exception:
+        pass
+
+
+# Registered first so atexit LIFO executes it last (after bootstrap.shutdown_runtime).
+atexit.register(_report_and_stop_managed_threads)
 atexit.register(_close_apps_opened_by_the_run)
 
 

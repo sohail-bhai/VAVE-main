@@ -195,6 +195,60 @@ class QuarantineTests(VaveTestCase):
 
         self.assertEqual(2, len(noise))
 
+    def test_thread_exception_and_leftover_managed_threads_are_detected(self):
+        lines = [
+            "Exception in thread task-72a1d6cc:",
+            "Traceback (most recent call last):",
+            "AttributeError: 'NoneType' object has no attribute 'execute'",
+            "Leftover managed threads: notifier:123",
+            "Ran 1 tests in 0.1s",
+            "OK",
+        ]
+
+        noise = run_tests.teardown_noise(lines)
+
+        self.assertEqual(2, len(noise))
+        self.assertIn("Exception in thread task-72a1d6cc:", noise[0])
+        self.assertIn("Leftover managed threads: notifier:123", noise[1])
+
+    def test_thread_exception_flips_green_suite_to_failure_unless_allowed(self):
+        output = [
+            "test_fake (tests.fake.Case.test_fake) ... ok",
+            "Exception in thread worker-1:",
+            "Ran 1 tests in 0.01s",
+            "OK",
+        ]
+        with mock.patch.object(run_tests, "relaunch_in_venv", return_value=None), \
+                mock.patch.object(run_tests, "modules", return_value=["tests.fake"]), \
+                mock.patch.object(run_tests, "run_suite", return_value=(0, output)), \
+                mock.patch.object(run_tests, "config_fingerprint", return_value={}), \
+                mock.patch.object(run_tests, "data_snapshot", return_value=set()), \
+                mock.patch.object(run_tests, "data_state", return_value={}), \
+                mock.patch.object(run_tests, "load_quarantine", return_value=[]), \
+                mock.patch.object(run_tests, "test_run_lock", return_value=contextlib.nullcontext()), \
+                mock.patch.object(run_tests, "record_run", return_value=[]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            blocked = run_tests.main(["--fast"])
+            allowed = run_tests.main(["--fast", "--allow-teardown-noise"])
+
+        self.assertEqual(1, blocked)
+        self.assertEqual(0, allowed)
+
+    def test_lifecycle_active_names_reports_live_managed_threads(self):
+        from assistant.reliability import lifecycle
+        import threading
+
+        gate = threading.Event()
+        worker = threading.Thread(target=gate.wait, args=(2.0,))
+        try:
+            lifecycle.start_thread("test-active-names", worker, gate.set)
+            self.assertIn("test-active-names", lifecycle.active_names())
+        finally:
+            gate.set()
+            worker.join(timeout=2.0)
+            lifecycle.unregister("test-active-names", worker)
+        self.assertNotIn("test-active-names", lifecycle.active_names())
+
 
 class DataFolderReportTests(VaveTestCase):
     def setUp(self):

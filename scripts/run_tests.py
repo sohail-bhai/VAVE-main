@@ -156,6 +156,8 @@ ALLOWED_DATA_NAMES = {"coverage.json", "test_history.json", "startup.json",
 # QA found two of these inside a green run, so they are counted now.
 TEARDOWN_MARKERS = (
     "Exception ignored in",
+    "Exception in thread ",
+    "Leftover managed threads:",
     "Tcl_AsyncDelete",
     "ResourceWarning: unclosed",
 )
