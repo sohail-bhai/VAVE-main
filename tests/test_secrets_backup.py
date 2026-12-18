@@ -1,5 +1,6 @@
 """Unit tests for the encrypted secrets backup tool."""
 
+import json
 import unittest
 from pathlib import Path
 import tempfile
@@ -48,15 +49,27 @@ class SecretsBackupTests(unittest.TestCase):
         self.assertEqual(2, info["cloud_keys"])
         self.assertEqual(["gemini", "groq"], info["cloud_providers"])
 
-        written = {}
-        with mock.patch("assistant.config.load_config", return_value={}), \
-             mock.patch("assistant.config.update_setting",
-                        lambda key, value: written.__setitem__(key, value)):
+        # Phase 2G L8: legacy plaintext cloud keys are encrypted into the
+        # restored vault and only secret:// references are published.
+        local = self.dir2 / "config.local.json"
+        with mock.patch("assistant.config.CONFIG_FILE", self.dir2 / "config.json"), \
+             mock.patch("assistant.config.LOCAL_CONFIG_FILE", local), \
+             mock.patch("assistant.config.load_config", return_value={}):
             restored = secrets_backup.restore_bundle(
                 str(self.bundle), "correct horse", str(self.dir2), yes=True)
         self.assertEqual(2, restored["cloud_keys"])
-        self.assertEqual({"groq": "gk", "gemini": "mk"},
-                         written["cloud_api_keys"])
+        written = json.loads(local.read_text(encoding="utf-8"))["cloud_api_keys"]
+        self.assertEqual({"groq": "secret://cloud_api_keys_groq",
+                          "gemini": "secret://cloud_api_keys_gemini"}, written)
+        self.assertNotIn("gk", local.read_text(encoding="utf-8"))
+        key = (self.dir2 / "secret.key").read_bytes()
+        store = ControlStore(self.dir2 / "control.db")
+        try:
+            vault = SecretStore(store, key=key)
+            self.assertEqual("gk", vault.resolve(written["groq"], capability="model.cloud.chat"))
+            self.assertEqual("mk", vault.resolve(written["gemini"], capability="model.cloud.chat"))
+        finally:
+            store.close()
 
     def test_export_verify_restore_roundtrip(self):
         result = secrets_backup.export_bundle(str(self.bundle), "correct horse", str(self.dir1))

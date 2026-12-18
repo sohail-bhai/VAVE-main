@@ -4,7 +4,7 @@ Every feature that exists in the tree at the Phase 0 freeze, whether or not
 the README advertises it: 142 model tools (144 at the freeze) + 1 capability-only pseudo-tool,
 voice/text command handlers, 117 API endpoints, the CustomTkinter dashboard
 and its widgets, CLI modes and scripts, background services, integrations,
-internal platforms, mobile/companion surfaces, and the 150 config keys
+internal platforms, mobile/companion surfaces, and the 161 config keys
 (154 at the freeze). **Phase 2C.1 (2026-12-15) decommissioned Telegram**
 (owner decision, ADR-0006): its rows below are marked Decommissioned and
 retained for traceability, not silently dropped.
@@ -595,7 +595,7 @@ exists.
 | P-23 | Question answering (pending prompt) | assistant/questions.py | test_journal_reply | Verified | Spoken/typed answers to running tasks. |
 | P-24 | Try-it card (feature hints) | assistant/try_it.py | test_dependability_round2 (wiring) | Verified | Dismissal setting; Phase 0 logging fix. |
 | P-25 | Coverage floors (meta-tests) | tests/test_coverage_floors.py | gate | Verified | Pins minimum coverage areas so suites cannot silently thin. |
-| P-26 | Settings transfer + config contract | assistant/config.py DEFAULT_CONFIG deep-merge/sanitize | test_config_contract, test_config_reliability | Verified | 150 keys (§12); unknown keys rejected at edit points. |
+| P-26 | Settings transfer + config contract | assistant/config.py DEFAULT_CONFIG deep-merge/sanitize | test_config_contract, test_config_reliability | Verified | 161 keys (§12); unknown keys rejected at edit points. |
 
 The desktop-gate split belongs here too: `scripts/run_desktop_gate.py`
 fixtures tier (mocked screens, isolated Win32 fixture window, OCR route,
@@ -657,7 +657,7 @@ correctness if the feature is used as documented, not code smell.
 | D-15 | Auth heuristics | `looks_like_login` = password field OR keyword list ("sign in", "two-factor", …). Pages that merely mention sign-in read as login walls; `browser_wait_for_login` then waits the full 180 s. | Low. |
 
 
-## 12. Configuration keys (150, `assistant/config_defaults.py`; 154 at the freeze)
+## 12. Configuration keys (161, `assistant/config_defaults.py`; 154 at the freeze)
 
 
 | Group | Count | Keys |
@@ -667,7 +667,7 @@ correctness if the feature is used as documented, not code smell.
 | API server & auth | 8 | api_cors_origins, api_host, api_port, api_rate_limit_per_minute, api_require_auth, api_sse_query_token, api_tls_enabled, api_trust_localhost |
 | App behaviour | 16 | assistant_name, clipboard_history_enabled, close_to_tray, default_volume_step, demo_commands_enabled, fast_path_enabled, high_contrast, self_evolution_enabled, setup_complete, try_it_dismissed, update_check_url, user_name, vave_data_dir, vave_server, vave_server_token, websites |
 | Browser | 2 | browser_cdp_url, browser_headless |
-| Channels (WhatsApp/SMS/voice) | 10 | channel_peers, sms_enabled, twilio_account_sid, twilio_auth_token, twilio_from_number, whatsapp_access_token, whatsapp_api_version, whatsapp_enabled, whatsapp_phone_number_id, whatsapp_verify_token |
+| Channels (WhatsApp/SMS/voice) | 11 | channel_peers, sms_enabled, twilio_account_sid, twilio_auth_token, twilio_from_number, whatsapp_access_token, whatsapp_app_secret, whatsapp_api_version, whatsapp_enabled, whatsapp_phone_number_id, whatsapp_verify_token |
 | Cloud brain chain | 13 | cloud_api_key, cloud_api_keys, cloud_base_url, cloud_brain_enabled, cloud_daily_limit, cloud_model, cloud_pause_seconds, cloud_provider, cloud_timeout_seconds, cloud_vision_enabled, featherless_api_key, featherless_enabled, featherless_model |
 | Notifications & brief push | 7 | daily_brief_push_enabled, daily_brief_push_hour, notify_phone_policy, notify_quiet_hours, ntfy_enabled, ntfy_server, ntfy_topic (2C.1 removed notify_telegram, telegram_bot_token, telegram_chat_id, telegram_peers; notify_telegram_policy renamed to notify_phone_policy, legacy key still read) |
 | Reliability & doctor | 6 | disk_warning_gb, doctor_probe_timeout_seconds, health_sweep_seconds, reliability_failure_threshold, reliability_recovery_seconds, reliability_supervisor_interval_seconds |
@@ -679,12 +679,13 @@ correctness if the feature is used as documented, not code smell.
 | Knowledge & memory | 6 | knowledge_auto_refresh_minutes, knowledge_folders, knowledge_max_file_bytes, knowledge_max_files, memory_max_distance, memory_max_facts |
 | Speech & listening | 15 | listen_pause_threshold_seconds, listen_phrase_time_limit_seconds, listen_timeout_seconds, normal_max_phrase_time, normal_pause_seconds, notes_max_phrase_time, push_to_talk_hotkey, speech_enabled, stt_engine, voice_calls_enabled, voice_rate, voice_volume, wake_word_enabled, wakeword_model, wakeword_threshold |
 | Models & Ollama | 20 | llm_chat_temperature, llm_model, llm_model_deep, llm_model_fast, llm_model_smart, llm_timeout_seconds, llm_tool_temperature, llm_transient_retries, model_escalation_enabled, model_min_quality, model_route_complex, model_route_simple, model_route_standard, model_routing_enabled, model_slow_seconds, ollama_idle_unload_minutes, ollama_models_dir, ollama_num_gpu, ollama_think, ollama_url |
+| Orchestration budgets | 10 | orchestration_deadline_seconds, orchestration_max_child_tasks, orchestration_max_concurrent, orchestration_max_depth, orchestration_max_model_calls, orchestration_max_retries, orchestration_max_side_effects, orchestration_max_subprocesses, orchestration_max_tool_calls, swarm_max_parallel |
 | Overwatch | 1 | overwatch |
 | Routines & workspaces | 3 | routines, scheduled_routines, workspaces |
 | Web push | 4 | web_push_enabled, web_push_vapid_private, web_push_vapid_public, web_push_vapid_subject |
 
 Every key is also listed verbatim so a key cannot be forgotten by
-grouping: the table above *is* the full list (154 keys, counted from
+grouping: the table above *is* the full list (161 keys, counted from
 `DEFAULT_CONFIG`). Contract tests (`test_config_contract`) pin that the
 README/config surfaces and this default table agree; new keys must enter
 through `DEFAULT_CONFIG` (config.py refuses edits to unknown keys).

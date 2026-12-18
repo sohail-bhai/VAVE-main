@@ -48,7 +48,7 @@ CONFIG_SECRETS = {
     "anthropic_api_key": ("anthropic_api_key", "model.cloud.*,cloud.*"),
     "gitlab_token": ("gitlab_token", "gitlab.*"),
     "github_token": ("github_token", "github.*"),
-    "homeassistant_token": ("homeassistant_token", "homeassistant.*"),
+    "homeassistant_token": ("homeassistant_token", "home.*"),
     "whatsapp_access_token": ("whatsapp_access_token", "channels.whatsapp.*"),
     "whatsapp_verify_token": ("whatsapp_verify_token", "channels.whatsapp.*"),
     "whatsapp_app_secret": ("whatsapp_app_secret", "channels.whatsapp.*"),
@@ -89,10 +89,10 @@ def _default_key_path() -> Path:
     override = os.environ.get("VAVE_DATA_DIR")
     if override:
         return Path(override) / "secret.key"
-    return DEFAULT_KEY_PATH
+    return _paths.data_root() / "secret.key"
 
 
-def load_key(path=None):
+def load_key(path=None, *, require_existing=False):
     """Find or create the encryption key.
 
     A key file is created with owner-only permissions. It is deliberately not
@@ -105,36 +105,31 @@ def load_key(path=None):
 
     key_path = Path(path) if path else _default_key_path()
     key_path.parent.mkdir(parents=True, exist_ok=True)
-    # Exclusive create: two processes bootstrapping a fresh profile converge
-    # on the winner's key instead of each writing their own (Phase 2G L2).
-    # chmod before writing content, so the key is never briefly world-readable
-    # where the filesystem honours modes.
-    while True:
-        try:
-            fd = os.open(str(key_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-                         0o600)
-        except FileExistsError:
-            content = ""
-            for _ in range(50):  # winner may still be writing its first bytes
-                content = key_path.read_text(encoding="utf-8").strip()
-                if content:
-                    break
-                time.sleep(0.02)
+    from assistant.filelock import hold
+    import tempfile
+    with hold(str(key_path) + ".lock"):
+        if key_path.exists():
+            content = key_path.read_text(encoding="utf-8").strip()
             if not content:
-                raise SecretKeyError(
-                    f"Secret key file {key_path.name} is empty; refusing to "
-                    "replace it silently (existing ciphertext would be lost).")
+                raise SecretKeyError("Secret key file is empty; refusing to replace it.")
             return _coerce_key(content)
+        if require_existing:
+            raise SecretKeyError("Existing encrypted credentials require the original key.")
         key = Fernet.generate_key()
+        fd, temporary = tempfile.mkstemp(prefix=".secret-key-", dir=key_path.parent)
         try:
-            os.write(fd, key)
-            os.fsync(fd)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(key)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, key_path)
         finally:
-            os.close(fd)
+            if os.path.exists(temporary):
+                os.unlink(temporary)
         try:
-            key_path.chmod(stat.S_IRUSR | stat.S_IWUSR)      # 0600
+            key_path.chmod(stat.S_IRUSR | stat.S_IWUSR)
         except OSError:
-            logger.warning("Could not restrict permissions on %s", key_path)
+            logger.warning("Could not restrict credential key permissions")
         return key
 
 
@@ -189,7 +184,8 @@ class SecretStore:
         self.store = store
         # Either a real Fernet key or a passphrase to stretch; the bundle
         # path hands a passphrase, the store path hands the key file.
-        self._fernet = Fernet(_coerce_key(key) if key is not None else load_key())
+        self._fernet = Fernet(_coerce_key(key) if key is not None else load_key(
+            require_existing=bool(store.list_secrets() or store.list_secret_recovery())))
         # A vault written before PBKDF2 was unlocked by one SHA-256 of the
         # same passphrase. Kept only as a read fallback, so an upgrade does
         # not lock the owner out of their own credentials.
@@ -212,14 +208,15 @@ class SecretStore:
             raise ValueError("A secret needs a name.")
 
         with self._lock:
-            if only_if_absent and self.store.get_secret(name) is not None:
-                raise ValueError(f"Secret '{name}' already exists.")
-            self.store.save_secret(
-                name=name,
-                ciphertext=self._fernet.encrypt(str(value).encode("utf-8")).decode(),
-                description=description,
-                allowed_capabilities=allowed_capabilities or "",
-                updated_at=now())
+            fields = dict(name=name,
+                          ciphertext=self._fernet.encrypt(str(value).encode("utf-8")).decode(),
+                          description=description,
+                          allowed_capabilities=allowed_capabilities or "", updated_at=now())
+            if only_if_absent:
+                if not self.store.insert_secret(**fields):
+                    raise ValueError(f"Secret '{name}' already exists.")
+            else:
+                self.store.save_secret(**fields)
             self._plaintext_cache = None
         return self.describe(name)
 
@@ -357,7 +354,7 @@ class SecretStore:
         try:
             return self.resolve(value, capability=capability)
         except Exception as error:                       # missing key/secret/db
-            logger.warning("Could not resolve secret reference: %s", error)
+            logger.warning("Could not resolve secret reference (%s)", type(error).__name__)
             return default
 
     # -- config migration (Phase 2G L3, ADR-0005 protocol) -----------------
@@ -393,7 +390,10 @@ class SecretStore:
         if isinstance(raw_map, dict):
             for provider in sorted(raw_map):
                 unit_id = f"{CLOUD_MAP_SETTING}[{provider}]"
-                clean = re.sub(r"[^A-Za-z0-9_.-]", "_", str(provider).strip().lower())
+                clean = str(provider).strip().lower()
+                if clean != provider or not re.fullmatch(r"[a-z0-9_.-]+", clean):
+                    logger.warning("Skipping noncanonical cloud provider key during migration")
+                    continue
                 units.append((unit_id, f"{CLOUD_MAP_PREFIX}{clean}",
                               CLOUD_MAP_SCOPE, raw_map.get(provider, ""),
                               publish_map_entry(provider)))
@@ -432,6 +432,29 @@ class SecretStore:
                 result[setting] = "retired"
         return result
 
+    def _verify_migration_scope(self, name, scope, value):
+        # Every intended pattern must be covered by a stored pattern. Avoid
+        # widening an existing row just to make a migration succeed.
+        row = self.store.get_secret(name)
+        allowed = (row or {}).get("allowed_capabilities", "") or ""
+        if allowed:
+            patterns = {part.strip() for part in allowed.split(",")}
+            if not set(scope.split(",")).issubset(patterns) and "*" not in patterns:
+                raise PermissionError("Existing credential has incompatible scope")
+        if self.reveal(name, capability="*") != value:
+            raise SecretCorrupt("Credential changed during migration")
+
+    def _clear_verified_recovery(self, name, value):
+        for row in self.store.list_secret_recovery():
+            if row["name"] != name:
+                continue
+            try:
+                equal = self._fernet.decrypt(row["ciphertext"].encode()).decode() == value
+            except InvalidToken:
+                continue
+            if equal:
+                self.store.delete_secret_recovery(row["operation_id"], name)
+
     def import_from_config(self, config_get=None, config_set=None,
                            preview_only=False):
         """Move credentials out of config, leaving references behind.
@@ -443,12 +466,15 @@ class SecretStore:
         overwritten. Retired (Telegram) residue is flagged in preview and
         never copied. Returns the moved secret names (legacy contract).
         """
+        if preview_only:
+            return []
+        if config_get is None and config_set is None:
+            from assistant.credential_migration import migrate_profile_config
+            return migrate_profile_config(self)
         if config_get is None or config_set is None:
             from assistant.config import get_setting, update_setting
             config_get = config_get or get_setting
             config_set = config_set or update_setting
-        if preview_only:
-            return []
 
         units = self._migration_units(config_get, config_set)
 
@@ -463,11 +489,18 @@ class SecretStore:
                                "leaving both copies untouched", unit_id, status)
                 continue
             if status == "duplicate_equal":
+                # Verify the existing row is actually usable by the intended
+                # consumer, not merely decryptable using the administrative scope.
+                try:
+                    self._verify_migration_scope(name, scope, text)
+                except (PermissionError, SecretNotFound):
+                    logger.warning("Config migration scope conflict for %s", unit_id)
+                    continue
                 publish(f"secret://{name}")
+                self._clear_verified_recovery(name, text)
                 moved.append(name)
                 continue
             operation_id = f"migrate-{uuid.uuid4().hex[:16]}"
-            created = False
             try:
                 self.store.save_secret_recovery(
                     operation_id, name,
@@ -475,7 +508,6 @@ class SecretStore:
                 self.put(name, text,
                          description=f"Moved out of config ({unit_id}).",
                          allowed_capabilities=scope, only_if_absent=True)
-                created = True
                 if self.reveal(name, capability="*") != text:
                     raise SecretCorrupt(f"verify mismatch for {name}")
                 recovery = self.store.get_secret_recovery(operation_id, name)
@@ -483,12 +515,14 @@ class SecretStore:
                         recovery["ciphertext"].encode()).decode("utf-8") != text:
                     raise SecretCorrupt(f"recovery verify mismatch for {name}")
             except Exception:
-                if created:
-                    self.delete(name)
-                self.store.delete_secret_recovery(operation_id)
+                # Never delete a row which another writer might have changed.
+                # Keep the encrypted recovery record and the legacy source.
                 raise
+            # On failed publication both the verified row and encrypted
+            # recovery record remain; a retry reconciles the equal row.
+            self._verify_migration_scope(name, scope, text)
             publish(f"secret://{name}")
-            self.store.delete_secret_recovery(operation_id)
+            self._clear_verified_recovery(name, text)
             moved.append(name)
         return moved
 
@@ -509,8 +543,8 @@ def resolve_setting(value, default="", capability=""):
         return _shared_secret_store().resolve_setting(
             value, default=default, capability=capability)
     except Exception as error:                            # store/key unavailable
-        logger.warning("Could not open secret store to resolve reference: %s",
-                       error)
+        logger.warning("Could not open secret store to resolve reference (%s)",
+                       type(error).__name__)
         return default
 
 
@@ -521,7 +555,8 @@ _shared_lock = threading.Lock()
 
 def _profile_key():
     try:
-        return (str(_paths.data_dir().resolve()), str(_default_key_path()))
+        from assistant.control.store import get_default_db_path
+        return (str(get_default_db_path().resolve()), str(_default_key_path().resolve()))
     except Exception:
         return (str(_default_key_path()),)
 
@@ -547,7 +582,13 @@ def _shared_secret_store():
                     logger.debug("Best-effort step failed; continuing.", exc_info=True)
         if _shared_store is None:
             from assistant.control.store import ControlStore
-            _shared_store = SecretStore(ControlStore(), key=load_key())
+            database = ControlStore()
+            try:
+                _shared_store = SecretStore(database, key=load_key(
+                    require_existing=bool(database.list_secrets() or database.list_secret_recovery())))
+            except Exception:
+                database.close()
+                raise
             _shared_store_profile = profile
         return _shared_store
 

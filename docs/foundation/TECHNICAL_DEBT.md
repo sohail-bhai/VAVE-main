@@ -39,3 +39,21 @@ handlers, tool cap, Netflix guard) are **closed** and not re-listed.
   work, but individually harmless: success = no exception + speech.
 - Clipboard history volatility — intentional.
 - `coding_supervisor` sandbox pattern itself — sound design, unwired (F-11).
+
+## Phase 2G status (local engineering acceptance; release still blocked)
+
+- F-07 storage architecture: **partially resolved (2G)**. New managed config
+  edits stage scoped encrypted rows and publish references only; legacy
+  migration keeps conflicts/backups/retired residue and recovers interrupted
+  writes; repair uses the same verified path; config backups (`.bak`, `.corrupt`,
+  pre-import) are sanitized; Google has one token owner with no plaintext
+  fallback; webhooks fail closed; ordinary `data_backup` archives exclude the
+  vault key, vault rows, browser profile, OAuth files and `config.local.json`
+  (credentials recover only from the encrypted `secrets_backup` bundle).
+  Remaining: Google `credentials.json` client secret and legacy token files,
+  web-push subscription payload storage, legacy/historical archives and logs,
+  and owner review/cleanup of real plaintext residue.
+- F-07 historical exposure: **unresolved** owner-controlled release blocker.
+- F-09: cross-process write lock and schema versions are present; partial
+  resolution stands. F-11 deferral and D-13 live-proof debt are unchanged.
+  No feature status upgrades were made. See `FOUNDATION_ACCEPTANCE_REPORT.md`.

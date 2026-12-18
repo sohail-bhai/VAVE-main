@@ -139,9 +139,14 @@ class BackupPublishTests(unittest.TestCase):
 
         files = data_backup.restore(archive_path, new_profile)
 
-        self.assertLessEqual({"notes.txt", "journal.db", "control.db", "secret.key",
+        self.assertLessEqual({"notes.txt", "journal.db", "control.db",
                               "pending_approvals.json"}, set(files))
+        # Phase 2G D6/L8: the vault key and vault rows stay out of an
+        # ordinary archive; credentials recover from secrets_backup only.
+        self.assertNotIn("secret.key", files)
         self.assertEqual("keep me", (new_profile / "notes.txt").read_text(encoding="utf-8"))
+        with contextlib.closing(sqlite3.connect(str(new_profile / "control.db"))) as db:
+            self.assertEqual([], db.execute("select name from secrets").fetchall())
         with mock.patch.dict(os.environ, {"VAVE_DATA_DIR": str(new_profile)}):
             plane = ControlPlane(store=ControlStore(new_profile / "control.db"))
             try:
@@ -149,7 +154,6 @@ class BackupPublishTests(unittest.TestCase):
                               [task.goal for task in plane.list_tasks()])
                 self.assertIn("data/report.txt",
                               [perm.resource for perm in plane.list_permissions()])
-                self.assertEqual("hunter2", plane.secrets.reveal("mail_password"))
             finally:
                 plane.close()
             self.assertTrue(any("write_file" in entry["action"] for entry in approvals.entries()))
@@ -202,14 +206,21 @@ class BackupPublishTests(unittest.TestCase):
             data_backup.restore(cut, target)
         self.assertFalse(target.exists())
 
-    def test_an_archive_with_the_vault_key_is_reported_as_sensitive(self):
+    def test_the_vault_key_is_not_archived_and_the_note_says_so(self):
         (self.root / "secret.key").write_bytes(b"k" * 44)
+        (self.root / "browser_profile").mkdir()
+        (self.root / "browser_profile" / "Cookies").write_text("cookie", encoding="utf-8")
+        (self.root / "token.json").write_text("{\"token\": \"legacy\"}", encoding="utf-8")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = data_backup.main(["--out", str(self.out), "--root", str(self.root), "--keep", "0"])
         self.assertEqual(0, code)
-        self.assertIn("secret.key", out.getvalue())
-        self.assertIn("keep it private", out.getvalue())
+        with zipfile.ZipFile(next(self.out.glob("data-*.zip"))) as archive:
+            names = set(archive.namelist())
+        self.assertNotIn("secret.key", names)
+        self.assertNotIn("token.json", names)
+        self.assertFalse(any(name.startswith("browser_profile/") for name in names))
+        self.assertIn("secrets_backup", out.getvalue())
 
 
 if __name__ == "__main__":

@@ -410,6 +410,26 @@ class FailoverTests(unittest.TestCase):
                          {"gemini": "g", "groq": "old", "cerebras": "c"})
         self.assertEqual(written["cloud_api_key"], "")
 
+    def test_failed_map_write_keeps_the_single_key(self):
+        # Phase 2G L4: the single slot is cleared only after the map write.
+        def refuse_map(key, value):
+            if key == "cloud_api_keys":
+                raise OSError("disk full")
+        with mock.patch("assistant.config.update_setting", refuse_map):
+            with settings(cloud_provider="groq", cloud_api_key="old",
+                          cloud_api_keys={}):
+                with self.assertRaises(OSError):
+                    cloud_brain.set_key("cerebras", "c")
+
+    def test_vault_reference_values_resolve_scoped(self):
+        # Phase 2G L4: after migration the map holds references; keys()
+        # resolves them under the cloud scope, never sends the literal ref.
+        with settings(cloud_api_keys={"groq": "secret://cloud_api_keys_groq"}):
+            with mock.patch("assistant.control.secrets.resolve_setting",
+                            lambda value, capability="": "g-real") as resolve:
+                found = cloud_brain.keys()
+        self.assertEqual("g-real", found["groq"])
+
     def test_removing_a_key_only_removes_that_provider(self):
         written = {}
 

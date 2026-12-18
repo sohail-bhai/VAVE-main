@@ -20,9 +20,9 @@ def _config():
     from assistant.control.secrets import resolve_setting
     return {
         "enabled": bool(get_setting("whatsapp_enabled", False)),
-        "token": resolve_setting(get_setting("whatsapp_access_token", "")),
+        "token": resolve_setting(get_setting("whatsapp_access_token", ""), capability="channels.whatsapp.send"),
         "phone_id": str(get_setting("whatsapp_phone_number_id", "")),
-        "verify": resolve_setting(get_setting("whatsapp_verify_token", "")),
+        "verify": resolve_setting(get_setting("whatsapp_verify_token", ""), capability="channels.whatsapp.verify"),
         "version": str(get_setting("whatsapp_api_version", "v20.0")),
     }
 
@@ -74,7 +74,10 @@ def check_verify_token(mode, token, challenge, expected=None):
     """Meta's webhook handshake: the challenge comes back only on a match."""
     if expected is None:
         expected = _config()["verify"]
-    if str(mode) == "subscribe" and expected and str(token) == str(expected):
+    import hmac
+    if (str(mode) == "subscribe" and expected and
+            not str(expected).startswith("secret://") and
+            hmac.compare_digest(str(token).encode(), str(expected).encode())):
         return str(challenge or "")
     return None
 

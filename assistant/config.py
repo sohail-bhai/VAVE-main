@@ -55,7 +55,9 @@ _config_lock = threading.RLock()
 # Last validation result is exposed to `vave doctor` without leaking values.
 _config_validation_issues = []
 
-LOCAL_SETTING_KEYS = SECRET_KEYS | {"ollama_models_dir"}
+LOCAL_SETTING_KEYS = SECRET_KEYS | {"ollama_models_dir", "vave_server_token_host"}
+# Machine-specific, non-secret settings which still belong to config.local.json.
+_PLAIN_LOCAL_SETTING_KEYS = LOCAL_SETTING_KEYS - SECRET_KEYS
 
 _STRING_LIMITS = {
     "ollama_models_dir": 2048,
@@ -469,6 +471,40 @@ def save_config(config, create_backup=True):
         _save_config_locked(config, create_backup)
 
 
+def _sanitized_config_backup(previous):
+    """Previous config text without credential-bearing values.
+
+    A backup is a fallback copy, not an archive. Keeping raw secret values in
+    ``.bak`` or ``.corrupt`` would recreate the plaintext exposure the vault
+    exists to remove (Phase 2G G06/L8).
+    """
+    try:
+        parsed = json.loads(previous)
+    except (TypeError, ValueError):
+        return json.dumps({
+            "config_corrupt": True,
+            "note": "Previous config was not valid JSON; raw bytes were not "
+                    "copied because they may contain credentials.",
+        }, indent=4)
+    if not isinstance(parsed, dict):
+        return json.dumps({
+            "config_corrupt": True,
+            "note": "Previous config was not a JSON object; raw bytes were not "
+                    "copied because they may contain credentials.",
+        }, indent=4)
+    try:
+        from assistant.settings_transfer import is_secret_key
+        clean = {
+            key: copy.deepcopy(value)
+            for key, value in parsed.items()
+            if key not in LOCAL_SETTING_KEYS and not is_secret_key(key)
+        }
+    except Exception:
+        # Fail closed: an empty backup is preferable to copying a credential.
+        clean = {}
+    return json.dumps(clean, indent=4)
+
+
 def _save_config_locked(config, create_backup=True):
     data = json.dumps(config, indent=4)
     if create_backup and CONFIG_FILE.exists():
@@ -477,10 +513,11 @@ def _save_config_locked(config, create_backup=True):
             valid = isinstance(json.loads(previous), dict)
         except ValueError:
             valid = False
+        redacted = _sanitized_config_backup(previous)
         if valid:
-            _atomic_write_text(_config_backup_path(), previous, ".config-backup.")
+            _atomic_write_text(_config_backup_path(), redacted, ".config-backup.")
         else:
-            _atomic_write_text(Path(str(CONFIG_FILE) + ".corrupt"), previous, ".config-corrupt.")
+            _atomic_write_text(Path(str(CONFIG_FILE) + ".corrupt"), redacted, ".config-corrupt.")
     _atomic_write_text(CONFIG_FILE, data, ".config.")
     global _config_mtime, _backup_mtime
     with _config_lock:
@@ -512,13 +549,67 @@ def reset_config_cache():
         _config_source = "primary"
 
 
+def _populated_secret_value(value):
+    if isinstance(value, str):
+        return bool(value.strip())
+    return bool(value)
+
+
+def _active_secret_entries(layer):
+    """Yield ``(label, value)`` for managed active credentials in a raw layer."""
+    from assistant.control.secrets import CLOUD_MAP_SETTING, CONFIG_SECRETS
+    if not isinstance(layer, dict):
+        return
+    for setting in CONFIG_SECRETS:
+        if setting in layer:
+            yield setting, layer.get(setting)
+    cloud = layer.get(CLOUD_MAP_SETTING)
+    if isinstance(cloud, dict):
+        for provider, value in cloud.items():
+            yield f"{CLOUD_MAP_SETTING}.{provider}", value
+    elif cloud:
+        # A malformed map cannot be migrated safely; treat it as unresolved.
+        yield CLOUD_MAP_SETTING, cloud
+
+
+def _is_exact_reference(value):
+    from assistant.control.secrets import REFERENCE
+    return isinstance(value, str) and REFERENCE.fullmatch(value.strip()) is not None
+
+
+def _needs_vault_migration(primary, local):
+    """Whether repair needs the vault to reconcile managed active credentials."""
+    for _label, value in _active_secret_entries(primary):
+        if _populated_secret_value(value):
+            return True
+    for _label, value in _active_secret_entries(local):
+        if _populated_secret_value(value) and not _is_exact_reference(value):
+            return True
+    return False
+
+
+def _secret_residue(primary, local):
+    """Names of managed credentials still in an unsafe location, not values."""
+    unresolved = []
+    for label, value in _active_secret_entries(primary):
+        if _populated_secret_value(value):
+            unresolved.append(label)
+    for label, value in _active_secret_entries(local):
+        if _populated_secret_value(value) and not _is_exact_reference(value):
+            unresolved.append(f"local:{label}")
+    return sorted(set(unresolved))
+
+
 def repair_config():
     """Safely rewrite config from primary, backup, or defaults.
 
-    Existing config is retained as ``config.json.bak`` by ``save_config``.
+    Existing non-secret config is retained as a sanitized ``config.json.bak``
+    by ``save_config``; plaintext credentials are migrated to verified vault
+    references first, or the repair fails without rewriting shared config.
     Returns a machine-readable result for `vave doctor --repair-safe`.
     """
     from assistant.filelock import hold
+    from assistant.control.secrets import RETIRED_CONFIG_SECRETS
     with _write_lock(), hold(str(LOCAL_CONFIG_FILE) + ".lock"):
         source = "default"
         raw = {}
@@ -532,30 +623,82 @@ def repair_config():
             except Exception:
                 raw = {}
 
-        sanitized, issues = validate_config(raw)
+        local_path = Path(LOCAL_CONFIG_FILE)
+        local_raw = {}
+        if local_path.exists():
+            try:
+                local_raw = _read_json_object(local_path)
+            except Exception:
+                return {
+                    "ok": False,
+                    "source": source,
+                    "backup": str(_config_backup_path()),
+                    "issues_repaired": 0,
+                    "secrets_moved": [],
+                    "retired_dropped": [],
+                    "error": "config.local.json is unreadable; nothing was rewritten",
+                }
+
+        moved = []
+        migrated_primary = raw
+        if source in ("primary", "backup") and _needs_vault_migration(raw, local_raw):
+            from assistant.control.secrets import _shared_secret_store
+            from assistant.credential_migration import _migrate_profile_locked
+            store = _shared_secret_store()
+            primary_path = Path(CONFIG_FILE)
+            try:
+                moved, migrated_primary, _local = _migrate_profile_locked(
+                    store, primary_path, local_path, raw, local_raw,
+                    write_primary=False)
+            except OSError as error:
+                return {
+                    "ok": False,
+                    "source": source,
+                    "backup": str(_config_backup_path()),
+                    "issues_repaired": 0,
+                    "secrets_moved": [],
+                    "retired_dropped": [],
+                    "error": f"credential migration could not be written safely: {type(error).__name__}",
+                }
+            try:
+                local_raw = _read_json_object(local_path) if local_path.exists() else {}
+            except Exception:
+                local_raw = {}
+            residue = _secret_residue(migrated_primary, local_raw)
+            if residue:
+                return {
+                    "ok": False,
+                    "source": source,
+                    "backup": str(_config_backup_path()),
+                    "issues_repaired": 0,
+                    "secrets_moved": sorted(moved),
+                    "retired_dropped": [],
+                    "unresolved": residue,
+                    "error": "credential migration left unresolved managed setting(s); "
+                             "shared config was not rewritten",
+                }
+
+        sanitized, issues = validate_config(migrated_primary)
+        retired_dropped = sorted(
+            key for key in RETIRED_CONFIG_SECRETS if sanitized.get(key))
         # A repair also writes the defaults this version has and the file does
         # not: load_config merges them in memory, but a file missing half the
         # settings is what a hand-edited config looks like just before someone
         # asks why a documented setting is not in it.
         sanitized = deep_merge(copy.deepcopy(DEFAULT_CONFIG), sanitized)
-        # A credential belongs in the untracked config.local.json. An older
-        # build could leave one in the shared file (a paired dashboard's
-        # token was written there), so a repair moves it instead of dropping
-        # it - the value is kept, only the file it lives in changes.
-        moved = {key: sanitized.pop(key) for key in list(sanitized)
-                 if key in LOCAL_SETTING_KEYS and sanitized.get(key)}
-        # An empty secret key belongs in the shared file no more than a full
-        # one: `"cloud_api_keys": {}` is not a credential, but it is the same
-        # key a real one would use, and every check that reads this committed
-        # file would have to tell the two apart forever. Defaults merge them
-        # in; drop them again before writing.
-        for key in [k for k in list(sanitized) if k in LOCAL_SETTING_KEYS]:
-            sanitized.pop(key)
-        if moved:
-            local_config = _read_json_object(LOCAL_CONFIG_FILE) if LOCAL_CONFIG_FILE.exists() else {}
-            local_config = {**moved, **local_config}
+        # Machine-specific non-secret settings belong in config.local.json.
+        plain_moved = {}
+        for key in sorted(_PLAIN_LOCAL_SETTING_KEYS):
+            if key in migrated_primary and sanitized.get(key) not in ("", None):
+                plain_moved[key] = sanitized[key]
+        # No credential key - populated, referenced, retired or empty - belongs
+        # in the shared file. Defaults merge some of them in; drop them again.
+        for key in list(LOCAL_SETTING_KEYS) + list(RETIRED_CONFIG_SECRETS):
+            sanitized.pop(key, None)
+        if plain_moved:
+            local_config = {**plain_moved, **local_raw}
             local_config, _ = validate_config(local_config)
-            _atomic_write_text(LOCAL_CONFIG_FILE,
+            _atomic_write_text(local_path,
                                json.dumps(local_config, indent=4),
                                ".config-local.")
         save_config(sanitized, create_backup=(source == "primary"))
@@ -566,7 +709,8 @@ def repair_config():
             "source": source,
             "backup": str(_config_backup_path()),
             "issues_repaired": len(issues),
-            "secrets_moved": sorted(moved),
+            "secrets_moved": sorted(set(moved)),
+            "retired_dropped": retired_dropped,
         }
 
 def get_setting(key: str, default=None):
@@ -670,7 +814,7 @@ def get_float_setting(key: str, default: float = 0.0) -> float:
         return float(default)
 
 def update_setting(key: str, value) -> None:
-    """Change one setting. Credentials go to the untracked local file.
+    """Change one setting. New credentials are vaulted; local settings hold references.
 
     A key this version never reads is refused instead of saved. A typo like
     `use_name` used to be written happily, read by nobody, and the setting it
@@ -699,6 +843,16 @@ def update_setting(key: str, value) -> None:
         # wholesale would copy a credential into the shared file.
         for local_key in LOCAL_SETTING_KEYS:
             config.pop(local_key, None)
+        # A legacy profile can still contain credentials in the primary file.
+        # Do not silently erase them on an unrelated settings write. Explicit
+        # migration will verify and move each source under both writer locks.
+        try:
+            original = _read_json_object(CONFIG_FILE)
+        except (OSError, ValueError):
+            original = {}
+        for secret_key in SECRET_KEYS:
+            if original.get(secret_key):
+                config[secret_key] = original[secret_key]
         config, issues = validate_config(config)
         rejected = [item for item in issues if item.get("path") == key]
         if rejected and config.get(key) != value:
@@ -716,6 +870,16 @@ def _update_local_setting(key, value):
         rejected = [item for item in issues if item.get("path") == key]
         if rejected and local_config.get(key) != value:
             raise ValueError(rejected[0]["message"])
+        # Validate before staging any credential, then publish only a verified
+        # reference. A failed config write leaves the old reference intact.
+        from assistant.control.secrets import CONFIG_SECRETS, CLOUD_MAP_SETTING, RETIRED_CONFIG_SECRETS
+        if key in RETIRED_CONFIG_SECRETS and value:
+            raise ValueError("This credential belongs to a decommissioned integration")
+        if key in CONFIG_SECRETS or key == CLOUD_MAP_SETTING:
+            if value:
+                from assistant.control.secrets import _shared_secret_store
+                from assistant.credential_migration import stage_setting
+                local_config[key] = stage_setting(_shared_secret_store(), key, local_config[key])
         data = json.dumps(local_config, indent=4)
         _atomic_write_text(
             LOCAL_CONFIG_FILE,

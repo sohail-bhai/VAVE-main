@@ -85,7 +85,10 @@ class RemoteControlPlane:
 
     def __init__(self, host=None, token=None):
         self.host = normalise_host(host or get_setting("vave_server", ""))
-        self.token = token if token is not None else get_setting("vave_server_token", "")
+        from assistant.control.secrets import resolve_setting
+        self.token = resolve_setting(token if token is not None else
+                                     get_setting("vave_server_token", ""),
+                                     capability="remote.request")
 
         if not self.host:
             raise ValueError("No VAVE server configured.")

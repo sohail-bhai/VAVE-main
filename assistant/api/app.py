@@ -521,13 +521,17 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
     # -- channel webhooks (opt-in; assistant/channels/) --------------------
 
+    async def _twilio_form(request):
+        items = list((await request.form()).multi_items())
+        if len(items) != len({key for key, _ in items}):
+            raise HTTPException(status_code=400, detail="Duplicate form parameters.")
+        return dict(items)
+
     def _check_twilio_signature(request, form):
         """Verify a Twilio webhook. Fail closed (Phase 2G L7): without a
         resolvable auth token the inbound route is disabled, never open."""
         auth = get_setting("twilio_auth_token", "")
-        if not auth or str(auth).startswith("secret://"):
-            from assistant.control.secrets import resolve_setting
-            auth = resolve_setting(auth, capability="channels.sms.verify")
+        auth = plane.secrets.resolve_setting(auth, capability="channels.sms.verify")
         if not auth or str(auth).startswith("secret://"):
             raise HTTPException(
                 status_code=503,
@@ -548,9 +552,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         import hashlib
         import hmac as _hmac
         secret = get_setting("whatsapp_app_secret", "")
-        if not secret or str(secret).startswith("secret://"):
-            from assistant.control.secrets import resolve_setting
-            secret = resolve_setting(secret, capability="channels.whatsapp.verify")
+        secret = plane.secrets.resolve_setting(secret, capability="channels.whatsapp.verify")
         if not secret or str(secret).startswith("secret://"):
             raise HTTPException(
                 status_code=503,
@@ -567,7 +569,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         from assistant.channels import voice_twilio
         if not voice_twilio.enabled():
             raise HTTPException(status_code=403, detail="Voice calls are off.")
-        form = dict((await request.form()).items())
+        form = await _twilio_form(request)
         _check_twilio_signature(request, form)
         return Response(content=voice_twilio.gather_twiml(),
                         media_type="application/xml")
@@ -578,7 +580,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         from assistant.channels import voice_twilio
         if not voice_twilio.enabled():
             raise HTTPException(status_code=403, detail="Voice calls are off.")
-        form = dict((await request.form()).items())
+        form = await _twilio_form(request)
         _check_twilio_signature(request, form)
         reply = voice_twilio.handle_speech(form.get("From", ""),
                                           form.get("SpeechResult", ""))
@@ -603,6 +605,8 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     async def whatsapp_inbound(request: Request):
         """One inbound WhatsApp message -> the shared chat router -> a reply."""
         from assistant.channels import route_text, whatsapp
+        if not get_setting("whatsapp_enabled", False):
+            raise HTTPException(status_code=403, detail="WhatsApp is off.")
         raw_body = await request.body()
         _check_whatsapp_signature(request, raw_body)
         try:
@@ -625,7 +629,9 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         """
         from html import escape
         from assistant.channels import route_text, sms_twilio
-        form = dict((await request.form()).items())
+        if not get_setting("sms_enabled", False):
+            raise HTTPException(status_code=403, detail="SMS is off.")
+        form = await _twilio_form(request)
         _check_twilio_signature(request, form)
         reply = ""
         for sender, text in sms_twilio.parse_inbound(form):

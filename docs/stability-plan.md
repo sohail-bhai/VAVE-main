@@ -64,6 +64,24 @@ and API-origin cases; found and fixed a grant-tier widening in
 dispatch still enters as `voice` (documented limitation, 2E). The F-07
 bot token in pushed history still requires owner rotation. 2E not started.
 
+**Phase 2G credential consolidation (local engineering acceptance; release still
+blocked).** Scoped vault primitives (serialized key bootstrap, compare-and-insert
+rows, missing/corrupt key errors), explicit recoverable config migration with
+sanitized backups, scoped consumers (cloud, mail, Git, Home Assistant, remote,
+channels, ntfy, push), fail-closed Twilio/WhatsApp webhooks, one Google token
+owner, and a backup boundary that keeps the vault key, vault rows, browser
+profile and OAuth files out of ordinary `data_backup` archives (credentials
+recover from the encrypted `secrets_backup` bundle). Synthetic profiles only;
+542 focused tests plus the full gate pass on the local worktree. Three local
+files (`sms_twilio.py`, `whatsapp.py`, `cloud_brain.py`) had uncommitted edits
+reset before the update was applied; recovery was not possible (no backup,
+stash or checkpoint held them) and equivalent scoped-resolution/atomic-key
+behaviour is now in the update. **F-07 historical exposure remains unresolved,
+owner-blocked and release-blocking**; Google `credentials.json`, legacy token
+files, web-push subscription payloads and owner residue review remain. ADR-0005
+stays Proposed. Details: `docs/foundation/FOUNDATION_ACCEPTANCE_REPORT.md`.
+No push, merge, release or Phase 3 work.
+
 Use the local `sohail` line for v1.8. Review pending changes with their owners
 and record the exact candidate commit before measuring it. Evaluate the
 Project Manager branch after the desktop, voice, and phone paths pass the

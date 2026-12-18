@@ -167,7 +167,11 @@ def _backup_active_config() -> Optional[str]:
         return None
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     backup_path = cfg_path.with_name(f"config.pre-import.{stamp}.bak")
-    backup_path.write_text(cfg_path.read_text(encoding="utf-8"), encoding="utf-8")
+    # Never copy raw config bytes: a legacy shared config can still hold
+    # credentials, and the pre-import copy must not become a plaintext fallback
+    # (Phase 2G G06/L8). Keep only non-secret settings, as the export does.
+    raw = cfg_path.read_text(encoding="utf-8")
+    backup_path.write_text(cfg_mod._sanitized_config_backup(raw), encoding="utf-8")
     return str(backup_path)
 
 

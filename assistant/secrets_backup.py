@@ -5,18 +5,27 @@ lost key file is a lost vault: every stored credential becomes unreadable.
 This tool exports the key together with the encrypted secret rows into one
 passphrase-protected bundle, so a reinstall or a dead drive is recoverable.
 
-Nothing here ever decrypts a secret value. The rows travel in their stored
-(encrypted) form; the bundle only re-keys the package. The free cloud brain's
-per-provider keys live in `config.local.json` rather than the vault, so they
-are copied into the same encrypted bundle; otherwise a reinstall would lose
-every provider key while the backup claimed to be complete.
+Export refuses when ``VAVE_SECRET_KEY`` supplies the effective key from the
+environment: external key material is not copied into a bundle, and a bundle
+carrying a different disk key would not open the vault. Restore likewise
+refuses while an external key is configured, so it can never silently write a
+key that does not match what the running app uses.
+
+Secret values are never written in plaintext. Rows travel in their stored
+encrypted form; validation decrypts them transiently only to verify the bundle
+key matches and the ciphertext is intact. Legacy bundles may carry plaintext
+``cloud_keys`` exported by an older version; restore encrypts those into the
+restored vault as scoped rows and publishes only ``secret://`` references to
+``config.local.json`` - never the plaintext key in a config file.
 
     python -m assistant.secrets_backup export --out backup.vault --passphrase "..."
     python -m assistant.secrets_backup verify --in backup.vault --passphrase "..."
     python -m assistant.secrets_backup restore --in backup.vault --passphrase "..." --yes
 
 `restore` refuses to run without `--yes`, and refuses to replace an existing
-key without `--force`. See docs/secrets-backup.md for the runbook.
+key without `--force`. A destination that already holds vault rows under a
+different or missing key is rejected before anything is written. See
+docs/secrets-backup.md for the runbook.
 
 In tests, pass data_dir (or set VAVE_DATA_DIR) to keep the real data
 directory untouched.
@@ -24,13 +33,20 @@ directory untouched.
 
 import argparse
 import base64
+import contextlib
 import json
+import logging
 import os
+import re
+import sqlite3
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
+
+logger = logging.getLogger(__name__)
 
 BACKUP_VERSION = 1
 
@@ -41,6 +57,10 @@ BACKUP_VERSION = 1
 ENVELOPE_VERSION = 2
 MIN_KDF_ITERATIONS = 100_000
 MAX_KDF_ITERATIONS = 2_000_000
+
+_NAME = re.compile(r"[A-Za-z0-9_.-]+")
+_PROVIDER = re.compile(r"[a-z0-9_.-]+")
+_SCOPE_PATTERN = re.compile(r"(?:\*|[A-Za-z0-9_.-]+(?:\.\*)?)")
 
 
 def _legacy_passphrase_key(passphrase):
@@ -99,9 +119,19 @@ def _unseal(passphrase, raw):
         raise ValueError("Wrong passphrase, or the bundle is corrupt.") from error
 
 
+def _external_key_active():
+    return bool(os.environ.get("VAVE_SECRET_KEY", "").strip())
+
+
 def _cloud_keys():
-    """The cloud brain's per-provider keys, which live outside the vault."""
+    """Legacy plaintext cloud keys still present in config, if any.
+
+    Migrated profiles keep provider keys as vault rows and ``cloud_api_keys``
+    holds ``secret://`` references; those are already covered by the secret
+    rows exported here, so references are not copied into the bundle.
+    """
     from assistant import config
+    from assistant.control.secrets import REFERENCE
     try:
         data = config.load_config()
     except Exception:
@@ -109,8 +139,17 @@ def _cloud_keys():
     rows = data.get("cloud_api_keys")
     if not isinstance(rows, dict):
         return {}
-    return {str(name): str(value) for name, value in rows.items()
-            if str(value or "").strip()}
+    result = {}
+    for name, value in rows.items():
+        if not isinstance(name, str) or not _PROVIDER.fullmatch(name):
+            continue
+        if not isinstance(value, str):
+            continue
+        text = value.strip()
+        if not text or REFERENCE.fullmatch(text):
+            continue
+        result[name] = text
+    return result
 
 
 def resolve_data_dir(data_dir=None):
@@ -124,10 +163,19 @@ def resolve_data_dir(data_dir=None):
 
 def export_bundle(out_path, passphrase, data_dir=None):
     """Bundle secret.key plus the encrypted secret rows into one vault file."""
+    if _external_key_active():
+        raise ValueError(
+            "VAVE_SECRET_KEY is set; external key material is not exported. "
+            "Unset it to back up the file-key vault, or back up the external "
+            "key separately.")
     base = resolve_data_dir(data_dir)
     key_path = base / "secret.key"
     if not key_path.exists():
         raise FileNotFoundError(f"No key file at {key_path}; nothing to back up.")
+    key_bytes = key_path.read_bytes().strip()
+    from assistant.control.secrets import is_fernet_key
+    if not is_fernet_key(key_bytes):
+        raise ValueError(f"The key file at {key_path} is not a valid Fernet key.")
 
     # A backup must not create the database it is reading. On a fresh install
     # there is simply nothing stored yet.
@@ -145,7 +193,7 @@ def export_bundle(out_path, passphrase, data_dir=None):
     bundle = {
         "version": BACKUP_VERSION,
         "exported_at": time.time(),
-        "key": base64.b64encode(key_path.read_bytes()).decode("ascii"),
+        "key": base64.b64encode(key_bytes).decode("ascii"),
         "cloud_keys": cloud_keys,
         "secrets": [
             {
@@ -180,72 +228,371 @@ def _read_bundle(bundle_path, passphrase):
     return bundle
 
 
+def _validate_scope(scope, name):
+    if scope is None:
+        return ""
+    if not isinstance(scope, str):
+        raise ValueError(f"Secret row {name!r} has an invalid scope.")
+    parts = [part.strip() for part in scope.split(",") if part.strip()]
+    for part in parts:
+        if not _SCOPE_PATTERN.fullmatch(part):
+            raise ValueError(f"Secret row {name!r} has an invalid scope.")
+    return ",".join(parts)
+
+
+def _validate_bundle(bundle):
+    """Validate bundle shape, key, rows, scopes and legacy cloud keys.
+
+    Returns (key_bytes, secret_rows, cloud_keys). Any mismatch or malformed
+    row raises ValueError before a caller is allowed to write anything.
+    """
+    from assistant.control.secrets import is_fernet_key
+    try:
+        key_bytes = base64.b64decode(str(bundle.get("key") or "").encode("ascii"),
+                                     validate=True)
+    except (ValueError, TypeError) as error:
+        raise ValueError("The bundle key is not valid base64.") from error
+    if not is_fernet_key(key_bytes):
+        raise ValueError("The bundle key is not a valid Fernet key.")
+    try:
+        fernet = Fernet(key_bytes)
+    except ValueError as error:
+        raise ValueError("The bundle key is not a valid Fernet key.") from error
+
+    raw_rows = bundle.get("secrets")
+    if not isinstance(raw_rows, list):
+        raise ValueError("The bundle secret rows are invalid.")
+    rows = []
+    seen = set()
+    for raw in raw_rows:
+        if not isinstance(raw, dict):
+            raise ValueError("The bundle secret rows are invalid.")
+        name = raw.get("name")
+        if not isinstance(name, str) or not _NAME.fullmatch(name):
+            raise ValueError("The bundle contains a secret row with an invalid name.")
+        if name in seen:
+            raise ValueError(f"The bundle contains duplicate secret row {name!r}.")
+        seen.add(name)
+        ciphertext = raw.get("ciphertext")
+        if not isinstance(ciphertext, str) or not ciphertext:
+            raise ValueError(f"The bundle secret row {name!r} has no ciphertext.")
+        try:
+            fernet.decrypt(ciphertext.encode("ascii"))
+        except (InvalidToken, UnicodeEncodeError, TypeError, ValueError) as error:
+            raise ValueError(
+                f"The bundle secret row {name!r} does not match the bundle key.") from error
+        description = raw.get("description", "")
+        if description is None:
+            description = ""
+        if not isinstance(description, str):
+            raise ValueError(f"The bundle secret row {name!r} has an invalid description.")
+        scope = _validate_scope(raw.get("allowed_capabilities", ""), name)
+        created_at = raw.get("created_at", 0.0)
+        updated_at = raw.get("updated_at", 0.0)
+        try:
+            created_at = float(created_at or 0.0)
+            updated_at = float(updated_at or 0.0)
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"The bundle secret row {name!r} has invalid timestamps.") from error
+        rows.append({
+            "name": name,
+            "ciphertext": ciphertext,
+            "description": description,
+            "allowed_capabilities": scope,
+            "created_at": created_at,
+            "updated_at": updated_at,
+        })
+
+    raw_cloud = bundle.get("cloud_keys")
+    if raw_cloud is None:
+        raw_cloud = {}
+    if not isinstance(raw_cloud, dict):
+        raise ValueError("The bundle cloud keys are invalid.")
+    cloud = {}
+    for provider, value in raw_cloud.items():
+        if not isinstance(provider, str) or not _PROVIDER.fullmatch(provider):
+            raise ValueError("The bundle contains an invalid cloud provider name.")
+        if not isinstance(value, str):
+            raise ValueError(f"The bundle cloud key for {provider!r} is invalid.")
+        text = value.strip()
+        if not text:
+            continue
+        if "secret://" in text:
+            raise ValueError(f"The bundle cloud key for {provider!r} is a reference, not a legacy key.")
+        cloud[provider] = text
+    return key_bytes, rows, cloud
+
+
 def verify_bundle(bundle_path, passphrase):
     """Decrypt and describe a bundle. Never writes anything."""
     bundle = _read_bundle(bundle_path, passphrase)
-    cloud = bundle.get("cloud_keys")
+    _key_bytes, rows, cloud = _validate_bundle(bundle)
     return {
         "version": bundle["version"],
         "exported_at": bundle.get("exported_at", 0.0),
-        "secrets": len(bundle["secrets"]),
-        "names": sorted(row["name"] for row in bundle["secrets"]),
-        "cloud_keys": len(cloud) if isinstance(cloud, dict) else 0,
-        "cloud_providers": sorted(cloud) if isinstance(cloud, dict) else [],
-        "scopes": {row["name"]: row.get("allowed_capabilities", "")
-                   for row in bundle["secrets"]},
+        "secrets": len(rows),
+        "names": sorted(row["name"] for row in rows),
+        "cloud_keys": len(cloud),
+        "cloud_providers": sorted(cloud),
+        "scopes": {row["name"]: row["allowed_capabilities"] for row in rows},
     }
+
+
+def _existing_secret_rows(db_path):
+    if not db_path.exists():
+        return []
+    try:
+        with contextlib.closing(sqlite3.connect(str(db_path))) as database:
+            found = database.execute(
+                "SELECT name, ciphertext FROM sqlite_master "
+                "WHERE type='table' AND name='secrets'").fetchone()
+            if found is None:
+                return []
+            columns = [row[1] for row in database.execute("PRAGMA table_info(secrets)")]
+            if "name" not in columns or "ciphertext" not in columns:
+                return []
+            return [dict(zip(("name", "ciphertext"), row)) for row in
+                    database.execute("SELECT name, ciphertext FROM secrets")]
+    except sqlite3.Error as error:
+        raise ValueError("The destination vault database is unreadable.") from error
+
+
+def _atomic_write_key(key_path, key_bytes):
+    key_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".secret-key-", dir=str(key_path.parent))
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(key_bytes)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, key_path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    try:
+        key_path.chmod(0o600)
+    except OSError:
+        logger.warning("Could not restrict permissions on the restored key file")
+
+
+def _write_rows_transactional(db_path, rows):
+    from assistant.control.store import ControlStore
+    store = ControlStore(db_path)
+    try:
+        with store._lock:
+            connection = store._connection
+            try:
+                for row in rows:
+                    connection.execute(
+                        "INSERT INTO secrets (name, ciphertext, description, "
+                        "allowed_capabilities, created_at, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(name) DO UPDATE SET ciphertext=excluded.ciphertext, "
+                        "description=excluded.description, "
+                        "allowed_capabilities=excluded.allowed_capabilities, "
+                        "updated_at=excluded.updated_at",
+                        (row["name"], row["ciphertext"], row["description"],
+                         row["allowed_capabilities"], row["created_at"],
+                         row["updated_at"]),
+                    )
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+    finally:
+        store.close()
+
+
+def _restore_rows_snapshot(db_path, rows, existed):
+    if not existed:
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                Path(str(db_path) + suffix).unlink()
+            except FileNotFoundError:
+                logger.debug("Restored database file already removed")
+            except OSError:
+                logger.warning("Could not remove restored database file")
+        return
+    try:
+        from assistant.control.store import ControlStore
+        store = ControlStore(db_path)
+        try:
+            with store._lock:
+                connection = store._connection
+                try:
+                    connection.execute("DELETE FROM secrets")
+                    for row in rows:
+                        connection.execute(
+                            "INSERT INTO secrets (name, ciphertext, description, "
+                            "allowed_capabilities, created_at, updated_at) "
+                            "VALUES (?, ?, ?, ?, ?, ?)",
+                            (row["name"], row["ciphertext"],
+                             row.get("description", ""),
+                             row.get("allowed_capabilities", ""),
+                             row.get("created_at", 0.0),
+                             row.get("updated_at", 0.0)),
+                        )
+                    connection.commit()
+                except BaseException:
+                    connection.rollback()
+        finally:
+            store.close()
+    except Exception as error:
+        logger.warning("Could not restore secret rows after a failed restore (%s)",
+                       type(error).__name__)
+
+
+def _publish_cloud_refs(refs):
+    """Merge vault references for restored legacy cloud keys into local config."""
+    from assistant import config
+    from assistant.filelock import hold
+    primary_path = Path(config.CONFIG_FILE)
+    local_path = Path(config.LOCAL_CONFIG_FILE)
+    with config._write_lock(), hold(str(local_path) + ".lock"):
+        primary = config._read_json_object(primary_path) if primary_path.exists() else {}
+        local = config._read_json_object(local_path) if local_path.exists() else {}
+        existing_primary = primary.get("cloud_api_keys")
+        existing_local = local.get("cloud_api_keys")
+        merged = {}
+        if isinstance(existing_primary, dict):
+            merged.update(existing_primary)
+        if isinstance(existing_local, dict):
+            merged.update(existing_local)
+        merged.update(refs)
+        local["cloud_api_keys"] = merged
+        local, _ = config.validate_config(local)
+        config._atomic_write_text(local_path, json.dumps(local, indent=4),
+                                  ".config-local.")
+        config.reset_config_cache()
 
 
 def restore_bundle(bundle_path, passphrase, data_dir=None, yes=False, force=False):
     """Write the key and secret rows back. Explicit flags only, no surprises."""
     if not yes:
         raise PermissionError("Refusing to overwrite credentials without --yes.")
+    if _external_key_active():
+        raise ValueError(
+            "VAVE_SECRET_KEY is set; unset the external key before restoring "
+            "a vault key from a bundle.")
     bundle = _read_bundle(bundle_path, passphrase)
+    key_bytes, rows, cloud = _validate_bundle(bundle)
     base = resolve_data_dir(data_dir)
     key_path = base / "secret.key"
-    if key_path.exists() and not force:
+    db_path = base / "control.db"
+    existing_key = key_path.read_bytes().strip() if key_path.exists() else None
+    if existing_key is not None and not force:
         raise FileExistsError(
             f"A key already exists at {key_path}; pass --force to replace it.")
+    existing_rows = _existing_secret_rows(db_path)
+    if existing_rows:
+        if existing_key is None:
+            raise ValueError(
+                "Destination database already holds secrets but no key file; "
+                "refusing to restore over it.")
+        if existing_key != key_bytes:
+            raise ValueError(
+                "Destination vault uses a different key; refusing to replace "
+                "it and strand existing secrets.")
+        try:
+            existing_fernet = Fernet(existing_key)
+            for row in existing_rows:
+                existing_fernet.decrypt(str(row["ciphertext"]).encode("ascii"))
+        except (InvalidToken, UnicodeEncodeError, TypeError, ValueError) as error:
+            raise ValueError(
+                "Destination vault database does not match its key; refusing "
+                "to restore over it.") from error
+
+    from assistant.control.secrets import (
+        CLOUD_MAP_PREFIX, CLOUD_MAP_SCOPE, SecretStore)
+    planned_rows = list(rows)
+    by_name = {row["name"]: row for row in planned_rows}
+    cloud_refs = {}
+    for provider, value in sorted(cloud.items()):
+        name = CLOUD_MAP_PREFIX + provider
+        existing = by_name.get(name)
+        if existing is not None:
+            try:
+                plaintext = Fernet(key_bytes).decrypt(
+                    existing["ciphertext"].encode("ascii")).decode("utf-8")
+            except (InvalidToken, UnicodeDecodeError, UnicodeEncodeError, ValueError) as error:
+                raise ValueError(f"Stored secret row {name!r} conflicts with its bundle cloud key.") from error
+            if plaintext != value:
+                raise ValueError(
+                    f"Bundle cloud key for {provider!r} conflicts with stored "
+                    f"secret row {name!r}.")
+        else:
+            ciphertext = Fernet(key_bytes).encrypt(value.encode("utf-8")).decode("ascii")
+            latest = max((row["updated_at"] for row in planned_rows), default=0.0)
+            new_row = {
+                "name": name,
+                "ciphertext": ciphertext,
+                "description": "Imported legacy cloud credential.",
+                "allowed_capabilities": CLOUD_MAP_SCOPE,
+                "created_at": latest,
+                "updated_at": latest,
+            }
+            planned_rows.append(new_row)
+            by_name[name] = new_row
+        cloud_refs[provider] = f"secret://{name}"
+
+    # Check legacy cloud references against existing config before any write.
+    if cloud_refs:
+        from assistant import config
+        layers = []
+        for path in (Path(config.CONFIG_FILE), Path(config.LOCAL_CONFIG_FILE)):
+            if path.exists():
+                try:
+                    raw = config._read_json_object(path)
+                except Exception as error:
+                    raise ValueError("Active configuration is unreadable; refusing to restore.") from error
+                cloud_existing = raw.get("cloud_api_keys")
+                if isinstance(cloud_existing, dict):
+                    layers.append(cloud_existing)
+        for mapping in layers:
+            for provider, ref in cloud_refs.items():
+                existing_value = mapping.get(provider)
+                if not existing_value:
+                    continue
+                if isinstance(existing_value, str) and (
+                        existing_value == ref or existing_value.strip() == cloud[provider]):
+                    continue
+                raise ValueError(
+                    f"Configuration already has a different cloud credential "
+                    f"for {provider!r}; refusing to overwrite it.")
 
     base.mkdir(parents=True, exist_ok=True)
-    key_path.write_bytes(base64.b64decode(bundle["key"].encode("ascii")))
+    db_existed = db_path.exists()
     try:
-        import stat
-        key_path.chmod(stat.S_IRUSR | stat.S_IWUSR)
-    except OSError:
-        pass
-
-    from assistant.control.store import ControlStore
-    store = ControlStore(base / "control.db")
-    try:
-        restored = 0
-        for row in bundle["secrets"]:
-            store.save_secret(
-                name=row["name"],
-                ciphertext=row["ciphertext"],
-                description=row.get("description", ""),
-                allowed_capabilities=row.get("allowed_capabilities", ""),
-                updated_at=row.get("updated_at"),
-            )
-            restored += 1
-    finally:
-        store.close()
-
-    # Cloud keys are plain settings rather than vault rows, so they are merged
-    # back through the config writer that keeps them in config.local.json.
-    cloud = bundle.get("cloud_keys") or {}
-    restored_keys = 0
-    if isinstance(cloud, dict) and cloud:
-        from assistant import config
-        existing = config.load_config().get("cloud_api_keys")
-        merged = dict(existing) if isinstance(existing, dict) else {}
-        for name, value in cloud.items():
-            if str(value or "").strip():
-                merged[str(name)] = str(value)
-                restored_keys += 1
-        config.update_setting("cloud_api_keys", merged)
-    return {"path": str(key_path), "secrets": restored,
-            "cloud_keys": restored_keys}
+        _atomic_write_key(key_path, key_bytes)
+        _write_rows_transactional(db_path, planned_rows)
+        # Verify the restored vault reopens and decrypts what the bundle held.
+        from assistant.control.store import ControlStore
+        check_store = ControlStore(db_path)
+        try:
+            check_vault = SecretStore(check_store, key=key_bytes)
+            for row in rows:
+                check_vault.reveal(row["name"], capability="*")
+            for provider, value in cloud.items():
+                expected = cloud[provider]
+                if check_vault.reveal(CLOUD_MAP_PREFIX + provider,
+                                      capability="model.cloud.chat") != expected:
+                    raise ValueError("Restored cloud credential failed verification.")
+        finally:
+            check_store.close()
+        if cloud_refs:
+            _publish_cloud_refs(cloud_refs)
+    except BaseException:
+        _restore_rows_snapshot(db_path, existing_rows, db_existed)
+        try:
+            if existing_key is None:
+                key_path.unlink(missing_ok=True)
+            else:
+                _atomic_write_key(key_path, existing_key)
+        except OSError:
+            logger.warning("Could not roll back the key file after a failed restore")
+        raise
+    return {"path": str(key_path), "secrets": len(rows),
+            "cloud_keys": len(cloud_refs)}
 
 
 def main(argv=None):

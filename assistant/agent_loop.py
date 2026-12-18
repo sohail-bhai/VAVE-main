@@ -96,6 +96,24 @@ from assistant.agent_tools import (  # noqa: E402,F401
 )
 
 
+def _resolve_scoped(resolve_secrets, args, capability):
+    """Call a secret resolver with its capability when it accepts one.
+
+    The signature decides (Phase 2G L5): retrying unscoped after a TypeError
+    could mask a genuine internal TypeError and silently widen scope.
+    Legacy one-argument resolvers (tests, injected clients) still work.
+    """
+    import inspect
+    try:
+        params = inspect.signature(resolve_secrets).parameters
+    except (TypeError, ValueError):
+        params = {}
+    if "capability" in params or any(
+            p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return resolve_secrets(args, capability=capability)
+    return resolve_secrets(args)
+
+
 class StepCancelled(Exception):
     """The control plane stopped this step part-way through."""
 
@@ -543,10 +561,7 @@ def _agent_loop_body(conversation, extra_messages=None, auto_confirm=False, max_
                                 tool_cap = capability_for_tool(func_name)
                             except Exception:
                                 tool_cap = ""
-                            try:
-                                args_dict = resolve_secrets(args_dict, capability=tool_cap)
-                            except TypeError:
-                                args_dict = resolve_secrets(args_dict)
+                            args_dict = _resolve_scoped(resolve_secrets, args_dict, tool_cap)
                         focus_before = (_focus_title()
                                         if func_name in _CLICK_TOOLS else None)
                         args_dict = guard.coerce_args(func_to_call, args_dict)

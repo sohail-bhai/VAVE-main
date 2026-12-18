@@ -82,6 +82,27 @@ restored `_evaluate_policy` seam (byte-identical returns).
 | 48 | Full gate + isolated smoke at 2E HEAD; real config fingerprint unchanged | run recorded in 2E final report (gate OK skipped=3; smoke 11/11 under isolated `VAVE_STATE_ROOT`) | ✅ gate |
 | 49 | F-07 unchanged: rotation NOT confirmed; local dev only; no push | owner §0C override scope; TECHNICAL_DEBT F-07 | ⚠️ owner action |
 
+## Phase 2G rows (credential consolidation, 2026-12-17/18; local engineering acceptance)
+
+| # | Requirement | Evidence | Status |
+|---|---|---|---|
+| 50 | Scoped vault primitives: serialized key bootstrap, exclusive create, compare-and-insert, distinct missing/corrupt/denied errors | `assistant/control/secrets.py`, `store.py`; `tests/test_secrets.py`; `tests/test_phase2g_credentials.py` (`test_compare_insert_is_atomic_across_independent_connections`, `test_missing_key_does_not_replace_existing_vault`) | ✅ gate |
+| 51 | Legacy config migration: explicit, conflict-preserving, recoverable; verified reference before source scrub; sanitized `.bak`/`.corrupt`/pre-import backups | `assistant/credential_migration.py`, `config.py`; `tests/test_phase2g_credentials.py` (12 migration tests), `test_config_contract` repair test | ✅ gate |
+| 52 | Cloud cutover adapter: single key cleared only after map write; refs resolved scoped; provider identity preserved | `assistant/cloud_brain.py`; `tests/test_cloud_brain.py` (failed map write, scoped refs) | ✅ gate |
+| 53 | Remaining consumers: mail, Git, Home Assistant, remote, channels, ntfy, push VAPID, agent-loop resolver signature | per-file scoped resolution; `tests/test_phase2g_credentials.py` consumer test; module suites green | ⚠️ partial (web-push subscription payloads remain file-based) |
+| 54 | Google Workspace owns OAuth; no plaintext token write; verified-copy migration; disconnect blocks reuse | `assistant/workspace/auth.py`, `calendar_sync.py`; `tests/test_phase2g_credentials.py`, `test_workspace_auth`, `test_workspace_gateway` | ⚠️ partial (`credentials.json` remains legacy file) |
+| 55 | Provider webhooks fail closed: Twilio signature, duplicate-form refusal, WhatsApp raw-body HMAC, disabled channels reject | `assistant/api/app.py`, channels; `tests/test_channels.py` | ✅ gate |
+| 56 | Backup boundaries: ordinary archive excludes vault key/rows/browser profile/OAuth files/local config; encrypted bundle restores refs, not plaintext | `assistant/data_backup.py`, `secrets_backup.py`, `settings_transfer.py`; `tests/test_backup_publish.py`, `test_backup_restore_drill.py`, `test_secrets_backup.py`, `test_phase2g_credentials.py` BackupBoundaryTests | ✅ gate |
+| 57 | Explicit migration intent on API: bare call previews with empty `moved`; apply only with `{"apply": true}` | `assistant/api/routes_agents.py`; `tests/test_api_route_surface.py`, `test_api*.py` | ✅ gate |
+| 58 | Counts reconciled: 142 tools, 144 tool mappings (2 mapping-only), 52 catalog entries, 161 default config keys, 117 endpoints | re-measured AST/import census; `test_report_architecture`, `test_tool_schemas`, `test_api_route_surface` | ✅ measured |
+| 59 | Queue concurrency guard: 100 simultaneous producers never exceed cap | `QueueCapacityTests` in `tests/test_phase2g_credentials.py` | ✅ gate |
+| 60 | Focused gate + full suite + smoke on committed candidate; owner config unchanged | see `FOUNDATION_ACCEPTANCE_REPORT.md` | ✅ gate* |
+| 61 | F-07 historical exposure | owner action only; not resolved by 2G | ⚠️ owner action |
+
+\* Local Windows worktree, not a sealed disconnected VM; one full run on the
+committed candidate. Open partial rows (L1, L3, L5, L6, L8, L9, L10, L11) are
+recorded in `PHASE_2G_TODO.md` §8.
+
 ## Verification run for this documentation drop
 
 - `python -m compileall -q main.py assistant gui vave_gui.py` — docs only,

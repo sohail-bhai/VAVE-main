@@ -119,6 +119,11 @@ class VaveTestCase(unittest.TestCase):
         # Reset drive collection and chroma back to clean state
         drive_indexer.reset_drive_collection()
 
+        # New credential writes may use the shared vault, separate from the
+        # control-plane store above. Close it before restoring the profile.
+        from assistant.control.secrets import reset_shared_store
+        reset_shared_store()
+
         # Restore module state
         guard._kill_switch = self._orig_kill_switch
         guard._bus = self._orig_guard_bus

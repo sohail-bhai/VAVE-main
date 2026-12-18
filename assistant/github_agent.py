@@ -26,24 +26,25 @@ class GitHubError(Exception):
     """GitHub refused, or could not be reached."""
 
 
-def _token():
-    """The token, taken from the secret store rather than from the caller."""
+def _token(capability="github.read"):
+    """Resolve configured reference, or the older named vault credential."""
+    from assistant.control.secrets import resolve_setting
+    configured = get_setting("github_token", "")
+    if str(configured).startswith("secret://"):
+        token = resolve_setting(configured, capability=capability)
+        if not token:
+            raise GitHubError("Configured credential is unavailable for this operation.")
+        return token
     try:
         from assistant.control.service import get_control_plane
         plane = get_control_plane()
         if plane.secrets.has("github_token"):
-            return plane.secrets.reveal("github_token")
-    except Exception:
-        logger.debug("Best-effort step failed; continuing.", exc_info=True)
-
-    configured = get_setting("github_token", "")
-    if configured and not str(configured).startswith("secret://"):
+            return plane.secrets.reveal("github_token", capability=capability)
+    except Exception as error:
+        raise GitHubError("Stored credential is unavailable for this operation.") from error
+    if configured:
         return configured
-
-    raise GitHubError(
-        "No GitHub token. Store one with: "
-        "PUT /api/secrets/github_token, or plane.secrets.put('github_token', ...)"
-    )
+    raise GitHubError("No github token configured; use the credential vault.")
 
 
 def _host():
@@ -59,7 +60,7 @@ def _request(method, path, payload=None, params=None, transport=None):
     if transport is not None:
         return transport(method, url, payload)
 
-    token = _token()
+    token = _token("github.read" if method.upper() in ("GET", "HEAD") else "github.write")
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Authorization", f"Bearer {token}")

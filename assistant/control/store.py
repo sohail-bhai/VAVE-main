@@ -525,6 +525,17 @@ class ControlStore:
         )
         return self.get_secret(name)
 
+    def insert_secret(self, name, ciphertext, description="", allowed_capabilities="", updated_at=None):
+        """Compare-and-insert at the database boundary, including across processes."""
+        timestamp = updated_at or 0.0
+        cursor = self._write(
+            "INSERT INTO secrets (name, ciphertext, description, allowed_capabilities, "
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(name) DO NOTHING",
+            (name, ciphertext, description, allowed_capabilities, timestamp, timestamp),
+        )
+        return cursor.rowcount == 1
+
     def get_secret(self, name):
         row = self._row("SELECT * FROM secrets WHERE name = ?", (name,))
         return dict(row) if row is not None else None

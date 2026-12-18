@@ -15,14 +15,10 @@ def read_unread_emails(limit=5):
         return "Email credentials not configured. Please ask the user to add email_address and email_app_password to config.json."
 
     if app_password.startswith("secret://"):
-        try:
-            from assistant.control.store import ControlStore
-            from assistant.control.secrets import SecretStore, load_key
-            store = ControlStore()
-            secrets = SecretStore(store, key=load_key())
-            app_password = secrets.resolve(app_password, capability="email.imap")
-        except Exception as e:
-            return f"Could not resolve secret for email password: {e}"
+        from assistant.control.secrets import resolve_setting
+        app_password = resolve_setting(app_password, capability="email.imap")
+        if not app_password:
+            return "Could not resolve secret for email password."
 
     try:
         mail = imaplib.IMAP4_SSL("imap.gmail.com")
@@ -109,14 +105,10 @@ def send_email(to_address, subject, body):
             return f"Error: Email credentials not configured and workspace unavailable: {e}"
 
     if app_password.startswith("secret://"):
-        try:
-            from assistant.control.store import ControlStore
-            from assistant.control.secrets import SecretStore, load_key
-            store = ControlStore()
-            secrets = SecretStore(store, key=load_key())
-            app_password = secrets.resolve(app_password, capability="email.smtp")
-        except Exception as e:
-            return f"Could not resolve secret for email password: {e}"
+        from assistant.control.secrets import resolve_setting
+        app_password = resolve_setting(app_password, capability="email.smtp")
+        if not app_password:
+            return "Could not resolve secret for email password."
 
     try:
         msg = EmailMessage()

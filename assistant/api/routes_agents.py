@@ -70,6 +70,13 @@ class SecretRedeemRequest(BaseModel):
     agent_id: str = Field("", description="Who is spending the grant, when not an authenticated agent.")
 
 
+class ImportConfigRequest(BaseModel):
+    apply: bool = Field(
+        False,
+        description="Explicit local apply intent. Without it the call is a read-only preview.",
+    )
+
+
 def register_agent_routes(app, plane):
     """Mount secrets, devices, agents, approvals, confirmations, and permissions endpoints."""
     @app.get("/api/secrets", tags=["security"])
@@ -94,8 +101,15 @@ def register_agent_routes(app, plane):
         return {"name": name, "deleted": True}
 
     @app.post("/api/secrets/import-config", tags=["security"])
-    def import_config_secrets():
-        """Move credentials out of config.json, leaving references behind."""
+    def import_config_secrets(body: ImportConfigRequest | None = None):
+        """Preview legacy credentials; move them only on explicit apply intent (Phase 2G L8).
+
+        A bare call is a read-only preview with an empty ``moved`` list. Files
+        and vault rows change only when the caller sends ``{"apply": true}``.
+        """
+        if body is None or not body.apply:
+            preview = plane.secrets.preview_config_secrets()
+            return {"moved": [], "preview": preview}
         moved = plane.secrets.import_from_config()
         if moved:
             plane.record(f"Moved {len(moved)} credential"

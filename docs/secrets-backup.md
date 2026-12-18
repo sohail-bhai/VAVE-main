@@ -48,10 +48,23 @@ nothing. A wrong passphrase fails cleanly with "Wrong passphrase".
    that needs a credential (e.g. "read my emails" for Gmail). If it works,
    the restore worked.
 
+## Ordinary data backup is separate (Phase 2G)
+
+`python -m assistant.data_backup` archives ordinary profile state (notes, tasks,
+approvals, journal, control database). It deliberately excludes `secret.key`,
+the vault's encrypted rows, the browser profile, OAuth token/credential files
+and `config.local.json`. An ordinary archive alone cannot reveal or re-enable a
+credential; recover credentials by restoring the encrypted bundle from this
+tool into the restored profile. Legacy keys still in config are exported into
+the encrypted bundle and restored as vault rows plus `secret://` references,
+never as plaintext config.
+
 ## Rules the tool enforces
 
-- `export` fails loudly when there is no key file (nothing to back up).
-- `restore` refuses without `--yes`, and refuses to clobber an existing key
-  without `--force`. There is no silent overwrite path.
+- `export` fails loudly when there is no key file (nothing to back up), and
+  refuses while `VAVE_SECRET_KEY` supplies an external key (back that key up
+  separately; it is never copied into a bundle).
+- `restore` refuses without `--yes`, refuses to clobber an existing key without
+  `--force`, and refuses when another key is configured externally.
 - A bundle only restores into a VAVE whose code understands its version
   (currently v1).

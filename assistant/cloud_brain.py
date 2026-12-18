@@ -216,16 +216,21 @@ def keys():
     `cloud_api_key` is the old one-provider setting and is still read, so an
     install that never touched the new card keeps working.
     """
+    from assistant.control.secrets import resolve_setting
+    def resolve(value):
+        return str(resolve_setting(value, capability="model.cloud.chat") or "").strip()
     found = {}
-    single = str(_setting("cloud_api_key", "") or "").strip()
+    single = resolve(_setting("cloud_api_key", ""))
     if single:
         found[_configured_provider()] = single
     for name, value in stored_keys().items():
         if name in PRESETS:
             # `custom` belongs here too: a private endpoint may want a key, and
             # the card offers a field for it like every other provider.
-            found[name] = value
-    legacy = str(_setting("featherless_api_key", "") or "").strip()
+            resolved = resolve(value)
+            if resolved:
+                found[name] = resolved
+    legacy = resolve(_setting("featherless_api_key", ""))
     if legacy and "featherless" not in found:
         if legacy_active() or _configured_provider() == "featherless":
             found["featherless"] = legacy
@@ -247,13 +252,14 @@ def set_key(provider, key):
     single = str(_setting("cloud_api_key", "") or "").strip()
     if single:
         mapping.setdefault(_configured_provider(), single)
-        update_setting("cloud_api_key", "")
     value = str(key or "").strip()
     if value:
         mapping[name] = value
     else:
         mapping.pop(name, None)
     update_setting("cloud_api_keys", mapping)
+    if single:
+        update_setting("cloud_api_key", "")
     # A stored key is a fresh start: neither the old refusal nor the old check
     # result describes it any more.
     _clear_rejection(name)

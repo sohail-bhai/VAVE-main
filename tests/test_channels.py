@@ -303,6 +303,22 @@ class WebhookEndpointTests(unittest.TestCase):
                                    data={"From": "+200", "Body": "hello"})
         self.assertEqual(403, res.status_code)
 
+    def test_disabled_channels_do_not_route(self):
+        with mock.patch("assistant.api.app.get_setting", _settings(
+                sms_enabled=False, whatsapp_enabled=False)), \
+                mock.patch("assistant.channels.route_text") as route:
+            self.assertEqual(403, self.client.post("/api/webhooks/sms", data={"Body": "hi"}).status_code)
+            self.assertEqual(403, self._whatsapp_post({}, secret="appsecret").status_code)
+            route.assert_not_called()
+
+    def test_duplicate_twilio_params_are_rejected(self):
+        with mock.patch("assistant.api.app.get_setting", _settings()), \
+                mock.patch("assistant.channels.route_text") as route:
+            result = self.client.post("/api/webhooks/sms", content="From=%2B200&Body=one&Body=two",
+                                      headers={"content-type": "application/x-www-form-urlencoded"})
+            self.assertEqual(400, result.status_code)
+            route.assert_not_called()
+
 
 class VoiceCallTests(unittest.TestCase):
     """VAVE answers a call, takes one instruction, speaks the reply."""

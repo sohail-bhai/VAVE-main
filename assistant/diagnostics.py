@@ -39,16 +39,16 @@ def redacted_config(config_path: Path) -> dict:
         raw = json.loads(config_path.read_text(encoding="utf-8"))
     except Exception:
         return {"error": "config.json could not be read"}
-    out = {}
-    for key, value in raw.items():
-        lowered = key.lower()
-        if lowered in _DROPPED_KEYS:
-            out[key] = "<dropped>"
-        elif any(word in lowered for word in _SECRETISH):
-            out[key] = audit.redact(str(value), max_len=0)
-        else:
-            out[key] = value
-    return out
+    from assistant.settings_transfer import is_secret_key
+    def scrub(value):
+        if isinstance(value, dict):
+            return {key: ("<dropped>" if key.lower() in _DROPPED_KEYS or
+                          is_secret_key(key) or any(word in key.lower() for word in _SECRETISH)
+                          else scrub(item)) for key, item in value.items()}
+        if isinstance(value, list):
+            return [scrub(item) for item in value]
+        return audit.redact(value, max_len=len(value)) if isinstance(value, str) else value
+    return scrub(raw) if isinstance(raw, dict) else {"error": "config root is not an object"}
 
 
 def last_log_lines(log_path: Path, count: int = _LOG_LINES) -> str:

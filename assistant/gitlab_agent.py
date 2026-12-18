@@ -30,21 +30,25 @@ class GitLabError(Exception):
     """GitLab refused, or could not be reached."""
 
 
-def _token():
-    """The token, taken from the secret store rather than from the caller."""
-    from assistant.control.service import get_control_plane
-
-    plane = get_control_plane()
-    if plane.secrets.has("gitlab_token"):
-        return plane.secrets.reveal("gitlab_token")
-
+def _token(capability="gitlab.read"):
+    """Resolve configured reference, or the older named vault credential."""
+    from assistant.control.secrets import resolve_setting
     configured = get_setting("gitlab_token", "")
-    if configured and not str(configured).startswith("secret://"):
+    if str(configured).startswith("secret://"):
+        token = resolve_setting(configured, capability=capability)
+        if not token:
+            raise GitLabError("Configured credential is unavailable for this operation.")
+        return token
+    try:
+        from assistant.control.service import get_control_plane
+        plane = get_control_plane()
+        if plane.secrets.has("gitlab_token"):
+            return plane.secrets.reveal("gitlab_token", capability=capability)
+    except Exception as error:
+        raise GitLabError("Stored credential is unavailable for this operation.") from error
+    if configured:
         return configured
-
-    raise GitLabError(
-        "No GitLab token. Store one with: "
-        "PUT /api/secrets/gitlab_token, or plane.secrets.put('gitlab_token', ...)")
+    raise GitLabError("No gitlab token configured; use the credential vault.")
 
 
 def _host():
@@ -62,7 +66,9 @@ def _request(method, path, payload=None, params=None, transport=None):
 
     body = json.dumps(payload).encode("utf-8") if payload is not None else None
     request = urllib.request.Request(url, data=body, method=method)
-    request.add_header("PRIVATE-TOKEN", _token())
+    capability = "gitlab.read" if method.upper() in ("GET", "HEAD") else (
+        "gitlab.merge" if path.rstrip("/").endswith("/merge") else "gitlab.write")
+    request.add_header("PRIVATE-TOKEN", _token(capability))
     request.add_header("Content-Type", "application/json")
 
     try:

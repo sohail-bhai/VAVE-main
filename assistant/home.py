@@ -41,6 +41,13 @@ def _base_url():
 
 def _token(capability):
     """The token, from the secret store (capability-checked) or settings."""
+    from assistant.control.secrets import resolve_setting
+    configured = get_setting("homeassistant_token", "")
+    if str(configured).startswith("secret://"):
+        token = resolve_setting(configured, capability=capability)
+        if not token:
+            raise HomeAssistantError("Configured Home Assistant token is unavailable.")
+        return token
     try:
         from assistant.control.service import get_control_plane
         plane = get_control_plane()
@@ -53,11 +60,10 @@ def _token(capability):
                     f"'{capability}'. Widen its allowed_capabilities to 'home.*'.")
     except HomeAssistantError:
         raise
-    except Exception:
-        logger.debug("Best-effort step failed; continuing.", exc_info=True)
+    except Exception as error:
+        raise HomeAssistantError("Stored Home Assistant token is unavailable.") from error
 
-    configured = get_setting("homeassistant_token", "")
-    if configured and not str(configured).startswith("secret://"):
+    if configured:
         return configured
 
     raise HomeAssistantError(

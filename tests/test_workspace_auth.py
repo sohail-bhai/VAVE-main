@@ -23,7 +23,9 @@ def _fake_store(names=(), values=None):
     store = mock.MagicMock()
     saved = {}
 
-    def put(name, value, description="", allowed_capabilities=""):
+    def put(name, value, description="", allowed_capabilities="", only_if_absent=False):
+        if only_if_absent and name in saved:
+            raise ValueError("already exists")
         saved[name] = value
 
     def has(name):
@@ -58,7 +60,6 @@ class AuthorizeTests(unittest.TestCase):
 
         with mock.patch.object(auth, "has_client_secrets", return_value=True), \
              mock.patch("google_auth_oauthlib.flow.InstalledAppFlow", flow_cls), \
-             mock.patch.object(auth, "_write_token") as mock_write, \
              mock.patch.object(auth, "_save_token_secret",
                                return_value=True) as mock_save:
             result = auth.authorize(open_browser=False)
@@ -68,7 +69,6 @@ class AuthorizeTests(unittest.TestCase):
         self.assertEqual("offline", kwargs.get("access_type"))
         self.assertEqual("consent", kwargs.get("prompt"))
         self.assertFalse(kwargs.get("open_browser", True))
-        mock_write.assert_called_once_with(creds)
         mock_save.assert_called_once_with('{"token": "abc"}')
 
     def test_authorize_without_client_secrets_does_not_start_flow(self):
@@ -105,9 +105,13 @@ class VaultTokenTests(unittest.TestCase):
                                    return_value=str(token_file)), \
                  mock.patch.object(auth, "_get_secret_store",
                                    return_value=store), \
+                 mock.patch.object(auth, "get_token_paths", return_value=[str(token_file)]), \
                  mock.patch.object(auth, "_creds_from_json",
                                    side_effect=parse):
                 self.assertIs(creds, auth.load_saved_credentials())
+                self.assertNotIn(auth.OAUTH_SECRET_NAME, store._saved)
+                self.assertEqual("verified_copy", auth.migrate_legacy_token()["status"])
+                self.assertTrue(token_file.exists())
         self.assertIn(auth.OAUTH_SECRET_NAME, store._saved)
 
     def test_refresh_persists_to_vault(self):
@@ -117,8 +121,7 @@ class VaultTokenTests(unittest.TestCase):
         with mock.patch.object(auth, "_get_secret_store",
                                return_value=store), \
              mock.patch.object(auth, "_creds_from_json",
-                               return_value=creds), \
-             mock.patch.object(auth, "_write_token"):
+                               return_value=creds):
             self.assertIs(creds, auth.load_saved_credentials())
         creds.refresh.assert_called_once()
 
@@ -154,9 +157,8 @@ class CalendarFallbackTests(unittest.TestCase):
         mock_build.assert_called_once_with("calendar", "v3",
                                            credentials=creds)
 
-    def test_legacy_flow_survives_without_workspace(self):
-        # No workspace creds and no token files anywhere: a spoken
-        # explanation and None, never an exception or a browser.
+    def test_no_implicit_legacy_flow_without_workspace(self):
+        # No workspace credentials: no implicit consent flow or browser.
         import assistant.calendar_sync as sync
         service = object()
         with mock.patch("assistant.workspace.auth.load_saved_credentials",
@@ -165,7 +167,7 @@ class CalendarFallbackTests(unittest.TestCase):
              mock.patch.object(sync, "speak") as mock_speak, \
              mock.patch.object(sync, "build", create=True) as mock_build:
             self.assertIsNone(sync.get_calendar_service())
-        mock_speak.assert_called_once()
+        mock_speak.assert_not_called()
         mock_build.assert_not_called()
 
 

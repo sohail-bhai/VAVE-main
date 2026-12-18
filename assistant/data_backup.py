@@ -10,11 +10,15 @@ machine" and "I broke a JSON file" are recoverable.
     python -m assistant.data_backup --list
     python -m assistant.data_backup --restore copy.zip --into data-new
 
-The archive holds whatever is in the folder, including the encrypted vault and
-``secret.key``. That is the point - it is a backup of this machine - but treat
-the file like the machine: anyone with it has the credentials. The control
-database is copied through SQLite's own backup API while VAVE is running, so a
-write in progress cannot leave a half-copied ``control.db`` in the archive.
+The archive holds the profile's ordinary state: notes, tasks, approvals and the
+journal. It excludes the vault key (``secret.key``), the vault's encrypted rows,
+credential-bearing raw files (OAuth token/credentials files, ``config.local.json``)
+and the browser profile (Phase 2G D6/L8), so losing an archive does not hand
+over the credentials. Credentials are recovered separately from the encrypted
+bundle written by ``python -m assistant.secrets_backup export``; an ordinary
+archive alone cannot reveal or re-enable them. The control database is copied
+through SQLite's own backup API while VAVE is running, so a write in progress
+cannot leave a half-copied ``control.db`` in the archive.
 """
 
 from __future__ import annotations
@@ -37,7 +41,10 @@ DEFAULT_KEEP = 5
 # Rebuilt on next use; never worth archiving.
 _SKIP_SUFFIXES = (".tmp", ".wal", ".shm", ".partial")
 _SKIP_NAMES = {"startup.json", ".vave-voice.lock", ".vave-gui.lock",
-               ".vave-server.lock"}
+               ".vave-server.lock", "secret.key", "config.local.json",
+               "credentials.json", "token.json", "token_workspace.json"}
+_SKIP_DIRS = {"browser_profile"}
+_VAULT_TABLES = ("secret_recovery", "secrets")
 
 
 def data_dir() -> Path:
@@ -52,9 +59,31 @@ def _is_skippable(path: Path, root: Path) -> bool:
     if path.name in _SKIP_NAMES or path.name.endswith(_SKIP_SUFFIXES):
         return True
     try:
-        return path.relative_to(root).parts[0] == "backups"
+        parts = path.relative_to(root).parts
     except (ValueError, IndexError):
         return True
+    if not parts or parts[0] == "backups":
+        return True
+    return any(part in _SKIP_DIRS for part in parts)
+
+
+def _scrub_vault_rows(database: Path) -> None:
+    """Remove encrypted vault rows from an ordinary archive snapshot.
+
+    The archive carries no key, so restored vault rows could never be decrypted
+    and would block a fresh key for the restored profile. The vault is backed
+    up and restored only through the encrypted ``secrets_backup`` bundle.
+    """
+    try:
+        with contextlib.closing(sqlite3.connect(str(database))) as conn:
+            tables = {row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            for table in _VAULT_TABLES:
+                if table in tables:
+                    conn.execute(f"DELETE FROM {table}")
+            conn.commit()
+    except sqlite3.Error as error:
+        raise OSError(f"could not remove vault rows from {database.name}: {error}") from error
 
 
 def _snapshot_sqlite(source: Path, target: Path) -> None:
@@ -152,6 +181,7 @@ def _write_archive(partial: Path, root: Path) -> None:
                 if path.suffix.lower() in (".db", ".sqlite"):
                     copy = scratch / relative.name
                     _snapshot_sqlite(path, copy)
+                    _scrub_vault_rows(copy)
                     archive.write(copy, str(relative).replace("\\", "/"))
                     manifest["files"].append({"name": str(relative),
                                               "bytes": copy.stat().st_size})
@@ -282,6 +312,10 @@ def main(argv=None) -> int:
     with zipfile.ZipFile(target) as zf:
         if "secret.key" in zf.namelist():
             print("Note: this archive contains secret.key. Anyone with it can read the vault; keep it private.")
+        else:
+            print("Note: the vault key and vault rows are not in this archive. "
+                  "Recover credentials from the encrypted bundle made by "
+                  "`python -m assistant.secrets_backup export`.")
     return 0
 
 

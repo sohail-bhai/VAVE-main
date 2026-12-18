@@ -223,7 +223,7 @@ def repair() -> List[str]:
     # keeps the previous file as config.json.bak first.
     if config_path.exists():
         try:
-            from assistant.config import DEFAULT_CONFIG, save_config
+            from assistant.config import DEFAULT_CONFIG, SECRET_KEYS, save_config
             from assistant.config import _write_lock
 
             # Read and write under the same lock the settings writer takes: a
@@ -232,7 +232,7 @@ def repair() -> List[str]:
             # file lock) because save_config nesting inside it is tracked.
             with _write_lock():
                 raw = json.loads(config_path.read_text(encoding="utf-8"))
-                unknown = (sorted(set(raw) - set(DEFAULT_CONFIG))
+                unknown = (sorted(set(raw) - set(DEFAULT_CONFIG) - SECRET_KEYS)
                            if isinstance(raw, dict) else [])
                 if unknown:
                     for key in unknown:

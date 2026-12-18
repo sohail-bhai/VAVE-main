@@ -97,7 +97,10 @@ class NtfyChannel:
         from assistant import notify_policy
 
         is_enabled = bool(get_setting("ntfy_enabled", False)) if self._enabled is None else bool(self._enabled)
-        topic = str((self._topic if self._topic is not None else get_setting("ntfy_topic", "")) or "").strip().strip("/")
+        from assistant.control.secrets import resolve_setting
+        topic = str(resolve_setting(self._topic if self._topic is not None else
+                                    get_setting("ntfy_topic", ""),
+                                    capability="notify.send") or "").strip().strip("/")
         if not is_enabled or not topic:
             return
 

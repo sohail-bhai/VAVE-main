@@ -22,8 +22,8 @@ def _config():
     from assistant.control.secrets import resolve_setting
     return {
         "enabled": bool(get_setting("sms_enabled", False)),
-        "sid": resolve_setting(get_setting("twilio_account_sid", "")),
-        "token": resolve_setting(get_setting("twilio_auth_token", "")),
+        "sid": resolve_setting(get_setting("twilio_account_sid", ""), capability="channels.sms.send"),
+        "token": resolve_setting(get_setting("twilio_auth_token", ""), capability="channels.sms.send"),
         "from": str(get_setting("twilio_from_number", "")),
     }
 

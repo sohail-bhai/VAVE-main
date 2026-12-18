@@ -93,9 +93,13 @@ class SettingWriterTests(VaveTestCase):
         shared = self._written()
         local = Path(config.LOCAL_CONFIG_FILE).read_text(encoding="utf-8")
         self.assertNotIn("paired-token-value", shared)
-        self.assertIn("paired-token-value", local)
-        self.assertEqual("paired-token-value",
-                         config.get_setting("vave_server_token", ""))
+        self.assertNotIn("paired-token-value", local)
+        ref = config.get_setting("vave_server_token", "")
+        self.assertTrue(ref.startswith("secret://"))
+        self.assertIn(ref, local)
+        from assistant.control.secrets import resolve_setting
+        self.assertEqual("paired-token-value", resolve_setting(ref, capability="remote.request"))
+        self.assertEqual("", resolve_setting(ref, capability="shell.run"))
 
 
 class SettingReaderTests(VaveTestCase):
@@ -127,7 +131,13 @@ class RepairTests(VaveTestCase):
         self.assertIn("vave_server_token", result["secrets_moved"])
         written = json.loads(Path(config.CONFIG_FILE).read_text(encoding="utf-8"))
         self.assertNotIn("vave_server_token", written)
-        self.assertEqual("old-paired-token", config.get_setting("vave_server_token", ""))
+        # Phase 2G L3: repair publishes a verified vault reference, and the
+        # value resolves only for the owning capability.
+        from assistant.control.secrets import resolve_setting
+        ref = config.get_setting("vave_server_token", "")
+        self.assertTrue(ref.startswith("secret://"))
+        self.assertEqual("old-paired-token", resolve_setting(ref, capability="remote.request"))
+        self.assertEqual("", resolve_setting(ref, capability="shell.run"))
 
     def test_a_missing_default_is_added_to_the_file(self):
         Path(config.CONFIG_FILE).write_text(json.dumps({"user_name": "Sohail"}),

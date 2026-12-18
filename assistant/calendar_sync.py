@@ -1,7 +1,6 @@
 import logging
 logger = logging.getLogger(__name__)
 
-import os
 import datetime
 try:
     from google.auth.transport.requests import Request
@@ -19,68 +18,19 @@ except ImportError:
     HttpError = Exception
 from assistant.speech import speak
 
-# If modifying these scopes, delete the file token.json.
+# Compatibility constant; consent is owned by workspace.auth.
 SCOPES = ["https://www.googleapis.com/auth/calendar"]
 
 def get_calendar_service():
-    """Shows basic usage of the Google Calendar API."""
-    creds = None
-
-    # Prefer the shared Workspace credentials (encrypted vault, auto refresh)
-    # over this module's legacy token.json.
+    """Use the shared, noninteractive Workspace credential source."""
     try:
         from assistant.workspace import auth as workspace_auth
         creds = workspace_auth.load_saved_credentials()
-    except Exception:
-        creds = None
-
-    if creds is not None:
-        try:
-            return build("calendar", "v3", credentials=creds)
-        except Exception:
-            creds = None
-
-    # Paths for credentials and tokens
-    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    token_path = os.path.join(project_root, "token.json")
-    creds_path = os.path.join(project_root, "credentials.json")
-    
-    if os.path.exists(token_path):
-        try:
-            creds = Credentials.from_authorized_user_file(token_path, SCOPES)
-        except Exception:
-            os.remove(token_path)
-            
-    # If there are no (valid) credentials available, let the user log in.
-    if not creds or not creds.valid:
-        if creds and creds.expired and creds.refresh_token:
-            try:
-                creds.refresh(Request())
-            except Exception:
-                creds = None
-                
-        if not creds:
-            if not os.path.exists(creds_path):
-                speak("I need access to your Google Calendar. Please download your credentials dot json from the Google Cloud Console and place it in the project folder.")
-                return None
-            try:
-                speak("A browser window will open for you to authorize Google Calendar access.")
-                flow = InstalledAppFlow.from_client_secrets_file(creds_path, SCOPES)
-                creds = flow.run_local_server(port=0)
-            except Exception as e:
-                speak("Failed to authenticate with Google Calendar.")
-                logger.info(f"[Calendar Auth Error] {e}")
-                return None
-                
-        # Save the credentials for the next run
-        with open(token_path, "w") as token:
-            token.write(creds.to_json())
-
-    try:
-        service = build("calendar", "v3", credentials=creds)
-        return service
-    except HttpError as error:
-        logger.info(f"An error occurred: {error}")
+        if creds is None or not build:
+            return None
+        return build("calendar", "v3", credentials=creds)
+    except Exception as error:
+        logger.warning("Google Calendar unavailable (%s)", type(error).__name__)
         return None
 
 def get_upcoming_events(max_results=5):

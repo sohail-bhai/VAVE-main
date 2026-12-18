@@ -95,6 +95,12 @@ def has_client_secrets() -> bool:
 
 def has_token() -> bool:
     """True once this machine has been authorized at least once."""
+    try:
+        if _get_secret_store().has(OAUTH_SECRET_NAME):
+            return True
+    except Exception:
+        # A broken vault is not proof that the account is disconnected.
+        logger.warning("Secret store failed while checking for a token")
     return any(os.path.exists(p) for p in get_token_paths())
 
 
@@ -115,15 +121,15 @@ def _get_secret_store():
 
 
 def _save_token_secret(token_json: str) -> bool:
-    """Persist the OAuth token encrypted. Never raises; files stay fallback."""
+    """Persist and read back the OAuth token, with no plaintext fallback."""
     try:
         store = _get_secret_store()
         store.put(OAUTH_SECRET_NAME, token_json,
                   description="Google Workspace OAuth token (auto refresh).",
                   allowed_capabilities=OAUTH_SECRET_SCOPES)
-        return True
+        return store.reveal(OAUTH_SECRET_NAME, capability="google.oauth") == token_json
     except Exception as error:
-        logger.debug("Could not store Google token in vault: %s", error)
+        logger.debug("Could not store Google token in vault (%s)", type(error).__name__)
         return False
 
 
@@ -133,10 +139,12 @@ def _load_token_secret() -> Optional[str]:
         store = _get_secret_store()
         if not store.has(OAUTH_SECRET_NAME):
             return None
-        return store.reveal(OAUTH_SECRET_NAME, capability="*")
+        return store.reveal(OAUTH_SECRET_NAME, capability="google.oauth")
     except Exception as error:
-        logger.debug("Could not read Google token from vault: %s", error)
-        return None
+        # Do not resurrect a stale/revoked legacy token when the vault is
+        # unreadable. The caller must reconnect or repair the vault.
+        logger.warning("Could not read Google token from vault (%s)", type(error).__name__)
+        raise
 
 
 def _delete_token_secret() -> None:
@@ -160,38 +168,32 @@ def load_saved_credentials(refresh: bool = True):
         logger.warning("Google auth libraries not available.")
         return None
 
-    creds = _creds_from_json(_load_token_secret())
-    if creds is not None and creds.valid:
-        return creds
-    if refresh and creds is not None and creds.expired \
-            and creds.refresh_token:
-        refreshed = _try_refresh(creds, Request())
-        if refreshed is not None:
-            return refreshed
-
-    # Legacy path: plaintext token files from before the vault.
-    token_path = get_token_path()
-    if not os.path.exists(token_path):
-        return None
-
     try:
-        with open(token_path, "r", encoding="utf-8") as handle:
-            file_json = handle.read()
-        creds = _creds_from_json(file_json)
-    except Exception as error:
-        logger.warning("Stored Google token is unreadable: %s", error)
+        token_json = _load_token_secret()
+    except Exception:
         return None
-
+    if token_json is not None:
+        creds = _creds_from_json(token_json)
+    else:
+        # Compatibility read only. Never migrate/delete a legacy file just
+        # because a dashboard queried connection status. Explicit migration
+        # is available via migrate_legacy_token below.
+        token_path = get_token_path()
+        if not os.path.exists(token_path):
+            return None
+        try:
+            with open(token_path, "r", encoding="utf-8") as handle:
+                creds = _creds_from_json(handle.read())
+        except Exception as error:
+            logger.warning("Stored Google token is unreadable (%s)", type(error).__name__)
+            return None
+        # Until migration or explicit reconnect, legacy access is read-only
+        # on disk. Do not silently refresh a legacy credential into the vault.
+        return creds if creds is not None and creds.valid else None
     if creds is not None and creds.valid:
-        _save_token_secret(file_json)
         return creds
-
-    if refresh and creds is not None and creds.expired \
-            and creds.refresh_token:
-        refreshed = _try_refresh(creds, Request())
-        if refreshed is not None:
-            return refreshed
-
+    if refresh and creds is not None and creds.expired and creds.refresh_token:
+        return _try_refresh(creds, Request())
     return None
 
 
@@ -201,14 +203,17 @@ def _creds_from_json(token_json):
         return None
     try:
         from google.oauth2.credentials import Credentials
-        return Credentials.from_authorized_user_info(json.loads(token_json), SCOPES)
+        info = json.loads(token_json)
+        # Preserve the originally granted scopes, especially calendar-only
+        # legacy tokens. Never assert a broader consent than was granted.
+        return Credentials.from_authorized_user_info(info, info.get("scopes"))
     except Exception as error:
-        logger.warning("Stored Google token is unreadable: %s", error)
+        logger.warning("Stored Google token is unreadable (%s)", type(error).__name__)
         return None
 
 
 def _try_refresh(creds, request):
-    """Refresh in place, persisting to vault and file. None on failure."""
+    """Refresh in place, persisting only to the vault. None on failure."""
     global _refresh_permanent_failure
     breaker = _get_refresh_breaker()
     if _refresh_permanent_failure or not breaker.allow():
@@ -236,24 +241,56 @@ def _try_refresh(creds, request):
                 )
         return None
     breaker.record_success()
-    try:
-        _save_token_secret(creds.to_json())
-    except Exception as error:
-        logger.debug("Could not vault refreshed Google token: %s", error)
-    _write_token(creds)
+    if not _save_token_secret(creds.to_json()):
+        logger.warning("Refreshed Google token could not be persisted securely.")
+        return None
     return creds
 
 
-def _write_token(creds) -> None:
-    token_path = os.path.join(get_project_root(), "token_workspace.json")
-    if os.path.exists(os.path.join(get_project_root(), "token.json")):
-        token_path = get_token_path()
-    with open(token_path, "w", encoding="utf-8") as handle:
-        handle.write(creds.to_json())
-    try:
-        os.chmod(token_path, 0o600)
-    except OSError:
-        pass
+def migrate_legacy_token():
+    """Explicit, noninteractive copy of one unambiguous legacy token.
+
+    Never delete legacy files or replace an existing different vault value.
+    The operator may remove legacy files separately after verifying access.
+    Return only status, never token data.
+    """
+    from assistant.control.secrets import SecretNotFound
+    from assistant.filelock import hold
+    from assistant.paths import data_dir
+    from pathlib import Path
+    with hold(data_dir() / "google-token-migration.lock"):
+        candidates = []
+        for path in get_token_paths():
+            if os.path.exists(path):
+                try:
+                    text = Path(path).read_text(encoding="utf-8")
+                    if _creds_from_json(text) is None:
+                        return {"status": "invalid_legacy"}
+                    candidates.append(text)
+                except (OSError, ValueError):
+                    return {"status": "invalid_legacy"}
+        if not candidates:
+            return {"status": "no_legacy"}
+        try:
+            if any(json.loads(value) != json.loads(candidates[0]) for value in candidates):
+                return {"status": "conflict"}
+            store = _get_secret_store()
+            value = candidates[0]
+            if not store.has(OAUTH_SECRET_NAME):
+                try:
+                    store.put(OAUTH_SECRET_NAME, value,
+                              description="Imported legacy Google OAuth token.",
+                              allowed_capabilities=OAUTH_SECRET_SCOPES,
+                              only_if_absent=True)
+                except ValueError:
+                    # Another process inserted it: verify below.
+                    logger.warning("Concurrent insert for %s; verifying existing row", OAUTH_SECRET_NAME)
+            existing = store.reveal(OAUTH_SECRET_NAME, capability="google.oauth")
+            if json.loads(existing) != json.loads(value):
+                return {"status": "conflict"}
+            return {"status": "verified_copy", "legacy_retained": True}
+        except (OSError, ValueError, SecretNotFound, PermissionError):
+            return {"status": "vault_unavailable"}
 
 
 def connection_state() -> Dict[str, object]:
@@ -340,12 +377,13 @@ def authorize(open_browser: bool = True) -> Dict[str, str]:
         creds = flow.run_local_server(
             port=0, open_browser=open_browser,
             access_type="offline", prompt="consent")
-        _write_token(creds)
-        _save_token_secret(creds.to_json())
+        if not _save_token_secret(creds.to_json()):
+            return {"state": NEEDS_AUTHORIZATION,
+                    "detail": "Sign-in token could not be stored securely."}
         _reset_refresh_circuit()
     except Exception as error:
-        logger.error("Google authorization failed: %s", error)
-        return {"state": NEEDS_AUTHORIZATION, "detail": f"Sign-in failed: {error}"}
+        logger.error("Google authorization failed (%s)", type(error).__name__)
+        return {"state": NEEDS_AUTHORIZATION, "detail": "Google sign-in failed."}
 
     with _lock:
         _services_cache.clear()
@@ -354,12 +392,25 @@ def authorize(open_browser: bool = True) -> Dict[str, str]:
 
 def disconnect() -> Dict[str, str]:
     """Forget the token on this machine. The Google account is untouched."""
-    _delete_token_secret()
+    # Remove legacy copies before deleting the authoritative token. If a
+    # removal fails, report incomplete disconnect rather than resurrecting
+    # the stale file on the next status refresh.
     for path in get_token_paths():
         try:
             os.remove(path)
+        except FileNotFoundError:
+            logger.debug("Legacy token file already removed: %s", path)
         except OSError:
-            pass
+            return {"state": NEEDS_AUTHORIZATION,
+                    "detail": "Disconnect incomplete: could not remove a legacy token file."}
+    try:
+        store = _get_secret_store()
+        store.delete(OAUTH_SECRET_NAME)
+        if store.has(OAUTH_SECRET_NAME):
+            raise RuntimeError("Credential still present")
+    except Exception:
+        return {"state": NEEDS_AUTHORIZATION,
+                "detail": "Disconnect incomplete: could not remove the vaulted token."}
     with _lock:
         _services_cache.clear()
     _reset_refresh_circuit()

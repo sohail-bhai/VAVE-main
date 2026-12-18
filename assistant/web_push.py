@@ -54,7 +54,7 @@ def _secret(name):
     value = get_setting(name, "")
     if not value:
         return ""
-    resolved = resolve_setting(value)
+    resolved = resolve_setting(value, capability="push.send")
     return "" if str(resolved).startswith("secret://") else resolved
 
 
@@ -76,6 +76,9 @@ def ensure_vapid_keys():
     public, private = vapid_public_key(), _secret("web_push_vapid_private")
     if public and private:
         return public, private
+    if public or _setting("web_push_vapid_private", ""):
+        logger.warning("Existing Web Push key pair is incomplete or unavailable.")
+        return None
     try:
         import base64
         from py_vapid import Vapid02

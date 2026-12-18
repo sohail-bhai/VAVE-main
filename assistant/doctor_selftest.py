@@ -100,35 +100,40 @@ def check_config_drift(path: Path | None = None) -> Dict[str, str]:
 
 
 def check_shared_config_secrets() -> Dict[str, str]:
-    """Credentials sitting in the shared, committed config.json.
+    """Check credential storage without resolving or logging any values."""
+    from assistant.config import CONFIG_FILE, LOCAL_CONFIG_FILE, SECRET_KEYS
+    from assistant.control.secrets import REFERENCE, RETIRED_CONFIG_SECRETS
+    from assistant.workspace.auth import get_token_paths, get_credentials_path
 
-    config.local.json is the untracked home for a secret; the shared file is
-    the one that goes into a repository and a support bundle. An older build
-    wrote a paired dashboard's token into the shared file, so this looks for
-    any SECRET_KEY still there and points at the repair that moves it.
-    """
-    from assistant.config import CONFIG_FILE, SECRET_KEYS
+    def plaintext(value):
+        if isinstance(value, dict):
+            return any(plaintext(item) for item in value.values())
+        if isinstance(value, list):
+            return any(plaintext(item) for item in value)
+        return bool(value) and not (isinstance(value, str) and REFERENCE.fullmatch(value))
 
-    path = Path(CONFIG_FILE)
-    if not path.exists():
-        return _result("Shared config secrets", OK, "no config.json yet")
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return _result("Shared config secrets", OK,
-                       "not checked; config.json is unreadable")
-    if not isinstance(raw, dict):
-        return _result("Shared config secrets", OK,
-                       "not checked; config.json is not an object")
-    found = sorted(key for key in SECRET_KEYS if raw.get(key))
-    if found:
-        return _result(
-            "Shared config secrets", WARN,
-            f"{len(found)} credential(s) in the shared config.json: "
-            + ", ".join(found[:4]),
-            "Run `vave doctor --repair-safe`: it moves them into the untracked "
-            "config.local.json and leaves the shared file without them.")
-    return _result("Shared config secrets", OK, "none in the shared config.json")
+    found = []
+    unreadable = []
+    for path in (Path(CONFIG_FILE), Path(LOCAL_CONFIG_FILE),
+                 Path(str(CONFIG_FILE) + ".bak"), Path(str(CONFIG_FILE) + ".corrupt")):
+        if not path.exists():
+            continue
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                raise ValueError("not an object")
+        except (OSError, ValueError):
+            unreadable.append(path.name)
+            continue
+        found.extend(f"{path.name}:{key}" for key in sorted(SECRET_KEYS)
+                     if plaintext(raw.get(key)) or (key in RETIRED_CONFIG_SECRETS and raw.get(key)))
+    found.extend(Path(path).name for path in [*get_token_paths(), get_credentials_path()]
+                 if Path(path).exists())
+    if found or unreadable:
+        return _result("Shared config secrets", WARN,
+                       f"{len(found)} legacy credential source(s); {len(unreadable)} unreadable file(s).",
+                       "Review explicit vault migration and legacy files/backups. Never share credential files.")
+    return _result("Shared config secrets", OK, "no legacy credential sources detected")
 
 
 def check_store_residue() -> Dict[str, str]:
