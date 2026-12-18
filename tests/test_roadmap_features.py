@@ -480,8 +480,11 @@ class BackupSideEffectTests(VaveTestCase):
     def test_backup_does_not_create_a_database(self):
         from assistant import secrets_backup
 
+        from cryptography.fernet import Fernet
+
         data = Path(self.temp_dir)
-        (data / "secret.key").write_bytes(b"not-a-real-key")
+        # Phase 2G L8: export validates the key file, so use a real key shape.
+        (data / "secret.key").write_bytes(Fernet.generate_key())
         result = secrets_backup.export_bundle(
             str(data / "backup.vault"), "pw", str(data))
 

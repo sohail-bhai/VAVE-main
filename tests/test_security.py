@@ -354,14 +354,20 @@ class SecretStorageTests(unittest.TestCase):
                  mock.patch.object(config, "_config_backup_path",
                                    return_value=pathlib.Path(folder) / "config.backup.json"):
                 result = config.repair_config()
-            written = json.loads(shared.read_text(encoding="utf-8"))
-            stored = json.loads(local.read_text(encoding="utf-8"))
+            shared_text = shared.read_text(encoding="utf-8")
+            written = json.loads(shared_text)
+            stored = (json.loads(local.read_text(encoding="utf-8"))
+                      if local.exists() else {})
 
         self.assertTrue(result["ok"])
         self.assertNotIn("telegram_bot_token", written)
         self.assertNotIn("cloud_api_keys", written)
         self.assertEqual(170, written["voice_rate"])
-        self.assertEqual("12345:secret", stored["telegram_bot_token"])
+        # Phase 2G L3: retired Telegram residue is flagged and dropped, never
+        # copied into the local file or activated in the vault.
+        self.assertIn("telegram_bot_token", result["retired_dropped"])
+        self.assertNotIn("telegram_bot_token", stored)
+        self.assertNotIn("12345:secret", shared_text)
 
 
 if __name__ == "__main__":
