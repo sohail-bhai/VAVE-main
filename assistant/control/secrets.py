@@ -609,3 +609,15 @@ def reset_shared_store():
                 closer()
             except Exception:
                 logger.debug("Best-effort step failed; continuing.", exc_info=True)
+
+
+def redact_if_initialized(text):
+    """Best-effort vault redaction using the existing shared store only."""
+    with _shared_lock:
+        store = _shared_store
+    if store is None or not text:
+        return text
+    try:
+        return store.redact(text)
+    except Exception:
+        return text

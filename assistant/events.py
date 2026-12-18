@@ -30,6 +30,34 @@ class AssistantEvent:
     payload: dict[str, Any] = field(default_factory=dict)
     timestamp: float = field(default_factory=time.time)
 
+def _scrub_text(text: str) -> str:
+    """Scrub secret patterns and any already-loaded vault values without DB side effects."""
+    from assistant import audit
+    cleaned = audit._redact_value(text)
+    if not isinstance(cleaned, str):
+        cleaned = str(cleaned)
+    try:
+        from assistant.control import secrets as _secrets
+        return str(_secrets.redact_if_initialized(cleaned))
+    except Exception:
+        return cleaned
+
+
+def _scrub_payload(value, _redact_key_re):
+    if isinstance(value, str):
+        return _scrub_text(value)
+    if isinstance(value, dict):
+        return {
+            key: ("***" if _redact_key_re.search(str(key)) else _scrub_payload(item, _redact_key_re))
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_scrub_payload(item, _redact_key_re) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_scrub_payload(item, _redact_key_re) for item in value)
+    return value
+
+
 class EventBus:
     """Thread-safe event queue that a GUI can poll from its main thread."""
     def __init__(self, maxsize=2000):
@@ -37,6 +65,12 @@ class EventBus:
         self.dropped_events = 0
 
     def emit(self, event_type, message="", **payload):
+        if event_type != EVENT_AUDIO_LEVEL:
+            if isinstance(message, str) and message:
+                message = _scrub_text(message)
+            if payload:
+                from assistant import audit
+                payload = _scrub_payload(payload, audit._redact_key_pattern)
         event = AssistantEvent(
             event_type=event_type,
             message=message,

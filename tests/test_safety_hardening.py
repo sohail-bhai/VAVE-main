@@ -113,6 +113,24 @@ class TestGuardHardDeny(unittest.TestCase):
         # Writing to user workspace document is not hard-denied
         self.assertTrue(guard._evaluate_policy("write_file", {"path": "documents/report.txt", "content": "hi"}, "routine"))
 
+    def test_hard_deny_blocks_reading_writing_zipping_or_shell_exfil_of_credential_artifacts(self):
+        protected_paths = (
+            "config.local.json",
+            "C:\\VAVE\\Config.Local.Json",
+            "credentials.json",
+            "token.json",
+            "token_workspace.json",
+            "data/push_subscriptions.json",
+            "backups/export.vault",
+            "data/config.pre-import.20261218.bak",
+        )
+        for path in protected_paths:
+            with self.subTest(path=path):
+                self.assertFalse(guard._evaluate_policy("read_file", {"path": path}, "voice"))
+                self.assertFalse(guard._evaluate_policy("write_file", {"path": path, "content": "x"}, "routine"))
+                self.assertFalse(guard._evaluate_policy("compress_to_zip", {"source_path": path}, "voice"))
+                self.assertFalse(guard._evaluate_policy("run_terminal_command", {"command": f"type {path}"}, "voice"))
+
 
 class TestOverwatchSafety(unittest.TestCase):
     def setUp(self):

@@ -153,12 +153,18 @@ _DESTRUCTIVE_COMMAND_REGEX = re.compile(
 # read verb); `type data\secret.key` does.
 _READ_EXFIL_REGEX = re.compile(
     r"\b(?:type|cat|more|less|get-content|gc)\b[^|&;\n]*"
-    r"(?:secret\.key|control\.db|id_rsa|id_ed25519|\.ssh|\.aws)",
+    r"(?:secret\.key|control\.db|config\.local\.json|credentials\.json|"
+    r"token(?:_workspace)?\.json|push_subscriptions\.json|"
+    r"config\.pre-import\.[^\s|&;\"']*\.bak|[^\s|&;\"']+\.vault|"
+    r"id_rsa|id_ed25519|\.ssh|\.aws)",
     re.IGNORECASE
 )
 
-_PROTECTED_READ_NAMES = ("secret.key", "control.db", "id_rsa", "id_ed25519",
-                         ".env")
+_PROTECTED_READ_NAMES = (
+    "secret.key", "control.db", "id_rsa", "id_ed25519", ".env",
+    "config.local.json", "credentials.json", "token.json",
+    "token_workspace.json", "push_subscriptions.json",
+)
 _PROTECTED_READ_DIRS = (".ssh", ".aws", ".gnupg")
 
 # Database sidecars and dotted env variants share the sensitivity.
@@ -169,7 +175,9 @@ _PROTECTED_READ_SUFFIXES = ("control.db-wal", "control.db-shm",
 def _protected_basename(base: str) -> bool:
     if base in _PROTECTED_READ_NAMES or base in _PROTECTED_READ_SUFFIXES:
         return True
-    return base.startswith(".env.")
+    if base.startswith(".env.") or base.endswith(".vault"):
+        return True
+    return base.startswith("config.pre-import.") and base.endswith(".bak")
 
 
 def is_protected_read_path(raw_path) -> str:

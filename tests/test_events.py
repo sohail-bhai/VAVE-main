@@ -35,6 +35,36 @@ class LoggingEventTests(unittest.TestCase):
         self.assertIn("Tray did not start", event.message)
         self.assertIn("RuntimeError: tray test failure", event.payload["exc"])
 
+    def test_event_bus_redacts_canary_secrets_in_message_and_payload(self):
+        from cryptography.fernet import Fernet
+        from assistant.control import secrets as secrets_mod
+        from assistant.control.secrets import SecretStore
+
+        with tempfile.TemporaryDirectory(prefix="vave-bus-redact-") as tmp:
+            store = ControlStore(Path(tmp) / "control.db")
+            vault = SecretStore(store, key=Fernet.generate_key())
+            canary = "canary-eventbus-secret-9988"
+            vault.put("bus_canary", canary)
+            bus = EventBus()
+            orig = secrets_mod._shared_store
+            secrets_mod._shared_store = vault
+            try:
+                evt = bus.emit(
+                    "status",
+                    f"Using {canary} with Bearer abcdefghij1234",
+                    api_key="raw-key-val",
+                    nested={"detail": f"leaked {canary} and sk-abcdefghijklmnop1234"},
+                )
+            finally:
+                secrets_mod._shared_store = orig
+                store.close()
+
+            self.assertNotIn(canary, evt.message)
+            self.assertIn("secret://bus_canary", evt.message)
+            self.assertEqual("***", evt.payload["api_key"])
+            self.assertNotIn(canary, evt.payload["nested"]["detail"])
+            self.assertIn("secret://bus_canary", evt.payload["nested"]["detail"])
+
 
 class EventTestCase(unittest.TestCase):
     def setUp(self):

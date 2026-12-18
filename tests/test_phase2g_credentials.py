@@ -253,6 +253,11 @@ class BackupBoundaryTests(unittest.TestCase):
         store.close()
         (root / "secret.key").write_bytes(b"k" * 44)
         (root / "config.local.json").write_text('{"email_app_password": "secret://x"}', encoding="utf-8")
+        (root / "push_subscriptions.json").write_text('[{"endpoint":"https://push.example/1","keys":{"auth":"secret"}}]', encoding="utf-8")
+        (root / "manual.vault").write_text("vault-bundle", encoding="utf-8")
+        (root / "config.pre-import.1234.bak").write_text("bak", encoding="utf-8")
+        (root / "notes.json.bad-1").write_text("corrupt", encoding="utf-8")
+        (root / "config.corrupt").write_text("corrupt", encoding="utf-8")
         (root / "notes.txt").write_text("kept", encoding="utf-8")
         archive = data_backup.create(out=Path(tmp.name) / "a.zip", root=root, keep=0)
         import sqlite3
@@ -261,6 +266,11 @@ class BackupBoundaryTests(unittest.TestCase):
             names = set(opened.namelist())
             self.assertNotIn("secret.key", names)
             self.assertNotIn("config.local.json", names)
+            self.assertNotIn("push_subscriptions.json", names)
+            self.assertNotIn("manual.vault", names)
+            self.assertNotIn("config.pre-import.1234.bak", names)
+            self.assertNotIn("notes.json.bad-1", names)
+            self.assertNotIn("config.corrupt", names)
             self.assertIn("notes.txt", names)
             scratch = Path(tmp.name) / "db"
             scratch.mkdir()

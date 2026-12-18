@@ -38,11 +38,12 @@ from pathlib import Path
 
 DEFAULT_KEEP = 5
 
-# Rebuilt on next use; never worth archiving.
-_SKIP_SUFFIXES = (".tmp", ".wal", ".shm", ".partial")
+# Rebuilt on next use or secret/corrupt residue; never worth archiving in ordinary bundles.
+_SKIP_SUFFIXES = (".tmp", ".wal", ".shm", ".partial", ".vault", ".corrupt", ".bad")
 _SKIP_NAMES = {"startup.json", ".vave-voice.lock", ".vave-gui.lock",
                ".vave-server.lock", "secret.key", "config.local.json",
-               "credentials.json", "token.json", "token_workspace.json"}
+               "credentials.json", "token.json", "token_workspace.json",
+               "push_subscriptions.json"}
 _SKIP_DIRS = {"browser_profile"}
 _VAULT_TABLES = ("secret_recovery", "secrets")
 
@@ -56,7 +57,12 @@ def data_dir() -> Path:
 
 
 def _is_skippable(path: Path, root: Path) -> bool:
-    if path.name in _SKIP_NAMES or path.name.endswith(_SKIP_SUFFIXES):
+    name = path.name
+    lower = name.lower()
+    if (name in _SKIP_NAMES or lower in _SKIP_NAMES
+            or lower.endswith(_SKIP_SUFFIXES)
+            or ".bad" in lower
+            or (lower.startswith("config.pre-import.") and lower.endswith(".bak"))):
         return True
     try:
         parts = path.relative_to(root).parts
@@ -313,9 +319,10 @@ def main(argv=None) -> int:
         if "secret.key" in zf.namelist():
             print("Note: this archive contains secret.key. Anyone with it can read the vault; keep it private.")
         else:
-            print("Note: the vault key and vault rows are not in this archive. "
-                  "Recover credentials from the encrypted bundle made by "
-                  "`python -m assistant.secrets_backup export`.")
+            print("Note: the vault key, vault rows, push subscriptions, OAuth files, "
+                  "pre-import config backups, .vault bundles, and corrupt residue are "
+                  "excluded from this archive. Recover credentials from the encrypted "
+                  "bundle made by `python -m assistant.secrets_backup export`.")
     return 0
 
 
