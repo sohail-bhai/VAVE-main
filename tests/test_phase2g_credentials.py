@@ -5,7 +5,9 @@ consent and external transports are never invoked; no real secrets are needed.
 """
 import concurrent.futures
 import json
+import os
 import queue
+import shutil
 import tempfile
 import threading
 import unittest
@@ -293,6 +295,130 @@ class QueueCapacityTests(unittest.TestCase):
                 values = list(pool.map(lambda n: base._enqueue_command(f"synthetic-{n}"), range(100)))
         self.assertEqual(base.MAX_QUEUED_COMMANDS, q.qsize())
         self.assertEqual(base.MAX_QUEUED_COMMANDS, sum(v is not None for v in values))
+
+
+class CanaryLeakageSweepTests(unittest.TestCase):
+    """2H-07 (L5/L8): synthetic canary secret never leaks to logs, DB, bus, or doctor."""
+
+    def test_vault_canary_is_redacted_across_audit_journal_plane_bus_and_doctor(self):
+        import json
+        import os
+        from assistant import audit, doctor, events, guard, task_journal
+        from assistant.control import secrets
+        from assistant.control.models import EventType
+        from assistant.control.notifier import Notifier
+        from assistant.control.service import ControlPlane
+        from assistant.control.store import ControlStore
+
+        canary = "canary-2h07-nonprefix-secret-9f8e7d6c5b"
+        root = Path(tempfile.mkdtemp(prefix="vave-canary-sweep-"))
+        self.addCleanup(shutil.rmtree, root, True)
+        with mock.patch.dict(os.environ, {"VAVE_DATA_DIR": str(root)}):
+            secrets.reset_shared_store()
+            self.addCleanup(secrets.reset_shared_store)
+
+            shared = secrets._shared_secret_store()
+            shared.put("canary_api_key", canary, allowed_capabilities="web.search")
+            self.assertEqual(canary, secrets.resolve_setting("secret://canary_api_key", capability="web.search"))
+
+            audit_path = root / "logs" / "audit.jsonl"
+            audit_path.parent.mkdir(parents=True, exist_ok=True)
+            old_audit = audit._audit_path
+            audit.configure(audit_path, max_bytes=1024 * 1024, backup_count=1)
+            self.addCleanup(setattr, audit, "_audit_path", old_audit)
+
+            task_journal.record_task_attempt(
+                request=f"fetch using {canary}",
+                origin="mobile",
+                model="local",
+                tools_run=["web_search"],
+                step_count=1,
+                outcome="completed",
+                reason=f"saw {canary}",
+                reply=f"answer referencing {canary}",
+            )
+            audit.append({"event": "synthetic_error", "detail": f"Authorization failed with {canary}"})
+
+            store = ControlStore(root / "control.db")
+            plane = ControlPlane(store=store)
+            self.addCleanup(plane.close)
+            notifier = Notifier(plane, channels=[])
+            self.addCleanup(notifier.close)
+            plane.secrets.put("canary_plane_key", canary)
+            plane.record(
+                f"Action leaked {canary}",
+                EventType.TASK_FAILED,
+                metadata={"detail": f"raw={canary}"},
+            )
+
+            bus = events.EventBus()
+            bus.emit(events.EVENT_ASSISTANT_RESPONSE, f"Msg {canary}", text=f"Payload {canary}")
+            bus_evt = bus.get_nowait()
+
+            guard_preview = guard._dry_run_result("web_request", {"body": f"token={canary}"}, "safe")
+            doc_results = doctor.run_checks(
+                include_packages=False, include_inference=False, include_runtime=False,
+            )
+
+            audit_text = audit_path.read_text(encoding="utf-8")
+            self.assertNotIn(canary, audit_text)
+            self.assertNotIn(canary, bus_evt.message)
+            self.assertNotIn(canary, str(bus_evt.payload))
+            self.assertNotIn(canary, str(guard_preview))
+            self.assertNotIn(canary, json.dumps(doc_results))
+            self.assertGreaterEqual(len(store.list_notifications()), 1)
+
+            for table in ("activity_events", "notifications", "tasks", "task_steps"):
+                rows = store._rows(f"SELECT * FROM {table}")
+                self.assertNotIn(canary, str([tuple(r) for r in rows]))
+
+
+class SecretGrantConcurrencyTests(unittest.TestCase):
+    """2H-07: concurrent redeem_grant barrier lets exactly one thread consume a single-use lease."""
+
+    def test_eight_thread_redeem_race_allows_exactly_one_success(self):
+        from assistant.control.models import Helper
+        from assistant.control.service import ControlPlane
+        from assistant.control.store import ControlStore
+
+        folder = Path(tempfile.mkdtemp(prefix="vave-redeem-race-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        store = ControlStore(folder / "control.db")
+        plane = ControlPlane(store=store)
+        self.addCleanup(plane.close)
+
+        helper = Helper(name="helper-race", capabilities=["web.search"])
+        plane.store.save_helper(helper)
+        plane.secrets.put("race_secret", "top-secret-race-value", allowed_capabilities="web.search")
+        lease = plane.secret_broker.request_grant(helper.id, "race_secret", ttl_seconds=60)
+        plane.secret_broker.approve_grant(lease["grant_id"])
+
+        workers = 8
+        barrier = threading.Barrier(workers)
+        lock = threading.Lock()
+        values = []
+        denials = []
+
+        def _attempt():
+            barrier.wait(timeout=3.0)
+            try:
+                res = plane.secret_broker.redeem_grant(
+                    lease["grant_id"], lease["grant_secret"], helper.id,
+                )
+                with lock:
+                    values.append(res["value"])
+            except PermissionError:
+                with lock:
+                    denials.append(True)
+
+        threads = [threading.Thread(target=_attempt) for _ in range(workers)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=5.0)
+
+        self.assertEqual(["top-secret-race-value"], values)
+        self.assertEqual(workers - 1, len(denials))
 
 
 if __name__ == "__main__":

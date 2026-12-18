@@ -221,3 +221,21 @@ class OwnershipTests(unittest.TestCase):
             finally:
                 threading.excepthook = orig_hook
                 store.close()
+
+    def test_shutdown_runtime_closes_and_resets_shared_secret_store(self):
+        import os
+        from assistant import bootstrap
+        from assistant.control import secrets
+
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch.dict(os.environ, {"VAVE_DATA_DIR": folder}):
+                secrets.reset_shared_store()
+                first_store = secrets._shared_secret_store()
+                first_store.put("probe_key", "probe_secret_val")
+                remaining = bootstrap.shutdown_runtime()
+                self.assertEqual([], remaining)
+                self.assertIsNone(secrets._shared_store)
+                reopened = secrets._shared_secret_store()
+                self.assertIsNot(first_store, reopened)
+                self.assertEqual("probe_secret_val", reopened.reveal("probe_key"))
+                secrets.reset_shared_store()

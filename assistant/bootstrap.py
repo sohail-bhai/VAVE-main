@@ -178,10 +178,13 @@ def shutdown_runtime() -> None:
             import sys
             executor = sys.modules.get("assistant.control.executor")
             service = sys.modules.get("assistant.control.service")
+            secrets_mod = sys.modules.get("assistant.control.secrets")
             if executor is not None:
                 executor.reset_executor()
             if service is not None:
                 service.reset_control_plane()
+            if secrets_mod is not None:
+                secrets_mod.reset_shared_store()
         return remaining
     except Exception:
         logger.debug("Best-effort step failed; continuing.", exc_info=True)

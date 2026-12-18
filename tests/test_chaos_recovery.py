@@ -193,5 +193,70 @@ class FinishedStepTests(ChaosTestCase):
                           (TaskStatus.RUNNING.value, now, task_id))
 
 
+class UncertainStepAndVaultReloadTests(ChaosTestCase):
+    """2H-07 (L11): uncertain-effect crash never replays side effects and vault survives cold reload."""
+
+    def test_uncertain_effect_step_crash_stops_without_replay_and_vault_survives_reload(self):
+        from assistant.control import secrets
+
+        vault_dir = Path(tempfile.mkdtemp(prefix="vave-vault-reload-"))
+        self.addCleanup(shutil.rmtree, vault_dir, True)
+        db_path = vault_dir / "control.db"
+
+        with _env({"VAVE_DATA_DIR": str(vault_dir)}):
+            secrets.reset_shared_store()
+            self.addCleanup(secrets.reset_shared_store)
+
+            initial_store = ControlStore(db_path)
+            initial_plane = ControlPlane(store=initial_store)
+            initial_plane.secrets.put(
+                "persist_token", "persist-value-123", allowed_capabilities="web.search",
+            )
+
+            task = initial_plane.create_task(
+                "uncertain effect crash",
+                steps=[
+                    {"label": "Run shell step", "capability": "system.shell.run"},
+                    {"label": "Followup", "capability": "web.search"},
+                ],
+            )
+            initial_plane.start_step(task.id, 0)
+            now = time.time()
+            initial_store.claim_task(task.id, "crashed-worker", lease_until=now - 60, now=now)
+            initial_store._write(
+                "UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?",
+                (TaskStatus.RUNNING.value, now, task.id),
+            )
+
+            # Simulate cold vault/store reopen into a fresh ControlPlane instance.
+            initial_plane.close()
+            secrets.reset_shared_store()
+
+            cold_store = ControlStore(db_path)
+            cold_plane = ControlPlane(store=cold_store)
+            self.addCleanup(cold_plane.close)
+
+            self.assertEqual(
+                "persist-value-123",
+                cold_plane.secrets.reveal("persist_token", capability="web.search"),
+            )
+
+            calls = []
+            executor = TaskExecutor(
+                plane=cold_plane,
+                runner=lambda instr, ctx: calls.append(instr) or "done",
+                max_attempts=1,
+            )
+            resumed = executor.resume_interrupted()
+
+            self.assertEqual([], resumed)
+            self.assertEqual([], calls)
+            stopped = cold_plane.get_task(task.id)
+            self.assertEqual(TaskStatus.FAILED, stopped.status)
+            self.assertIn("not run again", stopped.summary)
+            steps = cold_store.list_steps(task.id)
+            self.assertEqual(StepStatus.FAILED, steps[0].status)
+
+
 if __name__ == "__main__":
     unittest.main()

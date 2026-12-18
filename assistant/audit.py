@@ -40,16 +40,33 @@ def _roll_logs():
         dfn.unlink()
     _audit_path.rename(dfn)
 
+def _scrub_live_secrets(val):
+    if isinstance(val, dict):
+        return {k: _scrub_live_secrets(v) for k, v in val.items()}
+    if isinstance(val, list):
+        return [_scrub_live_secrets(item) for item in val]
+    if isinstance(val, str):
+        try:
+            from assistant.control.secrets import redact_if_initialized
+            return redact_if_initialized(val)
+        except Exception:
+            return val
+    return val
+
+
 def append(record: dict) -> str:
+    safe_record = _scrub_live_secrets(dict(record or {}))
     audit_id = uuid.uuid4().hex[:8]
-    record["audit_id"] = audit_id
-    record["ts"] = datetime.datetime.now().timestamp()
-    record["iso"] = datetime.datetime.now().astimezone().isoformat()
-    
+    safe_record["audit_id"] = audit_id
+    safe_record["ts"] = datetime.datetime.now().timestamp()
+    safe_record["iso"] = datetime.datetime.now().astimezone().isoformat()
+    if isinstance(record, dict):
+        record["audit_id"] = audit_id
+
     if not _audit_path:
         return audit_id
-        
-    line = json.dumps(record, ensure_ascii=False) + "\n"
+
+    line = json.dumps(safe_record, ensure_ascii=False) + "\n"
     
     with _log_lock:
         try:
@@ -74,7 +91,12 @@ def _redact_value(val):
     elif isinstance(val, list):
         return [_redact_value(item) for item in val]
     elif isinstance(val, str):
-        return _redact_value_pattern.sub("***", val)
+        cleaned = _redact_value_pattern.sub("***", val)
+        try:
+            from assistant.control.secrets import redact_if_initialized
+            return redact_if_initialized(cleaned)
+        except Exception:
+            return cleaned
     return val
 
 def redact(args: dict, max_len: int = 200) -> str:

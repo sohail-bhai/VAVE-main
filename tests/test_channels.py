@@ -376,5 +376,89 @@ class VoiceCallTests(unittest.TestCase):
         self.assertEqual(403, res.status_code)
 
 
+class ChannelUnmockedSecurityPhase2HTests(unittest.TestCase):
+    def setUp(self):
+        from fastapi.testclient import TestClient
+        from assistant.api import create_app
+        from assistant.api.auth import ApiSecurity
+        from assistant.control.executor import TaskExecutor
+        from assistant.control.service import ControlPlane
+        from assistant.control.store import ControlStore
+
+        self.tempdir = tempfile.mkdtemp(prefix="vave-chan-sec-")
+        self.addCleanup(shutil.rmtree, self.tempdir, True)
+        store = ControlStore(Path(self.tempdir) / "control.db")
+        plane = ControlPlane(store=store)
+        executor = TaskExecutor(plane=plane, runner=lambda i, c: "ok")
+        security = ApiSecurity(store, require_auth=False,
+                               rate_limit_per_minute=10000)
+        self.client = TestClient(create_app(control=plane, executor=executor,
+                                            security=security))
+        self.addCleanup(plane.close)
+        self.addCleanup(self.client.close)
+
+    @staticmethod
+    def _twilio_sig(token: str, url: str, params: dict) -> str:
+        import base64
+        import hashlib
+        import hmac
+
+        joined = "".join(f"{k}{v}" for k, v in sorted(params.items()))
+        digest = hmac.new(token.encode("utf-8"),
+                          (url + joined).encode("utf-8"),
+                          hashlib.sha1).digest()
+        return base64.b64encode(digest).decode("ascii")
+
+    def test_unmocked_sms_twilio_hmac_accepts_valid_and_rejects_tamper(self):
+        params = {"Body": "hello world", "From": "+200"}
+        good_sig = self._twilio_sig("ttoken", "http://testserver/api/webhooks/sms", params)
+        with mock.patch("assistant.api.app.get_setting", _settings(twilio_auth_token="ttoken")), \
+                mock.patch("assistant.channels.route_text", return_value="reply ok") as route:
+            ok_res = self.client.post(
+                "/api/webhooks/sms", data=params,
+                headers={"X-Twilio-Signature": good_sig},
+            )
+            self.assertEqual(200, ok_res.status_code)
+            self.assertIn("<Message>reply ok</Message>", ok_res.text)
+            route.assert_called_once()
+
+        with mock.patch("assistant.api.app.get_setting", _settings(twilio_auth_token="ttoken")), \
+                mock.patch("assistant.channels.route_text") as route:
+            tampered_res = self.client.post(
+                "/api/webhooks/sms", data={"Body": "hello world!", "From": "+200"},
+                headers={"X-Twilio-Signature": good_sig},
+            )
+            self.assertEqual(403, tampered_res.status_code)
+            route.assert_not_called()
+
+    def test_unresolved_secret_refs_refuse_send_and_verify_without_network(self):
+        unresolved_sms = {
+            "enabled": True,
+            "sid": "secret://twilio_account_sid",
+            "token": "secret://twilio_auth_token",
+            "from": "+300",
+        }
+        with mock.patch.object(sms_twilio, "_config", return_value=unresolved_sms), \
+                mock.patch("urllib.request.urlopen") as urlopen:
+            self.assertFalse(sms_twilio.send("+200", "hello"))
+            urlopen.assert_not_called()
+
+        unresolved_wa = {
+            "enabled": True,
+            "token": "secret://whatsapp_access_token",
+            "phone_id": "999",
+            "verify": "secret://whatsapp_verify_token",
+            "version": "v20.0",
+        }
+        with mock.patch.object(whatsapp, "_config", return_value=unresolved_wa), \
+                mock.patch("urllib.request.urlopen") as urlopen:
+            self.assertFalse(whatsapp.send("+100", "hello"))
+            urlopen.assert_not_called()
+            # Literal "secret://..." probe cannot satisfy WhatsApp verify handshake.
+            self.assertIsNone(
+                whatsapp.check_verify_token("subscribe", "secret://whatsapp_verify_token", "ch1")
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

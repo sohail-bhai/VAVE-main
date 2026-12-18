@@ -292,7 +292,8 @@ def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
     # like mcp, is denied by the broker immediately). No block, no
     # inheritance.
     origin_policy = policy.get(origin)
-    if not isinstance(origin_policy, dict) or not origin_policy:
+    origin_configured = isinstance(origin_policy, dict) and bool(origin_policy)
+    if not origin_configured:
         origin_policy = _DENY_SAFE_POLICY
     
     if origin_policy.get("mode") == "deny_all":
@@ -339,7 +340,12 @@ def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
     # an action and then denying it again at the tool call stranded approved
     # steps: the grant was released to nobody. Hard-deny above still wins,
     # and with no plane running this changes nothing.
-    if _plane_grant_allows(tool_name):
+    tier_enabled = bool(
+        origin_policy.get(f"allow_{tier}", False)
+        or origin_policy.get(f"confirm_{tier}", False)
+    )
+    if tier_enabled and _plane_grant_allows(tool_name, origin=origin,
+                                            origin_configured=origin_configured):
         return True
 
     if origin_policy.get(f"allow_{tier}", False):
@@ -357,12 +363,20 @@ def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
     _denial_kind.set("policy")
     return False
 
-def _plane_grant_allows(tool_name: str) -> bool:
+_NON_TASK_GRANT_ORIGINS = frozenset({"voice", "desktop", "mobile", "mcp"})
+
+
+def _plane_grant_allows(tool_name: str, origin: str = "",
+                        origin_configured: bool = False) -> bool:
     """Whether the control plane currently grants this tool's capability.
 
-    Consulted, never depended upon (same pattern as health_sweep): any import
-    problem, no running plane, or an unknown tool means False, and the config
-    tiers decide exactly as before.
+    Inside an executor ``task_grant_scope``, the active task's scoped grant
+    check is authoritative. Outside a task scope, only interactive/client
+    origins (or explicitly operator-configured safety origins) may consult
+    non-task global plane grants — missing, unknown, legacy, or unattended
+    channel/routine origins never inherit global grants without a task scope.
+    Consulted, never depended upon: errors or missing plane return False so
+    the static config tiers decide.
     """
     try:
         from assistant.control.capabilities import capability_for_tool
@@ -373,8 +387,12 @@ def _plane_grant_allows(tool_name: str) -> bool:
             return False
         scoped = call_context.task_grant_check()
         if scoped is not None:
-            return scoped(capability)
-        return plane is not None and plane.has_capability(capability)
+            return bool(scoped(capability))
+        if not origin:
+            return False
+        if origin not in _NON_TASK_GRANT_ORIGINS:
+            return False
+        return plane is not None and bool(plane.has_capability(capability))
     except Exception:
         return False
 

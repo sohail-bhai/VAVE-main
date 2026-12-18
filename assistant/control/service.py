@@ -130,11 +130,21 @@ class ControlPlane(DeviceMethods, HelperMethods, TaskMethods, AccessMethods):
         # before it reaches the timeline, a log, or a phone.
         message = self.secrets.redact(message)
 
+        def _redact_meta(value):
+            if isinstance(value, dict):
+                return {k: _redact_meta(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [_redact_meta(item) for item in value]
+            if isinstance(value, str):
+                return self.secrets.redact(value)
+            return value
+
         event = ActivityEvent(task_id=task_id, type=event_type, message=message,
                               actor=actor, device_id=self.local_device.id,
-                              metadata=metadata or {}, agent_id=agent_id,
-                              capability=capability, risk=risk,
-                              approval_id=approval_id, result=result)
+                              metadata=_redact_meta(metadata or {}),
+                              agent_id=agent_id, capability=capability,
+                              risk=risk, approval_id=approval_id,
+                              result=result)
         self.store.save_event(event)
         self._publish(event)
         return event

@@ -194,3 +194,51 @@ class CalendarParseValidationTests(unittest.TestCase):
             result = sync.schedule_event("Test", "2026-01-01T10:00:00",
                                          duration_minutes="an hour")
         self.assertTrue(result.startswith("Error scheduling event"), result)
+
+
+class WorkspaceAuthConcurrencyPhase2HTests(unittest.TestCase):
+    def test_disconnect_during_refresh_discards_stale_refreshed_token(self):
+        import threading
+        from assistant.workspace import auth
+
+        store = _fake_store(values={auth.OAUTH_SECRET_NAME: '{"token": "expired"}'})
+        refresh_started = threading.Event()
+        allow_refresh_return = threading.Event()
+        self.addCleanup(allow_refresh_return.set)
+
+        class _RacyCreds:
+            valid = False
+            expired = True
+            refresh_token = "refresh-tok"
+
+            def refresh(self, request):
+                refresh_started.set()
+                allow_refresh_return.wait(timeout=3.0)
+
+            def to_json(self):
+                return '{"token": "zombie-refreshed-token"}'
+
+        creds = _RacyCreds()
+        loaded = []
+        disconnected = []
+
+        with mock.patch.object(auth, "_get_secret_store", return_value=store), \
+             mock.patch.object(auth, "_creds_from_json", return_value=creds), \
+             mock.patch.object(auth, "get_token_paths", return_value=[]), \
+             mock.patch.object(auth, "has_client_secrets", return_value=True), \
+             mock.patch.object(auth, "google_libraries_available", return_value=True):
+            t_refresh = threading.Thread(
+                target=lambda: loaded.append(auth.load_saved_credentials(refresh=True)),
+            )
+            t_refresh.start()
+            self.addCleanup(t_refresh.join, 3.0)
+
+            self.assertTrue(refresh_started.wait(timeout=2.0))
+            disconnected.append(auth.disconnect())
+            allow_refresh_return.set()
+            t_refresh.join(timeout=3.0)
+
+        self.assertEqual([None], loaded)
+        self.assertEqual(auth.NEEDS_AUTHORIZATION, disconnected[0]["state"])
+        self.assertNotIn(auth.OAUTH_SECRET_NAME, store._saved)
+        auth._reset_refresh_circuit()

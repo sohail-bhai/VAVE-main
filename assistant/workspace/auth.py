@@ -41,6 +41,7 @@ OAUTH_SECRET_SCOPES = "google.*"
 
 _services_cache: Dict[str, Any] = {}
 _lock = threading.Lock()
+_auth_generation = 0
 _refresh_breaker = None
 _refresh_permanent_failure = False
 
@@ -168,6 +169,8 @@ def load_saved_credentials(refresh: bool = True):
         logger.warning("Google auth libraries not available.")
         return None
 
+    with _lock:
+        load_generation = _auth_generation
     try:
         token_json = _load_token_secret()
     except Exception:
@@ -193,7 +196,7 @@ def load_saved_credentials(refresh: bool = True):
     if creds is not None and creds.valid:
         return creds
     if refresh and creds is not None and creds.expired and creds.refresh_token:
-        return _try_refresh(creds, Request())
+        return _try_refresh(creds, Request(), generation=load_generation)
     return None
 
 
@@ -212,9 +215,14 @@ def _creds_from_json(token_json):
         return None
 
 
-def _try_refresh(creds, request):
+def _try_refresh(creds, request, generation: Optional[int] = None):
     """Refresh in place, persisting only to the vault. None on failure."""
     global _refresh_permanent_failure
+    with _lock:
+        start_generation = _auth_generation if generation is None else generation
+        if _auth_generation != start_generation:
+            logger.info("Skipping Google credential refresh: auth state changed.")
+            return None
     breaker = _get_refresh_breaker()
     if _refresh_permanent_failure or not breaker.allow():
         logger.debug("Google credential refresh suppressed by circuit breaker.")
@@ -240,10 +248,14 @@ def _try_refresh(creds, request):
                     snapshot["state"],
                 )
         return None
-    breaker.record_success()
-    if not _save_token_secret(creds.to_json()):
-        logger.warning("Refreshed Google token could not be persisted securely.")
-        return None
+    with _lock:
+        if _auth_generation != start_generation:
+            logger.info("Discarding refreshed Google token after concurrent disconnect or reconnect.")
+            return None
+        if not _save_token_secret(creds.to_json()):
+            logger.warning("Refreshed Google token could not be persisted securely.")
+            return None
+        breaker.record_success()
     return creds
 
 
@@ -377,43 +389,47 @@ def authorize(open_browser: bool = True) -> Dict[str, str]:
         creds = flow.run_local_server(
             port=0, open_browser=open_browser,
             access_type="offline", prompt="consent")
-        if not _save_token_secret(creds.to_json()):
-            return {"state": NEEDS_AUTHORIZATION,
-                    "detail": "Sign-in token could not be stored securely."}
-        _reset_refresh_circuit()
+        with _lock:
+            global _auth_generation
+            _auth_generation += 1
+            if not _save_token_secret(creds.to_json()):
+                return {"state": NEEDS_AUTHORIZATION,
+                        "detail": "Sign-in token could not be stored securely."}
+            _reset_refresh_circuit()
+            _services_cache.clear()
     except Exception as error:
         logger.error("Google authorization failed (%s)", type(error).__name__)
         return {"state": NEEDS_AUTHORIZATION, "detail": "Google sign-in failed."}
 
-    with _lock:
-        _services_cache.clear()
     return {"state": LIVE, "detail": "Connected to your Google account."}
 
 
 def disconnect() -> Dict[str, str]:
     """Forget the token on this machine. The Google account is untouched."""
-    # Remove legacy copies before deleting the authoritative token. If a
-    # removal fails, report incomplete disconnect rather than resurrecting
-    # the stale file on the next status refresh.
-    for path in get_token_paths():
-        try:
-            os.remove(path)
-        except FileNotFoundError:
-            logger.debug("Legacy token file already removed: %s", path)
-        except OSError:
-            return {"state": NEEDS_AUTHORIZATION,
-                    "detail": "Disconnect incomplete: could not remove a legacy token file."}
-    try:
-        store = _get_secret_store()
-        store.delete(OAUTH_SECRET_NAME)
-        if store.has(OAUTH_SECRET_NAME):
-            raise RuntimeError("Credential still present")
-    except Exception:
-        return {"state": NEEDS_AUTHORIZATION,
-                "detail": "Disconnect incomplete: could not remove the vaulted token."}
+    global _auth_generation
     with _lock:
+        _auth_generation += 1
+        # Remove legacy copies before deleting the authoritative token. If a
+        # removal fails, report incomplete disconnect rather than resurrecting
+        # the stale file on the next status refresh.
+        for path in get_token_paths():
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                logger.debug("Legacy token file already removed: %s", path)
+            except OSError:
+                return {"state": NEEDS_AUTHORIZATION,
+                        "detail": "Disconnect incomplete: could not remove a legacy token file."}
+        try:
+            store = _get_secret_store()
+            store.delete(OAUTH_SECRET_NAME)
+            if store.has(OAUTH_SECRET_NAME):
+                raise RuntimeError("Credential still present")
+        except Exception:
+            return {"state": NEEDS_AUTHORIZATION,
+                    "detail": "Disconnect incomplete: could not remove the vaulted token."}
         _services_cache.clear()
-    _reset_refresh_circuit()
+        _reset_refresh_circuit()
     return connection_state()
 
 

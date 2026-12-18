@@ -45,7 +45,7 @@ class AccessMethods:
         for permission in self.store.list_permissions(active_only=True):
             if permission.resource != resource:
                 continue
-            if task_id and permission.task_id and permission.task_id != task_id:
+            if permission.task_id and permission.task_id != task_id:
                 continue
             if permission.allows(action, moment):
                 return True

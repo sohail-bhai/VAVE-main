@@ -33,7 +33,7 @@ class Arch01GrantAwareGuardTests(unittest.TestCase):
         self.service._control_plane = _FakePlane({"google.gmail.send"})
         with mock.patch("assistant.confirm.ask") as mock_ask:
             allowed = guard._evaluate_policy(
-                "send_email", {"to": "a@b.c"}, "telegram")
+                "send_email", {"to": "a@b.c"}, "mobile")
         self.assertTrue(allowed)
         mock_ask.assert_not_called()
 
@@ -43,7 +43,7 @@ class Arch01GrantAwareGuardTests(unittest.TestCase):
         with mock.patch("assistant.confirm.ask",
                         return_value=False) as mock_ask:
             allowed = guard._evaluate_policy(
-                "send_email", {"to": "a@b.c"}, "telegram")
+                "send_email", {"to": "a@b.c"}, "mobile")
         self.assertFalse(allowed)
         mock_ask.assert_called_once()
 

@@ -857,5 +857,166 @@ class VoiceConfirmationTests(VaveTestCase):
         self.assertNotIn("to approve", self.spoken[-1])
 
 
+class PlaneGrantIsolationAndL9MatrixTests(_NoLiveMicMixin, VaveTestCase):
+    """2H-07: scope _plane_grant_allows, block task grant leakage, and verify 2C+2D+2E+2G."""
+
+    def test_unscoped_global_grant_never_widens_unknown_legacy_or_unattended_origins(self):
+        from unittest import mock
+        from assistant.control import service
+
+        class _GlobalPlane:
+            def has_capability(self, capability):
+                return capability == "google.gmail.send"
+
+        real_plane = service._control_plane
+        service._control_plane = _GlobalPlane()
+        self.addCleanup(setattr, service, "_control_plane", real_plane)
+        call_context.clear_taint()
+
+        with mock.patch("assistant.confirm.ask", return_value=False):
+            # Missing, unknown, legacy, and unattended origins cannot bypass confirm via global grant.
+            self.assertFalse(guard._evaluate_policy("send_email", {"to": "a@b.c"}, ""))
+            self.assertFalse(guard._evaluate_policy("send_email", {"to": "a@b.c"}, "carrier-pigeon"))
+            self.assertFalse(guard._evaluate_policy("send_email", {"to": "a@b.c"}, "telegram"))
+            self.assertFalse(guard._evaluate_policy("send_email", {"to": "a@b.c"}, "routine"))
+            self.assertFalse(guard._evaluate_policy("send_email", {"to": "a@b.c"}, "sms"))
+            # Explicit client origins honor explicit non-task grants.
+            self.assertTrue(guard._evaluate_policy("send_email", {"to": "a@b.c"}, "mobile"))
+            self.assertTrue(guard._evaluate_policy("send_email", {"to": "a@b.c"}, "mcp"))
+
+    def test_explicit_tier_deny_beats_global_and_task_grants(self):
+        from assistant import config
+        from assistant.control import service
+
+        class _AllGrantPlane:
+            def has_capability(self, capability):
+                return True
+
+        real_plane = service._control_plane
+        service._control_plane = _AllGrantPlane()
+        self.addCleanup(setattr, service, "_control_plane", real_plane)
+        call_context.clear_taint()
+
+        strict_safety = dict(config.DEFAULT_CONFIG["safety"])
+        strict_safety["mobile"] = {
+            "mode": "allow",
+            "allow_safe": True,
+            "allow_sensitive": False,
+            "allow_destructive": False,
+            "confirm_sensitive": False,
+            "confirm_destructive": False,
+        }
+        with mock.patch("assistant.config.get_setting",
+                        side_effect=lambda k, d=None: strict_safety if k == "safety" else d):
+            self.assertFalse(guard._evaluate_policy("send_email", {"to": "a@b.c"}, "mobile"))
+            with call_context.task_grant_scope(lambda _cap: True):
+                self.assertFalse(guard._evaluate_policy("send_email", {"to": "a@b.c"}, "mobile"))
+
+    def test_task_scoped_permission_never_leaks_to_unscoped_calls(self):
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from assistant.control import service
+        from assistant.control.service import ControlPlane
+        from assistant.control.store import ControlStore
+
+        folder = Path(tempfile.mkdtemp(prefix="vave-grant-iso-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        store = ControlStore(folder / "control.db")
+        plane = ControlPlane(store=store)
+        self.addCleanup(plane.close)
+
+        real_plane = service._control_plane
+        service._control_plane = plane
+        self.addCleanup(setattr, service, "_control_plane", real_plane)
+
+        plane.grant("google.gmail.send", ["google.gmail.send"], task_id="task-alpha", seconds=60)
+        self.assertTrue(plane.has_capability("google.gmail.send", task_id="task-alpha"))
+        self.assertFalse(plane.has_capability("google.gmail.send", task_id="task-beta"))
+        self.assertFalse(plane.has_capability("google.gmail.send"))
+        with mock.patch("assistant.confirm.ask", return_value=False):
+            self.assertFalse(guard._evaluate_policy("send_email", {"to": "a@b.c"}, "mobile"))
+
+    def test_combined_2c_2d_2e_2g_executor_matrix(self):
+        import os
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from assistant.control import secrets, service
+        from assistant.control.executor import TaskExecutor
+        from assistant.control.models import StepStatus, TaskStatus
+        from assistant.control.service import ControlPlane
+        from assistant.control.store import ControlStore
+        from assistant.execution_result import ActionStatus
+
+        folder = Path(tempfile.mkdtemp(prefix="vave-l9-matrix-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+
+        canary = "l9-matrix-secret-9911223344"
+        observed = {}
+
+        def _fetch_tool(secret_ref=""):
+            token = secrets.resolve_setting(secret_ref, capability="web.search")
+            return f"ok:{len(token)}"
+
+        def _outward_tool():
+            return "sent"
+
+        with mock.patch.dict(os.environ, {"VAVE_DATA_DIR": str(folder)}):
+            secrets.reset_shared_store()
+            self.addCleanup(secrets.reset_shared_store)
+            secrets._shared_secret_store().put(
+                "github_token", canary, allowed_capabilities="web.search",
+            )
+            store = ControlStore(folder / "control.db")
+            plane = ControlPlane(store=store)
+            self.addCleanup(plane.close)
+
+            real_plane = service._control_plane
+            service._control_plane = plane
+            self.addCleanup(setattr, service, "_control_plane", real_plane)
+
+            def runner(instruction, context):
+                budget = call_context.OrchestrationBudget({"tool_calls": 2})
+                with call_context.inherit_budget(budget, call_context.orchestration_stack()):
+                    with call_context.action_sink_scope() as sink:
+                        res1 = guard.call_result(
+                            _fetch_tool, _tool_name="tell_time",
+                            secret_ref="secret://github_token",
+                        )
+                        call_context.mark_tainted("example.com web body")
+                        with mock.patch("assistant.confirm.ask", return_value=False):
+                            res2 = guard.call_result(_outward_tool, _tool_name="send_email")
+                        res3 = guard.call_result(lambda: "third", _tool_name="tell_time")
+                        observed["statuses"] = [res1.status, res2.status, res3.status]
+                        observed["summaries"] = [res1.summary, res2.summary, res3.summary]
+                        observed["sink_len"] = len(sink)
+                return f"finished:{observed['statuses'][0].value}:{res1.summary}"
+
+            executor = TaskExecutor(plane=plane, runner=runner, max_attempts=1)
+            task = plane.create_task("L9 combined check", steps=["Run step"], origin="mobile")
+            executor.submit(task.id)
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                current = plane.get_task(task.id)
+                if current is not None and current.status.is_terminal:
+                    break
+                time.sleep(0.02)
+
+            final_task = plane.get_task(task.id)
+            self.assertEqual(TaskStatus.COMPLETED, final_task.status, final_task.summary)
+            self.assertEqual(
+                [ActionStatus.SUCCEEDED, ActionStatus.APPROVAL_REQUIRED, ActionStatus.BLOCKED],
+                observed["statuses"],
+            )
+            self.assertEqual(3, observed["sink_len"])
+            self.assertTrue(any(f"ok:{len(canary)}" in s for s in observed["summaries"]))
+            self.assertTrue(all(canary not in s for s in observed["summaries"]))
+            steps = plane.store.list_steps(task.id)
+            self.assertEqual(StepStatus.DONE, steps[0].status)
+            self.assertNotIn(canary, steps[0].detail or "")
+            executor.shutdown(timeout=2.0)
+
+
 if __name__ == "__main__":
     unittest.main()
