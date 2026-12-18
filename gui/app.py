@@ -139,6 +139,9 @@ class VaveDashboardApp(ctk.CTk):
             on_interrupt=interrupt_speech,
         )
         self._pending_confirms = set()
+        self._approval_modal = None
+        self._approval_queue = []
+        self._last_dropped_events = getattr(self.event_bus, "dropped_events", 0)
         self.presence.start()
         self._sync_focus_orb()
         self._screen_pointer = ScreenPointer(
@@ -939,16 +942,83 @@ class VaveDashboardApp(ctk.CTk):
         except Exception:
             logger.debug("Undo button refresh skipped", exc_info=True)
 
+    def _ensure_approval_state(self) -> None:
+        if not hasattr(self, "_pending_confirms"):
+            self._pending_confirms = set()
+        if not hasattr(self, "_approval_queue"):
+            self._approval_queue = []
+        if not hasattr(self, "_last_dropped_events"):
+            bus = getattr(self, "event_bus", None)
+            self._last_dropped_events = getattr(bus, "dropped_events", 0)
+
     def _sync_attention_badge(self, label: str = "Needs approval") -> None:
+        self._ensure_approval_state()
         active = bool(self._pending_confirms or store.pending_approval)
         if hasattr(self, "presence") and self.presence is not None:
             self.presence.set_attention(active, label if active else "")
         self._refresh_waiting_badge()
 
     def _clear_confirm_attention(self, req_id: str = "") -> None:
+        self._ensure_approval_state()
         if req_id:
             self._pending_confirms.discard(req_id)
+            self._approval_queue = [
+                item for item in self._approval_queue
+                if str((item or {}).get("req_id", "") or "") != req_id
+            ]
+        current = getattr(self, "_approval_modal", None)
+        if current is not None:
+            current_rid = str((getattr(current, "approval_data", None) or {}).get("req_id", "") or "")
+            if (req_id and current_rid == req_id) or not self._is_approval_modal_open():
+                self._approval_modal = None
         self._sync_attention_badge()
+        self._show_next_approval_modal()
+
+    def _dismiss_pending_confirm(self, req_id: str = "") -> None:
+        """Remove a resolved confirmation from UI tracking, queue, and open modal."""
+        self._ensure_approval_state()
+        if req_id:
+            self._pending_confirms.discard(req_id)
+            self._approval_queue = [
+                item for item in self._approval_queue
+                if str((item or {}).get("req_id", "") or "") != req_id
+            ]
+        current = getattr(self, "_approval_modal", None)
+        if current is not None:
+            current_rid = str((getattr(current, "approval_data", None) or {}).get("req_id", "") or "")
+            if req_id and current_rid == req_id:
+                try:
+                    if current.winfo_exists():
+                        if hasattr(current, "dismiss_remote"):
+                            current.dismiss_remote()
+                        else:
+                            current.destroy()
+                except Exception:
+                    logger.debug("Approval window already closed", exc_info=True)
+                self._approval_modal = None
+        self._sync_attention_badge()
+        self._show_next_approval_modal()
+
+    def _reconcile_pending_confirms(self) -> None:
+        """Synchronize local UI approval state against ConfirmationBroker on drops/ticks."""
+        self._ensure_approval_state()
+        try:
+            from assistant import confirm
+            live_ids = set(confirm.list_pending())
+        except Exception:
+            return
+        stale_ids = {rid for rid in list(self._pending_confirms) if rid not in live_ids}
+        current = getattr(self, "_approval_modal", None)
+        if current is not None and self._is_approval_modal_open():
+            open_rid = str((getattr(current, "approval_data", None) or {}).get("req_id", "") or "")
+            if open_rid and open_rid not in live_ids:
+                stale_ids.add(open_rid)
+        for item in list(self._approval_queue):
+            q_rid = str((item or {}).get("req_id", "") or "")
+            if q_rid and q_rid not in live_ids:
+                stale_ids.add(q_rid)
+        for rid in sorted(stale_ids):
+            self._dismiss_pending_confirm(rid)
 
     def _on_store_event(self, event: str, data: any):
         if event == "drawer_opened":
@@ -1061,7 +1131,15 @@ class VaveDashboardApp(ctk.CTk):
                     })
 
                 elif evt.event_type == EVENT_CONFIRM_RESOLVED:
-                    self._clear_confirm_attention(evt.payload.get("req_id", ""))
+                    self._dismiss_pending_confirm(evt.payload.get("req_id", ""))
+
+            dropped = getattr(self.event_bus, "dropped_events", 0)
+            last_dropped = getattr(self, "_last_dropped_events", 0)
+            if dropped != last_dropped:
+                self._last_dropped_events = dropped
+                self._reconcile_pending_confirms()
+            elif self._badge_ticks % 30 == 0:
+                self._reconcile_pending_confirms()
 
         except Exception as e:
             logger.debug(f"Event polling note: {e}")
@@ -1079,19 +1157,48 @@ class VaveDashboardApp(ctk.CTk):
                 logger.debug("Event poll stopped with the window",
                              exc_info=True)
 
-    def _show_approval_modal(self, data):
-        """One approval window at a time.
-
-        The same request can arrive again from the event bus or the health
-        sweep. Each arrival used to build another window, which read as a
-        white dialog flashing over the left of the screen.
-        """
+    def _is_approval_modal_open(self) -> bool:
         current = getattr(self, "_approval_modal", None)
+        if current is None:
+            return False
         try:
-            if current is not None and current.winfo_exists():
-                return
+            if current.winfo_exists():
+                return True
         except Exception:
             logger.debug("Approval window already closed", exc_info=True)
+        self._approval_modal = None
+        return False
+
+    def _show_next_approval_modal(self) -> None:
+        self._ensure_approval_state()
+        if self._is_approval_modal_open():
+            return
+        while self._approval_queue:
+            nxt = self._approval_queue.pop(0)
+            rid = str((nxt or {}).get("req_id", "") or "")
+            if rid and rid not in self._pending_confirms:
+                continue
+            self._approval_modal = ApprovalModal(self, nxt)
+            return
+
+    def _show_approval_modal(self, data):
+        """Show one approval window at a time, queuing distinct concurrent asks.
+
+        The same request can arrive again from the event bus or the health
+        sweep. Repeats for an already displayed or queued req_id are ignored,
+        while distinct concurrent confirmations wait in FIFO order instead of
+        being dropped.
+        """
+        self._ensure_approval_state()
+        req_id = str((data or {}).get("req_id", "") or "")
+        if self._is_approval_modal_open():
+            current_rid = str((getattr(self._approval_modal, "approval_data", None) or {}).get("req_id", "") or "")
+            if req_id and current_rid == req_id:
+                return
+            if req_id and any(str((item or {}).get("req_id", "") or "") == req_id for item in self._approval_queue):
+                return
+            self._approval_queue.append(dict(data or {}))
+            return
         self._approval_modal = ApprovalModal(self, data)
 
     def _refresh_waiting_badge(self):

@@ -176,10 +176,14 @@ class ConfirmationBroker:
         # Short enough to type back on a phone. Only one phone command runs at a
         # time, so a 6-character id is plenty to avoid a clash.
         req_id = uuid.uuid4().hex[:6]
-        q = queue.Queue(maxsize=1)
+        entry = {
+            "queue": queue.Queue(maxsize=1),
+            "state": "pending",
+            "approved": None,
+        }
 
         with self._lock:
-            self._pending[req_id] = q
+            self._pending[req_id] = entry
 
         self._bus.emit(
             events.EVENT_CONFIRM_REQUEST,
@@ -192,53 +196,75 @@ class ConfirmationBroker:
         # GUI in front of the user; unanswered requests are stored below and
         # answered from the mobile app / PWA approvals screens (or the CLI),
         # so they stay visible instead of timing out into the void.
+        timed_out = False
+        result = False
         try:
-            return q.get(timeout=WAIT_SECONDS)
+            result = bool(entry["queue"].get(timeout=WAIT_SECONDS))
         except queue.Empty:
-            logger.warning(f"Confirmation {req_id} timed out.")
-            # A question nobody answered in the window is not a no. Keep it
-            # where it can still be answered instead of dropping it.
-            try:
-                entry = approvals.record(message, origin, "", tool=tool, tier=tier)
-                logger.warning("[VAVE] nothing was run; the question is in "
-                               "data/pending_approvals.json")
-                _toast_stored_approval(entry, message, tool, tier)
-            except Exception as error:
-                logger.debug("Could not store the timed-out approval: %s", error)
-            return False
+            with self._lock:
+                if entry["state"] == "resolved":
+                    result = bool(entry["approved"])
+                else:
+                    entry["state"] = "timed_out"
+                    self._pending.pop(req_id, None)
+                    self._resolved_ids.discard(req_id)
+                    timed_out = True
         finally:
             with self._lock:
                 self._pending.pop(req_id, None)
                 self._resolved_ids.discard(req_id)
 
+        if not timed_out:
+            return result
+
+        logger.warning(f"Confirmation {req_id} timed out.")
+        # A question nobody answered in the window is not a no. Keep it
+        # where it can still be answered instead of dropping it.
+        try:
+            stored = approvals.record(message, origin, "", tool=tool, tier=tier)
+            logger.warning("[VAVE] nothing was run; the question is in "
+                           "data/pending_approvals.json")
+            _toast_stored_approval(stored, message, tool, tier)
+        except Exception as error:
+            logger.debug("Could not store the timed-out approval: %s", error)
+        return False
+
     def resolve(self, req_id: str, approved: bool) -> bool:
+        bus = None
         with self._lock:
-            q = self._pending.get(req_id)
-            if q is not None:
-                self._resolved_ids.add(req_id)
-            
-        if q:
+            entry = self._pending.get(req_id)
+            if entry is None or entry["state"] != "pending":
+                return False
+            entry["state"] = "resolved"
+            entry["approved"] = bool(approved)
+            self._resolved_ids.add(req_id)
+            self._pending.pop(req_id, None)
             try:
-                q.put_nowait(approved)
-                if self._bus:
-                    self._bus.emit(
-                        events.EVENT_CONFIRM_RESOLVED,
-                        f"Confirmation {'approved' if approved else 'denied'}",
-                        req_id=req_id,
-                        approved=bool(approved),
-                    )
-                return True
+                entry["queue"].put_nowait(bool(approved))
             except queue.Full:
                 # The answer is lost here, so say so: a dropped approval
                 # must not leave the owner wondering why nothing happened.
                 logger.warning(
                     "Approval answer for %s could not be delivered: "
                     "its waiter queue is full.", req_id)
-        return False
+                return False
+            bus = self._bus
+
+        if bus:
+            bus.emit(
+                events.EVENT_CONFIRM_RESOLVED,
+                f"Confirmation {'approved' if approved else 'denied'}",
+                req_id=req_id,
+                approved=bool(approved),
+            )
+        return True
 
     def list_pending(self) -> list:
         with self._lock:
-            return list(self._pending.keys())
+            return [
+                req_id for req_id, entry in self._pending.items()
+                if entry.get("state") == "pending"
+            ]
         
 # Whether a person is actually present to answer a spoken yes/no. A one-shot
 # `main.py --text` run has no microphones loop and no listener, so asking was a

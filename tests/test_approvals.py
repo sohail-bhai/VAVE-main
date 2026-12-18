@@ -1,11 +1,14 @@
 """The headless approval broker: pending questions and one-shot grants."""
 
 import os
+import queue
 import tempfile
+import threading
 import time
 import unittest
+from unittest import mock
 
-from assistant import approvals, confirm
+from assistant import approvals, confirm, events
 
 
 class StoreTestCase(unittest.TestCase):
@@ -209,6 +212,150 @@ class CliWiringTests(unittest.TestCase):
         self.assertEqual(_expand_subcommand(["approvals"]), ["--approvals"])
         self.assertEqual(_expand_subcommand(["approve", "abc123"]),
                          ["--approve", "abc123"])
+
+
+class ConfirmationRacePhase2HTests(StoreTestCase):
+    @staticmethod
+    def _next_confirm_request(bus, timeout=2.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            evt = bus.get_nowait()
+            if evt is not None and evt.event_type == events.EVENT_CONFIRM_REQUEST:
+                return evt
+            if evt is None:
+                time.sleep(0.005)
+        return None
+
+    def test_timeout_prevents_subsequent_resolve_from_reporting_success(self):
+        bus = events.EventBus()
+        broker = confirm.ConfirmationBroker()
+        broker.configure(bus)
+
+        entered_record = threading.Event()
+        allow_record_exit = threading.Event()
+        self.addCleanup(allow_record_exit.set)
+        real_record = approvals.record
+        recorded_ids = []
+
+        def slow_record(*args, **kwargs):
+            entered_record.set()
+            allow_record_exit.wait(timeout=2.0)
+            entry = real_record(*args, **kwargs)
+            recorded_ids.append(entry["id"])
+            return entry
+
+        results = []
+        with mock.patch.object(confirm, "WAIT_SECONDS", 0.02), \
+                mock.patch("assistant.approvals.record", side_effect=slow_record):
+            worker = threading.Thread(
+                target=lambda: results.append(
+                    broker.request_confirmation("Run write_file?", "desktop", tool="write_file", tier="destructive")
+                ),
+            )
+            worker.start()
+            self.addCleanup(worker.join, 2.0)
+
+            req_evt = self._next_confirm_request(bus)
+            self.assertIsNotNone(req_evt)
+            req_id = req_evt.payload["req_id"]
+
+            self.assertTrue(entered_record.wait(timeout=2.0))
+            try:
+                # Timeout already claimed the confirmation; resolve() must NOT report True.
+                self.assertFalse(broker.resolve(req_id, True))
+            finally:
+                allow_record_exit.set()
+            worker.join(timeout=2.0)
+
+        self.assertEqual([False], results)
+        self.assertEqual(1, len(recorded_ids))
+        # No spurious EVENT_CONFIRM_RESOLVED was emitted after timeout.
+        emitted_types = []
+        while not bus.empty():
+            emitted_types.append(bus.get_nowait().event_type)
+        self.assertNotIn(events.EVENT_CONFIRM_RESOLVED, emitted_types)
+
+    def test_late_resolve_winning_lock_prevents_timeout_duplicate_record(self):
+        bus = events.EventBus()
+        broker = confirm.ConfirmationBroker()
+        broker.configure(bus)
+
+        real_get = queue.Queue.get
+        get_timed_out = threading.Event()
+        resolve_done = threading.Event()
+        self.addCleanup(resolve_done.set)
+
+        def racy_get(self_q, block=True, timeout=None):
+            if timeout is not None:
+                get_timed_out.set()
+                resolve_done.wait(timeout=2.0)
+                raise queue.Empty
+            return real_get(self_q, block=block, timeout=timeout)
+
+        results = []
+        resolved_ok = []
+        with mock.patch.object(queue.Queue, "get", racy_get):
+            worker = threading.Thread(
+                target=lambda: results.append(
+                    broker.request_confirmation("Delete file?", "desktop", tool="delete_file", tier="destructive")
+                ),
+            )
+            worker.start()
+            self.addCleanup(worker.join, 2.0)
+
+            req_evt = self._next_confirm_request(bus)
+            self.assertIsNotNone(req_evt)
+            req_id = req_evt.payload["req_id"]
+
+            self.assertTrue(get_timed_out.wait(timeout=2.0))
+            try:
+                resolved_ok.append(broker.resolve(req_id, True))
+            finally:
+                resolve_done.set()
+            worker.join(timeout=2.0)
+
+        self.assertEqual([True], resolved_ok)
+        self.assertEqual([True], results)
+        self.assertEqual([], approvals.entries())
+
+    def test_concurrent_resolve_allows_exactly_one_winner(self):
+        bus = events.EventBus()
+        broker = confirm.ConfirmationBroker()
+        broker.configure(bus)
+
+        ask_result = []
+        worker = threading.Thread(
+            target=lambda: ask_result.append(
+                broker.request_confirmation("Approve action?", "desktop", tool="write_file", tier="destructive")
+            ),
+        )
+        worker.start()
+        self.addCleanup(worker.join, 2.0)
+        req_evt = self._next_confirm_request(bus)
+        self.assertIsNotNone(req_evt)
+        req_id = req_evt.payload["req_id"]
+
+        barrier = threading.Barrier(2)
+        outcomes = []
+        out_lock = threading.Lock()
+
+        def race(ans):
+            barrier.wait(timeout=2.0)
+            ok = broker.resolve(req_id, ans)
+            with out_lock:
+                outcomes.append((ans, ok))
+
+        t1 = threading.Thread(target=race, args=(True,))
+        t2 = threading.Thread(target=race, args=(False,))
+        t1.start()
+        t2.start()
+        t1.join(timeout=2.0)
+        t2.join(timeout=2.0)
+        worker.join(timeout=2.0)
+
+        winners = [ans for ans, ok in outcomes if ok]
+        self.assertEqual(1, len(winners))
+        self.assertEqual(winners, ask_result)
 
 
 if __name__ == "__main__":

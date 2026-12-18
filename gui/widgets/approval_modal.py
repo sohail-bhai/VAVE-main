@@ -19,6 +19,7 @@ class ApprovalModal(ctk.CTkToplevel):
         # early is a white rectangle in the top-left corner first.
         self.withdraw()
         self.approval_data = approval_data
+        self._handled = False
 
         self.title("Approval Required")
         self.geometry("440x300")
@@ -121,7 +122,17 @@ class ApprovalModal(ctk.CTkToplevel):
         ).pack(side="left", expand=True, fill="x", padx=(6, 0))
         a11y.reveal(self)
 
+    def dismiss_remote(self) -> None:
+        """Close the modal when answered from another surface without rejecting."""
+        if getattr(self, "_handled", False):
+            return
+        self._handled = True
+        self.destroy()
+
     def _approve(self):
+        if getattr(self, "_handled", False):
+            return
+        self._handled = True
         self.destroy()
         req_id = self.approval_data.get("req_id")
         if req_id:
@@ -139,6 +150,9 @@ class ApprovalModal(ctk.CTkToplevel):
         store.resolve_approval(True)
 
     def _reject(self):
+        if getattr(self, "_handled", False):
+            return
+        self._handled = True
         self.destroy()
         req_id = self.approval_data.get("req_id")
         if req_id:

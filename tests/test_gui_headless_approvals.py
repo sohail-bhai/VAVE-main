@@ -217,5 +217,127 @@ class WaitingCardTests(unittest.TestCase):
         self.assertNotIn("Waiting for your answer", texts)
 
 
+@unittest.skipUnless(HAS_TKINTER, "tkinter is not installed on this machine")
+class GuiConfirmQueueAndResyncTests(VaveTestCase):
+    """GUI confirmation modal queueing, remote dismissal, and drop reconciliation."""
+
+    @staticmethod
+    def _build_harness(bus):
+        from gui.app import VaveDashboardApp
+
+        class _Harness(VaveDashboardApp):
+            def __init__(self):
+                ctk.CTk.__init__(self)
+                self.withdraw()
+                self._destroying = False
+                self.event_bus = bus
+                self._pending_confirms = set()
+                self._approval_modal = None
+                self._approval_queue = []
+                self._last_dropped_events = getattr(bus, "dropped_events", 0)
+                self._badge_ticks = 0
+                self._poll_job = None
+                self.presence = mock.MagicMock()
+                self.sidebar = mock.MagicMock()
+                self.controller = mock.MagicMock()
+                self._screen_pointer = mock.MagicMock()
+                self._closed_to_tray = False
+
+            def destroy(self):
+                self._destroying = True
+                if getattr(self, "_poll_job", None) is not None:
+                    try:
+                        self.after_cancel(self._poll_job)
+                    except Exception:
+                        pass
+                    self._poll_job = None
+                super().destroy()
+
+        ctk.set_appearance_mode("dark")
+        return _Harness()
+
+    def test_two_concurrent_confirm_requests_display_sequentially(self):
+        from assistant import confirm, events
+
+        bus = events.EventBus()
+        app = self._build_harness(bus)
+        self.addCleanup(app.destroy)
+
+        bus.emit(events.EVENT_CONFIRM_REQUEST, "First action?", req_id="req111", origin="desktop")
+        bus.emit(events.EVENT_CONFIRM_REQUEST, "Second action?", req_id="req222", origin="desktop")
+        # Repeat of req111 must be deduplicated cleanly.
+        bus.emit(events.EVENT_CONFIRM_REQUEST, "First action?", req_id="req111", origin="desktop")
+
+        with mock.patch("assistant.confirm.list_pending", return_value=["req111", "req222"]), \
+                mock.patch("assistant.confirm.resolve", return_value=True) as mock_resolve:
+            app._poll_events()
+            self.assertEqual({"req111", "req222"}, app._pending_confirms)
+            self.assertIsNotNone(app._approval_modal)
+            self.assertEqual("req111", app._approval_modal.approval_data.get("req_id"))
+            self.assertEqual(1, len(app._approval_queue))
+            self.assertEqual("req222", app._approval_queue[0].get("req_id"))
+
+            # Approve first modal -> second queued modal appears immediately.
+            app._approval_modal._approve()
+            mock_resolve.assert_called_once_with("req111", True)
+            self.assertEqual({"req222"}, app._pending_confirms)
+            self.assertIsNotNone(app._approval_modal)
+            self.assertEqual("req222", app._approval_modal.approval_data.get("req_id"))
+            self.assertEqual([], app._approval_queue)
+
+            app._approval_modal._reject()
+            self.assertEqual(set(), app._pending_confirms)
+            self.assertIsNone(app._approval_modal)
+
+    def test_missed_confirm_resolved_reconciles_via_list_pending_on_bus_drop(self):
+        from assistant import events
+
+        bus = events.EventBus(maxsize=2)
+        app = self._build_harness(bus)
+        self.addCleanup(app.destroy)
+
+        bus.emit(events.EVENT_CONFIRM_REQUEST, "Remote approval?", req_id="rem111", origin="desktop")
+        with mock.patch("assistant.confirm.list_pending", return_value=["rem111"]):
+            app._poll_events()
+        self.assertEqual({"rem111"}, app._pending_confirms)
+        self.assertIsNotNone(app._approval_modal)
+        self.assertTrue(app._approval_modal.winfo_exists())
+
+        # Simulate bus overflow dropping EVENT_CONFIRM_RESOLVED after phone answered rem111.
+        for index in range(5):
+            bus.emit(events.EVENT_STATUS, f"burst {index}")
+        self.assertGreater(bus.dropped_events, 0)
+
+        with mock.patch("assistant.confirm.list_pending", return_value=[]):
+            app._poll_events()
+
+        self.assertEqual(set(), app._pending_confirms)
+        self.assertIsNone(app._approval_modal)
+
+    def test_confirm_resolved_event_auto_dismisses_open_modal_and_advances_queue(self):
+        from assistant import events
+
+        bus = events.EventBus()
+        app = self._build_harness(bus)
+        self.addCleanup(app.destroy)
+
+        bus.emit(events.EVENT_CONFIRM_REQUEST, "First remote?", req_id="r1", origin="desktop")
+        bus.emit(events.EVENT_CONFIRM_REQUEST, "Second queued?", req_id="r2", origin="desktop")
+        with mock.patch("assistant.confirm.list_pending", return_value=["r1", "r2"]):
+            app._poll_events()
+        self.assertEqual("r1", app._approval_modal.approval_data.get("req_id"))
+
+        # Phone resolves r1 remotely -> EVENT_CONFIRM_RESOLVED auto-dismisses r1 and shows r2.
+        bus.emit(events.EVENT_CONFIRM_RESOLVED, "Confirmation approved", req_id="r1", approved=True)
+        with mock.patch("assistant.confirm.list_pending", return_value=["r2"]), \
+                mock.patch("assistant.confirm.resolve") as mock_resolve:
+            app._poll_events()
+            mock_resolve.assert_not_called()
+
+        self.assertEqual({"r2"}, app._pending_confirms)
+        self.assertIsNotNone(app._approval_modal)
+        self.assertEqual("r2", app._approval_modal.approval_data.get("req_id"))
+
+
 if __name__ == "__main__":
     unittest.main()
