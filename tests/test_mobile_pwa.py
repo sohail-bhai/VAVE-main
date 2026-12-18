@@ -68,7 +68,12 @@ class MobilePwaTests(unittest.TestCase):
         self.client = TestClient(create_app(control=self.plane, security=self.guard))
 
     def tearDown(self):
+        self.client.close()
         self.store.close()
+        # Credential lookups during requests open the shared vault store;
+        # close it with the test so no connection outlives the module.
+        from assistant.control.secrets import reset_shared_store
+        reset_shared_store()
         import shutil
         shutil.rmtree(self.tempdir, ignore_errors=True)
 
@@ -138,6 +143,7 @@ class MobilePwaTests(unittest.TestCase):
         runner = TaskExecutor(plane=self.plane, approval_timeout=5, max_attempts=1)
         self.plane.add_policy_rule("filesystem.read", "allow")
         self.plane.add_policy_rule("filesystem.write", "require_approval")
+        self.client.close()
         self.client = TestClient(create_app(control=self.plane, security=self.guard, executor=runner))
         headers = self._headers()
         goal = "summarize Agenda.txt and save the summary"
