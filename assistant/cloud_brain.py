@@ -32,6 +32,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+_STDLIB_URLOPEN = urllib.request.urlopen
 from pathlib import Path
 
 from assistant import store_recovery
@@ -160,9 +162,12 @@ def _setting(key, default=None):
 
 
 def _number(key, default):
-    """A numeric setting, with junk falling back to the default."""
+    """A numeric setting, rejecting booleans and falling back on invalid values."""
+    raw = _setting(key, default)
+    if isinstance(raw, bool) or raw is None or (isinstance(raw, str) and not raw.strip()):
+        return float(default)
     try:
-        return float(_setting(key, default) or default)
+        return float(raw)
     except (TypeError, ValueError):
         return float(default)
 
@@ -173,11 +178,16 @@ def legacy_active():
     """An old Featherless switch and key are the thing in use.
 
     Read only while the new switch is off, so turning the card off cannot be
-    overruled by a setting the user cannot see any more.
+    overruled by a setting the user cannot see any more. Unresolvable vault
+    references do not count as active keys.
     """
-    return (not bool(_setting("cloud_brain_enabled", False))
-            and bool(_setting("featherless_enabled", False))
-            and bool(str(_setting("featherless_api_key", "") or "").strip()))
+    if bool(_setting("cloud_brain_enabled", False)) or not bool(_setting("featherless_enabled", False)):
+        return False
+    raw = str(_setting("featherless_api_key", "") or "").strip()
+    if not raw:
+        return False
+    from assistant.control.secrets import resolve_setting
+    return bool(str(resolve_setting(raw, capability="model.cloud.chat") or "").strip())
 
 
 def enabled():
@@ -244,13 +254,18 @@ def set_key(provider, key):
     old `cloud_api_key` is moved into the map rather than left to shadow it.
     """
     from assistant.config import update_setting
+    from assistant.control import secrets as _secrets
 
     name = str(provider or "").strip().lower()
     if name not in PRESETS:
         return False
     mapping = stored_keys()
+    removed_refs = []
+    if name in mapping:
+        removed_refs.append(mapping[name])
     single = str(_setting("cloud_api_key", "") or "").strip()
     if single:
+        removed_refs.append(single)
         mapping.setdefault(_configured_provider(), single)
     value = str(key or "").strip()
     if value:
@@ -260,6 +275,27 @@ def set_key(provider, key):
     update_setting("cloud_api_keys", mapping)
     if single:
         update_setting("cloud_api_key", "")
+
+    # Remove orphaned cloud ciphertext rows after publishing updated references.
+    if removed_refs:
+        remaining_names = set()
+        for ref_value in stored_keys().values():
+            match = _secrets.REFERENCE.fullmatch(str(ref_value or "").strip())
+            if match:
+                remaining_names.add(match.group(1))
+        for raw_ref in removed_refs:
+            match = _secrets.REFERENCE.fullmatch(str(raw_ref or "").strip())
+            if not match:
+                continue
+            secret_name = match.group(1)
+            if secret_name in remaining_names:
+                continue
+            if secret_name == "cloud_api_key" or secret_name.startswith(_secrets.CLOUD_MAP_PREFIX):
+                try:
+                    _secrets._shared_secret_store().delete(secret_name)
+                except Exception:
+                    logger.debug("Could not prune orphaned cloud secret %s.", secret_name, exc_info=True)
+
     # A stored key is a fresh start: neither the old refusal nor the old check
     # result describes it any more.
     _clear_rejection(name)
@@ -569,6 +605,35 @@ class _Refused(Exception):
         self.detail = detail
 
 
+class _CloudRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Enforce URL safety on HTTP redirects and strip Authorization across origins."""
+
+    allow_private = False
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        from assistant import web_api
+
+        parsed_old = urllib.parse.urlparse(req.get_full_url())
+        parsed_new = urllib.parse.urlparse(str(newurl or ""))
+        scheme_new = parsed_new.scheme.lower()
+        if scheme_new not in ("http", "https"):
+            raise web_api.BlockedAddress(
+                f"redirect endpoint must use http or https, got '{scheme_new or 'none'}'")
+        if parsed_old.scheme.lower() == "https" and scheme_new != "https":
+            raise web_api.BlockedAddress("redirect downgraded HTTPS endpoint to HTTP")
+        web_api.check_address(newurl, allow_private=self.allow_private)
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is None:
+            return None
+        if ((parsed_old.hostname or "").lower() != (parsed_new.hostname or "").lower()
+                or parsed_old.port != parsed_new.port
+                or parsed_old.scheme.lower() != scheme_new):
+            for header_name in list(new_req.headers):
+                if header_name.lower() == "authorization":
+                    del new_req.headers[header_name]
+        return new_req
+
+
 def _post(candidate, payload, timeout=None):
     """POST one chat request and hand back the decoded body.
 
@@ -593,8 +658,19 @@ def _post(candidate, payload, timeout=None):
     )
     from assistant import call_context
     timeout = call_context.bounded_timeout(float(timeout or _number("cloud_timeout_seconds", 60)))
+    allow_private = candidate.get("provider") == "custom"
+
+    class _Handler(_CloudRedirectHandler):
+        pass
+    _Handler.allow_private = allow_private
+
+    def _open_request():
+        if urllib.request.urlopen is not _STDLIB_URLOPEN:
+            return urllib.request.urlopen(request, timeout=float(timeout))
+        return urllib.request.build_opener(_Handler).open(request, timeout=float(timeout))
+
     try:
-        with urllib.request.urlopen(request, timeout=float(timeout)) as response:
+        with _open_request() as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
         # The body says why (bad tool schema, model retired). Without it a 400

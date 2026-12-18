@@ -683,5 +683,129 @@ class CloudKeyCliTests(unittest.TestCase):
         self.assertIn("ready", out)
 
 
+class CloudHardeningPhase2HTests(unittest.TestCase):
+    """2H-05 regressions for legacy_active, redirect safety, set_key cleanup, and _number."""
+
+    def test_legacy_active_is_false_when_secret_ref_cannot_resolve(self):
+        from cryptography.fernet import Fernet
+        from assistant.control import secrets as secrets_mod
+        from assistant.control.store import ControlStore
+
+        with tempfile.TemporaryDirectory(prefix="vave-2h05-legacy-") as tmp:
+            store = ControlStore(os.path.join(tmp, "control.db"))
+            vault = secrets_mod.SecretStore(store, key=Fernet.generate_key())
+            vault.put("featherless_api_key", "fk-secret", allowed_capabilities="shell.run")
+            try:
+                with mock.patch("assistant.control.secrets._shared_secret_store", return_value=vault):
+                    with settings(cloud_brain_enabled=False, featherless_enabled=True,
+                                  featherless_api_key="secret://missing_row"):
+                        self.assertFalse(cloud_brain.legacy_active())
+                        self.assertFalse(cloud_brain.enabled())
+                    # Wrong capability scope on stored key must also report inactive.
+                    with settings(cloud_brain_enabled=False, featherless_enabled=True,
+                                  featherless_api_key="secret://featherless_api_key"):
+                        self.assertFalse(cloud_brain.legacy_active())
+                    # Matching capability resolves cleanly.
+                    vault.put("featherless_api_key", "fk-secret", allowed_capabilities="model.cloud.*")
+                    with settings(cloud_brain_enabled=False, featherless_enabled=True,
+                                  featherless_api_key="secret://featherless_api_key"):
+                        self.assertTrue(cloud_brain.legacy_active())
+            finally:
+                store.close()
+
+    def test_redirect_handler_blocks_metadata_downgrade_and_strips_auth_cross_origin(self):
+        from assistant import web_api
+
+        handler = cloud_brain._CloudRedirectHandler()
+        handler.allow_private = True
+        req = cloud_brain.urllib.request.Request(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": "Bearer gsk-secret"},
+        )
+        # Blocks metadata IPs even with allow_private=True
+        with self.assertRaises(web_api.BlockedAddress):
+            handler.redirect_request(req, None, 302, "Found", {}, "http://169.254.169.254/latest")
+        # Wait: HTTPS -> HTTP downgrade raises BlockedAddress before address check
+        with self.assertRaises(web_api.BlockedAddress):
+            handler.redirect_request(req, None, 302, "Found", {}, "http://api.groq.com/other")
+        # Cross-origin HTTPS redirect strips Authorization
+        with mock.patch("assistant.web_api.check_address"):
+            redirected = handler.redirect_request(
+                req, None, 302, "Found", {}, "https://cdn.other.example/chat"
+            )
+        self.assertIsNotNone(redirected)
+        self.assertNotIn("Authorization", redirected.headers)
+
+        # End-to-end _post against a real local 302 -> metadata server must refuse redirect
+        import http.server
+        import threading
+
+        class RedirectToMetadata(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(302)
+                self.send_header("Location", "http://169.254.169.254/latest/meta-data")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), RedirectToMetadata)
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            cand = {
+                "provider": "custom",
+                "base": f"http://127.0.0.1:{srv.server_port}",
+                "key": "secret-token",
+                "model": "m",
+                "entry": {"label": "Custom"},
+            }
+            with self.assertRaises(web_api.BlockedAddress):
+                cloud_brain._post(cand, {"messages": []}, timeout=2)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            t.join(timeout=2)
+
+    def test_set_key_remove_deletes_orphaned_ciphertext_row(self):
+        from cryptography.fernet import Fernet
+        from assistant import config
+        from assistant.control import secrets as secrets_mod
+        from assistant.control.store import ControlStore
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory(prefix="vave-2h05-cleanup-") as tmp:
+            tmp_path = Path(tmp)
+            shared = tmp_path / "config.json"
+            local = tmp_path / "config.local.json"
+            shared.write_text("{}", encoding="utf-8")
+            store = ControlStore(tmp_path / "control.db")
+            vault = secrets_mod.SecretStore(store, key=Fernet.generate_key())
+            orig_shared = secrets_mod._shared_store
+            secrets_mod._shared_store = vault
+            try:
+                with mock.patch.object(config, "CONFIG_FILE", shared), \
+                     mock.patch.object(config, "LOCAL_CONFIG_FILE", local), \
+                     mock.patch("assistant.control.secrets._shared_secret_store", return_value=vault):
+                    config.reset_config_cache()
+                    self.addCleanup(config.reset_config_cache)
+                    self.assertTrue(cloud_brain.set_key("groq", "gsk-secret-1"))
+                    self.assertTrue(cloud_brain.set_key("gemini", "gm-secret-2"))
+                    self.assertIn("cloud_api_keys_groq", vault.names())
+                    self.assertIn("cloud_api_keys_gemini", vault.names())
+
+                    self.assertTrue(cloud_brain.set_key("groq", ""))
+                    self.assertNotIn("cloud_api_keys_groq", vault.names())
+                    self.assertIn("cloud_api_keys_gemini", vault.names())
+            finally:
+                secrets_mod._shared_store = orig_shared
+                store.close()
+
+    def test_number_rejects_booleans_and_preserves_zero(self):
+        with settings(cloud_timeout_seconds=True, llm_tool_temperature=0.0):
+            self.assertEqual(60.0, cloud_brain._number("cloud_timeout_seconds", 60))
+            self.assertEqual(0.0, cloud_brain._number("llm_tool_temperature", 0.1))
+
+
 if __name__ == "__main__":
     unittest.main()
