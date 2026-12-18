@@ -71,6 +71,8 @@ _STRING_LIMITS = {
     "ollama_url": 2048,
     "browser_cdp_url": 2048,
     "home_assistant_url": 2048,
+    "github_url": 2048,
+    "gitlab_url": 2048,
     "telegram_chat_id": 128,
     "api_host": 255,
     "wakeword_model": 2048,
@@ -123,7 +125,13 @@ _NUMBER_RANGES = {
     "ollama_idle_unload_minutes": (0, 1440),
 }
 
-_URL_KEYS = frozenset({"ollama_url", "browser_cdp_url", "home_assistant_url"})
+_URL_KEYS = frozenset({
+    "ollama_url",
+    "browser_cdp_url",
+    "home_assistant_url",
+    "github_url",
+    "gitlab_url",
+})
 
 
 def _config_backup_path():

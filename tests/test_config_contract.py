@@ -101,6 +101,23 @@ class SettingWriterTests(VaveTestCase):
         self.assertEqual("paired-token-value", resolve_setting(ref, capability="remote.request"))
         self.assertEqual("", resolve_setting(ref, capability="shell.run"))
 
+    def test_every_active_secret_and_url_reconciles_with_defaults(self):
+        from assistant.control.secrets import CONFIG_SECRETS, RETIRED_CONFIG_SECRETS
+
+        missing = sorted(set(CONFIG_SECRETS) - set(config.DEFAULT_CONFIG))
+        self.assertEqual([], missing)
+        self.assertEqual(set(), set(CONFIG_SECRETS) & RETIRED_CONFIG_SECRETS)
+        self.assertTrue(set(CONFIG_SECRETS) <= config.SECRET_KEYS)
+        self.assertTrue(RETIRED_CONFIG_SECRETS <= config.SECRET_KEYS)
+        self.assertIn("github_url", config.DEFAULT_CONFIG)
+        self.assertIn("gitlab_url", config.DEFAULT_CONFIG)
+        self.assertIn("homeassistant_token", config.DEFAULT_CONFIG)
+
+        with self.assertRaises(ValueError):
+            config.update_setting("github_url", "ftp://not-http.example")
+        with self.assertRaises(ValueError):
+            config.update_setting("openai_api_key", "sk-retired-key")
+
 
 class SettingReaderTests(VaveTestCase):
     def test_a_hand_edited_empty_number_reads_as_the_default(self):

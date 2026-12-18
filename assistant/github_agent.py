@@ -48,7 +48,7 @@ def _token(capability="github.read"):
 
 
 def _host():
-    return str(get_setting("github_url", DEFAULT_HOST)).rstrip("/")
+    return str(get_setting("github_url", DEFAULT_HOST) or DEFAULT_HOST).rstrip("/")
 
 
 def _request(method, path, payload=None, params=None, transport=None):

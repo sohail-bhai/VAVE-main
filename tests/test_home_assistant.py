@@ -144,6 +144,38 @@ class HomeClientTests(unittest.TestCase):
             import shutil
             shutil.rmtree(tempdir, ignore_errors=True)
 
+    def test_migrated_homeassistant_token_and_vault_key_resolve_scoped(self):
+        import tempfile
+        from pathlib import Path
+        from assistant.credential_migration import stage_setting
+
+        tempdir = tempfile.mkdtemp(prefix="vave-home-migrated-")
+        store = ControlStore(Path(tempdir) / "control.db")
+        plane = ControlPlane(store=store)
+        try:
+            # Direct canonical vault entry (no secret:// setting ref)
+            plane.secrets.put("homeassistant_token", "canon-tok", allowed_capabilities="home.*")
+            with mock.patch("assistant.control.service.get_control_plane", return_value=plane), \
+                 mock.patch("assistant.home.get_setting", return_value=""):
+                self.assertEqual("canon-tok", home_module._token("home.read"))
+                with self.assertRaises(home_module.HomeAssistantError):
+                    home_module._token("shell.run")
+
+            # Staged migration reference secret://homeassistant_token
+            ref = stage_setting(plane.secrets, "homeassistant_token", "canon-tok")
+            self.assertEqual("secret://homeassistant_token", ref)
+            with mock.patch("assistant.control.secrets._shared_secret_store", return_value=plane.secrets), \
+                 mock.patch("assistant.home.get_setting",
+                            side_effect=lambda k, d="": ref if k == "homeassistant_token" else d):
+                self.assertEqual("canon-tok", home_module._token("home.read"))
+                self.assertEqual("canon-tok", home_module._token("home.control"))
+                with self.assertRaises(home_module.HomeAssistantError):
+                    home_module._token("shell.run")
+        finally:
+            store.close()
+            import shutil
+            shutil.rmtree(tempdir, ignore_errors=True)
+
 
 class HomeWiringTests(unittest.TestCase):
     def test_tools_registered_with_capabilities_and_tiers(self):

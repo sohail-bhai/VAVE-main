@@ -330,3 +330,30 @@ class BrowserEngineCheckTests(unittest.TestCase):
                 result = doctor.check_browser_engine()
         self.assertEqual(doctor.OK, result["status"])
         self.assertIn(tmp, result["detail"])
+
+
+class ConfigDriftSecretAgreementTests(unittest.TestCase):
+    """check_config_drift must match doctor.repair on SECRET_KEYS/LOCAL_SETTING_KEYS."""
+
+    def test_secret_and_retired_keys_do_not_false_trigger_config_drift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            path.write_text(
+                json.dumps({
+                    "llm_model": "x",
+                    "gitlab_token": "secret://gitlab_token",
+                    "openai_api_key": "retired-value",
+                }),
+                encoding="utf-8",
+            )
+            result = doctor.check_config_drift(path)
+            self.assertEqual(doctor.OK, result["status"])
+
+            # A genuine unknown non-secret setting still triggers drift WARN.
+            path.write_text(
+                json.dumps({"llm_model": "x", "bogus_typo_key": 1}),
+                encoding="utf-8",
+            )
+            warned = doctor.check_config_drift(path)
+            self.assertEqual(doctor.WARN, warned["status"])
+            self.assertIn("bogus_typo_key", warned["detail"])

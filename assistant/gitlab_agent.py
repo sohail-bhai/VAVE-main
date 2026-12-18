@@ -52,7 +52,7 @@ def _token(capability="gitlab.read"):
 
 
 def _host():
-    return str(get_setting("gitlab_url", DEFAULT_HOST)).rstrip("/")
+    return str(get_setting("gitlab_url", DEFAULT_HOST) or DEFAULT_HOST).rstrip("/")
 
 
 def _request(method, path, payload=None, params=None, transport=None):

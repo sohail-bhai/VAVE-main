@@ -376,8 +376,16 @@ DEFAULT_CONFIG = {
     "doctor_probe_timeout_seconds": 3,
 
     # Smart home bridge. Empty URL disables the Home Assistant tools; the
-    # long-lived access token lives in the secret store as "homeassistant".
+    # long-lived access token lives in the secret store as "homeassistant_token"
+    # (or legacy alias "homeassistant").
     "home_assistant_url": "",
+    "homeassistant_token": "",
+
+    # GitHub and GitLab API bridges (credentials live in config.local.json / vault).
+    "github_url": "https://api.github.com",
+    "github_token": "",
+    "gitlab_url": "https://gitlab.com",
+    "gitlab_token": "",
 
     # Folders a paired phone can reach. Nothing is shared until you list one.
     # Example: ["~/Documents", "~/Pictures"]

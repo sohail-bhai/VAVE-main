@@ -44,8 +44,6 @@ CONFIG_SECRETS = {
     "email_app_password": ("email_app_password", "google.gmail.*,email.*"),
     "featherless_api_key": ("featherless_api_key", "model.cloud.*,cloud.*"),
     "cloud_api_key": ("cloud_api_key", "model.cloud.*,cloud.*"),
-    "openai_api_key": ("openai_api_key", "model.cloud.*,cloud.*"),
-    "anthropic_api_key": ("anthropic_api_key", "model.cloud.*,cloud.*"),
     "gitlab_token": ("gitlab_token", "gitlab.*"),
     "github_token": ("github_token", "github.*"),
     "homeassistant_token": ("homeassistant_token", "home.*"),
@@ -65,7 +63,12 @@ CLOUD_MAP_SETTING = "cloud_api_keys"
 CLOUD_MAP_PREFIX = "cloud_api_keys_"
 CLOUD_MAP_SCOPE = "model.cloud.*,cloud.*"
 
-RETIRED_CONFIG_SECRETS = frozenset({"telegram_bot_token", "telegram_chat_id"})
+RETIRED_CONFIG_SECRETS = frozenset({
+    "telegram_bot_token",
+    "telegram_chat_id",
+    "openai_api_key",
+    "anthropic_api_key",
+})
 
 
 class SecretNotFound(Exception):

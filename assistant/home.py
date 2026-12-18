@@ -1,10 +1,11 @@
 """Home Assistant: reading device states and switching things over its REST API.
 
 Mirrors the GitHub agent architecture. The long-lived access token lives in
-the control plane's secret store as `homeassistant` (scoped `home.*`), never
-in arguments or logs. The base URL comes from the `home_assistant_url`
-setting. Everything returns a readable string; nothing here raises into the
-model except HomeAssistantError, which the caller turns into a sentence.
+the control plane's secret store as `homeassistant_token` (or legacy
+`homeassistant`, scoped `home.*`), never in arguments or logs. The base URL
+comes from the `home_assistant_url` setting. Everything returns a readable
+string; nothing here raises into the model except HomeAssistantError, which the
+caller turns into a sentence.
 
 Reads are safe; acting on a device is sensitive and goes through the normal
 guard and approval paths like any other consequential tool.
@@ -51,13 +52,14 @@ def _token(capability):
     try:
         from assistant.control.service import get_control_plane
         plane = get_control_plane()
-        if plane.secrets.has("homeassistant"):
-            try:
-                return plane.secrets.reveal("homeassistant", capability=capability)
-            except PermissionError:
-                raise HomeAssistantError(
-                    f"The stored Home Assistant token is not allowed for "
-                    f"'{capability}'. Widen its allowed_capabilities to 'home.*'.")
+        for secret_name in ("homeassistant_token", "homeassistant"):
+            if plane.secrets.has(secret_name):
+                try:
+                    return plane.secrets.reveal(secret_name, capability=capability)
+                except PermissionError:
+                    raise HomeAssistantError(
+                        f"The stored Home Assistant token is not allowed for "
+                        f"'{capability}'. Widen its allowed_capabilities to 'home.*'.")
     except HomeAssistantError:
         raise
     except Exception as error:
@@ -68,7 +70,7 @@ def _token(capability):
 
     raise HomeAssistantError(
         "No Home Assistant token. Store one with "
-        "plane.secrets.put('homeassistant', <long-lived-token>, "
+        "plane.secrets.put('homeassistant_token', <long-lived-token>, "
         "allowed_capabilities='home.*'), and set home_assistant_url in config.json."
     )
 

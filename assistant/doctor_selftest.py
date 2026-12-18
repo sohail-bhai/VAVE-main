@@ -66,7 +66,7 @@ def check_config_drift(path: Path | None = None) -> Dict[str, str]:
     defaults also need to reach an existing file, which the merge already
     does; this only reports the two directions so it is visible.
     """
-    from assistant.config import DEFAULT_CONFIG
+    from assistant.config import DEFAULT_CONFIG, LOCAL_SETTING_KEYS, SECRET_KEYS
 
     if path is None:
         from assistant.config import CONFIG_FILE
@@ -83,8 +83,8 @@ def check_config_drift(path: Path | None = None) -> Dict[str, str]:
     if not isinstance(data, dict):
         return _result("config drift", OK, "not checked; config.json is not an object")
 
-    unknown = sorted(set(data) - set(DEFAULT_CONFIG))
-    missing = sorted(set(DEFAULT_CONFIG) - set(data))
+    unknown = sorted(set(data) - set(DEFAULT_CONFIG) - SECRET_KEYS)
+    missing = sorted(set(DEFAULT_CONFIG) - set(data) - LOCAL_SETTING_KEYS)
     if unknown:
         shown = ", ".join(unknown[:5]) + ("…" if len(unknown) > 5 else "")
         return _result(
