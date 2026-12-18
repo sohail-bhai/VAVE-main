@@ -3,7 +3,11 @@
 Branch: `deepai-code/stabilization-baseline`
 Worktree: `C:/Users/shaik sohail ahmed/.deepai-code/worktrees/JarvisAssistant_V1_2_Config/t3-dc591636`
 Base: `be8d908` → `73f328c` (L2+L7 vault primitives and fail-closed provider
-webhooks) → Phase 2G local commit (this completion pass).
+webhooks) → `0910a6e` (Phase 2G implementation and docs) → `1786055` (test
+contract alignment) → `5ecb5fe` (mobile PWA test server transport cleanup) →
+`21ab48a` (mobile PWA test fixture cleanup; tested candidate). An evidence-only
+documentation commit follows `21ab48a` and contains only this report and
+`PHASE_2G_TODO.md`.
 
 **Verdict: local engineering acceptance for Phase 2G with recorded partial
 tasks. F-07 historical exposure remains unresolved, owner-blocked and
@@ -78,6 +82,13 @@ See `PHASE_2G_TODO.md` §8 for the detailed evidence table per task.
   rows plus `secret://` refs; repair publishes a scoped reference). Assertions
   were strengthened, not removed.
 - `tests/test_phase2g_credentials.py`: added `BackupBoundaryTests`.
+- `tests/test_mobile_pwa.py` (test-only, no production code change): the inline
+  uvicorn test server now runs on a selector loop with bounded shutdown
+  (`timeout_graceful_shutdown=1`, `timeout_keep_alive=1`, `http="h11"`) and
+  closes leftover loop transports before the loop ends (`5ecb5fe`); tearDown
+  closes the `TestClient`, the replaced client and the shared vault store
+  (`21ab48a`). This removes the `ResourceWarning: unclosed transport` and
+  `ResourceWarning: unclosed database` noise from the module.
 - Docs: `PHASE_2G_TODO.md` §8, `TECHNICAL_DEBT.md`, ADR-0005 status section,
   `FOUNDATION_ACCEPTANCE_MATRIX.md`, `stability-plan.md`, `secrets-backup.md`,
   and this report.
@@ -120,11 +131,44 @@ migration has not been run; real profiles are untouched.
 
 ## 6. Gate evidence
 
-Filled in by the evidence-only commit after the full gate and smoke run.
-
-- Candidate commit: `<recorded in evidence commit>`
-- Full gate: `<pending>`
-- Smoke: `<pending>`
+- Tested candidate commit: `21ab48a823fd40f35b54648b48aeb2e0c2de78e4`
+  (`phase2g/tests: close the mobile PWA test client and shared vault store`),
+  branch `deepai-code/stabilization-baseline`. The evidence-only docs commit
+  after it changes no code.
+- Full gate: `venv/Scripts/python.exe scripts/run_tests.py`, run on `21ab48a`
+  with no edits during the run (log `/tmp/vave_2g_final_gate5.log`):
+  `Ran 3223 tests in 715.044s`, `OK (skipped=3)`, process exit code `0`.
+  Zero failures and zero errors. No teardown markers (`ResourceWarning:
+  unclosed`, `Tcl_AsyncDelete`, `Exception ignored in`) appear in the log.
+  The runner reported `[tests] real config unchanged: True`. The summary
+  printed an informational `flaky: 8 test(s) failed in a recent run and passed
+  now` list; all 8 passed in this run. The 3 skipped tests are the same count
+  as the Phase 2F baseline (3,195 tests, 3 skipped); the runner log does not
+  print their names, so they are not enumerated here.
+  - An earlier full gate on `5ecb5fe` (`/tmp/vave_2g_final_gate4.log`) also
+    exited `0` (`Ran 3223 tests in 742.775s`, `OK (skipped=3)`, real config
+    unchanged `True`, no teardown markers). It is not the final evidence
+    because `21ab48a` later changed `tests/test_mobile_pwa.py` only.
+- Isolated smoke: `venv/Scripts/python.exe main.py --smoke-test` on `21ab48a`
+  with a fresh temporary `VAVE_STATE_ROOT`, `VAVE_DISABLE_SELF_MODIFICATION=1`,
+  and `VAVE_SECRET_KEY`/`VAVE_DATA_DIR` removed: exit code `0`, summary
+  `11/11 passed` (all 11 `PASS:` lines plus `SCREENSHOT: skipped`). The temp
+  root received only its own `config.json`, `config.json.lock`, `data/` and
+  `logs/` and was deleted afterwards (log `/tmp/vave_2g_smoke2.log`).
+- Configuration isolation evidence: before and after the gate and smoke,
+  `sha256sum config.json` is
+  `b0bc0f15d39a5c3bef6979ad7db074f749b6192bb4c25aaab1eb07f590ea0942` (identical),
+  the source manifest `git ls-files -s | sha256sum` is
+  `773f305ab30a5046f738db51d60996dc7fbe63a7da37398a7301001072ec8ae6`
+  (identical, before/after on `21ab48a`), and `git status --short` shows only
+  the owner's pre-existing ` M config.json`.
+- Mobile fixture check: direct `python -m unittest tests.test_mobile_pwa`
+  runs after `21ab48a` showed 4/4 runs with no unclosed transport and no
+  unclosed database warning (9/9 earlier runs after `5ecb5fe` likewise had no
+  transport warning); `tests.test_phase2f_runtime`, which starts and stops the
+  production `LocalServer` path with `gc.collect()`, showed no transport
+  warning in 3/3 direct runs and in the full gate. The cleanup code is inside
+  the test fixture only; no production lifecycle code was changed.
 
 ## 7. Remaining limitations
 
@@ -133,7 +177,11 @@ Filled in by the evidence-only commit after the full gate and smoke run.
   file, historical archives/logs and owner plaintext residue still need owner
   review.
 - L1/L3/L5/L6/L8/L10 partial; L9/L11 insufficiently verified (no new combined
-  scenarios); one full gate run only; worktree is not a sealed disconnected VM.
+  scenarios); the full gate passed once on the final candidate `21ab48a`
+  (the gate was not run twice on that exact revision); 3 skipped tests are not
+  named by the runner; the worktree is not a sealed disconnected VM.
+- F-11 live-proof deferral and mocked external transports mean no live
+  provider, phone, microphone or desktop integration was verified.
 - D-13 live-proof limitations and F-11 deferral are preserved; no feature
   status upgrades; ADR-0005 stays Proposed.
 - Real provider traffic, phone/mic/desktop live paths and owner migration were

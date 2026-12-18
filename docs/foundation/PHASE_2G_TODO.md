@@ -210,9 +210,13 @@ python main.py --smoke-test
 Phase 2G implementation is complete to the extent recorded below; the
 acceptance verdict and every limitation are in
 `FOUNDATION_ACCEPTANCE_REPORT.md`. Branch `deepai-code/stabilization-baseline`;
-base `be8d908` + `73f328c` (L2+L7 commit) + the local 2G commit recorded in the
-report. Real profile migration, credential rotation, release, push and Phase 3
-remain outside authorization. F-07 historical exposure remains unresolved and
+base `be8d908` + `73f328c` (L2+L7) + `0910a6e` (Phase 2G implementation and
+docs) + `1786055` (test contract alignment) + `5ecb5fe` and `21ab48a` (mobile
+PWA test fixture cleanup) + the evidence-only docs commit recorded in the
+report. Open boxes L1, L3, L5, L6, L8, L10 (partial) and L9, L11
+(insufficiently verified) are carried open and are not closed by this pass.
+Real profile migration, credential rotation, release, push and Phase 3 remain
+outside authorization. F-07 historical exposure remains unresolved and
 release-blocking.
 
 Checkbox and table row are reconciled together. States use the vocabulary from
@@ -234,7 +238,7 @@ beyond baseline, key fingerprints, tokens or raw failure payloads.
 |L10|Partially implemented|2G local commit|`QueueCapacityTests` (100 producers, cap enforced, unique accepts) + existing `test_events`, `test_approvals`, `test_approval_one_use`, `test_channels` pass|Producer-cap proof added|No missed-resolution reconciliation change or GUI resync proof; no reproduced race fixed|
 |L11|Implemented but insufficiently verified|prior 2F baseline|`test_phase2f_runtime`, `test_speech_lifecycle`, `test_browser`, `test_notifier`, `test_recovery`, `test_chaos_recovery` pass|No lifecycle change needed by failing trace|No new deterministic barrier/soak or uncertain-effect recovery cases added in 2G|
 |L12|Complete|2G local commit|Counts re-measured: 142 tools (unique 142), 144 tool mappings (`open_workspace_path`, `overwatch_auto_click` mapping-only), 52 catalog entries, 161 default config keys; `test_report_architecture`, `test_tool_schemas`, `test_api_route_surface` pass|Registry config count 150→161 and missing orchestration/channel rows corrected|No new feature-status upgrades; D-13 live-proof labels preserved|
-|L13|Complete (local)|2G local commit|Focused gate modules 700 + 137 tests, exit 0; full gate and isolated smoke recorded in `FOUNDATION_ACCEPTANCE_REPORT.md`; owner config byte-identical|One full gate run on the committed candidate (second run not repeated)|Not a sealed VM; F-07 rotation still owner action|
+|L13|Complete (local)|73f328c, 0910a6e, 1786055, 5ecb5fe, 21ab48a|Focused gate modules 700 + 137 tests, exit 0; full gate on `21ab48a` (3223 tests, `OK (skipped=3)`, exit 0, no teardown noise, real config unchanged `True`); isolated smoke 11/11 exit 0; owner `config.json` SHA-256 identical before/after; details in `FOUNDATION_ACCEPTANCE_REPORT.md` §6|One full gate run on the final candidate `21ab48a` (second run not repeated; an earlier gate on `5ecb5fe` preceded the last test-only fixture commit)|Not a sealed VM; 3 skipped tests not named by the runner; F-07 rotation still owner action|
 
 ## 9. Final report requirements
 
