@@ -103,6 +103,24 @@ restored `_evaluate_policy` seam (byte-identical returns).
 committed candidate. Open partial rows (L1, L3, L5, L6, L8, L9, L10, L11) are
 recorded in `PHASE_2G_TODO.md` §8.
 
+## Phase 2H Track A rows (local foundation closure, 2026-12-23; candidate `bba97a1`)
+
+| # | Requirement | Evidence | Status |
+|---|---|---|---|
+| 62 | `2H-01` API/Notifier/Executor lifecycle shutdown & Windows SSE drain | `1b30325`; `ControlStore.on_close`, `TaskExecutor.shutdown`, `ShutdownSignal`, `lifespan="on"` in `tests/test_mobile_pwa.py` (no `SelectorEventLoop`/`gc.get_objects()` mask) | ✅ gate |
+| 63 | `2H-02` Background thread exception & managed-thread teardown detection | `75b38bc`; `TEARDOWN_MARKERS` checks `"Exception in thread "` & `"Leftover managed threads:"`; `lifecycle.active_names()` + `atexit` check; `tests/test_test_runner.py` | ✅ gate |
+| 64 | `2H-03` Secret/config census, drift checks & Home Assistant key alignment | `3e31741`; `openai_api_key`/`anthropic_api_key` retired, active `github_*`/`gitlab_*`/`homeassistant_token` defaults added, `home._token()`, `check_config_drift()` aligned with `doctor.repair()` | ✅ gate |
+| 65 | `2H-04` Backup exclusions, hard-deny guard & EventBus redaction | `936163e`; `push_subscriptions.json`/`.vault`/`.bak`/`.corrupt` excluded from `data_backup`; `guard` read/write/exfil hard-denies expanded; `EventBus.emit` scrubs via `audit` + `secrets.redact_if_initialized` | ✅ gate |
+| 66 | `2H-05` `cloud_brain` hardening & redirect POST-drain test hygiene | `55f9e9d`, `bba97a1`; `_number` bool rejection, scoped `legacy_active()`, orphaned `set_key` row deletion, `_CloudRedirectHandler` blocking downgrades/metadata/private redirects & stripping cross-origin `Authorization`; 25/25 redirect stress pass | ✅ gate |
+| 67 | `2H-06` Confirmation resolve-vs-timeout atomicity & GUI modal queue/resync | `b11a2eb`; atomic `{queue, state, approved}` lock in `confirm.py`, `ApprovalModal.dismiss_remote`, FIFO `_approval_queue`, `_reconcile_pending_confirms()`; barrier + headless GUI tests | ✅ gate |
+| 68 | `2H-07` Cross-phase grant scoping, auth race lock, vault shutdown & canary sweep | `29293d8`; `plane_access.check()` task-id isolation, `guard` `_NON_TASK_GRANT_ORIGINS` + explicit tier-deny supremacy, `workspace.auth` `_auth_generation` lock, `bootstrap.shutdown_runtime()` calls `secrets.reset_shared_store()`, `audit`/`ControlPlane.record` live vault redaction | ✅ gate |
+| 69 | `2H-08` Desktop preservation, Notepad polling/`WM_CLOSE` & runner skip telemetry | `2d61e83`; `_ensure_com()` preserves thread desktop & closes `hdesk`, `open_app` checks `activate_window()` return, `WM_CLOSE` teardown, `_is_input_desktop()` honest skip, runner `-v` + `skipped_tests()` in output & `test_history.json` | ✅ gate* |
+| 70 | Post-freeze Gate #1 regressions & Windows Proactor `WinError 10054` socket leak fix | `6fd5ff1` (9 Gate #1 fixes: `routes_events` logging, unbound modal calls, fake `.pid`, `-v` argv), `7d8268c` (`create_api_event_loop()` guarding `_call_connection_lost` on RST across `LocalServer`, `app.py`, `test_mobile_pwa.py`) | ✅ gate |
+| 71 | Dual consecutive `--strict-warnings` full gate + compile/version/lock/smoke on `bba97a1` | Gate #1: `3257` tests in `653.469s`, `OK (skipped=3)`, exit `0`, `0` noise; Gate #2: `3257` tests in `663.403s`, `OK (skipped=3)`, exit `0`, `0` noise; `compileall`, `check_version.py` (`1.8.0`), `lock_requirements.py --check` (`44 packages`), isolated smoke `11/11` exit `0`; `config.json` SHA-256 unchanged (`b0bc0f15...ea0942`) | ✅ gate |
+| 72 | Track B (`2H-09` `F-07`, `2H-10`), Track C (`2H-11` installer/VM, `2H-12`, `2H-13`), Track D (`2H-14`) | Explicitly deferred; `F-07` historical exposure remains owner-blocked P0 release blocker; live integrations/hardware/installer not executed | ⚠️ deferred / owner action |
+
+\* All 3 skips in row 71 were enumerated verbatim by `scripts/run_tests.py`: `tests.test_netflix_playback.NetflixPlaybackTests.test_real_model_chooses_between_eligible_titles_after_navigation` (`run via the live desktop gate`) and both real-window `NotepadWorkflowTests` (`real-window Notepad test requires the interactive input desktop; current thread desktop is isolated`).
+
 ## Verification run for this documentation drop
 
 - `python -m compileall -q main.py assistant gui vave_gui.py` — docs only,

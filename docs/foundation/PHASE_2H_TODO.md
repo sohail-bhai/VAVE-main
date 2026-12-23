@@ -374,6 +374,33 @@ Comparing `git diff be8d908..5619530` against the lost pre-update local counts:
 
 ### Phase 3 Readiness Recommendation
 
-- **Current Verdict (as of HEAD `5619530` / candidate `21ab48a`): NO-GO for Phase 3 until Track A (`2H-01` through `2H-08`) is closed.**
-  - Starting feature-level stabilization while `test_mobile_pwa` leaks `11` daemon threads & hits an unhandled `NoneType.execute` traceback masked from `TEARDOWN_MARKERS`, `homeassistant_token` mismatches `home.py`, `push_subscriptions.json` leaks in backups, `cloud_brain.legacy_active()` misreports broken vault refs, and `ConfirmationBroker` / GUI has an unresolved TOCTOU/bus-drop bug would bake foundation instability directly into Phase 3 fixes.
-- **Conditional Go Rule:** Once **Track A (`2H-01..2H-08`)** passes **two consecutive clean full gates** (exit criteria #1–#5), **Phase 3 (isolated local feature-level stabilization) MAY safely begin immediately**, without waiting for owner-blocked `2H-09`/`2H-10` or live-account passes `2H-12`/`2H-13` — provided all owner-blocked and live-integration items remain explicit release blockers before any production tag or deployment.
+- **Historical Pre-Track-A Verdict (as of `5619530` / candidate `21ab48a`):** NO-GO for Phase 3 until Track A (`2H-01` through `2H-08`) was closed.
+- **Current Verdict (as of 2026-12-23, candidate `bba97a1` / `bba97a152b631639f56a5688e8744e05776fc772`):** **READY for isolated local Phase 3 feature-level stabilization; NOT ready for production release.**
+  - Track A (`2H-01..2H-08`) plus three post-freeze gate stabilization fixes (`6fd5ff1`, `7d8268c`, `bba97a1`) are complete and verified by two consecutive identical-revision `--strict-warnings` full regression gates (`3,257` tests, `OK (skipped=3)`, exit `0` both times, `0` teardown/thread/resource warnings).
+  - Tracks B (`2H-09` `F-07`, `2H-10`), C (`2H-11` installer/clean-VM cold restore, `2H-12`, `2H-13`), and D (`2H-14`) remain unchecked and deferred. `F-07` historical exposure remains an unresolved, owner-blocked P0 production release blocker. Phase 3 has NOT been started.
+
+### Track A Acceptance Evidence (`bba97a1`, 2026-12-23)
+
+- **Branch / worktree:** `deepai-code/stabilization-baseline` (`C:\Users\shaik sohail ahmed\.deepai-code\worktrees\JarvisAssistant_V1_2_Config\t3-dc591636`)
+- **Base commit:** `5619530`
+- **Track A commits (`2H-01..2H-08` + post-freeze stabilization):**
+  - `1b30325` (`2H-01`), `75b38bc` (`2H-02`), `3e31741` (`2H-03`), `936163e` (`2H-04`), `55f9e9d` (`2H-05`), `b11a2eb` (`2H-06`), `29293d8` (`2H-07`), `2d61e83` (`2H-08`), `652239c` (Track A docs freeze #1)
+  - `6fd5ff1` — resolved 9 Gate #1 (`652239c`) regressions: silent `RuntimeError` handler in `assistant/api/routes_events.py`, unbound `SimpleNamespace` modal calls in `gui/app.py`, `_FakeProcess` missing `.pid` in `tests/__init__.py`, and `-v` placement in `scripts/run_tests.py` + `sys.argv` isolation in `tests/test_main_cli.py` and `tests/test_pilot_fixes.py`
+  - `7d8268c` — fixed Windows CPython 3.13 `ProactorBasePipeTransport._call_connection_lost` `WinError 10054` socket-close/detach leak via `create_api_event_loop()` in `assistant/api/server.py`, wired into `LocalServer`, `assistant/api/app.py`, and `tests/test_mobile_pwa.py`, plus deterministic regression test in `tests/test_phase2f_runtime.py`
+  - `bba97a1` — drained `Content-Length` POST body and set `Connection: close` in `RedirectToMetadata.do_POST` (`tests/test_cloud_brain.py`) to avoid Windows `WinError 10053` TCP RST (25/25 stress runs passed)
+- **Frozen candidate:** `bba97a152b631639f56a5688e8744e05776fc772` (`bba97a1`)
+- **Compile / version / lock / isolated smoke:**
+  - `python -m compileall -q main.py assistant gui vave_gui.py tests scripts` — exit `0`
+  - `python scripts/check_version.py` — `Version 1.8.0 matches across pyproject.toml and installer.iss.`, exit `0`
+  - `python scripts/lock_requirements.py --check` — `requirements.lock is current (44 packages)`, exit `0`
+  - Isolated `main.py --smoke-test` (`VAVE_DISABLE_SELF_MODIFICATION=1`, temp `VAVE_STATE_ROOT`) — `Smoke test summary: 11/11 passed.`, exit `0`
+- **Dual consecutive full regression gates (`scripts/run_tests.py --strict-warnings`, zero edits between runs):**
+  - Gate #1: `Ran 3257 tests in 653.469s`, `OK (skipped=3)`, exit `0`, strict teardown/noise count `0`, `[tests] real config unchanged: True`, `[test harness] closed apps opened during the run: ['CalculatorApp.exe']`, informational flaky count `12`
+  - Gate #2: `Ran 3257 tests in 663.403s`, `OK (skipped=3)`, exit `0`, strict teardown/noise count `0`, `[tests] real config unchanged: True`, `[test harness] closed apps opened during the run: ['CalculatorApp.exe']`, informational flaky count `10`
+- **Skipped tests (3, identical across both gates, enumerated verbatim):**
+  1. `tests.test_netflix_playback.NetflixPlaybackTests.test_real_model_chooses_between_eligible_titles_after_navigation` — `run via the live desktop gate`
+  2. `tests.test_notepad_workflow.NotepadWorkflowTests.test_a_look_alike_dialog_from_another_app_is_rejected` — `real-window Notepad test requires the interactive input desktop; current thread desktop is isolated`
+  3. `tests.test_notepad_workflow.NotepadWorkflowTests.test_open_notepad_type_save_as_verifies_exact_contents` — `real-window Notepad test requires the interactive input desktop; current thread desktop is isolated`
+- **Lookback flaky list (`data/test_history.json`, `lookback=10`, `40` total runs):** `10` entries remaining, all intermediate failures from pre-`bba97a1` Track A Gate #1 candidates already fixed by `6fd5ff1` and `bba97a1` and passing in both consecutive gates (`0` pre-existing Phase 2G flakes remain).
+- **Owner `config.json` SHA-256:** `b0bc0f15d39a5c3bef6979ad7db074f749b6192bb4c25aaab1eb07f590ea0942` (byte-identical before and after all changes and both gates; `git status --short` shows only ` M config.json`).
+- **Remaining limitations / deferred items:** `F-07` (`2H-09`), owner live migration + `WARN->FAIL` check (`2H-10`), installer + clean-VM cold restore (`2H-11`), live integrations/hardware (`2H-12`, `2H-13`), structural debt (`2H-14`), and executing the 2 real-window Notepad tests on an idle interactive `Default` desktop without restored tabs.

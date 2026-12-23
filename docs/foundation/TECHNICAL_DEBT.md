@@ -57,3 +57,30 @@ handlers, tool cap, Netflix guard) are **closed** and not re-listed.
 - F-09: cross-process write lock and schema versions are present; partial
   resolution stands. F-11 deferral and D-13 live-proof debt are unchanged.
   No feature status upgrades were made. See `FOUNDATION_ACCEPTANCE_REPORT.md`.
+
+## Phase 2H Track A status (2026-12-23; candidate `bba97a1`)
+
+- Local foundation blockers `2H-01` through `2H-08` (plus post-freeze fixes
+  `6fd5ff1`, `7d8268c`, `bba97a1`) are **closed and verified** by two
+  consecutive `--strict-warnings` full regression gates on `bba97a1` (`3,257`
+  tests, `OK (skipped=3)`, exit `0` both times, `0` teardown/thread/resource
+  warnings; owner `config.json` SHA-256 unchanged).
+- Closed in Track A: API/Notifier/Executor/SSE shutdown ordering and Windows
+  CPython 3.13 `ProactorEventLoop` `WinError 10054` socket-close/detach guard
+  (`create_api_event_loop()`); runner `"Exception in thread "` / managed-thread
+  detection and skip telemetry; `DEFAULT_CONFIG`/`SECRET_KEYS`/`homeassistant_token`
+  and `check_config_drift()` alignment; `push_subscriptions.json`/`.vault`/`.bak`
+  backup exclusions, `guard` hard-denies, and `EventBus`/`audit`/`ControlPlane.record`
+  live vault redaction; `cloud_brain` scoped `legacy_active()`, bool rejection,
+  redirect guard, and orphaned key cleanup; `ConfirmationBroker` atomic
+  resolve-vs-timeout locking and GUI modal queue/overflow resync; `plane_access`
+  task-bound grant isolation, `guard` non-task origin restriction + tier-deny
+  supremacy, `workspace.auth` refresh-vs-disconnect generation lock, and
+  `bootstrap.shutdown_runtime()` closing `_shared_store`; `tasks_common` desktop
+  preservation, `tasks_apps` activation verification, and `WM_CLOSE` teardown.
+- **Unchanged / deferred:** `F-07` historical exposure remains an **unresolved**
+  owner-controlled P0 production release blocker (`2H-09`). Owner live profile
+  migration and `WARN`→`FAIL` doctor gate (`2H-10`), packed installer / clean-VM
+  cold restore (`2H-11`), live external accounts/hardware (`2H-12`, `2H-13`),
+  `F-09`, `F-10`, `F-11` deferral, `F-12`, and `D-13` live-proof debt (`2H-14`)
+  remain open. See `FOUNDATION_ACCEPTANCE_REPORT.md` §9.
