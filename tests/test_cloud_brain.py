@@ -742,8 +742,13 @@ class CloudHardeningPhase2HTests(unittest.TestCase):
 
         class RedirectToMetadata(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0") or "0")
+                if length > 0:
+                    self.rfile.read(length)
                 self.send_response(302)
                 self.send_header("Location", "http://169.254.169.254/latest/meta-data")
+                self.send_header("Content-Length", "0")
+                self.send_header("Connection", "close")
                 self.end_headers()
 
             def log_message(self, *args):
