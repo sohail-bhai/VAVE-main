@@ -146,14 +146,37 @@ _COMPACT_SYSTEM_PROMPT = (
 )
 
 
+_NO_TOOLS_SYSTEM_PROMPT = (
+    "You are VAVE, a friendly, concise AI assistant. "
+    "Reply directly to the user in natural plain text (use code blocks only when writing code). "
+    "No tools are provided for this turn: do not emit tool-call JSON and never claim you performed desktop or external actions. "
+    "If the user asked not to perform an action, briefly acknowledge that you will not do it. "
+    "Answer conceptual, conversational, and hypothetical questions clearly and honestly."
+)
+
+
 def get_system_prompt_for_tools(tool_names=None):
-    """Return a compact prompt when only a small scoped tool set is offered."""
-    if not tool_names:
+    """Return a compact prompt when no tools or only a small scoped set is offered."""
+    if tool_names is None:
         return get_system_prompt()
     names = {str(name) for name in tool_names if name}
+    if not names:
+        return _NO_TOOLS_SYSTEM_PROMPT
     if 0 < len(names) <= 6 and names.isdisjoint(_COMPACT_PROMPT_DISQUALIFIERS):
         return _COMPACT_SYSTEM_PROMPT
     return get_system_prompt()
+
+
+def skip_memory_for(query) -> bool:
+    """True when a turn is pure chat, negation, or meta-explanation needing no RAG lookup."""
+    text = str(query or "").strip()
+    if not text or len(text) <= 3:
+        return True
+    from assistant.model_router import classify_conversation_mode
+    mode = classify_conversation_mode(text)
+    return mode in ("pure_chat", "meta_explanation", "negated_action")
+
+
 def _memory_message(query):
     """Relevant permanent memories, as a system message for one turn."""
     import assistant.memory as memory

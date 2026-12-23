@@ -122,16 +122,206 @@ def _step_estimate(text):
     return max(1, len(counted))
 
 
-def classify(instruction, steps=None):
-    """The complexity level for one request, with the evidence behind it.
+# Privacy sensitivity markers: content matching these should never be routed
+# automatically to free-trial tiers that may log prompts for model improvement.
+_PRIVACY_HINTS = (
+    "password", "passcode", "api key", "apikey", "access token", "secret",
+    "credit card", "bank account", "aadhaar", "ssn", "social security",
+    "tax return", "medical", "diagnosis", "prescription", "salary", "payroll",
+    "private", "confidential", "diary", "journal", "personal note",
+    "my email", "read my emails", "screenshot", "my screen",
+)
 
-    ``steps`` is the number of actions the request asks for, when the caller
-    already split it (``ai_brain.split_steps``). Counting them here as well
-    keeps the function usable on its own.
+_VISION_HINTS = (
+    "screenshot", "on my screen", "on the screen", "look at this image",
+    "describe this image", "describe the image", "read the screen",
+    "ocr", "picture", "photo", "diagram",
+)
+
+_CODE_HINTS = (
+    "code", "python", "javascript", "typescript", "debug", "refactor",
+    "function", "class ", "script", "bug", "stack trace", "traceback",
+    "sql", "regex", "unit test", "test suite", "api", "endpoint", "compile",
+)
+
+_JSON_HINTS = ("json", "structured output", "schema", "yaml")
+
+_PLANNING_HINTS = ("plan", "roadmap", "architecture", "step by step", "multi-step", "strategy")
+
+_SUMMARY_HINTS = ("summarise", "summarize", "summary", "rewrite", "rephrase", "tl;dr", "tldr", "translate")
+
+_GREETING_RE = re.compile(
+    r"^\s*(?:hello(?:\s+there)?|hi(?:\s+there)?|hey(?:\s+there)?"
+    r"|how(?:'s|\s+is)\s+(?:it\s+going|you\s+doing|are\s+you)"
+    r"|what(?:'s|\s+is)\s+up|goodbye|bye|see\s+ya|who\s+are\s+you"
+    r"|thanks|thank\s+you|ok(?:ay)?"
+    r"|what\s+is\s+\d+\s*(?:plus|minus|times|divided|\+|\-|\*|\/)\s*\d+"
+    r")\s*[.!?]*\s*$",
+    re.IGNORECASE,
+)
+
+# Structural conversational-mode patterns (no endless exact-phrase list).
+_OPTIONAL_ADDRESS_PREFIX_RE = re.compile(
+    r"^\s*(?:(?:hey+|hi+|hii+|hello+|helo+|yo|ok(?:ay)?|well|so|um+|uh+"
+    r"|please|plz|pls|vave|jarvis|buddy|mate|friend)[,\s]+)+",
+    re.IGNORECASE,
+)
+_NEGATED_ACTION_RE = re.compile(
+    r"^(?:don['\u2019]?t|do\s+not|dont|never|no\s+need\s+to)\s+"
+    r"(?!let\s+me\s+forget\b|forget\b)",
+    re.IGNORECASE,
+)
+_AFFIRMATIVE_PIVOT_RE = re.compile(
+    r"(?:\b(?:instead|rather|but)\b|,\s*(?:open|launch|start|run|close|check|"
+    r"search|find|read|write|create|delete|save|send|play|pause|mute|set|"
+    r"turn|click|type|press|focus|restart|shutdown|lock|remember|note|add|"
+    r"browse|show|list)\b)",
+    re.IGNORECASE,
+)
+_SESSION_RECALL_RE = re.compile(
+    r"^(?:what|which)\s+(?:did|have)\s+i\s+(?:just\s+|previously\s+|earlier\s+)?"
+    r"(?:ask(?:ed)?|say|said|tell|told)\b"
+    r"|^what\s+(?:were|are)\s+we\s+talking\s+about\b"
+    r"|^repeat\s+(?:my\s+last|the\s+last)\s+(?:question|message)\b",
+    re.IGNORECASE,
+)
+_META_EXPLANATION_RE = re.compile(
+    r"^(?:explain(?:\s+to\s+me)?|define|teach\s+me|describe|"
+    r"walk\s+me\s+through|give\s+me\s+an\s+example\s+of|"
+    r"compare\b(?!\s+(?:my|the|these)\s+(?:files?|docs?|documents?|emails?|windows?))|"
+    r"what\s+(?:is|are|was|were)\s+(?:a|an|the\s+difference\s+between|the\s+meaning\s+of|"
+    r"the\s+purpose\s+of|the\s+concept\s+of)\b|"
+    r"what['\u2019]?s\s+(?:a|an|the\s+difference\s+between|the\s+meaning\s+of)\b|"
+    r"what\s+(?:does|do)\s+.+\s+mean\b|"
+    r"what\s+(?:happens|would\s+happen)\s+if\b|"
+    r"what\s+if\s+i\b|"
+    r"how\s+(?:do\s+i|to|can\s+i|does\s+\w+(?:\s+\w+){0,5}\s+work|would\s+i)\b|"
+    r"why\s+(?:does|do|is|are|would)\b|"
+    r"difference\s+between\b|"
+    r"tell\s+me\s+(?:about|how\s+to)\b)",
+    re.IGNORECASE,
+)
+# Explicit live, local-machine, or personal-data targets that MUST keep tools.
+_LIVE_OR_PERSONAL_TARGET_RE = re.compile(
+    r"(?:\b(?:my|the)\s+(?:screen|battery|notes?|emails?|inbox|calendar|drive|"
+    r"files?|folder|folders|downloads?|desktop|clipboard|memory|windows?|tabs?|"
+    r"lights?|volume|brightness|wifi|bluetooth|cpu|ram|disk|system\s+status|"
+    r"schedule|tasks?|reminders?|repos?|issues?|prs?)\b"
+    r"|\b(?:weather|forecast|temperature|right\s+now|today|tonight|tomorrow|"
+    r"this\s+week|current\s+time|time\s+is\s+it|date\s+is\s+it|remember\s+about|"
+    r"in\s+your\s+memory|in\s+my\s+notes|on\s+screen|on\s+my\s+screen|screenshot|"
+    r"gitlab|github|gmail|google\s+docs?|google\s+drive|calendar|home\s+assistant|"
+    r"spotify|netflix|youtube|whatsapp|notepad|calculator)\b"
+    r"|https?://|\b[\w./\\-]+\.(?:xlsx|csv|tsv|json|md|txt|py|js|ts|pdf|docx|pptx|log|zip)\b)",
+    re.IGNORECASE,
+)
+_PURE_CHAT_TOKEN_RE = re.compile(
+    r"^(?:hi+|hey+|hello+|helo+|hii+|yo|greetings?|good\s+(?:morning|afternoon|evening|night)|"
+    r"bye+|goodbye|see\s+ya|farewell|thanks?|thank\s+you|thx|ty|ok(?:ay)?|cool|nice|"
+    r"great|awesome|sorry|please|plz|pls|vave|jarvis|buddy|mate|friend|there|"
+    r"how|are|is|you|doing|going|it|your|day|what'?s|up|who|can|do|tell|me|a|an|"
+    r"joke|riddle|fun|fact|say|greet|back|briefly|quickly|short|shortly|politely|"
+    r"warmly|friendly|nicely|kindly|calmly|softly|cheerfully|simply|plainly|casually|"
+    r"offline|locally|in|one|two|few|word|words|line|sentence|again|just|for|the|"
+    r"help|so|much|lot|very|talking|to|chatting|nice|glad|good|evening|morning|"
+    r"afternoon|night|welcome|sup|well|umm*|uhh*|\d+|plus|minus|times|divided|by|"
+    r"and|\+|\-|\*|\/|what|my|name|am|i|about|yourself)$",
+    re.IGNORECASE,
+)
+_PURE_CHAT_ANCHOR_RE = re.compile(
+    r"\b(?:hi+|hey+|hello+|helo+|hii+|yo|greetings?|good\s+(?:morning|afternoon|evening|night)|"
+    r"bye+|goodbye|see\s+ya|farewell|thanks?|thank\s+you|thx|ty|ok(?:ay)?|cool|nice|"
+    r"great|awesome|sorry|vave|jarvis|how(?:'s|\s+is|\s+are)|what'?s\s+up|who\s+are\s+you|"
+    r"what\s+can\s+you\s+do|tell\s+me\s+(?:a\s+)?(?:joke|riddle|fun\s+fact)|"
+    r"say\s+(?:hi+|hello+|hey+|welcome|good\s+(?:morning|evening|afternoon|night))|"
+    r"greet\s+me|what\s+is\s+\d+\s*(?:plus|minus|times|divided|\+|\-|\*|\/)\s*\d+)\b",
+    re.IGNORECASE,
+)
+_NON_CHAT_ACTION_RE = re.compile(
+    r"\b(?:open|launch|start|close|kill|click|tap|press|type|write|scroll|"
+    r"drag|move|focus|switch|minimize|minimise|maximize|maximise|mute|unmute|"
+    r"volume|screenshot|lock|shutdown|restart|reboot|delete|remove|erase|"
+    r"rename|zip|compress|copy|paste|save|create|upload|download|send|draft|"
+    r"email|search|find|browse|play|pause|stop|note|jot|remember|recall|"
+    r"read|list|check|run|execute|install|build|implement|refactor|fix|debug|"
+    r"edit|update|commit|merge|deploy|turn|set|put|add|clear|sync|export|"
+    r"notepad|chrome|brave|edge|firefox|explorer|vscode|terminal|powershell|cmd)\b",
+    re.IGNORECASE,
+)
+
+
+def classify_conversation_mode(instruction: str) -> str:
+    """Classify structural conversation mode without relying on exact phrases.
+
+    Returns one of:
+    - ``"negated_action"``: explicit prohibition without affirmative pivot
+    - ``"session_recall"``: asks about earlier turns in the current chat
+    - ``"meta_explanation"``: definitional/how-to/hypothetical question with no
+      live/personal/file target or imperative follow-up
+    - ``"pure_chat"``: greetings, small talk, thanks, self-questions, jokes,
+      or simple arithmetic containing zero operational clauses
+    - ``"operational"``: default (preserve full tool selection & safety gates)
     """
     raw = str(instruction or "").strip()
     if not raw:
-        return {"level": "simple", "score": 0, "reasons": ["empty request"]}
+        return "pure_chat"
+    cleaned = re.sub(r"[.!?]+$", "", raw).strip()
+    if not cleaned:
+        return "pure_chat"
+
+    # Strip optional conversational address prefix ("Hey VAVE, ...").
+    body = _OPTIONAL_ADDRESS_PREFIX_RE.sub("", cleaned).strip() or cleaned
+
+    if _NEGATED_ACTION_RE.search(body) and not _AFFIRMATIVE_PIVOT_RE.search(body):
+        return "negated_action"
+
+    if _SESSION_RECALL_RE.search(body):
+        return "session_recall"
+
+    if (
+        _META_EXPLANATION_RE.search(body)
+        and not _LIVE_OR_PERSONAL_TARGET_RE.search(body)
+        and not re.search(
+            r"\b(?:and\s+then|then|and\s+(?:open|run|check|create|delete|save|send|close|restart|shutdown))\b",
+            body,
+            re.IGNORECASE,
+        )
+    ):
+        return "meta_explanation"
+
+    # Pure chat only if there is an anchor AND zero action/tool/file words
+    # AND every token belongs to the small conversational vocabulary.
+    if _PURE_CHAT_ANCHOR_RE.search(cleaned):
+        if _LIVE_OR_PERSONAL_TARGET_RE.search(cleaned):
+            return "operational"
+        tokens = re.findall(r"[A-Za-z0-9'+\-*/]+", cleaned)
+        # Allow "say hi briefly" (uses "say"), while blocking operational verbs.
+        if tokens and not _NON_CHAT_ACTION_RE.search(cleaned) and all(
+            _PURE_CHAT_TOKEN_RE.match(tok) for tok in tokens
+        ):
+            return "pure_chat"
+
+    if _GREETING_RE.search(raw):
+        return "pure_chat"
+
+    return "operational"
+
+
+def classify(instruction, steps=None, context_chars=0):
+    """The complexity level and Tier 0-4 metadata for one request.
+
+    ``steps`` is the number of actions the request asks for, when the caller
+    already split it (``ai_brain.split_steps``). ``context_chars`` lets callers
+    promote very large contexts to Tier 4 (long-context models).
+    """
+    raw = str(instruction or "").strip()
+    if not raw:
+        return {
+            "level": "simple", "score": 0, "reasons": ["empty request"],
+            "tier": 0, "task_type": "chat", "requires_tools": False,
+            "requires_vision": False, "privacy_sensitive": False,
+            "expected_output_tokens": 256,
+        }
 
     # Hint matching happens on the request with its targets masked, so a path
     # or URL cannot promote the request by accident.
@@ -183,7 +373,93 @@ def classify(instruction, steps=None):
         if level != "simple":
             reasons = [f"{steps} mechanical steps"]
 
-    return {"level": level, "score": score, "reasons": reasons}
+    requires_vision = any(hint in text for hint in _VISION_HINTS)
+    privacy_sensitive = requires_vision or any(hint in text for hint in _PRIVACY_HINTS)
+    is_long_ctx = int(context_chars or 0) >= 60000
+    conv_mode = classify_conversation_mode(raw)
+    is_greeting = conv_mode == "pure_chat" or bool(_GREETING_RE.search(raw))
+
+    if conv_mode in ("negated_action", "session_recall"):
+        level = "simple"
+        tier = 1
+        task_type = "chat"
+        requires_tools = False
+        expected_out = 512
+        reasons = [conv_mode.replace("_", " ")]
+        return {
+            "level": level,
+            "score": 0,
+            "reasons": reasons,
+            "tier": tier,
+            "task_type": task_type,
+            "conversation_mode": conv_mode,
+            "requires_tools": requires_tools,
+            "requires_vision": False,
+            "privacy_sensitive": privacy_sensitive,
+            "expected_output_tokens": expected_out,
+        }
+
+    if requires_vision:
+        task_type = "vision"
+    elif is_long_ctx:
+        task_type = "long_context"
+    elif conv_mode == "meta_explanation":
+        task_type = "reasoning"
+    elif any(hint in text for hint in _CODE_HINTS):
+        task_type = "code"
+    elif any(hint in text for hint in _JSON_HINTS):
+        task_type = "json"
+    elif any(hint in text for hint in _PLANNING_HINTS):
+        task_type = "planning"
+    elif any(hint in text for hint in _SUMMARY_HINTS):
+        task_type = "summary"
+    elif mechanical_only:
+        task_type = "desktop"
+    elif reasoning or complex_hits:
+        task_type = "reasoning"
+    else:
+        task_type = "chat"
+
+    if requires_vision or is_long_ctx:
+        tier = 4
+    elif conv_mode == "meta_explanation":
+        level = "standard" if level == "simple" else level
+        tier = 3 if level == "complex" else 2
+    elif level == "complex":
+        tier = 3
+    elif level == "standard":
+        tier = 2
+    elif mechanical_only and steps == 1 and not is_greeting:
+        tier = 0
+    else:
+        tier = 1
+
+    requires_tools = (
+        conv_mode == "operational"
+        and not is_greeting
+        and (mechanical_only or task_type in ("desktop", "vision") or steps >= 2)
+    )
+    if tier <= 1:
+        expected_out = 512 if task_type in ("summary", "chat") else 256
+    elif tier == 2:
+        expected_out = 1536 if task_type in ("code", "planning", "reasoning") else 1024
+    elif tier == 3:
+        expected_out = 3072
+    else:
+        expected_out = 1536
+
+    return {
+        "level": level,
+        "score": score,
+        "reasons": reasons,
+        "tier": tier,
+        "task_type": task_type,
+        "conversation_mode": conv_mode,
+        "requires_tools": requires_tools,
+        "requires_vision": requires_vision,
+        "privacy_sensitive": privacy_sensitive,
+        "expected_output_tokens": expected_out,
+    }
 
 
 def level_for(instruction, steps=None):

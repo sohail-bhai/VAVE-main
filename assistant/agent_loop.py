@@ -263,6 +263,7 @@ def _agent_loop_body(conversation, extra_messages=None, auto_confirm=False, max_
     # once for stopping short. Both feed the check at the end of the loop.
     tools_run = 0
     nudged = False
+    chat_nudged = False
     # A tool call written as plain text gets one chance to be written
     # properly before the user is told, in words, that nothing ran.
     syntax_pushed = False
@@ -336,6 +337,13 @@ def _agent_loop_body(conversation, extra_messages=None, auto_confirm=False, max_
 
         # Inject dynamic context into the payload without mutating history, pruning older inspection outputs
         current_messages = _prune_conversation_context(conversation)
+        step_offered = _offered_tool_names(tools)
+        if tools is not None and not step_offered and current_messages and current_messages[0].get("role") == "system":
+            from assistant.brain_prompts import get_system_prompt_for_tools
+            current_messages[0] = {
+                "role": "system",
+                "content": get_system_prompt_for_tools([]),
+            }
         for extra in injected:
             current_messages.insert(-1, extra)
         if auto_confirm:
@@ -938,8 +946,20 @@ def _agent_loop_body(conversation, extra_messages=None, auto_confirm=False, max_
                     "steps": step + 1,
                 }
             return said
-        if not nudged and tools is not False and _stopped_short(latest_request, said,
-                                                               tools_run):
+        if not offered and not said.strip() and not chat_nudged:
+            chat_nudged = True
+            unrunnable = False
+            logger.info("[VAVE] Empty/tool-only reply on no-tools turn; requesting plain text once.")
+            conversation.append({
+                "role": "system",
+                "content": (
+                    "No tools are available for this turn. "
+                    "Answer the user directly in plain conversational text."
+                ),
+            })
+            continue
+        if not nudged and offered and _stopped_short(latest_request, said,
+                                                     tools_run):
             nudged = True
             logger.info("[VAVE] Model stopped short of the goal; pushing once.")
             conversation.append({
@@ -958,7 +978,7 @@ def _agent_loop_body(conversation, extra_messages=None, auto_confirm=False, max_
         # the model said so, and the second half was never attempted. A
         # request made of several actions is only over when every one of them
         # has been carried out, so the remaining work is named and handed back.
-        if tools is not False and completion_pushes < _MAX_COMPLETION_PUSHES:
+        if offered and completion_pushes < _MAX_COMPLETION_PUSHES:
             remaining = (pending_step() if desktop_used
                          else _remaining_work(latest_request, performed, model_name, verified))
             if remaining:

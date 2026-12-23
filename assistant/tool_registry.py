@@ -661,21 +661,13 @@ def select_tools(instruction, tools=None):
     catalogue = tools if tools is not None else LLM_TOOLS
     text = str(instruction or "").lower()
 
-    # Conversational queries need no tools — return empty so the model
-    # answers directly instead of calling tell_date/tell_time for "what is" etc.
-    _CONV_RE = re.compile(
-        r"^\s*(?:hello(?:\s+there)?|hi(?:\s+there)?|hey(?:\s+there)?"
-        r"|how(?:'s|\s+is)\s+(?:it\s+going|you\s+doing|are\s+you)"
-        r"|what(?:'s|\s+is)\s+up|goodbye|bye|see\s+ya|who\s+are\s+you"
-        r"|tell\s+me\s+(?:a\s+)?joke|thanks|thank\s+you|ok(?:ay)?"
-        r"|what\s+is\s+\d+\s*(?:plus|minus|times|divided|\+|\-|\*|\/)\s*\d+"
-        r"|what\s+is\s+\d+\s*(?:plus|minus|times|divided|\+|\-|\*|\/)\s*\d+"
-        r"|what\s+is\s+(?:the\s+)?(?:capital|population|currency|color|meaning)\s+of"
-        r"|what\s+is\s+(?:a\s+)?(?:joke|riddle|fun\s+fact)"
-        r")\s*[.!?]*\s*$",
-        re.IGNORECASE,
-    )
-    if _CONV_RE.search(text):
+    # Pure conversation, negated actions, session recall, and conceptual/how-to
+    # explanations receive no operational tools. Preserves full tool selection
+    # (including mixed_floor) for every operational or mixed-intent request.
+    from assistant.model_router import classify_conversation_mode
+    if str(instruction or "").strip() and classify_conversation_mode(instruction) in (
+        "pure_chat", "meta_explanation", "negated_action", "session_recall"
+    ):
         return []
 
     # 1. Direct semantic tool detection: user intent mapped straight to exact tools

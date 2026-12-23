@@ -191,7 +191,8 @@ def _ollama_timeout_seconds():
         return 300
 
 
-def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None, *, timeout=None):
+def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None, *,
+                         timeout=None, routing_hints=None):
     """
     Queries the local Ollama instance using the /api/chat endpoint. A
     `cloud:` model goes to `cloud_brain` first, which is now the
@@ -208,16 +209,23 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None, *, timeout=No
                     "for this request")
         return None
     rehearsing = guard.dry_run_active()
-    if rehearsing and cloud_brain.is_cloud_model(model):
+    if (rehearsing or cloud_brain.routing_mode() == "local_only") and cloud_brain.is_cloud_model(model):
         return None
     if cloud_brain.is_cloud_model(model):
         # A hosted call must never take the agent loop down with it: any failure
         # here is a missing reply, which the caller already falls back from.
         try:
             options = {"timeout": timeout} if timeout is not None else {}
+            if isinstance(routing_hints, dict):
+                if routing_hints.get("local_only_sensitive"):
+                    return None
+                for key in ("tier", "task_type", "privacy_sensitive", "local_only_sensitive",
+                            "workload", "max_tokens", "requires_vision", "prefer_tools_model"):
+                    if key in routing_hints:
+                        options[key] = routing_hints[key]
             return cloud_brain.complete(messages, tools=tools, model=model, **options)
         except Exception as error:
-            logger.info("[VAVE] cloud brain failed: %s", error)
+            logger.info("[VAVE] cloud brain failed: %s", cloud_brain._sanitize_error_text(str(error)))
             return None
 
     # Fallback to Local Ollama
@@ -421,10 +429,31 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
     fast = str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
     smart = str(get_setting("llm_model_smart", "") or "")
     deep = str(get_setting("llm_model_deep", "") or "")
+    # Sensitive text stays strictly on local Ollama (never primary/retry/fallback cloud).
+    _sensitive_turn = False
+    try:
+        from assistant.model_selection import select_cloud_options
+        _pre_hints = select_cloud_options(
+            instruction or next(
+                (str(m.get("content") or "") for m in reversed(messages or ())
+                 if isinstance(m, dict) and m.get("role") == "user"),
+                "",
+            ),
+            messages=messages,
+            tools=tools,
+        )
+        _sensitive_turn = bool(_pre_hints.get("local_only_sensitive"))
+    except Exception:
+        logger.debug("Pre-routing sensitivity check failed.", exc_info=True)
     rehearsing = guard.dry_run_active()
-    if rehearsing and cloud_brain.is_cloud_model(chosen):
-        chosen, reason = fast, "rehearsal:local"
-    if rehearsing:
+    local_only = rehearsing or _sensitive_turn or cloud_brain.routing_mode() == "local_only"
+    if local_only and cloud_brain.is_cloud_model(chosen):
+        chosen, reason = fast, (
+            "rehearsal:local" if rehearsing
+            else "privacy:local" if _sensitive_turn
+            else "local_only"
+        )
+    if local_only:
         fast, smart, deep = (
             candidate if not cloud_brain.is_cloud_model(candidate) else ""
             for candidate in (fast, smart, deep)
@@ -467,12 +496,34 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
         started_at = time.monotonic()
         answer = None
         try:
+            extra_kw = {}
+            if cloud:
+                try:
+                    from assistant.model_selection import select_cloud_options
+                    origin = call_context.get_origin()
+                    workload = "background" if origin in ("routine", "overwatch") else "foreground"
+                    extra_kw["routing_hints"] = select_cloud_options(
+                        instruction or next(
+                            (str(m.get("content") or "") for m in reversed(messages or ())
+                             if isinstance(m, dict) and m.get("role") == "user"),
+                            "",
+                        ),
+                        messages=messages,
+                        tools=tools,
+                        workload=workload,
+                    )
+                except Exception:
+                    logger.debug("Could not build cloud routing hints.", exc_info=True)
             if cloud and deadline is not None:
                 remaining = deadline - time.monotonic()
                 if remaining > 0:
-                    answer = query_local_llm_chat(messages, model=candidate, tools=tools, timeout=remaining)
+                    answer = query_local_llm_chat(
+                        messages, model=candidate, tools=tools, timeout=remaining, **extra_kw
+                    )
             else:
-                answer = query_local_llm_chat(messages, model=candidate, tools=tools)
+                answer = query_local_llm_chat(
+                    messages, model=candidate, tools=tools, **extra_kw
+                )
         finally:
             if token is not None:
                 _ollama_deadline.reset(token)
@@ -629,9 +680,9 @@ def ask_ai(command, auto_confirm=False):
         conversation_history = trim_history(conversation_history)
 
     # 3. Retrieve relevant permanent memories based on current query (RAG),
-    # and the chat's own "earlier in this chat" block when the request came
-    # from a chat channel (empty for voice).
-    extras = [_memory_message(clean_command)]
+    # skipping pure greetings/simple arithmetic to save latency and tokens.
+    from assistant.brain_prompts import skip_memory_for
+    extras = [] if skip_memory_for(clean_command) else [_memory_message(clean_command)]
     chat_context = call_context.get_chat_context()
     if chat_context:
         extras.insert(0, {"role": "system", "content": chat_context})
@@ -743,10 +794,12 @@ def run_task_step(instruction, context="", auto_confirm=True,
             })
         conversation.append({"role": "user", "content": instruction})
 
+        from assistant.brain_prompts import skip_memory_for
+        task_extras = [] if skip_memory_for(instruction) else [_memory_message(instruction)]
         # Limit the schema the local model has to re-read on every turn.
         reply = _agent_loop(conversation,
                             tools=selected_tools,
-                            extra_messages=[_memory_message(instruction)],
+                            extra_messages=task_extras,
                             auto_confirm=auto_confirm,
                             max_steps=max_steps or get_setting("agent_max_steps", 15),
                             should_continue=should_continue, authorize=authorize,
