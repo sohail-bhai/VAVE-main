@@ -14,6 +14,7 @@ VAVE_STATE_ROOT when none is set so imports cannot touch owner data.
 from __future__ import annotations
 
 import ast
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -50,13 +51,43 @@ STATUS_MAP = {
 }
 
 
-def _prepare_env():
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
-    if not os.environ.get("VAVE_STATE_ROOT"):
-        os.environ["VAVE_STATE_ROOT"] = tempfile.mkdtemp(prefix="vave-phase3-audit-")
-    os.environ.setdefault("VAVE_DISABLE_SELF_MODIFICATION", "1")
-    sys.dont_write_bytecode = True
+@contextmanager
+def _audit_env():
+    """Temporarily isolate phase3_audit state and always restore caller env."""
+    prev_state_root = os.environ.get("VAVE_STATE_ROOT")
+    prev_disable = os.environ.get("VAVE_DISABLE_SELF_MODIFICATION")
+    prev_bytecode = sys.dont_write_bytecode
+    root_str = str(ROOT)
+    added_root = root_str not in sys.path
+    tmp_dir = None
+    try:
+        if added_root:
+            sys.path.insert(0, root_str)
+        if not prev_state_root:
+            tmp_dir = tempfile.TemporaryDirectory(
+                prefix="vave-phase3-audit-", ignore_cleanup_errors=True
+            )
+            os.environ["VAVE_STATE_ROOT"] = tmp_dir.name
+        os.environ.setdefault("VAVE_DISABLE_SELF_MODIFICATION", "1")
+        sys.dont_write_bytecode = True
+        yield
+    finally:
+        if prev_disable is None:
+            os.environ.pop("VAVE_DISABLE_SELF_MODIFICATION", None)
+        else:
+            os.environ["VAVE_DISABLE_SELF_MODIFICATION"] = prev_disable
+        if prev_state_root is None:
+            os.environ.pop("VAVE_STATE_ROOT", None)
+        else:
+            os.environ["VAVE_STATE_ROOT"] = prev_state_root
+        sys.dont_write_bytecode = prev_bytecode
+        if added_root:
+            try:
+                sys.path.remove(root_str)
+            except ValueError:
+                pass
+        if tmp_dir is not None:
+            tmp_dir.cleanup()
 
 
 def parse_registry():
@@ -330,12 +361,13 @@ def print_report(rep):
 
 
 def main(argv=None):
-    _prepare_env()
-    report = build_report()
-    if "--json" in (argv or sys.argv[1:]):
-        print(json.dumps(report, indent=2, sort_keys=True))
-    else:
-        print_report(report)
+    args = list(argv if argv is not None else sys.argv[1:])
+    with _audit_env():
+        report = build_report()
+        if "--json" in args:
+            print(json.dumps(report, indent=2, sort_keys=True))
+        else:
+            print_report(report)
     return 0
 
 
