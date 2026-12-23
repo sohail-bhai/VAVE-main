@@ -1,0 +1,333 @@
+# Phase 3 TODO — Persistent Tracker
+
+**Audit date:** 2026-12-23 · **Branch:** `deepai-code/stabilization-baseline` · **HEAD at Phase 3A start:** `a2b4ba1` · **Code candidate:** `bba97a1`
+
+This is the durable checklist for Phase 3. It survives context compaction and agent handover. Tick a box
+only when the evidence named in the same item exists. Never tick an owner-only item from static analysis
+or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when editing.
+
+## 0. Control rules (always true)
+
+- [ ] Working directory is an explicit feature worktree; `git rev-parse --show-toplevel` matches it.
+- [ ] Branch is a feature branch from `deepai-code/stabilization-baseline` (not main checkout).
+- [ ] `config.json` is never staged/modified/committed; SHA-256 equals `b0bc0f15d39a5c3bef6979ad7db074f749b6192bb4c25aaab1eb07f590ea0942`.
+- [ ] No `git add .` / `git add -A`; only explicit file paths.
+- [ ] No push, merge, reset or history rewrite unless the owner explicitly asks.
+- [ ] Telegram and decommissioned email remain disabled (`T-118`, `T-119`, `I-21`, `B-13`, `B-14`).
+- [ ] No secret value appears in docs, logs, commits or chat.
+- [ ] `python scripts/run_tests.py --fast` exits 0 before each local commit.
+
+## 1. Phase 3A — Audit and planning (complete)
+
+- [x] 3A-01 Preflight: worktree path, branch `deepai-code/stabilization-baseline`, HEAD `a2b4ba1`, only ` M config.json`, Phase 2H commits present.
+- [x] 3A-02 Confirm `config.json` hash unchanged (`b0bc0f15…ea0942`) and no unpushed commits (`a2b4ba1..HEAD` empty at preflight).
+- [x] 3A-03 Read foundation docs: architecture, registry, ADRs/technical debt, acceptance matrix/report, Phase 2H TODO.
+- [x] 3A-04 Add read-only `scripts/phase3_audit.py` and run it (registry/tools/routes/config/tests reconciliation).
+- [x] 3A-05 Verify registry 457 rows and source counts (142 tools = 142 dispatch; 144 capability mappings; 52 catalog entries; tiers 17/60/65; 10 groups cap 12; 117 live endpoints; 166 config keys; 236 test files; 139 assistant modules; 11 GUI pages / 11 widgets; 24 scripts).
+- [x] 3A-06 Investigate DEF-03 selector/reachability (`select_tools` probes; 16 never offered; 7 unreachable).
+- [x] 3A-07 Investigate DEF-04 Google mock-as-real behavior on disconnected workspace.
+- [x] 3A-08 Inspect redirect handling (DEF-05), browser limits (DEF-08), dedup/reminders (DEF-12), defaults (DEF-16/17), drift (DEF-18).
+- [x] 3A-09 Build `FEATURE_HEALTH_MATRIX.md` for all 461 rows (457 registry + T-146, P-27, P-28, S-22).
+- [x] 3A-10 Write `PHASE_3_MASTER_PLAN.md` (28 WPs, 3A–3H).
+- [x] 3A-11 Write `FEATURE_DEPENDENCY_MAP.md`.
+- [x] 3A-12 Write `ROOT_CAUSE_REGISTER.md` (DEF-01..19, RC-01..11).
+- [x] 3A-13 Write `TEST_COVERAGE_GAPS.md`.
+- [x] 3A-14 Write `LIVE_VERIFICATION_REQUIREMENTS.md`.
+- [x] 3A-15 Write `PHASE_3_TODO.md` (this file).
+- [x] 3A-16 Write `PHASE_3A_AUDIT_REPORT.md`.
+- [x] 3A-17 Verify no production runtime file changed; docs + read-only script only.
+- [x] 3A-18 Run `python scripts/run_tests.py --fast` (record exit status; fix nothing unrelated).
+- [x] 3A-19 Commit audit docs + read-only utility locally in logical commits (see audit report).
+- [x] 3A-20 Stop before Phase 3B; awaiting review.
+
+## 2. Owner / release blockers (Phase 2H Tracks B–D; NOT closed)
+
+- [ ] 2H-09 (P0, `DEF-01`, `F-07`) Owner rotates Telegram/email/cloud credentials leaked in pushed history; confirm old values revoked. **Unresolved production release blocker.**
+- [ ] 2H-10 (P0, `DEF-02`) Owner backs up profile and runs 2G vault migration on live profile; agrees WARN→FAIL policy for `check_shared_config_secrets()`.
+- [ ] 2H-11 Installer build + clean-VM install/smoke/uninstall verification (`M-05`).
+- [ ] 2H-12 Owner-authorized live accounts verification (WP-3H.2 checklist).
+- [ ] 2H-13 Owner-authorized live hardware/desktop/model verification (WP-3H.3 checklist).
+- [ ] 2H-14 Remaining technical debt accepted/closed (webhook robustness, WhatsApp sync route, background items).
+- [ ] F-09 residual credential-store residue closed (`DEF-13`, `DEF-19`).
+- [ ] F-11 `coding_supervisor` unwired decision/canonical replacement recorded (`DEF-11`).
+- [ ] F-12 Phase 2H pending item reviewed and recorded.
+
+## 3. Phase 3B — Core command routing and execution
+
+### WP-3B.1 — Tool Registry, Selection & Reachability (FIRST)
+- [ ] 3B.1-01 Freeze baseline: capture selector output for terminal/overwatch/toggle/Google prompts.
+- [ ] 3B.1-02 Identify why each of 16 tools is absent from static selector (catalog/groups/keywords/allow-list).
+- [ ] 3B.1-03 Add minimal catalog/keyword routing for `run_terminal_command`, `start_overwatch`, `stop_overwatch`.
+- [ ] 3B.1-04 Route the four speech/voice toggles (`T-038/39/43/44`) through selection to existing handlers.
+- [ ] 3B.1-05 Route `open_website`, `move_mouse`, `update_setting`, `write_to_screen_line`, `provide_morning_briefing`, `scrape_project_ideas`, Drive sync/export/semantic to selection where relevant.
+- [ ] 3B.1-06 Resolve `propose_new_feature` (`T-086`) to canonical gap path (coordinate 3B.2/3E.3).
+- [ ] 3B.1-07 Add selector goldens: must-include / must-not-include.
+- [ ] 3B.1-08 Add reachability meta-test (142 schema tools selectable or documented capability-only).
+- [ ] 3B.1-09 Add selector reachability assertion to `scripts/phase3_audit.py`.
+- [ ] 3B.1-10 Re-run probes `select_tools("run terminal command dir")`, `"open a terminal and run python --version"`, `"start overwatch and click continue"`.
+- [ ] 3B.1-11 Update `FEATURE_HEALTH_MATRIX.md` rows and `capability_sheet --check`.
+- [ ] 3B.1-12 Gates green; commit explicit paths; record evidence here.
+
+### WP-3B.2 — Command Routing, Chains, Routines & Local Handlers
+- [ ] 3B.2-01 Build route table for V-02..V-35 local commands and identify duplicates.
+- [ ] 3B.2-02 Test notes add/read/clear (`T-001/023/091`), battery/date/time (`T-132/133/134`).
+- [ ] 3B.2-03 Test explain/failure report/undo/status/shortcuts (`V-09/10/12/13/18/35`).
+- [ ] 3B.2-04 Route `open_website` to existing opener; test with browser mock.
+- [ ] 3B.2-05 Test chain splitting and partial-failure behavior.
+- [ ] 3B.2-06 Test routines load/schedule (`V-03/04`, `B-19`).
+- [ ] 3B.2-07 Record canonical vs legacy duplicate handlers (`calendar_sync`, `email_tasks`, `ask_openclaw`, `propose_new_feature`) without deleting callers (`DEF-11`).
+- [ ] 3B.2-08 Gate green; commit; update matrix + todo evidence.
+
+### WP-3B.3 — Settings, Config & Runtime Toggles
+- [ ] 3B.3-01 Wire/test `disable_speech_output` (`T-038`) and `enable_speech_output` (`T-043`).
+- [ ] 3B.3-02 Wire/test `disable_voice_input` (`T-039`) and `enable_voice_input` (`T-044`).
+- [ ] 3B.3-03 Wire/test `update_setting` (`T-136`), settings voice (`V-16`), name change (`V-36`).
+- [ ] 3B.3-04 Decide self-evolution default-off (`DEF-16`, `D-11`); isolate change in its own commit; do not edit owner config.
+- [ ] 3B.3-05 Confirm settings transfer/config contract tests (`P-26`).
+- [ ] 3B.3-06 Gate green; commit; matrix/todo updated.
+
+### WP-3B.4 — Safety Contracts, Approvals, Audit & Execution Result
+- [ ] 3B.4-01 Inventory wrappers/routes returning raw dicts/strings outside `P-27` contract.
+- [ ] 3B.4-02 Normalise wrappers to `ActionResult`/`CommandOutcome` with `handled`/`effect`/`verified`.
+- [ ] 3B.4-03 Add guard-tier tests for every destructive tool (shutdown/restart/close/format etc.).
+- [ ] 3B.4-04 Verify approval/deny/dry-run CLI (`C-10`, `C-11`, `C-13`) and API approval routes (`A-023`, `A-073..A-077`).
+- [ ] 3B.4-05 Verify audit ledger completeness (`B-02`, `P-03`) and emergency stop (`V-37`, `B-12`).
+- [ ] 3B.4-06 Confirm `P-27` existing tests still pass unchanged.
+- [ ] 3B.4-07 Gate green; commit; matrix/todo updated.
+
+## 4. Phase 3C — Desktop automation and application control
+
+### WP-3C.1 — Browser & Web Access
+- [ ] 3C.1-01 Replace silent first-partial match with explicit exact/unique/ambiguous result.
+- [ ] 3C.1-02 Parameterise/expose `MAX_ELEMENTS` truncation.
+- [ ] 3C.1-03 Extend `_fill_text` for select/checkbox/radio/file with typed results.
+- [ ] 3C.1-04 Decide TLS verification (loopback allowlist; no silent `verify=False` for public pages).
+- [ ] 3C.1-05 Add caller cancel/timeout control for `_BrowserThread`.
+- [ ] 3C.1-06 Add tests for all 14 browser tools including `browser_press` (`T-014`).
+- [ ] 3C.1-07 Test login heuristic and site memory (`T-097`).
+- [ ] 3C.1-08 Test web-interact `V-33`, search_web/youtube (`T-114/115`), browser worker `B-07`.
+- [ ] 3C.1-09 Record live Chromium evidence or open task in LIVE doc.
+- [ ] 3C.1-10 Gate green; commit; matrix/todo updated.
+
+### WP-3C.2 — Desktop App, Window & Input Automation (42 rows)
+- [ ] 3C.2-01 Build deterministic UIA/pyautogui mock harness.
+- [ ] 3C.2-02 Direct tests for click/type/drag/scroll/focus/window tools (`T-022/024/040/042/046/049/050/051/084/085/111/123/131`).
+- [ ] 3C.2-03 Direct tests for app open/close/watch (`T-026/027/081/139`).
+- [ ] 3C.2-04 Direct tests for media/volume/volume set (`T-077/079/120`).
+- [ ] 3C.2-05 Direct tests for `move_mouse` (`T-078`), `write_to_screen_line` (`T-144`), `wait` (`T-138`), `watch_app_until_done`.
+- [ ] 3C.2-06 Destructive power actions remain confirmation-gated (`T-075/099/122`).
+- [ ] 3C.2-07 Convert 3 skipped tests to opt-in isolated desktop gate (`scripts/run_desktop_gate.py`).
+- [ ] 3C.2-08 Run isolated desktop gate; record evidence (never owner desktop).
+- [ ] 3C.2-09 Gate green; commit; matrix/todo updated.
+
+### WP-3C.3 — Screen Vision, OCR, Point-and-Ask & Walkthrough
+- [ ] 3C.3-01 Separate OCR success from VLM generation in results (`T-003`, `T-092`).
+- [ ] 3C.3-02 Explicit unavailable result when Ollama VLM missing.
+- [ ] 3C.3-03 OCR fallback tests RapidOCR → Tesseract (`I-12`).
+- [ ] 3C.3-04 Walkthrough/teach loop fake-frame tests (`V-06`, `B-20`).
+- [ ] 3C.3-05 Region select/halo/point-and-ask tests (`G-18`, `G-19`, `V-21`).
+- [ ] 3C.3-06 Live OCR/VLM evidence in isolated desktop (3H.3).
+- [ ] 3C.3-07 Gate green; commit; matrix/todo updated.
+
+### WP-3C.4 — Local/Shared Files, Clipboard & Data Transforms (28 rows)
+- [ ] 3C.4-01 Sandbox allow/deny matrix (`P-11`, `T-029/047/048/070/073/088/089/121/142/143`).
+- [ ] 3C.4-02 Direct tests for `write_clipboard` (`T-142`), clipboard history (`T-094`, `V-20`, `B-16`).
+- [ ] 3C.4-03 Analyse file, zip/spreadsheet round-trip tests (`T-002/035`).
+- [ ] 3C.4-04 API file routes A-064..A-072 incl. refusal paths.
+- [ ] 3C.4-05 Downloads/personal shortcuts handlers (`V-23`, `V-18`).
+- [ ] 3C.4-06 JSON store schema check if ownership applies (`DEF-19`).
+- [ ] 3C.4-07 Gate green; commit; matrix/todo updated.
+
+### WP-3C.5 — Overwatch, Netflix/Focus & Workspaces (11 rows)
+- [ ] 3C.5-01 Selector reachability for `start_overwatch`/`stop_overwatch` (`T-126/128`).
+- [ ] 3C.5-02 Engine state-machine tests with fake recognizer (`B-22`).
+- [ ] 3C.5-03 Assert every auto-click path uses `T-146` capability + approval.
+- [ ] 3C.5-04 Focus mode tests (`T-125/127`, `V-19`).
+- [ ] 3C.5-05 Workspace open/split tests (`T-145`, `V-17/24`).
+- [ ] 3C.5-06 Netflix helper tests (`V-28`).
+- [ ] 3C.5-07 Isolated desktop start/stop + guarded click evidence.
+- [ ] 3C.5-08 Gate green; commit; matrix/todo updated.
+
+## 5. Phase 3D — Voice, text and conversational functionality
+
+### WP-3D.1 — Voice Input & Wake Word
+- [ ] 3D.1-01 Fake-stream STT provider fallback tests (`I-07/08`).
+- [ ] 3D.1-02 Wake word worker start/stop lifecycle (`B-10`, `I-09`, `S-16`).
+- [ ] 3D.1-03 Barge-in gating tests (`B-11`).
+- [ ] 3D.1-04 Emergency shortcut mapping (`C-18`).
+- [ ] 3D.1-05 Voice loop (`C-04`) tests with fake audio; explicit missing-mic result.
+- [ ] 3D.1-06 Owner live mic/wake transcript evidence (3H.3).
+- [ ] 3D.1-07 Gate green; commit; matrix/todo updated.
+
+### WP-3D.2 — Speech Output & Voice Pack
+- [ ] 3D.2-01 TTS provider fallback chain tests (`I-04/05/06`).
+- [ ] 3D.2-02 Mute/cadence worker tests (`B-08`).
+- [ ] 3D.2-03 Voice-pack build manifest tests (`S-09`, `M-06`).
+- [ ] 3D.2-04 Owner audible output/offline fallback evidence (3H.3).
+- [ ] 3D.2-05 Gate green; commit; matrix/todo updated.
+
+### WP-3D.3 — Conversation Core & Fast Path
+- [ ] 3D.3-01 Controller loop + cancel/continue tests (`V-01/07`, `B-09`).
+- [ ] 3D.3-02 `--text --no-speech` fast path tests (`C-05`, `V-34`).
+- [ ] 3D.3-03 Result honesty assertions (no claimed effect without execution).
+- [ ] 3D.3-04 Live model fallback evidence (3H.2/3H.3).
+- [ ] 3D.3-05 Gate green; commit; matrix/todo updated.
+
+## 6. Phase 3E — AI agents, memory and orchestration
+
+### WP-3E.1 — AI Model Providers, Routing, Cloud & Evaluation
+- [ ] 3E.1-01 Provider tier routing matrix tests (`P-22`, `V-08`).
+- [ ] 3E.1-02 Circuit breaker state tests (`B-06`).
+- [ ] 3E.1-03 Cloud Brain key masking/redirect tests (`C-16`, `I-03`).
+- [ ] 3E.1-04 Idle model unload tests (`B-27`); Ollama directory mgmt tests (`I-31`).
+- [ ] 3E.1-05 Eval/bench/probe script smoke (`C-09`, `S-05..S-07`, `S-10`, `S-11`, `S-13`, `P-17`).
+- [ ] 3E.1-06 Fix P-17 doc count drift ("~20" vs 33) (`DEF-18`).
+- [ ] 3E.1-07 Live Ollama/cloud completion evidence (3H.2).
+- [ ] 3E.1-08 Gate green; commit; matrix/todo updated.
+
+### WP-3E.2 — Memory, Documents & Folder Knowledge
+- [ ] 3E.2-01 Memory/fact/notes tests (`T-095/098`, `T-001/091`).
+- [ ] 3E.2-02 Document ingest → retrieve round-trip on temp dir (`T-067/005`).
+- [ ] 3E.2-03 Folder knowledge incremental refresh tests (`T-006`, `B-18`, `V-22`).
+- [ ] 3E.2-04 Knowledge auto-refresh loop (`B-17`).
+- [ ] 3E.2-05 QA unavailable-without-LLM contract; retrieval vs generation separated.
+- [ ] 3E.2-06 Live doc QA with local LLM (3H.3).
+- [ ] 3E.2-07 Gate green; commit; matrix/todo updated.
+
+### WP-3E.3 — Coding Workflow, Swarm, Project Manager & Self-Evolution
+- [ ] 3E.3-01 Workflow/swarm state-machine tests with fake agents (`T-101/102/103/106`, `T-028`, `T-037`).
+- [ ] 3E.3-02 Gap record/list/approve gate tests (`T-068/096/004`); no live code writes.
+- [ ] 3E.3-03 Self-evolution freeze assertions (`DEF-16`, `T-004`, `B-32`).
+- [ ] 3E.3-04 Project-manager adapter states incl. antigravity unavailable labels (`T-076`, `T-069`, `I-28..I-30`, `T-104/105`).
+- [ ] 3E.3-05 Selection/reachability for `scrape_project_ideas` (`T-110`) and `propose_new_feature` canonical path.
+- [ ] 3E.3-06 Record `F-11` `coding_supervisor` decision.
+- [ ] 3E.3-07 Gate green; commit; matrix/todo updated.
+
+### WP-3E.4 — Task Control Plane & Orchestration
+- [ ] 3E.4-01 Control store migration up/rollback tests on temp DB (`P-06`).
+- [ ] 3E.4-02 Executor lease/retry/cancel/ambiguous-stop tests (`P-08`, `B-25`).
+- [ ] 3E.4-03 Planner guard rejection tests (`P-07`).
+- [ ] 3E.4-04 Task adapters + journal/receipts tests (`P-09`, `P-21`, `P-23`).
+- [ ] 3E.4-05 Control API A-089..A-099 + notifier loop (`B-26`) tests.
+- [ ] 3E.4-06 Isolated API submit→cancel→receipt run.
+- [ ] 3E.4-07 Gate green; commit; matrix/todo updated.
+
+## 7. Phase 3F — External integrations and background services
+
+### WP-3F.1 — Google Workspace Integrations (P1)
+- [ ] 3F.1-01 Define single Workspace result shape `live`/`demo`/`notice`/`status`.
+- [ ] 3F.1-02 Make mock fallback set `demo: true` + notice at source (Gmail, Calendar, Docs/Sheets, Slides, Drive).
+- [ ] 3F.1-03 Disconnected workspace returns explicit needs-auth/unavailable, not fake mail/events/links.
+- [ ] 3F.1-04 Gate demo fixtures behind explicit opt-in; verify `demo_commands_enabled` default.
+- [ ] 3F.1-05 Direct tests for 24 rows incl. 9 zero-test Google tools (`T-045/053/090/093/113/116`, `T-032/034/041`, `T-129` etc.).
+- [ ] 3F.1-06 Selection reachability for Drive tools.
+- [ ] 3F.1-07 Owner OAuth/read-only live evidence (3H.2); never send live email without explicit owner ask.
+- [ ] 3F.1-08 Gate green; commit; matrix/todo updated.
+
+### WP-3F.2 — Developer, Smart-Home & Generic REST (P1)
+- [ ] 3F.2-01 Central hardened HTTP opener with cross-host auth redirect refusal.
+- [ ] 3F.2-02 Apply to `github_agent`, `gitlab_agent`, `home`, `remote` (`DEF-05`).
+- [ ] 3F.2-03 Redirect policy tests (same-host, cross-host, https→http header stripping).
+- [ ] 3F.2-04 GitHub/GitLab/Home Assistant/REST tool tests with local fake servers.
+- [ ] 3F.2-05 Weather/error path tests (`T-054`).
+- [ ] 3F.2-06 CLI-missing explicit results for OpenClaw/OpenCode/Antigravity.
+- [ ] 3F.2-07 Owner read-only live evidence; no live merge/push/actuation without owner (3H.2).
+- [ ] 3F.2-08 Gate green; commit; matrix/todo updated.
+
+### WP-3F.3 — Channels, Notifications, Briefs & Reminders
+- [ ] 3F.3-01 Webhook signature validation where provider supports it.
+- [ ] 3F.3-02 Idempotency store keyed by message id/`MessageSid` with dedup TTL.
+- [ ] 3F.3-03 Async WhatsApp inbound ack + queue (`2H-14`).
+- [ ] 3F.3-04 Reminder parse/add/due/fire tests; add local reminder command + GUI list (no new feature beyond exposing `reminders.py`).
+- [ ] 3F.3-05 Brief push loop + ntfy/Web Push fake-transport tests; `T-087` briefing tests.
+- [ ] 3F.3-06 Confirm Telegram rows remain decommissioned (`T-118/119`, `B-13/14`, `I-21`).
+- [ ] 3F.3-07 Owner-authorized live notification test (3H.2).
+- [ ] 3F.3-08 Gate green; commit; matrix/todo updated.
+
+### WP-3F.4 — Background Services, Credentials, Backup, Doctor & Persistence
+- [ ] 3F.4-01 Push subscription storage hardening/decision (`DEF-13`).
+- [ ] 3F.4-02 JSON store schema version + migration helper where missing (`DEF-19`).
+- [ ] 3F.4-03 Backup/restore round-trip tests (`P-14`).
+- [ ] 3F.4-04 Health sweep + reliability supervisor tests (`B-04/05`).
+- [ ] 3F.4-05 Doctor checks tests incl. shared-secret WARN/FAIL policy (`P-12`); do not flip severity silently.
+- [ ] 3F.4-06 Migration dry-run/rollback on temp profile (`P-28`); issue owner runbook.
+- [ ] 3F.4-07 Owner executes 2H-09 rotation and 2H-10 migration (owner-only; stays open until evidence).
+- [ ] 3F.4-08 Gate green; commit; matrix/todo updated.
+
+## 8. Phase 3G — GUI, API and mobile functionality
+
+### WP-3G.1 — Desktop GUI
+- [ ] 3G.1-01 Page smoke tests for G-01..G-17, G-21.
+- [ ] 3G.1-02 Live/demo/error state rendering incl. Google demo state from 3F.1.
+- [ ] 3G.1-03 Redaction tests in activity/log drawers (`G-21`).
+- [ ] 3G.1-04 Approval modal, toast/undo, tray, first-run wizard tests.
+- [ ] 3G.1-05 Owner visual walkthrough on live profile (3H.3).
+- [ ] 3G.1-06 Gate green; commit; matrix/todo updated.
+
+### WP-3G.2 — Local API & Auth
+- [ ] 3G.2-01 Route-by-route auth expectation matrix (117 live endpoints + WS).
+- [ ] 3G.2-02 Pairing/token auth tests (`P-10`, `C-14`).
+- [ ] 3G.2-03 Decide `/docs`, `/redoc`, `/openapi.json` exposure and localhost trust (`DEF-17`).
+- [ ] 3G.2-04 Validation/body-limit/secret-leak tests; direct route tests.
+- [ ] 3G.2-05 Owner second-device/Tailscale auth evidence (3H.2).
+- [ ] 3G.2-06 Gate green; commit; matrix/todo updated.
+
+### WP-3G.3 — Mobile PWA & React Native Companion
+- [ ] 3G.3-01 Turn `TELEGRAM_PARITY` §3 gaps 1–8 into checklist (`DEF-14`).
+- [ ] 3G.3-02 PWA smoke/unit tests; google/drive screen completeness.
+- [ ] 3G.3-03 RN typecheck/unit or gate hook; kill/restart verification plan.
+- [ ] 3G.3-04 Reminders/gap-approval/digest/policy UI wiring to existing APIs.
+- [ ] 3G.3-05 Owner phone/TLS/push evidence (3H.2).
+- [ ] 3G.3-06 Gate green; commit; matrix/todo updated.
+
+### WP-3G.4 — MCP, Remote Host, Distribution & Utilities
+- [ ] 3G.4-01 MCP stdio initialize/list/call/error tests (`C-17`, `I-27`).
+- [ ] 3G.4-02 Remote-host arg validation / startup config tests (`S-19`, `S-20`, `B-28`, `I-33`).
+- [ ] 3G.4-03 Release-notes script test (`S-17`).
+- [ ] 3G.4-04 Audit/correct README helper-mesh and cross-device claims (`DEF-18`).
+- [ ] 3G.4-05 Owner external MCP host + Tailscale evidence (3H.2).
+- [ ] 3G.4-06 Gate green; commit; matrix/todo updated.
+
+## 9. Phase 3H — End-to-end acceptance and reliability testing
+
+### WP-3H.1 — Automated Test Coverage Closure
+- [ ] 3H.1-01 Every one of 24 zero-mention tools named by a behavior test.
+- [ ] 3H.1-02 Module blind spots covered or justified (doctor, store_recovery, UIA, routes, control packages).
+- [ ] 3H.1-03 `scripts/phase3_audit.py` regression test and reachability/route/config assertions.
+- [ ] 3H.1-04 Doc-drift test or generated counts for test files/tools/eval counts (`DEF-18`).
+- [ ] 3H.1-05 Skip/flaky reporting machine-readable (`DEF-15`).
+- [ ] 3H.1-06 Gate green; commit; matrix/todo updated.
+
+### WP-3H.2 — Live External Verification (owner-authorized)
+- [ ] 3H.2-01 Google read-only live checks (Gmail/Drive/Calendar/Docs/Slides) recorded.
+- [ ] 3H.2-02 Cloud model + Ollama live checks recorded.
+- [ ] 3H.2-03 GitHub/GitLab/Home Assistant/weather read-only checks recorded.
+- [ ] 3H.2-04 ntfy/Web Push/Twilio/WhatsApp notifications checked with owner test setup.
+- [ ] 3H.2-05 Remote phone/Tailscale/TLS and external MCP checks recorded.
+- [ ] 3H.2-06 Update `LIVE_VERIFICATION_REQUIREMENTS.md` evidence log; sanitize outputs.
+
+### WP-3H.3 — Live Hardware, Desktop & Model Verification
+- [ ] 3H.3-01 Isolated desktop gate (`scripts/run_desktop_gate.py`) pass/skip evidence.
+- [ ] 3H.3-02 UIA/click/type/window/power-refusal evidence on isolated desktop.
+- [ ] 3H.3-03 Overwatch start/stop/guarded-click evidence.
+- [ ] 3H.3-04 OCR/VLM/point-and-ask evidence.
+- [ ] 3H.3-05 Mic/wake/emergency-stop/TTS/voice-pack evidence.
+- [ ] 3H.3-06 Local Ollama text/vision + memory QA evidence.
+- [ ] 3H.3-07 Update evidence log; reclassify matrix rows only with evidence.
+
+### WP-3H.4 — Release Gate, Installer, Credentials & Owner Migration
+- [ ] 3H.4-01 Collect owner evidence for `2H-09` F-07 rotation.
+- [ ] 3H.4-02 Collect owner evidence for `2H-10` migration + doctor confirmation.
+- [ ] 3H.4-03 `2H-11` installer build + clean-VM install/smoke/uninstall.
+- [ ] 3H.4-04 `2H-12` live accounts checklist referenced.
+- [ ] 3H.4-05 `2H-13` hardware/model checklist referenced.
+- [ ] 3H.4-06 `2H-14` residual debt accepted/tracked.
+- [ ] 3H.4-07 Full fast + slow gate green on release candidate.
+- [ ] 3H.4-08 `config.json` hash unchanged; final git status clean except owner config.
+- [ ] 3H.4-09 Owner sign-off on release blockers; do not close any blocker without evidence.
+
+## 10. Progress checkpoints (update after each session)
+
+| Date | Session | Completed | Next step | Blocker |
+|---|---|---|---|---|
+| 2026-12-23 | Phase 3A audit | All 8 docs + `scripts/phase3_audit.py`; committed locally | Review Phase 3A; approve start of WP-3B.1 | Owner 2H-09/2H-10 remain open; live verification prohibited in 3A |
