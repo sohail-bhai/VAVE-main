@@ -64,10 +64,11 @@ class MainCliTests(unittest.TestCase):
         lock = Mock()
         lock.acquire.return_value = False
         lock.owner_pid = 4321
-        with patch(
-            "assistant.reliability.instance.InstanceLock",
-            return_value=lock,
-        ):
+        with patch.object(sys, "argv", ["vave_gui.py"]), \
+                patch(
+                    "assistant.reliability.instance.InstanceLock",
+                    return_value=lock,
+                ):
             result = vave_gui.main()
         self.assertEqual(2, result)
         lock.release.assert_not_called()

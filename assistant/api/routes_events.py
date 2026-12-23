@@ -60,7 +60,7 @@ class ShutdownSignal:
                 if not loop.is_closed():
                     loop.call_soon_threadsafe(evt.set)
             except RuntimeError:
-                pass
+                logger.debug("Shutdown signal skipped closed event loop.", exc_info=True)
 
 
 async def _receive_or_disconnect(websocket, queue, stop_evt=None):

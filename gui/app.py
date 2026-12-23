@@ -952,14 +952,14 @@ class VaveDashboardApp(ctk.CTk):
             self._last_dropped_events = getattr(bus, "dropped_events", 0)
 
     def _sync_attention_badge(self, label: str = "Needs approval") -> None:
-        self._ensure_approval_state()
+        VaveDashboardApp._ensure_approval_state(self)
         active = bool(self._pending_confirms or store.pending_approval)
         if hasattr(self, "presence") and self.presence is not None:
             self.presence.set_attention(active, label if active else "")
         self._refresh_waiting_badge()
 
     def _clear_confirm_attention(self, req_id: str = "") -> None:
-        self._ensure_approval_state()
+        VaveDashboardApp._ensure_approval_state(self)
         if req_id:
             self._pending_confirms.discard(req_id)
             self._approval_queue = [
@@ -969,14 +969,14 @@ class VaveDashboardApp(ctk.CTk):
         current = getattr(self, "_approval_modal", None)
         if current is not None:
             current_rid = str((getattr(current, "approval_data", None) or {}).get("req_id", "") or "")
-            if (req_id and current_rid == req_id) or not self._is_approval_modal_open():
+            if (req_id and current_rid == req_id) or not VaveDashboardApp._is_approval_modal_open(self):
                 self._approval_modal = None
         self._sync_attention_badge()
         self._show_next_approval_modal()
 
     def _dismiss_pending_confirm(self, req_id: str = "") -> None:
         """Remove a resolved confirmation from UI tracking, queue, and open modal."""
-        self._ensure_approval_state()
+        VaveDashboardApp._ensure_approval_state(self)
         if req_id:
             self._pending_confirms.discard(req_id)
             self._approval_queue = [
@@ -1001,7 +1001,7 @@ class VaveDashboardApp(ctk.CTk):
 
     def _reconcile_pending_confirms(self) -> None:
         """Synchronize local UI approval state against ConfirmationBroker on drops/ticks."""
-        self._ensure_approval_state()
+        VaveDashboardApp._ensure_approval_state(self)
         try:
             from assistant import confirm
             live_ids = set(confirm.list_pending())
@@ -1009,7 +1009,7 @@ class VaveDashboardApp(ctk.CTk):
             return
         stale_ids = {rid for rid in list(self._pending_confirms) if rid not in live_ids}
         current = getattr(self, "_approval_modal", None)
-        if current is not None and self._is_approval_modal_open():
+        if current is not None and VaveDashboardApp._is_approval_modal_open(self):
             open_rid = str((getattr(current, "approval_data", None) or {}).get("req_id", "") or "")
             if open_rid and open_rid not in live_ids:
                 stale_ids.add(open_rid)
@@ -1170,8 +1170,8 @@ class VaveDashboardApp(ctk.CTk):
         return False
 
     def _show_next_approval_modal(self) -> None:
-        self._ensure_approval_state()
-        if self._is_approval_modal_open():
+        VaveDashboardApp._ensure_approval_state(self)
+        if VaveDashboardApp._is_approval_modal_open(self):
             return
         while self._approval_queue:
             nxt = self._approval_queue.pop(0)
@@ -1189,9 +1189,9 @@ class VaveDashboardApp(ctk.CTk):
         while distinct concurrent confirmations wait in FIFO order instead of
         being dropped.
         """
-        self._ensure_approval_state()
+        VaveDashboardApp._ensure_approval_state(self)
         req_id = str((data or {}).get("req_id", "") or "")
-        if self._is_approval_modal_open():
+        if VaveDashboardApp._is_approval_modal_open(self):
             current_rid = str((getattr(self._approval_modal, "approval_data", None) or {}).get("req_id", "") or "")
             if req_id and current_rid == req_id:
                 return

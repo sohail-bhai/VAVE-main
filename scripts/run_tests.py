@@ -638,7 +638,7 @@ def main(argv=None) -> int:
     print(f"[tests] {label}: {len(chosen)} modules", flush=True)
     extra = list(args.extra)
     verbose_flag = ["-v"] if "-v" not in extra and "--verbose" not in extra else []
-    command = [sys.executable, "-m", "unittest", *verbose_flag, *chosen, *extra]
+    command = [sys.executable, "-m", "unittest", *chosen, *verbose_flag, *extra]
 
     child_env = dict(os.environ)
     # Tell the tests they are inside a run that already owns this desktop, so

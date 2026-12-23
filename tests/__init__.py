@@ -98,10 +98,15 @@ def _close_apps_opened_by_the_run() -> None:
     if not candidates:
         return
 
-    _post_wm_close_for_pids({proc.pid for proc in candidates})
-    try:
-        _, alive = psutil.wait_procs(candidates, timeout=2.0)
-    except Exception:
+    pids = {getattr(proc, "pid", None) for proc in candidates}
+    pids.discard(None)
+    _post_wm_close_for_pids(pids)
+    if pids:
+        try:
+            _, alive = psutil.wait_procs(candidates, timeout=2.0)
+        except Exception:
+            alive = candidates
+    else:
         alive = candidates
     for process in alive:
         try:

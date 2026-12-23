@@ -240,9 +240,11 @@ class GuiFlagTests(unittest.TestCase):
         self.assertIs(False, gui_main.call_args.kwargs.get("speech_enabled"))
 
     def test_the_dashboard_passes_it_to_the_controller(self):
+        import sys
         import vave_gui
 
-        with mock.patch("assistant.crash_report.install"), \
+        with mock.patch.object(sys, "argv", ["vave_gui.py"]), \
+             mock.patch("assistant.crash_report.install"), \
              mock.patch("assistant.reliability.instance.InstanceLock") as lock, \
              mock.patch("assistant.instance_guard.startup_lease") as lease, \
              mock.patch("gui.app.VaveDashboardApp") as app, \
