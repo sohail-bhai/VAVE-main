@@ -421,10 +421,10 @@ def open_app(app_name):
                     try:
                         new_win = system_tasks._find_window(display_name) or system_tasks._find_window(query)
                         if new_win and getattr(new_win, "NativeWindowHandle", None):
-                            system_tasks.activate_window(new_win.NativeWindowHandle)
-                            time.sleep(0.15)
-                            verified_win = new_win
-                            break
+                            if system_tasks.activate_window(new_win.NativeWindowHandle):
+                                time.sleep(0.15)
+                                verified_win = new_win
+                                break
                     except DesktopBlocked:
                         raise
                     except Exception:

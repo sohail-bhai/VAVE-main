@@ -528,5 +528,63 @@ class ModuleSetTests(VaveTestCase):
         self.assertIn("pick one", error.getvalue())
 
 
+class SkipTelemetryTests(VaveTestCase):
+    """Skipped test ids and reasons are captured cleanly from runner output."""
+
+    def setUp(self):
+        super().setUp()
+        if run_tests is None:
+            self.skipTest("scripts/run_tests.py is not present")
+
+    def test_skipped_tests_extracts_single_and_multiline_skips(self):
+        lines = [
+            "test_mac_only (tests.test_a.Case.test_mac_only) ... skipped 'requires macOS'",
+            'test_multi (tests.test_b.Case.test_multi) ... ',
+            "noisy setup log",
+            'skipped "clean \'desktop\' needed"',
+            "test_ok (tests.test_a.Case.test_ok) ... ok",
+            "Ran 3 tests in 0.1s",
+        ]
+        found = run_tests.skipped_tests(lines)
+        self.assertEqual(
+            [
+                {"test": "tests.test_a.Case.test_mac_only", "reason": "requires macOS"},
+                {"test": "tests.test_b.Case.test_multi", "reason": "clean 'desktop' needed"},
+            ],
+            found,
+        )
+
+    def test_record_run_and_main_preserve_skipped_details_and_pass_verbose(self):
+        path = Path(self.temp_dir) / "history.json"
+        output = [
+            "test_one (tests.fake.Case.test_one) ... skipped 'optional dependency missing'",
+            "Ran 1 test in 0.01s",
+            "OK (skipped=1)",
+        ]
+        stdout = io.StringIO()
+        with mock.patch.object(run_tests, "relaunch_in_venv", return_value=None), \
+                mock.patch.object(run_tests, "modules", return_value=["tests.fake"]), \
+                mock.patch.object(run_tests, "run_suite", return_value=(0, output)) as run_suite, \
+                mock.patch.object(run_tests, "config_fingerprint", return_value={}), \
+                mock.patch.object(run_tests, "data_snapshot", return_value=set()), \
+                mock.patch.object(run_tests, "data_state", return_value={}), \
+                mock.patch.object(run_tests, "load_quarantine", return_value=[]), \
+                mock.patch.object(run_tests, "test_run_lock", return_value=contextlib.nullcontext()), \
+                mock.patch.object(run_tests, "history_path", return_value=path), \
+                contextlib.redirect_stdout(stdout):
+            status = run_tests.main(["--fast"])
+
+        self.assertEqual(0, status)
+        cmd = run_suite.call_args.args[0]
+        self.assertIn("-v", cmd)
+        self.assertIn("[tests] skipped: 1 test(s):", stdout.getvalue())
+        self.assertIn("tests.fake.Case.test_one -- optional dependency missing", stdout.getvalue())
+        saved = run_tests.load_history(path)
+        self.assertEqual(
+            [{"test": "tests.fake.Case.test_one", "reason": "optional dependency missing"}],
+            saved[-1]["skipped"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

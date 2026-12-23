@@ -92,9 +92,23 @@ def _ensure_com():
         try:
             import ctypes
             user32 = ctypes.windll.user32
-            hdesk = user32.OpenInputDesktop(0, False, 0x01FF) or user32.OpenDesktopW("default", 0, False, 0x01FF)
-            if hdesk:
-                user32.SetThreadDesktop(hdesk)
+            kernel32 = ctypes.windll.kernel32
+            cur_desk = user32.GetThreadDesktop(kernel32.GetCurrentThreadId())
+            cur_name = ""
+            if cur_desk:
+                buf = ctypes.create_unicode_buffer(256)
+                needed = ctypes.c_ulong()
+                if user32.GetUserObjectInformationW(cur_desk, 2, buf, 512, ctypes.byref(needed)):
+                    cur_name = str(buf.value or "").strip()
+            # Keep any already-attached interactive/sandbox desktop intact so worker
+            # or sandboxed processes stay on the same desktop as windows they launch.
+            if not cur_name or cur_name.lower() in ("winlogon", "disconnect"):
+                hdesk = user32.OpenInputDesktop(0, False, 0x01FF) or user32.OpenDesktopW("default", 0, False, 0x01FF)
+                if hdesk:
+                    try:
+                        user32.SetThreadDesktop(hdesk)
+                    finally:
+                        user32.CloseDesktop(hdesk)
         except Exception:
             logger.debug("Best-effort step failed; continuing.", exc_info=True)
 

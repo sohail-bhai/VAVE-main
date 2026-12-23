@@ -45,6 +45,35 @@ _APPS_CLOSED_AT_EXIT = {"Calculator.exe", "CalculatorApp.exe",
                         "Notepad.exe", "calc.exe", "notepad.exe"}
 
 
+def _post_wm_close_for_pids(pids: set[int]) -> None:
+    """Send WM_CLOSE cleanly to visible windows of spawned test apps."""
+    if not pids:
+        return
+    try:
+        import ctypes
+        import win32gui
+        import win32process
+    except Exception:
+        return
+    user32 = ctypes.windll.user32
+
+    def _close_match(hwnd, _):
+        try:
+            if not win32gui.IsWindowVisible(hwnd):
+                return True
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            if pid in pids:
+                user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        except Exception:
+            pass
+        return True
+
+    try:
+        win32gui.EnumWindows(_close_match, None)
+    except Exception:
+        pass
+
+
 def _close_apps_opened_by_the_run() -> None:
     if os.name != "nt":
         return
@@ -53,6 +82,7 @@ def _close_apps_opened_by_the_run() -> None:
         import psutil
     except ImportError:
         return
+    candidates = []
     for process in psutil.process_iter(["name", "create_time"]):
         try:
             name = (process.info.get("name") or "")
@@ -61,8 +91,21 @@ def _close_apps_opened_by_the_run() -> None:
             created = process.info.get("create_time") or 0
             if created < _RUN_STARTED - 1.0:
                 continue  # open before the run: not ours to close
-            process.terminate()
+            candidates.append(process)
             closed.append(name)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+    if not candidates:
+        return
+
+    _post_wm_close_for_pids({proc.pid for proc in candidates})
+    try:
+        _, alive = psutil.wait_procs(candidates, timeout=2.0)
+    except Exception:
+        alive = candidates
+    for process in alive:
+        try:
+            process.terminate()
         except (psutil.NoSuchProcess, psutil.AccessDenied):
             continue
     if closed:

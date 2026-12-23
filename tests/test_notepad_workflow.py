@@ -158,12 +158,40 @@ def desktop_blocked():
     return DesktopBlocked
 
 
-def _close_notepad_window(execution):
-    """Close the Notepad window this task opened, by its current title.
+def _is_own_notepad_title(title: str) -> bool:
+    low = str(title or "").lstrip("* ").strip().lower()
+    return (
+        low.startswith("untitled")
+        or low.startswith("vave draft ")
+        or low.startswith("sentence.txt -")
+        or "vave-notepad-" in low
+    )
 
-    The title changes after Save As, and a Notepad left open keeps its tab
-    for Windows to restore on the next launch, which makes the next run see
-    an extra window. Closing by the stale title misses it.
+
+def _wm_close_handle(handle: int, timeout: float = 2.0) -> bool:
+    try:
+        import ctypes
+        import win32gui
+    except Exception:
+        return False
+    if not handle or not win32gui.IsWindow(handle):
+        return True
+    ctypes.windll.user32.PostMessageW(handle, 0x0010, 0, 0)  # WM_CLOSE
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not win32gui.IsWindow(handle):
+            return True
+        time.sleep(0.05)
+    return not win32gui.IsWindow(handle)
+
+
+def _close_notepad_window(execution):
+    """Close the Notepad window this task opened cleanly via WM_CLOSE first.
+
+    The title changes after Save As, and a Notepad left open (or killed abruptly)
+    keeps its tab for Windows to restore on the next launch, which makes the next
+    run see extra windows. Prefer WM_CLOSE so Windows 11 Notepad closes without
+    accumulating crash-restored tabs.
     """
     from assistant import system_tasks
     from assistant.desktop_execution import window_identity
@@ -172,10 +200,9 @@ def _close_notepad_window(execution):
         handle = execution.window.handle if execution.window else None
         window = window_identity(handle) if handle else None
         title = window.title if window else ""
-        own = (title.startswith("VAVE draft ") or title.startswith("Untitled")
-               or title.startswith("sentence.txt -")
-               or "vave-notepad-" in title)
-        if window and "notepad" in title.lower() and own:
+        if window and "notepad" in title.lower() and _is_own_notepad_title(title):
+            if _wm_close_handle(window.handle, timeout=2.0):
+                return
             system_tasks.close_window(title)
             return
     except Exception:
@@ -184,6 +211,84 @@ def _close_notepad_window(execution):
         system_tasks.close_window("Untitled - Notepad")
     except Exception:
         pass
+
+
+def _poll_notepad_pinned(execution, system_tasks, timeout: float = 6.0):
+    deadline = time.monotonic() + timeout
+    while execution.window is None and time.monotonic() < deadline:
+        try:
+            execution.dispatch("focus_window", system_tasks.focus_window,
+                               {"title": "Untitled - Notepad"})
+        except Exception:
+            try:
+                execution.dispatch("focus_window", system_tasks.focus_window,
+                                   {"title": "notepad"})
+            except Exception:
+                pass
+        if execution.window is not None:
+            break
+        time.sleep(0.15)
+
+
+def _poll_save_as_controls(send, execution, timeout: float = 6.0):
+    from assistant import desktop_execution
+    deadline = time.monotonic() + timeout
+    last_labels = set()
+    while time.monotonic() < deadline:
+        fg = desktop_execution.foreground_handle()
+        fg_win = desktop_execution.window_identity(fg)
+        is_dialog = (
+            fg_win is not None
+            and execution.window is not None
+            and fg_win.handle != execution.window.handle
+            and desktop_execution.owned_dialog(execution.window, fg_win)
+        )
+        if is_dialog or time.monotonic() + 1.5 >= deadline:
+            controls = send(execution.observe)
+            last_labels = {control.label.casefold() for control in controls}
+            if {"save", "cancel"} & last_labels:
+                return last_labels
+        time.sleep(0.15)
+    return last_labels
+
+
+def _is_input_desktop() -> bool:
+    """True when this thread is attached to the interactive input desktop.
+
+    An isolated sandbox or CI virtual desktop (e.g. ``exebox-*``) never
+    becomes the OS input desktop, so ``GetForegroundWindow()`` stays 0 and
+    ``DesktopExecution.require_foreground()`` correctly refuses to bind.
+    Fails open (returns True) if desktop names cannot be queried.
+    """
+    if sys.platform != "win32":
+        return True
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+
+        def _desktop_name(handle):
+            if not handle:
+                return ""
+            buf = ctypes.create_unicode_buffer(256)
+            needed = ctypes.c_ulong()
+            if user32.GetUserObjectInformationW(handle, 2, buf, 512, ctypes.byref(needed)):
+                return str(buf.value or "").strip()
+            return ""
+
+        cur_name = _desktop_name(user32.GetThreadDesktop(kernel32.GetCurrentThreadId()))
+        inp_handle = user32.OpenInputDesktop(0, False, 0x0001)  # DESKTOP_READOBJECTS
+        if not inp_handle:
+            return True
+        try:
+            inp_name = _desktop_name(inp_handle)
+        finally:
+            user32.CloseDesktop(inp_handle)
+        if cur_name and inp_name and cur_name.casefold() != inp_name.casefold():
+            return False
+    except Exception:
+        return True
+    return True
 
 
 class NotepadWorkflowTests(unittest.TestCase):
@@ -195,6 +300,11 @@ class NotepadWorkflowTests(unittest.TestCase):
         # a product bug. Ask first; the gate itself always runs them.
         from tests.desktop_quiet import require_free_desktop
         require_free_desktop(self)
+        if not _is_input_desktop():
+            self.skipTest(
+                "real-window Notepad test requires the interactive input desktop; "
+                "current thread desktop is isolated"
+            )
         from assistant import call_context
         self._origin_token = call_context.set_origin("voice")
 
@@ -227,9 +337,14 @@ class NotepadWorkflowTests(unittest.TestCase):
                     if not any(word in str(error) for word in
                                ("lost focus", "verify the target window")):
                         raise
+                    target_title = (
+                        execution.window.title.lstrip("* ")
+                        if execution.window and execution.window.title
+                        else "Untitled - Notepad"
+                    )
                     try:
                         execution.dispatch("focus_window", system_tasks.focus_window,
-                                           {"title": "Untitled - Notepad"})
+                                           {"title": target_title})
                     except DesktopBlocked:
                         pass
                     # Re-pin only the window this task opened. A desktop that
@@ -237,9 +352,9 @@ class NotepadWorkflowTests(unittest.TestCase):
                     # the sentence into it.
                     handle = desktop_execution.foreground_handle()
                     window = desktop_execution.window_identity(handle)
-                    if window and window.title.startswith("Untitled"):
+                    if window and _is_own_notepad_title(window.title):
                         execution.bind(handle)
-                    time.sleep(0.5)
+                    time.sleep(0.3)
             raise last
 
         try:
@@ -252,15 +367,10 @@ class NotepadWorkflowTests(unittest.TestCase):
                     self.skipTest("another Notepad window is open; this real-window "
                                   "test needs a clean desktop")
                 raise
-            time.sleep(2.0)
-            if execution.window is None:
-                execution.dispatch("focus_window", system_tasks.focus_window,
-                                   {"title": "notepad"})
-                time.sleep(1.0)
+            _poll_notepad_pinned(execution, system_tasks)
             self.assertIsNotNone(execution.window,
                                  "no Notepad window was pinned")
-            if not str(getattr(execution.window, "title", "")).startswith(
-                    "VAVE draft "):
+            if not _is_own_notepad_title(getattr(execution.window, "title", "")):
                 self.skipTest("Notepad restored another window; this real-window "
                               "test needs a clean desktop")
 
@@ -274,28 +384,25 @@ class NotepadWorkflowTests(unittest.TestCase):
             for _ in range(3):
                 send(execution.dispatch, "type_text", system_tasks.type_text,
                      {"text": SENTENCE})
-                time.sleep(0.3)
+                time.sleep(0.25)
                 send(execution.dispatch, "press_key", system_tasks.press_key,
                      {"key": "ctrl+a"})
                 send(execution.dispatch, "press_key", system_tasks.press_key,
                      {"key": "ctrl+c"})
-                time.sleep(0.2)
+                time.sleep(0.15)
                 if str(pyperclip.paste() or "") == SENTENCE:
                     break
                 send(execution.dispatch, "press_key", system_tasks.press_key,
                      {"key": "delete"})
-                time.sleep(0.2)
+                time.sleep(0.15)
             self.assertEqual(SENTENCE, str(pyperclip.paste() or ""),
                              "Notepad did not take the whole sentence")
 
             send(execution.dispatch, "press_key", system_tasks.press_key,
                  {"key": "ctrl+shift+s"})
-            time.sleep(2.0)
-
-            # The scan must follow the dialog: these are the dialog's own
-            # controls, not the ones under it.
-            controls = send(execution.observe)
-            labels = {control.label.casefold() for control in controls}
+            # The scan must follow the dialog: poll until the dialog's own
+            # controls answer instead of sleeping blindly.
+            labels = _poll_save_as_controls(send, execution)
             self.assertTrue({"save", "cancel"} & labels,
                             f"the Save As dialog was not read: {sorted(labels)}")
 
@@ -305,7 +412,7 @@ class NotepadWorkflowTests(unittest.TestCase):
                  {"name": "Save", "exact": True})
             deadline = time.monotonic() + 10
             while not target.exists() and time.monotonic() < deadline:
-                time.sleep(0.25)
+                time.sleep(0.2)
 
             self.assertTrue(target.exists(),
                             "the Save As dialog did not write the file")
@@ -336,11 +443,10 @@ class NotepadWorkflowTests(unittest.TestCase):
                     self.skipTest("another Notepad window is open; this real-window "
                                   "test needs a clean desktop")
                 raise
-            time.sleep(2.0)
+            _poll_notepad_pinned(execution, system_tasks)
             self.assertIsNotNone(execution.window,
                                  "no Notepad window was pinned")
-            if not str(getattr(execution.window, "title", "")).startswith(
-                    "VAVE draft "):
+            if not _is_own_notepad_title(getattr(execution.window, "title", "")):
                 self.skipTest("Notepad restored another window; this real-window "
                               "test needs a clean desktop")
 
@@ -359,10 +465,11 @@ class NotepadWorkflowTests(unittest.TestCase):
             # Close the fixture's window before killing the process: a killed
             # process can leave its window behind with a dead message queue,
             # and the next window lookup may block reading its title.
-            try:
-                system_tasks.close_window("Save As")
-            except Exception:
-                pass
+            if not _wm_close_handle(handle, timeout=1.5):
+                try:
+                    system_tasks.close_window("Save As")
+                except Exception:
+                    pass
             fixture.terminate()
             try:
                 fixture.wait(timeout=5)

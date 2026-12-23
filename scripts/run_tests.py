@@ -168,6 +168,10 @@ TEARDOWN_MARKERS = (
 # quarantine compared values that are not test names at all.
 _FAILED_RE = re.compile(r"^(?:FAIL|ERROR): .+? \((?P<where>[^()\s]+)\)")
 _RAN_RE = re.compile(r"^Ran (\d+) tests? in ")
+_TEST_HEADER_RE = re.compile(
+    r"^\S+ \((?P<where>[^()\s]+)\) \.\.\.(?:\s*(?P<tail>.*))?$"
+)
+_SKIP_TAIL_RE = re.compile(r"^skipped\s+(?P<reason>.+?)\s*$")
 
 
 def data_dir() -> Path:
@@ -333,6 +337,57 @@ def test_run_lock(timeout: float = 1800.0):
         yield
 
 
+def _unquote_skip_reason(raw: str) -> str:
+    text = str(raw or "").strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
+        return text[1:-1]
+    return text
+
+
+def skipped_tests(lines) -> list[dict]:
+    """Skipped test ids and reasons from verbose unittest output."""
+    found = []
+    seen = set()
+    current = None
+    for raw in lines:
+        text = str(raw).rstrip()
+        stripped = text.strip()
+        header = _TEST_HEADER_RE.match(stripped)
+        if header:
+            where = header.group("where").strip()
+            tail = (header.group("tail") or "").strip()
+            skip_match = _SKIP_TAIL_RE.match(tail)
+            if skip_match:
+                if where not in seen:
+                    seen.add(where)
+                    found.append({
+                        "test": where,
+                        "reason": _unquote_skip_reason(skip_match.group("reason"))[:300],
+                    })
+                current = None
+            elif tail.startswith(("ok", "FAIL", "ERROR", "expected failure", "unexpected success")):
+                current = None
+            else:
+                current = where
+            continue
+        if current is not None:
+            skip_match = _SKIP_TAIL_RE.match(stripped)
+            if skip_match:
+                if current not in seen:
+                    seen.add(current)
+                    found.append({
+                        "test": current,
+                        "reason": _unquote_skip_reason(skip_match.group("reason"))[:300],
+                    })
+                current = None
+                continue
+            if (stripped in ("ok", "FAIL", "ERROR", "expected failure", "unexpected success")
+                    or _RAN_RE.match(stripped)
+                    or stripped.startswith(("----", "===="))):
+                current = None
+    return sorted(found, key=lambda item: item["test"])
+
+
 def failed_test_ids(lines) -> list:
     """The failing test ids from unittest's output, as `module.Class.test`."""
     found = set()
@@ -419,7 +474,8 @@ def load_history(path=None) -> list:
 
 
 def record_run(label: str, ran: int, failed, status: int = 0, path=None,
-               keep: int = 50, note: str = "", details=None) -> list:
+               keep: int = 50, note: str = "", details=None,
+               skipped=None) -> list:
     """Append one run to the history and return the stored runs.
 
     ``status`` matters: a run that dies before unittest prints its summary has
@@ -441,6 +497,13 @@ def record_run(label: str, ran: int, failed, status: int = 0, path=None,
             for test, text in list((details or {}).items())[:DETAIL_KEYS]}
     if kept:
         entry["details"] = kept
+    cleaned_skips = [
+        {"test": str(item.get("test") or ""), "reason": str(item.get("reason") or "")[:300]}
+        for item in (skipped or [])
+        if isinstance(item, dict) and item.get("test")
+    ]
+    if cleaned_skips:
+        entry["skipped"] = cleaned_skips
     runs.append(entry)
     runs = runs[-keep:]
     try:
@@ -573,7 +636,9 @@ def main(argv=None) -> int:
     chosen = modules(args.fast, args.slow)
     label = "slow" if args.slow else ("fast" if args.fast else "full")
     print(f"[tests] {label}: {len(chosen)} modules", flush=True)
-    command = [sys.executable, "-m", "unittest", *chosen, *args.extra]
+    extra = list(args.extra)
+    verbose_flag = ["-v"] if "-v" not in extra and "--verbose" not in extra else []
+    command = [sys.executable, "-m", "unittest", *verbose_flag, *chosen, *extra]
 
     child_env = dict(os.environ)
     # Tell the tests they are inside a run that already owns this desktop, so
@@ -629,6 +694,12 @@ def main(argv=None) -> int:
           f"{config_after == config_before}", flush=True)
     ran = tests_run(lines)
     failed = failed_test_ids(lines)
+    skipped = skipped_tests(lines)
+    if skipped:
+        print(f"[tests] skipped: {len(skipped)} test(s):", flush=True)
+        for item in skipped:
+            reason = item["reason"] or "no reason given"
+            print(f"[tests]   {item['test']} -- {reason}", flush=True)
 
     # A quarantined test is a named, dated exception, never a silent skip: it
     # still runs, the reason is printed, and the doctor flags an expired or
@@ -665,7 +736,8 @@ def main(argv=None) -> int:
         status = 1  # a config write is never quarantinable
     runs = record_run(label, ran, failed, status=status,
                       note=dead_run_note(lines, status),
-                      details=failure_details(lines))
+                      details=failure_details(lines),
+                      skipped=skipped)
     flaky = flaky_tests(runs)
     if flaky:
         print(f"[tests] flaky: {len(flaky)} test(s) failed in a recent run and "
