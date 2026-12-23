@@ -970,6 +970,7 @@ def main(argv=None):
         try:
             _print_welcome(args.host, args.port, scheme="https" if use_tls else "http")
             uvicorn.run(app, host=args.host, port=args.port, log_level="info",
+                        loop="assistant.api.server:create_api_event_loop",
                         log_config=access_log_config(), **ssl_kwargs)
         finally:
             if stop_idle is not None:

@@ -20,22 +20,8 @@ MOBILE_DIR = Path(__file__).resolve().parent.parent / "mobile" / "pwa"
 
 
 def _serve_in_thread(server):
-    """Run uvicorn on the platform default event loop without transport sweeps."""
-    import asyncio
-
-    def run():
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            loop.run_until_complete(server.serve())
-        finally:
-            try:
-                loop.run_until_complete(loop.shutdown_asyncgens())
-            except Exception:
-                pass
-            loop.close()
-
-    thread = threading.Thread(target=run, daemon=True, name="mobile-pwa-uvicorn")
+    """Run uvicorn on its configured event loop using standard asyncio.run."""
+    thread = threading.Thread(target=server.run, daemon=True, name="mobile-pwa-uvicorn")
     thread.start()
     return thread
 
@@ -216,7 +202,9 @@ class MobilePwaTests(unittest.TestCase):
         self.addCleanup(runner.shutdown)
         app = create_app(control=self.plane, security=self.guard, executor=runner)
         config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning",
-                                lifespan="on", timeout_graceful_shutdown=3)
+                                lifespan="on",
+                                loop="assistant.api.server:create_api_event_loop",
+                                timeout_graceful_shutdown=3)
         server = uvicorn.Server(config)
         server.install_signal_handlers = lambda: None
         thread = _serve_in_thread(server)
@@ -298,7 +286,9 @@ class MobilePwaTests(unittest.TestCase):
         self.addCleanup(runner.shutdown)
         app = create_app(control=self.plane, security=self.guard, executor=runner)
         config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning",
-                                lifespan="on", timeout_graceful_shutdown=3)
+                                lifespan="on",
+                                loop="assistant.api.server:create_api_event_loop",
+                                timeout_graceful_shutdown=3)
         server = uvicorn.Server(config)
         server.install_signal_handlers = lambda: None
         thread = _serve_in_thread(server)

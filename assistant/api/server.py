@@ -11,12 +11,64 @@ directly by the same security object the API checks tokens against, so no code
 travels over the network to be produced.
 """
 
+import asyncio
 import logging
+import socket
+import sys
 import threading
 from assistant.reliability import lifecycle
 import time
 
 logger = logging.getLogger(__name__)
+
+
+def create_api_event_loop() -> asyncio.AbstractEventLoop:
+    """Create the API event loop; guard Windows Proactor socket close on RST.
+
+    In CPython 3.13 on Windows, ``_ProactorBasePipeTransport._call_connection_lost``
+    calls ``self._sock.shutdown(SHUT_RDWR)`` outside a ``try/except OSError``.
+    When a peer resets the connection (``WinError 10054``), ``sock.close()``,
+    ``server._detach()`` and ``_called_connection_lost = True`` are skipped,
+    leaking the socket handle, stalling ``server.wait_closed()`` until
+    ``timeout_graceful_shutdown``, and emitting unclosed-transport warnings.
+    """
+    if sys.platform != "win32":
+        return asyncio.new_event_loop()
+
+    from asyncio import proactor_events
+
+    class _SafeProactorSocketTransport(proactor_events._ProactorSocketTransport):
+        def _call_connection_lost(self, exc):
+            if self._called_connection_lost:
+                return
+            try:
+                self._protocol.connection_lost(exc)
+            finally:
+                sock = self._sock
+                try:
+                    if sock is not None and hasattr(sock, "shutdown") and sock.fileno() != -1:
+                        sock.shutdown(socket.SHUT_RDWR)
+                except OSError as err:
+                    logger.debug("Skipped socket shutdown during close: %s", err)
+                finally:
+                    try:
+                        if sock is not None:
+                            sock.close()
+                    finally:
+                        self._sock = None
+                        server = self._server
+                        if server is not None:
+                            server._detach(self)
+                            self._server = None
+                        self._called_connection_lost = True
+
+    class _SafeProactorEventLoop(asyncio.ProactorEventLoop):
+        def _make_socket_transport(self, sock, protocol, waiter=None,
+                                   extra=None, server=None):
+            return _SafeProactorSocketTransport(self, sock, protocol, waiter,
+                                                extra, server)
+
+    return _SafeProactorEventLoop()
 
 
 class LocalServer:
@@ -123,7 +175,9 @@ class LocalServer:
         app = create_app(control=plane, security=self._security)
         self._app = app
         config = uvicorn.Config(app, host=self.host, port=self.port,
-                                log_level="warning", lifespan="on", timeout_graceful_shutdown=3,
+                                log_level="warning", lifespan="on",
+                                loop="assistant.api.server:create_api_event_loop",
+                                timeout_graceful_shutdown=3,
                                 **ssl_kwargs)
         self._server = uvicorn.Server(config)
         # Uvicorn installs signal handlers by default, which only the main

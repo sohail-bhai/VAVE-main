@@ -239,3 +239,42 @@ class OwnershipTests(unittest.TestCase):
                 self.assertIsNot(first_store, reopened)
                 self.assertEqual("probe_secret_val", reopened.reveal("probe_key"))
                 secrets.reset_shared_store()
+
+    def test_windows_proactor_transport_detaches_and_closes_on_winerror_10054(self):
+        import sys
+        import warnings
+        from assistant.api.server import create_api_event_loop
+
+        if sys.platform != "win32":
+            self.skipTest("Windows ProactorEventLoop specific")
+
+        loop = create_api_event_loop()
+        try:
+            sock = mock.Mock()
+            sock.fileno.return_value = 42
+            sock.shutdown.side_effect = ConnectionResetError(
+                10054, "An existing connection was forcibly closed by the remote host"
+            )
+            sock.getsockname.return_value = ("127.0.0.1", 8765)
+            sock.getpeername.return_value = ("127.0.0.1", 50000)
+            protocol = mock.Mock()
+            fake_server = mock.Mock()
+            transport = loop._make_socket_transport(
+                sock, protocol, server=fake_server
+            )
+            # Clear pending loop read callbacks triggered by construction using a
+            # direct call to _call_connection_lost without touching real IOCP.
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always", ResourceWarning)
+                transport._call_connection_lost(None)
+                self.assertTrue(transport._called_connection_lost)
+                self.assertIsNone(transport._sock)
+                protocol.connection_lost.assert_called_once_with(None)
+                sock.shutdown.assert_called_once()
+                sock.close.assert_called_once()
+                fake_server._detach.assert_called_once_with(transport)
+                del transport
+                gc.collect()
+            self.assertEqual([], [w for w in caught if issubclass(w.category, ResourceWarning)])
+        finally:
+            loop.close()
