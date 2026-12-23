@@ -333,10 +333,24 @@ def check_cloud_brain() -> Dict[str, str]:
     if not state["enabled"]:
         return _result("Free cloud brain", OK, state["detail"],
                        "Optional: " + cloud_brain.SETUP_HINT)
+    if state.get("mode") == "local_only":
+        return _result("Free cloud brain", OK, state["detail"])
+    if state.get("label") == "Needs account ID":
+        return _result("Free cloud brain", WARN, state["detail"],
+                       "Run `python -m assistant.cloud_setup --only cloudflare` to set cloudflare_account_id.")
     if state["connected"]:
+        extras = []
+        if state.get("tokens_today"):
+            extras.append(f"{state['tokens_today']} tok today")
+        if state.get("neurons_today"):
+            extras.append(f"{state['neurons_today']:.0f} CF neurons")
+        detail = state["detail"] + (f" ({', '.join(extras)})" if extras else "")
+        if state.get("label") == "Unverified":
+            return _result("Free cloud brain", WARN, detail,
+                           "Run `python -m assistant.cloud_setup --test` to verify inference.")
         if state.get("backups"):
-            return _result("Free cloud brain", OK, state["detail"])
-        return _result("Free cloud brain", OK, state["detail"],
+            return _result("Free cloud brain", OK, detail)
+        return _result("Free cloud brain", OK, detail,
                        "Only one free provider is set up. Add another key so "
                        "running out of this one does not end the cloud brain.")
     return _result("Free cloud brain", WARN, state["detail"],

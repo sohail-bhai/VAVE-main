@@ -37,11 +37,10 @@ class SettingsCloudMixin:
         ).pack(anchor="w", padx=16, pady=(14, 4))
         description = ctk.CTkLabel(
             card,
-            text=("Groq, Google AI Studio, Cerebras, Mistral, OpenRouter, "
-                  "SambaNova, NVIDIA, GitHub Models and more run a free tier - no "
-                  "card, no bill. Add a key for as many as you like: each keeps "
-                  "its own daily budget and a spent or busy one hands the "
-                  "request to the next."),
+            text=("Z.AI, Cloudflare Workers AI, NVIDIA NIM, Groq, Google AI Studio, "
+                  "Cerebras, Mistral, OpenRouter, SambaNova, GitHub Models and more "
+                  "offer zero-cost tiers. Add keys to enable automatic failover and "
+                  "local Ollama fallback when quotas pause."),
             font=theme.font(11), text_color=theme.TEXT_MUTED,
             justify="left", anchor="w",
         )
@@ -100,6 +99,31 @@ class SettingsCloudMixin:
         self.cloud_provider_menu.set(current)
         self.cloud_provider_menu.pack(side="right")
 
+        mode_row = ctk.CTkFrame(card, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
+        mode_row.pack(fill="x", padx=14, pady=4)
+        mode_inner = ctk.CTkFrame(mode_row, fg_color="transparent")
+        mode_inner.pack(fill="x", padx=12, pady=10)
+        mode_col = ctk.CTkFrame(mode_inner, fg_color="transparent")
+        mode_col.pack(side="left", fill="both", expand=True)
+        ctk.CTkLabel(mode_col, text="Routing mode", font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
+        from assistant.config import get_setting
+        local_model = str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
+        ctk.CTkLabel(
+            mode_col,
+            text=f"Local fallback: {local_model} (Ollama) · zero-cost guard: {'on' if get_setting('cloud_zero_cost_only', True) else 'off'}",
+            font=theme.font(9), text_color=theme.TEXT_MUTED, anchor="w",
+        ).pack(anchor="w", pady=(2, 0))
+        _mode_labels = {"auto": "Auto (capability + privacy)", "manual": "Manual (provider order)", "local_only": "Local only (Ollama)"}
+        self._cloud_mode_map = {label: key for key, label in _mode_labels.items()}
+        self.cloud_mode_menu = ctk.CTkOptionMenu(
+            mode_inner, values=list(_mode_labels.values()), width=196, height=30,
+            font=theme.font(11), fg_color=theme.CARD_BG, button_color=theme.CARD_BG,
+            button_hover_color=theme.SIDEBAR_HOVER, text_color=theme.TEXT_PRIMARY,
+            dropdown_fg_color=theme.CARD_BG, command=self._pick_cloud_mode,
+        )
+        self.cloud_mode_menu.set(_mode_labels.get(cloud_brain.routing_mode(), _mode_labels["auto"]))
+        self.cloud_mode_menu.pack(side="right")
+
         chain_row = ctk.CTkFrame(card, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
         chain_row.pack(fill="x", padx=14, pady=4)
         chain_inner = ctk.CTkFrame(chain_row, fg_color="transparent")
@@ -117,9 +141,9 @@ class SettingsCloudMixin:
 
         reset_label = ctk.CTkLabel(
             chain_inner,
-            text=("Counts reset at midnight on this computer's clock. A "
-                  "provider may reset its own allowance at a different time, "
-                  "so a fresh local day can still meet a 429."),
+            text=("Cloudflare and Z.AI track daily limits in UTC; others reset at "
+                  "local midnight. Provider-side billing controls still decide hard "
+                  "account charges."),
             font=theme.font(9), text_color=theme.TEXT_MUTED,
             justify="left", anchor="w",
         )
@@ -219,6 +243,20 @@ class SettingsCloudMixin:
                     text_color=theme.INFO, width=62, height=22,
                     command=lambda url=entry["key_url"]: self._open_key_page(url),
                 ).pack(side="right")
+            if name != "custom":
+                disabled_set = {
+                    str(x).strip().lower()
+                    for x in (get_setting("cloud_disabled_providers", []) or ())
+                }
+                is_on = name not in disabled_set
+                ctk.CTkButton(
+                    head, text="On" if is_on else "Off", font=theme.font(9),
+                    fg_color=theme.CARD_BG, hover_color=theme.SIDEBAR_HOVER,
+                    text_color=theme.SUCCESS if is_on else theme.TEXT_MUTED,
+                    border_width=1, border_color=theme.CARD_BORDER,
+                    corner_radius=6, width=38, height=22,
+                    command=lambda p=name: self._toggle_cloud_provider(p),
+                ).pack(side="right", padx=(0, 6))
 
             if name == "custom":
                 placeholder = "Paste a key (only if this endpoint needs one)"
@@ -278,6 +316,30 @@ class SettingsCloudMixin:
             self._cloud_test_buttons[name] = test_button
             self._cloud_remove_buttons[name] = remove_button
 
+            if name == "cloudflare":
+                acct_row = ctk.CTkFrame(line, fg_color="transparent")
+                acct_row.pack(fill="x", pady=(4, 0))
+                current_acct = str(get_setting("cloudflare_account_id", "") or "").strip()
+                acct_field = ctk.CTkEntry(
+                    acct_row,
+                    placeholder_text=(
+                        f"Account ID saved ({current_acct[:6]}…{current_acct[-4:]})"
+                        if len(current_acct) == 32 else
+                        "Cloudflare Account ID (32-char hex)"),
+                    font=theme.font(10), fg_color=theme.CARD_BG,
+                    border_color=theme.CARD_BORDER, corner_radius=8, height=26,
+                )
+                acct_field.pack(side="left", fill="x", expand=True)
+                self._cf_account_entry = acct_field
+                ctk.CTkButton(
+                    acct_row, text="Save ID", font=theme.font(10),
+                    fg_color=theme.CARD_BG, hover_color=theme.SIDEBAR_HOVER,
+                    text_color=theme.TEXT_PRIMARY, border_width=1,
+                    border_color=theme.CARD_BORDER, corner_radius=8,
+                    width=64, height=26,
+                    command=self._save_cloudflare_account_id,
+                ).pack(side="left", padx=(6, 0))
+
         self._bind_card_wrap(card, wrap_pairs)
 
     def _toggle_cloud_brain(self):
@@ -310,6 +372,43 @@ class SettingsCloudMixin:
         store.add_system_log(f"Cloud brain provider set to {choice}", "completed")
         self._render_content()
 
+    def _pick_cloud_mode(self, choice):
+        from assistant.config import update_setting
+        mode = getattr(self, "_cloud_mode_map", {}).get(choice, "auto")
+        update_setting("cloud_routing_mode", mode)
+        store.add_system_log(f"Cloud routing mode set to {mode}", "completed")
+        self._render_content()
+
+    def _toggle_cloud_provider(self, provider):
+        from assistant.config import get_setting, update_setting
+        current = [
+            str(x).strip().lower()
+            for x in (get_setting("cloud_disabled_providers", []) or ())
+            if str(x or "").strip()
+        ]
+        if provider in current:
+            current = [x for x in current if x != provider]
+            store.add_system_log(f"Enabled cloud provider {provider}", "completed")
+        else:
+            current.append(provider)
+            store.add_system_log(f"Disabled cloud provider {provider}", "completed")
+        update_setting("cloud_disabled_providers", sorted(set(current)))
+        self._render_content()
+
+    def _save_cloudflare_account_id(self):
+        from assistant.config import update_setting
+        field = getattr(self, "_cf_account_entry", None)
+        if field is None:
+            return
+        value = str(field.get() or "").strip()
+        try:
+            update_setting("cloudflare_account_id", value)
+        except ValueError as error:
+            self._cloud_status("cloudflare", str(error), theme.DANGER)
+            return
+        store.add_system_log("Saved Cloudflare Account ID", "completed")
+        self._render_content()
+
     def _bind_card_wrap(self, card, pairs):
         labels = [(label, pad) for label, pad in pairs if label is not None]
 
@@ -329,34 +428,53 @@ class SettingsCloudMixin:
         card.bind("<Configure>", resize)
 
     def _cloud_row_notes(self, cloud_brain, name):
+        from assistant.config import get_setting
         from gui.pages.settings_page import _ago
 
         key = cloud_brain.keys().get(name, "")
         if not key:
             if name == "custom":
                 return "optional - set cloud_base_url", theme.TEXT_MUTED
-            return "no key yet", theme.TEXT_MUTED
-        refused = cloud_brain.rejection(name)
-        if refused:
-            return f"rejected ({refused.get('code')}) - paste a fresh key", theme.DANGER
+            if name == "cloudflare":
+                return "NOT_CONFIGURED · needs token + 32-char Account ID", theme.TEXT_MUTED
+            return "NOT_CONFIGURED · no key saved", theme.TEXT_MUTED
 
+        hinfo = cloud_brain.provider_health(name)
+        health = hinfo["health"]
         hint = cloud_brain.key_hint(name)
-        parts = [f"key saved {hint}".strip()]
+        parts = [f"key {hint}".strip(), health]
+        if health == "AUTH_FAILED":
+            code = hinfo.get("last_error_code") or "401"
+            parts.append(f"rejected ({code}) - replace key")
+            return " · ".join(parts), theme.DANGER
+        if health in ("TEMPORARILY_UNAVAILABLE", "MODEL_UNAVAILABLE", "QUOTA_EXHAUSTED"):
+            if hinfo.get("last_error_reason"):
+                parts.append(hinfo["last_error_reason"][:80])
+            colour = theme.DANGER if health == "QUOTA_EXHAUSTED" else theme.WARNING
+        else:
+            colour = (
+                theme.TEXT_MUTED if health in ("DISABLED", "UNVERIFIED", "NOT_CONFIGURED")
+                else theme.WARNING if health == "RATE_LIMITED"
+                else theme.SUCCESS
+            )
+
         limit = cloud_brain.daily_limit(name)
-        used = cloud_brain.usage(name)["requests"]
-        paused = cloud_brain.paused(name)
-        if paused:
-            parts.append("paused after a 429")
-        elif limit > 0 and used >= limit:
-            parts.append("daily cap spent")
-        elif limit > 0:
-            parts.append(f"{used}/{limit} today")
+        metrics = cloud_brain.provider_metrics(name)
+        used = metrics["requests"]
+        if limit > 0 and used < limit and health not in ("QUOTA_EXHAUSTED", "DISABLED"):
+            parts.append(f"{used}/{limit} ({metrics['reset_tz']})")
+        tok = metrics["input_tokens"] + metrics["output_tokens"]
+        if tok > 0:
+            parts.append(f"{tok} tok ({metrics['usage_source']})")
+        if name == "cloudflare" and metrics.get("local_neuron_budget"):
+            parts.append(f"{metrics['neurons_used']:.0f}/{metrics['local_neuron_budget']:.0f}N")
+        if metrics.get("avg_latency_ms"):
+            parts.append(f"{metrics['avg_latency_ms']:.0f}ms")
+        if cloud_brain.PRESETS.get(name, {}).get("privacy") == "trial_may_improve_models":
+            parts.append("no private data")
         check = cloud_brain.last_check(name)
-        if check and not check.get("vision"):
-            parts.append(
-                f"checked {_ago(check.get('at'))}: "
-                f"{'OK' if check.get('ok') else 'failed'}")
-        colour = theme.WARNING if paused or (limit > 0 and used >= limit) else theme.SUCCESS
+        if check and check.get("at") and not check.get("vision"):
+            parts.append(f"checked {_ago(check.get('at'))}")
         return " · ".join(parts), colour
 
     def _open_key_page(self, url):

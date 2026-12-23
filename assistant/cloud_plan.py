@@ -71,19 +71,49 @@ def parse(text, allowed=None):
     return steps
 
 
+def _scoped_tool_names(instruction):
+    try:
+        from assistant.tool_registry import select_tools
+        scoped = select_tools(instruction)
+        names = sorted({
+            str(item.get("function", {}).get("name") or "")
+            for item in (scoped or ())
+            if isinstance(item, dict) and item.get("function", {}).get("name")
+        })
+        if names:
+            return names
+    except Exception:
+        logger.debug("Scoped planning tool selection failed; using full list.", exc_info=True)
+    return sorted(_tool_names())
+
+
 def plan(instruction, max_steps=MAX_STEPS):
     """Ask the cloud for a plan. Empty list when it is off or unusable."""
-    from assistant import cloud_brain
+    from assistant import call_context, cloud_brain
+    from assistant.model_selection import select_cloud_options
 
     if not cloud_brain.available():
         return []
-    prompt = (f"Tools: {', '.join(sorted(_tool_names()))}\n"
+    origin = call_context.get_origin()
+    workload = "background" if origin in ("routine", "overwatch") else "foreground"
+    hints = select_cloud_options(instruction, tools=False, workload=workload)
+    if hints.get("local_only_sensitive"):
+        logger.info("[VAVE] sensitive planning request skipped cloud_plan.")
+        return []
+    prompt = (f"Tools: {', '.join(_scoped_tool_names(instruction))}\n"
               f"Goal: {instruction}\n"
               f"At most {max_steps} steps.")
     reply = cloud_brain.complete(
         [{"role": "system", "content": SYSTEM},
          {"role": "user", "content": prompt}],
-        tools=False)
+        tools=False,
+        tier=max(2, int(hints.get("tier", 2))),
+        task_type="planning",
+        privacy_sensitive=bool(hints.get("privacy_sensitive")),
+        local_only_sensitive=bool(hints.get("local_only_sensitive")),
+        workload=workload,
+        max_tokens=1024,
+    )
     return parse((reply or {}).get("content", ""))[:max_steps]
 
 

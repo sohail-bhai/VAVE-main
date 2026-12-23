@@ -105,8 +105,9 @@ def _is_installed(name):
     if not name:
         return False
     if cloud_brain.is_cloud_model(name):
-        # A cloud model is never pulled into Ollama, so the tag list cannot
-        # answer for it. Its budget and paused state are the real test.
+        # Respect local-only mode and check real cloud availability (budget/cooldown).
+        if cloud_brain.routing_mode() == "local_only":
+            return False
         return cloud_brain.available()
     present = installed_models()
     if present is None:
@@ -284,6 +285,112 @@ def classify_request(instruction, steps=None):
     return model_router.classify(instruction, steps)
 
 
+_SENSITIVE_TEXT_MARKERS = (
+    "secret://", "api_key", "api key", "apikey", "access token",
+    "password", "passcode", "private key", "bank account", "credit card",
+    "aadhaar", "social security", "ssn", "tax return", "medical",
+    "diagnosis", "prescription", "salary", "payroll", "confidential",
+    "private note", "diary",
+)
+
+
+def _contains_sensitive_text(messages) -> bool:
+    for msg in messages or ():
+        if not isinstance(msg, dict):
+            continue
+        content = msg.get("content")
+        low = str(content or "").lower()
+        if any(marker in low for marker in _SENSITIVE_TEXT_MARKERS):
+            return True
+    return False
+
+
+_MIXED_FLOOR_TOOLS = frozenset({
+    "press_key", "type_text", "click_at",
+    "get_clickable_elements", "focus_window", "list_windows",
+    "close_window", "click_element", "open_app", "wait",
+    "browse", "browser_elements", "browser_click",
+})
+
+
+def _is_generic_default_tools(tools) -> bool:
+    """True when `tools` is just select_tools()'s generic fallback floor."""
+    if not tools or tools is False:
+        return False
+    try:
+        from assistant.tool_registry import DEFAULT_TOOL_NAMES
+        generic = _MIXED_FLOOR_TOOLS | set(DEFAULT_TOOL_NAMES)
+    except Exception:
+        generic = _MIXED_FLOOR_TOOLS
+    names = {
+        str(item.get("function", {}).get("name") or "")
+        for item in tools
+        if isinstance(item, dict)
+    }
+    names.discard("")
+    return bool(names) and names.issubset(generic)
+
+
+def _explicitly_names_tool(instruction, tools) -> bool:
+    if not tools or tools is False:
+        return False
+    inst_low = str(instruction or "").lower()
+    for item in tools:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("function", {}).get("name") or "").strip().lower()
+        if name and name in inst_low:
+            return True
+    return False
+
+
+def select_cloud_options(instruction, messages=None, tools=None, workload="foreground"):
+    """Build capability/privacy/tier routing hints for ``cloud_brain.complete``.
+
+    Sensitive text (credentials, financial/medical/personal records, sensitive
+    memories) sets ``local_only_sensitive=True`` so VAVE keeps the request on
+    local Ollama instead of sending it to any cloud provider.
+    """
+    context_chars = 0
+    for msg in messages or ():
+        if isinstance(msg, dict):
+            context_chars += len(str(msg.get("content") or ""))
+    decision = model_router.classify(instruction, context_chars=context_chars)
+    inst_low = str(instruction or "").lower()
+    sensitive_text = (
+        any(marker in inst_low for marker in _SENSITIVE_TEXT_MARKERS)
+        or _contains_sensitive_text(messages)
+    )
+    privacy = bool(decision.get("privacy_sensitive")) or sensitive_text
+    if not privacy:
+        for msg in messages or ():
+            if isinstance(msg, dict) and "permanent memories" in str(msg.get("content") or "").lower():
+                privacy = True
+                break
+    has_tools = bool(tools and tools is not False)
+    task_type = str(decision.get("task_type") or "chat")
+    prefer_tools_model = bool(
+        has_tools and (
+            decision.get("requires_tools")
+            or task_type in ("planning", "desktop", "vision")
+            or _explicitly_names_tool(instruction, tools)
+            or not _is_generic_default_tools(tools)
+        )
+    )
+    if prefer_tools_model and task_type in ("chat", "desktop"):
+        task_type = "planning"
+    return {
+        "tier": int(decision.get("tier", 2)),
+        "task_type": task_type,
+        "privacy_sensitive": privacy,
+        "local_only_sensitive": sensitive_text,
+        "workload": workload,
+        "max_tokens": int(decision.get("expected_output_tokens") or 1024),
+        "requires_vision": bool(decision.get("requires_vision")),
+        "prefer_tools_model": prefer_tools_model,
+    }
+
+
 def _can_use(candidate, complex_model):
     """Whether this model may be selected: installed, not written off, fits."""
     if not candidate:
@@ -346,6 +453,22 @@ def select_model(instruction=""):
         "standard": [standard, simple],
         "complex": [complex_model, standard, simple],
     }[level]
+
+    # When multi-provider cloud auto-routing is explicitly enabled by the user
+    # and the request is neither sensitive text nor a single mechanical desktop
+    # action, include `cloud:auto` automatically if no stronger local model is
+    # configured for that tier.
+    if (cloud_brain.enabled()
+            and cloud_brain.routing_mode() == "auto"
+            and not decision.get("privacy_sensitive")
+            and not _contains_sensitive_text([{"content": instruction}])
+            and decision.get("tier", 2) != 0):
+        has_local_tier = (
+            (level == "standard" and bool(standard))
+            or (level == "complex" and bool(complex_model))
+        )
+        if not has_local_tier and "cloud:auto" not in tiers:
+            tiers = ["cloud:auto"] + tiers
 
     for candidate in tiers:
         if _can_use(candidate, complex_model) and not _unfit(candidate):

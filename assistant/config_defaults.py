@@ -47,6 +47,30 @@ DEFAULT_CONFIG = {
     # `python -m assistant.cloud_brain --test-vision` before relying on it.
     # Counts against the same per-provider budget as a text call.
     "cloud_vision_enabled": True,
+    # Multi-provider intelligent routing: "auto" picks by capability/tier/
+    # privacy/budget/latency, "manual" honours cloud_provider order, and
+    # "local_only" keeps every request on local Ollama.
+    "cloud_routing_mode": "auto",
+    # Provider ids explicitly turned off without deleting their saved keys.
+    "cloud_disabled_providers": [],
+    # Keep background jobs off cloud quotas unless opted in; reserve keeps
+    # interactive foreground headroom when background jobs are allowed.
+    "cloud_background_allowed": False,
+    "cloud_foreground_reserve_ratio": 0.25,
+    # Optional per-provider local daily request budgets and model overrides.
+    "cloud_provider_daily_budgets": {},
+    "cloud_provider_models": {},
+    # Privacy & zero-cost guardrails. Trial tiers whose terms allow using
+    # prompts to improve models (NVIDIA NIM free trial) never receive private
+    # context, memory, or screenshots unless explicitly allowed.
+    "cloud_allow_private_to_trial_providers": False,
+    "cloud_zero_cost_only": True,
+    "cloud_max_retries": 2,
+    # Provider-specific local guards (stored in config.local.json for account id).
+    "cloudflare_account_id": "",
+    "cloudflare_daily_neuron_budget": 8000,
+    "zai_max_concurrency": 1,
+    "nvidia_rpm_budget": 30,
     # "Open notepad", "take a screenshot" and battery answered without the
     # model. Only safe tools, and every call still goes through the guard.
     "fast_path_enabled": True,

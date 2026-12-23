@@ -1,23 +1,54 @@
-"""The local budget: how much cloud calling is left today, and why it stopped.
+"""Centralised cloud usage, budget, cooldown, and telemetry store.
 
-Daily usage, budgets, pauses and rejections - the bookkeeping that keeps a
-free-tier key usable and says "enough for today" instead of failing at the
-provider. Moved out of `cloud_brain` as-is; the two shared pieces it needs
-(the settings helper and the module lock) are reached through that
-namespace at call time, so they are exactly the ones the rest of the
-module uses.
+Tracks per-provider and per-model requests, reported vs estimated tokens,
+Cloudflare Neuron consumption, rate-limit events, latency percentiles,
+provider-specific reset schedules (e.g. 00:00 UTC for Cloudflare), rolling
+RPM windows, and separate provider/model cooldowns.
+
+Persisted atomically to ``data/cloud_usage.json`` under both an in-process
+thread lock (``cloud_brain._lock``) and a cross-process sidecar file lock
+(``assistant.filelock.locked``). Backwards-compatible with the original
+``{"date", "providers": {name: {"requests", "paused_until"}}, "rejected",
+"checks"}`` shape and single-provider legacy files.
 """
 
+from __future__ import annotations
+
+import email.utils
 import json
 import os
+import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from assistant import cloud_brain as _brain
 from assistant import store_recovery
+from assistant.filelock import locked
+
+# Cloudflare published Neuron rates (live /ai/models/search USD prices mapped at $0.011 / 1,000 Neurons).
+_CLOUDFLARE_NEURONS_PER_M = {
+    "@cf/ibm-granite/granite-4.0-h-micro": (1545.0, 10182.0),           # $0.017 / $0.112
+    "@cf/openai/gpt-oss-20b": (18182.0, 27273.0),                       # $0.20 / $0.30
+    "@cf/openai/gpt-oss-120b": (31818.0, 68182.0),                      # $0.35 / $0.75
+    "@cf/meta/llama-3.3-70b-instruct-fp8-fast": (26668.0, 204805.0),    # $0.293 / $2.253
+    "@cf/meta/llama-4-scout-17b-16e-instruct": (24545.0, 77273.0),      # $0.27 / $0.85
+    "@cf/mistralai/mistral-small-3.1-24b-instruct": (31909.0, 50455.0), # $0.351 / $0.555
+    "@cf/qwen/qwen2.5-coder-32b-instruct": (60000.0, 90909.0),          # $0.66 / $1.00
+}
+_CLOUDFLARE_DEFAULT_NEURONS_PER_M = (60000.0, 204805.0)
+_MAX_LATENCY_SAMPLES = 30
+_MAX_MINUTE_HITS = 200
+_MIN_PAUSE_SECONDS = 5
+_MAX_PAUSE_SECONDS = 3600
+
+# In-memory guard for re-entrant locking within the same thread isn't needed
+# because cloud_brain._lock is held by callers; use RLock? cloud_brain._lock
+# is a Lock, so helpers must not re-acquire _brain._lock internally.
+_local_guard = threading.RLock()
 
 
-def _path():
+def _path() -> Path:
     override = os.environ.get("VAVE_DATA_DIR")
     if override:
         base = Path(override)
@@ -27,16 +58,47 @@ def _path():
     return base / "cloud_usage.json"
 
 
-def _today():
+def _today() -> str:
     return time.strftime("%Y-%m-%d")
 
 
-def _load_usage():
+def _today_utc() -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime())
+
+
+def _provider_reset_tz(provider=None) -> str:
+    name = str(provider or _brain.provider_name()).strip().lower()
+    entry = _brain.PRESETS.get(name) or {}
+    return str(entry.get("reset_tz") or "local").upper()
+
+
+def _reset_key(provider=None) -> str:
+    return _today_utc() if _provider_reset_tz(provider) == "UTC" else _today()
+
+
+def _next_reset(provider=None) -> float:
+    if _provider_reset_tz(provider) == "UTC":
+        now = datetime.now(timezone.utc)
+        tomorrow = (now + timedelta(days=1)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        return tomorrow.timestamp()
+    return _next_midnight()
+
+
+def _next_midnight() -> float:
+    """When the local day rolls over."""
+    now = time.localtime()
+    return time.mktime((now.tm_year, now.tm_mon, now.tm_mday + 1,
+                        0, 0, 0, 0, 0, -1))
+
+
+def _load_usage() -> dict:
     data = store_recovery.read_json(_path(), {})
     return data if isinstance(data, dict) else {}
 
 
-def _save_usage(data):
+def _save_usage(data: dict) -> None:
     path = _path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -48,119 +110,665 @@ def _save_usage(data):
         pass
 
 
-def _count(value):
+def _count(value) -> int:
     try:
         return max(0, int(value or 0))
     except (TypeError, ValueError):
         return 0
 
 
-def _seconds(value):
+def _seconds(value) -> float:
     try:
         return float(value or 0)
     except (TypeError, ValueError):
         return 0.0
 
 
-def _empty_budget():
-    return {"date": _today(), "requests": 0, "paused_until": 0.0}
+def _float_nonneg(value) -> float:
+    try:
+        return max(0.0, float(value or 0))
+    except (TypeError, ValueError):
+        return 0.0
 
 
-def _budget(provider=None):
-    """One provider's count and pause for today.
+def _clean_samples(values, limit=_MAX_LATENCY_SAMPLES) -> list[float]:
+    if not isinstance(values, list):
+        return []
+    out = []
+    for item in values:
+        try:
+            num = float(item)
+        except (TypeError, ValueError):
+            continue
+        if num >= 0.0:
+            out.append(round(num, 1))
+    return out[-limit:]
 
-    Usage is per provider, so a spent Groq day only removes Groq from the
-    chain. An older single-provider file counts as the picked provider's usage
-    and is rewritten in the new shape on the next request.
-    """
-    name = str(provider or _brain.provider_name()).strip().lower()
-    raw = _load_usage()
-    if raw.get("date") != _today():
-        return _empty_budget()
 
+def _clean_hits(values, now=None) -> list[float]:
+    if not isinstance(values, list):
+        return []
+    cutoff = (time.time() if now is None else now) - 60.0
+    out = []
+    for item in values:
+        try:
+            ts = float(item)
+        except (TypeError, ValueError):
+            continue
+        if ts >= cutoff:
+            out.append(round(ts, 3))
+    return out[-_MAX_MINUTE_HITS:]
+
+
+def _clean_cooldowns(raw_map, now=None) -> dict[str, float]:
+    if not isinstance(raw_map, dict):
+        return {}
+    cutoff = time.time() if now is None else now
+    cleaned = {}
+    for model_id, until in raw_map.items():
+        ts = _seconds(until)
+        if ts > cutoff:
+            cleaned[str(model_id)] = ts
+    return cleaned
+
+
+def _clean_reported_quota(raw_map) -> dict:
+    if not isinstance(raw_map, dict):
+        return {}
+    cleaned = {}
+    for k, v in raw_map.items():
+        if v is None:
+            continue
+        if isinstance(v, (int, float, str)):
+            cleaned[str(k)] = v
+    return cleaned
+
+
+def _empty_budget(provider=None) -> dict:
+    rkey = _reset_key(provider)
+    return {
+        "date": rkey,
+        "reset_key": rkey,
+        "requests": 0,
+        "paused_until": 0.0,
+        "succeeded": 0,
+        "failed": 0,
+        "rate_limits": 0,
+        "timeouts": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_tokens": 0,
+        "cached_tokens": 0,
+        "estimated_tokens": 0,
+        "usage_source": "none",
+        "neurons_used": 0.0,
+        "estimated_cost_usd": 0.0,
+        "latency_ms": [],
+        "last_success_at": 0.0,
+        "last_error": "",
+        "last_error_code": None,
+        "last_internal_code": "",
+        "last_error_at": 0.0,
+        "last_health_state": "",
+        "last_health_at": 0.0,
+        "model_cooldowns": {},
+        "minute_hits": [],
+        "reported_quota": {},
+    }
+
+
+def _entry_is_current(raw: dict, entry: dict | None, name: str) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    expected = _reset_key(name)
+    entry_rkey = entry.get("reset_key")
+    if entry_rkey:
+        return str(entry_rkey) == expected
+    return raw.get("date") == expected or (
+        _provider_reset_tz(name) != "UTC" and raw.get("date") == _today()
+    )
+
+
+def _normalise_entry(entry: dict, name: str) -> dict:
+    base = _empty_budget(name)
+    now = time.time()
+    base["requests"] = _count(entry.get("requests"))
+    base["paused_until"] = _seconds(entry.get("paused_until"))
+    base["succeeded"] = _count(entry.get("succeeded"))
+    base["failed"] = _count(entry.get("failed"))
+    base["rate_limits"] = _count(entry.get("rate_limits"))
+    base["timeouts"] = _count(entry.get("timeouts"))
+    base["input_tokens"] = _count(entry.get("input_tokens"))
+    base["output_tokens"] = _count(entry.get("output_tokens"))
+    base["reasoning_tokens"] = _count(entry.get("reasoning_tokens"))
+    base["cached_tokens"] = _count(entry.get("cached_tokens"))
+    base["estimated_tokens"] = _count(entry.get("estimated_tokens"))
+    source = str(entry.get("usage_source") or "none")
+    base["usage_source"] = source if source in ("none", "reported", "estimated", "mixed") else "none"
+    base["neurons_used"] = round(_float_nonneg(entry.get("neurons_used")), 3)
+    base["estimated_cost_usd"] = round(_float_nonneg(entry.get("estimated_cost_usd")), 6)
+    base["latency_ms"] = _clean_samples(entry.get("latency_ms"))
+    base["last_success_at"] = _seconds(entry.get("last_success_at"))
+    base["last_error"] = str(entry.get("last_error") or "")[:200]
+    err_code = entry.get("last_error_code")
+    try:
+        base["last_error_code"] = int(err_code) if err_code is not None else None
+    except (TypeError, ValueError):
+        base["last_error_code"] = None
+    base["last_error_at"] = _seconds(entry.get("last_error_at"))
+    base["last_internal_code"] = str(entry.get("last_internal_code") or "")[:32]
+    base["last_health_state"] = str(entry.get("last_health_state") or "")[:32]
+    base["last_health_at"] = _seconds(entry.get("last_health_at"))
+    base["model_cooldowns"] = _clean_cooldowns(entry.get("model_cooldowns"), now=now)
+    base["minute_hits"] = _clean_hits(entry.get("minute_hits"), now=now)
+    base["reported_quota"] = _clean_reported_quota(entry.get("reported_quota"))
+    return base
+
+
+def _extract_budget(raw: dict, name: str) -> dict:
     entry = None
     if isinstance(raw.get("providers"), dict):
         entry = raw["providers"].get(name)
     elif raw.get("requests") is not None and name == _brain._primary_name():
         entry = raw
-    if not isinstance(entry, dict):
-        return _empty_budget()
-    return {"date": _today(), "requests": _count(entry.get("requests")),
-            "paused_until": _seconds(entry.get("paused_until"))}
+    if not _entry_is_current(raw, entry, name):
+        return _empty_budget(name)
+    return _normalise_entry(entry, name)
 
 
-def _save_budget(provider, state):
-    """Write one provider's row, keeping the rest of today's rows."""
+def _budget(provider=None) -> dict:
+    """One provider's counters, pause state, and metrics for its current day."""
     name = str(provider or _brain.provider_name()).strip().lower()
     raw = _load_usage()
-    rows = raw.get("providers") if isinstance(raw.get("providers"), dict) else {}
-    if raw.get("date") != _today():
-        rows = {}
-    rows = dict(rows)
-    rows[name] = {"requests": int(state["requests"]),
-                  "paused_until": float(state["paused_until"])}
+    return _extract_budget(raw, name)
+
+
+def _serialise_state(name: str, state: dict) -> dict:
+    now = time.time()
+    rkey = _reset_key(name)
+    return {
+        "reset_key": rkey,
+        "requests": _count(state.get("requests")),
+        "paused_until": float(state.get("paused_until") or 0.0),
+        "succeeded": _count(state.get("succeeded")),
+        "failed": _count(state.get("failed")),
+        "rate_limits": _count(state.get("rate_limits")),
+        "timeouts": _count(state.get("timeouts")),
+        "input_tokens": _count(state.get("input_tokens")),
+        "output_tokens": _count(state.get("output_tokens")),
+        "reasoning_tokens": _count(state.get("reasoning_tokens")),
+        "cached_tokens": _count(state.get("cached_tokens")),
+        "estimated_tokens": _count(state.get("estimated_tokens")),
+        "usage_source": str(state.get("usage_source") or "none"),
+        "neurons_used": round(_float_nonneg(state.get("neurons_used")), 3),
+        "estimated_cost_usd": round(_float_nonneg(state.get("estimated_cost_usd")), 6),
+        "latency_ms": _clean_samples(state.get("latency_ms")),
+        "last_success_at": _seconds(state.get("last_success_at")),
+        "last_error": str(state.get("last_error") or "")[:200],
+        "last_error_code": state.get("last_error_code"),
+        "last_internal_code": str(state.get("last_internal_code") or "")[:32],
+        "last_error_at": _seconds(state.get("last_error_at")),
+        "last_health_state": str(state.get("last_health_state") or "")[:32],
+        "last_health_at": _seconds(state.get("last_health_at")),
+        "model_cooldowns": _clean_cooldowns(state.get("model_cooldowns"), now=now),
+        "minute_hits": _clean_hits(state.get("minute_hits"), now=now),
+        "reported_quota": _clean_reported_quota(state.get("reported_quota")),
+    }
+
+
+def _save_budget_unlocked(provider: str, state: dict) -> None:
+    name = str(provider or _brain.provider_name()).strip().lower()
+    raw = _load_usage()
+    existing_rows = raw.get("providers") if isinstance(raw.get("providers"), dict) else {}
+    rows = {}
+    for other_name, other_entry in existing_rows.items():
+        if _entry_is_current(raw, other_entry, str(other_name).strip().lower()):
+            rows[str(other_name).strip().lower()] = other_entry
+    rows[name] = _serialise_state(name, state)
     data = {"date": _today(), "providers": rows}
-    # Rejections and check results are not daily, so they survive the rollover
-    # that empties the counters.
-    for key in ("rejected", "checks"):
+    # Rejections, check results, and permanently retired models survive daily rollover.
+    for key in ("rejected", "checks", "retired_models"):
         if isinstance(raw.get(key), dict) and raw[key]:
             data[key] = raw[key]
     _save_usage(data)
 
 
-def usage(provider=None):
+def _save_budget(provider, state) -> None:
+    """Write one provider's row, keeping every other provider's current row."""
+    with _local_guard, locked(_path()):
+        _save_budget_unlocked(provider, state)
+
+
+def _mutate_budget(provider: str, fn):
+    name = str(provider or _brain.provider_name()).strip().lower()
+    with _local_guard, locked(_path()):
+        raw = _load_usage()
+        state = _extract_budget(raw, name)
+        result = fn(state)
+        _save_budget_unlocked(name, state)
+        return result
+
+
+def usage(provider=None) -> dict:
     return _budget(provider)
 
 
-def daily_limit(provider=None):
-    """0 means the _brain.preset's published free cap; -1 means no local cap."""
-    try:
-        configured = int(_brain._setting("cloud_daily_limit", 0) or 0)
-    except (TypeError, ValueError):
+def daily_limit(provider=None) -> int:
+    """Per-provider local request budget.
+
+    Precedence:
+    1. ``cloud_provider_daily_budgets[provider]`` (0 = preset, -1 = uncapped)
+    2. ``cloud_daily_limit`` (0 = preset, -1 = uncapped)
+    3. ``preset(provider)['daily_limit']``
+    """
+    name = str(provider or _brain.provider_name()).strip().lower()
+    per_provider = _brain._setting("cloud_provider_daily_budgets", {})
+    if isinstance(per_provider, dict) and name in per_provider:
+        raw_val = per_provider.get(name)
+        if not isinstance(raw_val, bool):
+            try:
+                override = int(raw_val)
+            except (TypeError, ValueError):
+                override = 0
+            if override < 0:
+                return 0
+            if override > 0:
+                return override
+    raw_global = _brain._setting("cloud_daily_limit", 0)
+    if isinstance(raw_global, bool):
         configured = 0
+    else:
+        try:
+            configured = int(raw_global or 0)
+        except (TypeError, ValueError):
+            configured = 0
     if configured < 0:
         return 0
-    entry = _brain.preset(provider)
+    entry = _brain.preset(name)
     return configured or int(entry.get("daily_limit") or 0)
 
 
 def remaining(provider=None):
-    """Requests left today for one provider, None when uncapped."""
+    """Local request budget left today for one provider, None when uncapped."""
     limit = daily_limit(provider)
     if limit <= 0:
         return None
     return max(0, limit - _budget(provider)["requests"])
 
 
-def record_request(provider=None):
+def neuron_budget(provider=None) -> float:
+    """Conservative local Neuron budget (Cloudflare Workers AI only; 0 = N/A)."""
+    name = str(provider or _brain.provider_name()).strip().lower()
+    if name != "cloudflare":
+        return 0.0
+    raw = _brain._setting("cloudflare_daily_neuron_budget", 8000)
+    if isinstance(raw, bool):
+        return 8000.0
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return 8000.0
+    if value <= 0:
+        return 0.0
+    # Zero-cost guard: clamp to Cloudflare's published 10,000 free Neurons/day.
+    if bool(_brain._setting("cloud_zero_cost_only", True)):
+        return min(value, 10000.0)
+    return value
+
+
+def neurons_remaining(provider=None):
+    budget = neuron_budget(provider)
+    if budget <= 0:
+        return None
+    used = _float_nonneg(_budget(provider).get("neurons_used"))
+    return max(0.0, round(budget - used, 2))
+
+
+def estimate_tokens(messages, offered=None) -> int:
+    """Conservative rough token estimate (~4 chars/token + message framing)."""
+    total_chars = 0
+    for msg in messages or ():
+        if not isinstance(msg, dict):
+            total_chars += len(str(msg))
+            continue
+        content = msg.get("content")
+        if isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict):
+                    if part.get("type") == "image_url":
+                        # Images are typically charged as ~512-1024 tokens.
+                        total_chars += 3000
+                    else:
+                        total_chars += len(str(part.get("text") or ""))
+                else:
+                    total_chars += len(str(part))
+        else:
+            total_chars += len(str(content or ""))
+        if msg.get("tool_calls"):
+            total_chars += len(str(msg["tool_calls"]))
+        total_chars += 16
+    if offered:
+        try:
+            total_chars += len(json.dumps(offered))
+        except (TypeError, ValueError):
+            total_chars += len(str(offered))
+    return max(1, (total_chars + 3) // 4)
+
+
+def estimate_cloudflare_neurons(model: str, input_tokens: int, output_tokens: int) -> float:
+    """Estimated Cloudflare Neurons from published per-1M-token rates."""
+    in_rate, out_rate = _CLOUDFLARE_NEURONS_PER_M.get(
+        str(model or "").strip(), _CLOUDFLARE_DEFAULT_NEURONS_PER_M
+    )
+    return round(
+        (max(0, int(input_tokens)) / 1_000_000.0) * in_rate
+        + (max(0, int(output_tokens)) / 1_000_000.0) * out_rate,
+        3,
+    )
+
+
+def parse_retry_after(headers_or_value, default_seconds: float = 60.0) -> int:
+    """Parse HTTP Retry-After header (delta-seconds or HTTP-date), bounded."""
+    raw = headers_or_value
+    if headers_or_value is not None and hasattr(headers_or_value, "get"):
+        raw = (
+            headers_or_value.get("Retry-After")
+            or headers_or_value.get("retry-after")
+        )
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return max(_MIN_PAUSE_SECONDS, min(_MAX_PAUSE_SECONDS, int(default_seconds)))
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        return max(_MIN_PAUSE_SECONDS, min(_MAX_PAUSE_SECONDS, int(round(raw))))
+    text = str(raw).strip()
+    try:
+        numeric = float(text)
+    except ValueError:
+        numeric = None
+    if numeric is not None:
+        return max(_MIN_PAUSE_SECONDS, min(_MAX_PAUSE_SECONDS, int(round(numeric))))
+    try:
+        dt = email.utils.parsedate_to_datetime(text)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = (dt - datetime.now(timezone.utc)).total_seconds()
+        return max(_MIN_PAUSE_SECONDS, min(_MAX_PAUSE_SECONDS, int(round(delta))))
+    except Exception:
+        return max(_MIN_PAUSE_SECONDS, min(_MAX_PAUSE_SECONDS, int(default_seconds)))
+
+
+def record_request(provider=None) -> None:
     name = provider or _brain.provider_name()
     with _brain._lock:
-        state = _budget(name)
-        state["requests"] += 1
-        _save_budget(name, state)
+        def _inc(state):
+            state["requests"] += 1
+            hits = _clean_hits(state.get("minute_hits"))
+            hits.append(round(time.time(), 3))
+            state["minute_hits"] = hits[-_MAX_MINUTE_HITS:]
+        _mutate_budget(name, _inc)
 
 
-def pause(seconds=60, provider=None):
-    """Back off after a 429: the provider, not the local budget, said stop."""
+def refund_request(provider=None) -> None:
+    """Refund a reservation that never reached the remote provider."""
     name = provider or _brain.provider_name()
     with _brain._lock:
-        state = _budget(name)
-        state["paused_until"] = time.time() + max(5, int(seconds))
-        _save_budget(name, state)
+        def _dec(state):
+            if state["requests"] > 0:
+                state["requests"] -= 1
+            hits = _clean_hits(state.get("minute_hits"))
+            if hits:
+                hits.pop()
+            state["minute_hits"] = hits
+        _mutate_budget(name, _dec)
 
 
-def paused(provider=None):
+def record_outcome(
+    provider: str,
+    model: str,
+    *,
+    ok: bool,
+    latency_seconds: float = 0.0,
+    usage_payload: dict | None = None,
+    estimated_in: int = 0,
+    estimated_out: int = 0,
+    error_code: int | None = None,
+    internal_code: str = "",
+    health_state: str = "",
+    error_detail: str = "",
+    rate_limited: bool = False,
+    timeout: bool = False,
+    reported_quota: dict | None = None,
+) -> None:
+    """Reconcile actual or estimated tokens, Neurons, latency, and health."""
+    name = str(provider or _brain.provider_name()).strip().lower()
+    now = time.time()
+    ms = round(max(0.0, float(latency_seconds or 0.0)) * 1000.0, 1)
+
+    rep = usage_payload if isinstance(usage_payload, dict) else {}
+    has_reported = any(
+        isinstance(rep.get(k), (int, float)) and not isinstance(rep.get(k), bool)
+        for k in ("prompt_tokens", "completion_tokens", "total_tokens")
+    )
+    if has_reported:
+        in_tok = _count(rep.get("prompt_tokens"))
+        out_tok = _count(rep.get("completion_tokens"))
+        p_details = rep.get("prompt_tokens_details") if isinstance(rep.get("prompt_tokens_details"), dict) else {}
+        c_details = rep.get("completion_tokens_details") if isinstance(rep.get("completion_tokens_details"), dict) else {}
+        cached_tok = _count(p_details.get("cached_tokens"))
+        reasoning_tok = _count(c_details.get("reasoning_tokens"))
+        est_tok = 0
+    else:
+        in_tok = max(0, int(estimated_in or 0))
+        out_tok = max(0, int(estimated_out or 0))
+        cached_tok = 0
+        reasoning_tok = 0
+        est_tok = in_tok + out_tok
+
+    def _apply(state):
+        if ok:
+            state["succeeded"] += 1
+            state["last_success_at"] = now
+            state["last_health_state"] = health_state or "HEALTHY"
+            state["last_health_at"] = now
+            if ms >= 1.0:
+                samples = list(state.get("latency_ms") or [])
+                samples.append(ms)
+                state["latency_ms"] = samples[-_MAX_LATENCY_SAMPLES:]
+        else:
+            state["failed"] += 1
+            if rate_limited:
+                state["rate_limits"] += 1
+            if timeout:
+                state["timeouts"] += 1
+            state["last_error"] = str(error_detail or "")[:240]
+            state["last_error_code"] = int(error_code) if error_code is not None else None
+            state["last_internal_code"] = str(internal_code or "")[:32]
+            state["last_error_at"] = now
+            if health_state:
+                state["last_health_state"] = str(health_state)[:32]
+                state["last_health_at"] = now
+
+        if ok or has_reported:
+            state["input_tokens"] += in_tok
+            state["output_tokens"] += out_tok
+            state["reasoning_tokens"] += reasoning_tok
+            state["cached_tokens"] += cached_tok
+            state["estimated_tokens"] += est_tok
+            if has_reported and state["usage_source"] in ("none", "reported"):
+                state["usage_source"] = "reported"
+            elif not has_reported and (in_tok + out_tok) > 0 and state["usage_source"] in ("none", "estimated"):
+                state["usage_source"] = "estimated"
+            elif (has_reported and state["usage_source"] == "estimated") or (
+                not has_reported and (in_tok + out_tok) > 0 and state["usage_source"] == "reported"
+            ):
+                state["usage_source"] = "mixed"
+            if name == "cloudflare" and (in_tok + out_tok) > 0:
+                state["neurons_used"] = round(
+                    state["neurons_used"] + estimate_cloudflare_neurons(model, in_tok, out_tok),
+                    3,
+                )
+        if isinstance(reported_quota, dict) and reported_quota:
+            merged = dict(state.get("reported_quota") or {})
+            for k, v in reported_quota.items():
+                if v is not None:
+                    merged[str(k)] = v
+            merged["updated_at"] = round(now, 3)
+            state["reported_quota"] = merged
+
+    with _brain._lock:
+        _mutate_budget(name, _apply)
+
+
+def pause(seconds=60, provider=None) -> None:
+    """Back off a provider after a 429 or repeated transient errors."""
+    name = provider or _brain.provider_name()
+    wait_s = max(_MIN_PAUSE_SECONDS, min(_MAX_PAUSE_SECONDS, int(seconds)))
+    with _brain._lock:
+        def _pause(state):
+            state["paused_until"] = max(state["paused_until"], time.time() + wait_s)
+        _mutate_budget(name, _pause)
+
+
+def paused(provider=None) -> bool:
     return _budget(provider)["paused_until"] > time.time()
 
 
-def _next_midnight():
-    """When the local day, and with it every counter, rolls over."""
-    now = time.localtime()
-    return time.mktime((now.tm_year, now.tm_mon, now.tm_mday + 1,
-                        0, 0, 0, 0, 0, -1))
+def pause_model(model: str, seconds: float = 180, provider=None) -> None:
+    """Put a single model on cooldown without disabling the whole provider."""
+    name = str(provider or _brain.provider_name()).strip().lower()
+    model_id = str(model or "").strip()
+    if not model_id:
+        return
+    wait_s = max(_MIN_PAUSE_SECONDS, min(_MAX_PAUSE_SECONDS, int(seconds)))
+    with _brain._lock:
+        def _pm(state):
+            cooldowns = _clean_cooldowns(state.get("model_cooldowns"))
+            cooldowns[model_id] = max(cooldowns.get(model_id, 0.0), time.time() + wait_s)
+            state["model_cooldowns"] = cooldowns
+        _mutate_budget(name, _pm)
 
 
-def rejections():
+def model_paused(model: str, provider=None) -> bool:
+    model_id = str(model or "").strip()
+    if not model_id:
+        return False
+    return _budget(provider).get("model_cooldowns", {}).get(model_id, 0.0) > time.time()
+
+
+def rpm_limit(provider=None) -> int:
+    name = str(provider or _brain.provider_name()).strip().lower()
+    if name == "nvidia":
+        raw = _brain._setting("nvidia_rpm_budget", 30)
+        if not isinstance(raw, bool):
+            try:
+                return max(1, int(raw))
+            except (TypeError, ValueError):
+                return 30
+    entry = _brain.preset(name)
+    return _count(entry.get("rpm_budget") or entry.get("rpm_limit") or 0)
+
+
+def rpm_used(provider=None) -> int:
+    return len(_clean_hits(_budget(provider).get("minute_hits")))
+
+
+def rpm_ok(provider=None) -> bool:
+    limit = rpm_limit(provider)
+    if limit <= 0:
+        return True
+    return rpm_used(provider) < limit
+
+
+def background_budget_ok(provider=None) -> bool:
+    """True if a background job may spend this provider without starving foreground."""
+    if not bool(_brain._setting("cloud_background_allowed", False)):
+        return False
+    raw_ratio = _brain._setting("cloud_foreground_reserve_ratio", 0.25)
+    try:
+        ratio = float(raw_ratio) if not isinstance(raw_ratio, bool) else 0.25
+    except (TypeError, ValueError):
+        ratio = 0.25
+    ratio = max(0.0, min(0.9, ratio))
+    limit = daily_limit(provider)
+    if limit > 0:
+        rem = remaining(provider)
+        if rem is not None and rem <= limit * ratio:
+            return False
+    nb = neuron_budget(provider)
+    if nb > 0:
+        nrem = neurons_remaining(provider)
+        if nrem is not None and nrem <= nb * ratio:
+            return False
+    return True
+
+
+def _percentiles(samples: list[float]) -> tuple[float, float, float]:
+    if not samples:
+        return 0.0, 0.0, 0.0
+    ordered = sorted(samples)
+    avg = round(sum(ordered) / len(ordered), 1)
+    n = len(ordered)
+    p50 = ordered[n // 2] if n % 2 else round((ordered[n // 2 - 1] + ordered[n // 2]) / 2, 1)
+    p95_idx = min(n - 1, max(0, int(round(0.95 * (n - 1)))))
+    return avg, round(p50, 1), round(ordered[p95_idx], 1)
+
+
+def failure_rate(provider=None) -> float:
+    b = _budget(provider)
+    total = b["succeeded"] + b["failed"]
+    if total < 3:
+        return 0.0
+    return round(b["failed"] / total, 3)
+
+
+def provider_metrics(provider=None) -> dict:
+    """Structured telemetry without ever inventing unknown provider quotas."""
+    name = str(provider or _brain.provider_name()).strip().lower()
+    b = _budget(name)
+    avg_ms, p50_ms, p95_ms = _percentiles(b["latency_ms"])
+    nb = neuron_budget(name)
+    reported_q = b.get("reported_quota") or {}
+    return {
+        "provider": name,
+        "reset_tz": _provider_reset_tz(name),
+        "reset_at": _next_reset(name),
+        "requests": b["requests"],
+        "local_daily_limit": daily_limit(name),
+        "local_remaining": remaining(name),
+        "reported_remaining": reported_q.get("remaining_requests"),
+        "reported_quota": reported_q or None,
+        "succeeded": b["succeeded"],
+        "failed": b["failed"],
+        "failure_rate": failure_rate(name),
+        "rate_limits": b["rate_limits"],
+        "timeouts": b["timeouts"],
+        "input_tokens": b["input_tokens"],
+        "output_tokens": b["output_tokens"],
+        "reasoning_tokens": b["reasoning_tokens"],
+        "cached_tokens": b["cached_tokens"],
+        "estimated_tokens": b["estimated_tokens"],
+        "usage_source": b["usage_source"],
+        "neurons_used": b["neurons_used"],
+        "local_neuron_budget": nb or None,
+        "local_neurons_remaining": neurons_remaining(name),
+        "estimated_cost_usd": b["estimated_cost_usd"],
+        "avg_latency_ms": avg_ms,
+        "p50_latency_ms": p50_ms,
+        "p95_latency_ms": p95_ms,
+        "rpm_used": len(b["minute_hits"]),
+        "rpm_budget": rpm_limit(name) or None,
+        "paused_until": b["paused_until"],
+        "model_cooldowns": b["model_cooldowns"],
+        "last_success_at": b["last_success_at"],
+        "last_error": b["last_error"],
+        "last_error_code": b["last_error_code"],
+        "last_internal_code": b["last_internal_code"],
+        "last_error_at": b["last_error_at"],
+        "last_health_state": b["last_health_state"],
+        "last_health_at": b["last_health_at"],
+    }
+
+
+def rejections() -> dict:
     """Providers whose key the provider itself refused (401/403)."""
     rows = _load_usage().get("rejected")
     return dict(rows) if isinstance(rows, dict) else {}
@@ -172,27 +780,98 @@ def rejection(provider=None):
     return dict(row) if isinstance(row, dict) else None
 
 
-def _reject(provider, code):
+def _reject(provider, code) -> None:
     """Remember that this key is dead, so no turn pays for the same refusal."""
     name = str(provider or _brain.provider_name()).strip().lower()
-    rows = rejections()
-    rows[name] = {"at": time.time(), "code": int(code)}
-    raw = _load_usage()
-    raw["rejected"] = rows
-    _save_usage(raw)
-
-
-def _clear_rejection(provider):
-    name = str(provider or _brain.provider_name()).strip().lower()
-    rows = rejections()
-    if name not in rows:
-        return
-    rows.pop(name, None)
-    raw = _load_usage()
-    if rows:
+    with _local_guard, locked(_path()):
+        raw = _load_usage()
+        rows = raw.get("rejected") if isinstance(raw.get("rejected"), dict) else {}
+        rows = dict(rows)
+        rows[name] = {"at": time.time(), "code": int(code)}
         raw["rejected"] = rows
-    else:
-        raw.pop("rejected", None)
-    _save_usage(raw)
+        _save_usage(raw)
 
 
+def _clear_rejection(provider) -> None:
+    name = str(provider or _brain.provider_name()).strip().lower()
+    with _local_guard, locked(_path()):
+        raw = _load_usage()
+        rows = raw.get("rejected") if isinstance(raw.get("rejected"), dict) else {}
+        if name not in rows:
+            return
+        rows = dict(rows)
+        rows.pop(name, None)
+        if rows:
+            raw["rejected"] = rows
+        else:
+            raw.pop("rejected", None)
+        _save_usage(raw)
+
+
+def retired_models(provider=None) -> dict:
+    """Permanently retired models (e.g. HTTP 410 Gone) persisted across rollovers."""
+    raw = _load_usage().get("retired_models")
+    if not isinstance(raw, dict):
+        return {}
+    if provider is None:
+        return dict(raw)
+    name = str(provider).strip().lower()
+    entry = raw.get(name)
+    return dict(entry) if isinstance(entry, dict) else {}
+
+
+def is_model_retired(model: str, provider=None) -> bool:
+    mid = str(model or "").strip()
+    if not mid:
+        return False
+    return mid in retired_models(provider or _brain.provider_name())
+
+
+def mark_model_retired(model: str, reason: str = "", provider=None, code: int = 410) -> None:
+    """Persist permanent retirement (HTTP 410) so VAVE stops retrying it."""
+    name = str(provider or _brain.provider_name()).strip().lower()
+    mid = str(model or "").strip()
+    if not mid:
+        return
+    with _local_guard, locked(_path()):
+        raw = _load_usage()
+        all_retired = dict(raw.get("retired_models")) if isinstance(raw.get("retired_models"), dict) else {}
+        prov_map = dict(all_retired.get(name)) if isinstance(all_retired.get(name), dict) else {}
+        prov_map[mid] = {
+            "at": time.time(),
+            "code": int(code),
+            "reason": str(reason or "model permanently retired")[:240],
+        }
+        all_retired[name] = prov_map
+        raw["retired_models"] = all_retired
+        _save_usage(raw)
+
+
+def clear_retired_models(provider=None, model: str | None = None) -> None:
+    """Clear retired markers after explicit config change or catalogue return."""
+    with _local_guard, locked(_path()):
+        raw = _load_usage()
+        all_retired = dict(raw.get("retired_models")) if isinstance(raw.get("retired_models"), dict) else {}
+        if not all_retired:
+            return
+        if provider is None:
+            raw.pop("retired_models", None)
+            _save_usage(raw)
+            return
+        name = str(provider).strip().lower()
+        if name not in all_retired:
+            return
+        if model is None:
+            all_retired.pop(name, None)
+        else:
+            prov_map = dict(all_retired.get(name)) if isinstance(all_retired.get(name), dict) else {}
+            prov_map.pop(str(model).strip(), None)
+            if prov_map:
+                all_retired[name] = prov_map
+            else:
+                all_retired.pop(name, None)
+        if all_retired:
+            raw["retired_models"] = all_retired
+        else:
+            raw.pop("retired_models", None)
+        _save_usage(raw)

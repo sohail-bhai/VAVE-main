@@ -71,6 +71,7 @@ data/.vave-*.pid
 # Credentials for this machine. config.json is committed and must stay
 # free of tokens; anything here overrides it.
 config.local.json
+config.local.json.lock
 config.json.bak
 # Sidecar lock for config.json, created on the first settings write.
 config.json.lock

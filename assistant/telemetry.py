@@ -59,12 +59,21 @@ def summary_line():
     providers = data["providers"]
     if not data["cloud"].get("enabled"):
         cloud = "cloud off"
+    elif data["cloud"].get("mode") == "local_only":
+        cloud = "cloud local-only"
     elif not providers:
         cloud = "cloud on, no key"
     else:
         ready = len([row for row in providers if row.get("ready")])
         used = sum(int(row.get("requests", 0) or 0) for row in providers)
-        cloud = f"cloud {ready}/{len(providers)} ready, {used} calls today"
+        tokens = int(data["cloud"].get("tokens_today", 0) or 0)
+        neurons = float(data["cloud"].get("neurons_today", 0.0) or 0.0)
+        mode = data["cloud"].get("mode", "auto")
+        cloud = f"cloud[{mode}] {ready}/{len(providers)} ready, {used} calls"
+        if tokens > 0:
+            cloud += f", {tokens} tok"
+        if neurons > 0:
+            cloud += f", {neurons:.0f}N"
     calls = sum(row["calls"] for row in data["models"])
     waiting = data["approvals"]
     parts = [cloud, f"{calls} local call(s) measured"]

@@ -55,9 +55,15 @@ _config_lock = threading.RLock()
 # Last validation result is exposed to `vave doctor` without leaking values.
 _config_validation_issues = []
 
-LOCAL_SETTING_KEYS = SECRET_KEYS | {"ollama_models_dir", "vave_server_token_host"}
+LOCAL_SETTING_KEYS = SECRET_KEYS | {
+    "ollama_models_dir",
+    "vave_server_token_host",
+    "cloudflare_account_id",
+}
 # Machine-specific, non-secret settings which still belong to config.local.json.
 _PLAIN_LOCAL_SETTING_KEYS = LOCAL_SETTING_KEYS - SECRET_KEYS
+
+_CLOUD_ROUTING_MODES = frozenset({"auto", "manual", "local_only"})
 
 _STRING_LIMITS = {
     "ollama_models_dir": 2048,
@@ -68,6 +74,8 @@ _STRING_LIMITS = {
     "llm_model_smart": 200,
     "llm_model_deep": 200,
     "featherless_model": 300,
+    "cloud_routing_mode": 32,
+    "cloudflare_account_id": 64,
     "ollama_url": 2048,
     "browser_cdp_url": 2048,
     "home_assistant_url": 2048,
@@ -123,6 +131,11 @@ _NUMBER_RANGES = {
     "notes_max_phrase_time": (1, 1200),
     "wakeword_threshold": (0.0, 1.0),
     "ollama_idle_unload_minutes": (0, 1440),
+    "cloud_foreground_reserve_ratio": (0.0, 0.9),
+    "cloud_max_retries": (0, 5),
+    "cloudflare_daily_neuron_budget": (0, 1000000),
+    "zai_max_concurrency": (1, 8),
+    "nvidia_rpm_budget": (1, 120),
 }
 
 _URL_KEYS = frozenset({
@@ -199,6 +212,17 @@ def _validate_value(key, value, default, path, issues):
         if key in ("user_name", "assistant_name") and not value.strip():
             issues.append(_issue(path, "must not be empty; default restored"))
             return default
+        if key == "cloud_routing_mode" and value not in _CLOUD_ROUTING_MODES:
+            issues.append(_issue(
+                path, "must be one of 'auto', 'manual', 'local_only'; default restored"))
+            return default
+        if key == "cloudflare_account_id" and value:
+            import re as _re
+            if not _re.fullmatch(r"[0-9a-fA-F]{32}", value.strip()):
+                issues.append(_issue(
+                    path, "must be a 32-character hexadecimal Cloudflare account ID; default restored"))
+                return default
+            return value.strip().lower()
         if key in _URL_KEYS and value:
             parsed = urlparse(value)
             if parsed.scheme not in ("http", "https") or not parsed.netloc:

@@ -33,6 +33,9 @@ Do these in any order, or press **Get key ↗** on a provider's row in Settings 
 
 | Provider | Where | What to do |
 | --- | --- | --- |
+| **Z.AI** | <https://z.ai/manage-apikey/apikey-list> | Create an API key. Published `$0` models: `glm-4.7-flash` (200K ctx), `glm-4.5-flash` (128K ctx), `glm-4.6v-flash` (128K vision). Z.AI does not publish fixed RPM/TPM limits; VAVE keeps a conservative local guard of `zai_max_concurrency=1` to avoid `1302`/`1305` errors. |
+| **Cloudflare Workers AI** | <https://dash.cloudflare.com/profile/api-tokens> | Create a Workers AI API token and copy your 32-char Account ID (`cloudflare_account_id`). Free tier: 10,000 Neurons/day resetting at `00:00 UTC`; VAVE defaults to a local 8,000 Neuron guard and only enables verified free-pool models. |
+| **NVIDIA NIM** | <https://build.nvidia.com> | Sign in, open any model page, "Get API Key". Free prototyping tier (~40 RPM dynamic, no production use). **Privacy:** trial terms allow logging prompts to improve NVIDIA models, so VAVE blocks private/memory/screenshot data here by default (`cloud_allow_private_to_trial_providers: false`). |
 | **Groq** | <https://console.groq.com/keys> | Sign in with Google or GitHub, "Create API Key", copy it once. Free tier: about 1,000 requests/day. |
 | **Google AI Studio** | <https://aistudio.google.com/apikey> | Sign in with a Google account, "Create API key", pick or create a project, copy. Free tier limits are shown in AI Studio. |
 | **Cerebras** | <https://cloud.cerebras.ai> | Sign up, open API Keys, create one. Free trial tier, very fast, small daily budget. |
@@ -94,6 +97,19 @@ providers are the standby order, shown on the "Automatic failover" line.
 
 ## Adding and testing keys from a terminal
 
+Prefer the guided hidden-prompt setup (refuses credentials on CLI arguments):
+
+```bash
+python -m assistant.cloud_setup                      # configure Z.AI, Cloudflare, NVIDIA safely
+python -m assistant.cloud_setup --only cloudflare    # one provider (token + 32-hex Account ID)
+python -m assistant.cloud_setup --status             # readiness, tokens, Neurons, reset TZ
+python -m assistant.cloud_setup --test               # minimal harmless connectivity check
+python -m assistant.cloud_setup --discover-models    # read-only GET /models allowlist check
+python -m assistant.cloud_setup --benchmark          # 7 synthetic non-side-effecting cases
+```
+
+Legacy single-provider CLI commands remain available:
+
 ```bash
 python -m assistant.cloud_brain                       # provider table, chain, status
 python -m assistant.cloud_brain --set-key groq        # hidden prompt for the key
@@ -135,9 +151,12 @@ Each provider's usage and any 429 pause is in `data/cloud_usage.json`, reset by 
 | A row says `rejected (401)` | The key was refused on a real request. That provider is skipped until you paste a new key; a successful Test clears the mark. |
 | A provider is never used | It has no key, its key was rejected, its budget is spent, or it paused itself after a 429. |
 
-## Privacy
+## Zero-cost guard and privacy
 
-A cloud prompt leaves this machine and reaches that provider's API. Free tiers may use
-submitted content to improve their models. Anything private enough that you would not
-paste it into a website should stay on the local model: leave the cloud switch off, or
-remove the keys, and VAVE thinks locally again.
+- `cloud_zero_cost_only` (default `true`) restricts mixed free/paid providers (`zai`, `cloudflare`, `nvidia`, `openrouter`, `together`) to verified zero-cost model allowlists so newer paid iterations (such as `glm-5.3-flash`) are never called accidentally.
+- Client-side guards cannot replace provider-side billing controls: keep accounts on free plans with no automatic paid overage / no card attached (or hard spend caps) to guarantee zero expenditure.
+- `cloud_routing_mode`: `"auto"` (capability, context, privacy, budget, latency), `"manual"` (respects `cloud_provider` order), or `"local_only"` (keeps every turn on Ollama).
+- `cloud_background_allowed` (default `false`) keeps unattended background jobs off cloud quotas; when enabled, `cloud_foreground_reserve_ratio` (default `0.25`) reserves headroom for interactive requests.
+- `cloud_allow_private_to_trial_providers` (default `false`) blocks private text, memory context, and screenshots from reaching trial endpoints whose terms allow prompt logging for model improvement (`nvidia`).
+
+A cloud prompt leaves this machine and reaches that provider's API. Anything private enough that you would not paste it into a website should stay on the local model (`cloud_routing_mode: "local_only"`, cloud switch off, or keys removed).
