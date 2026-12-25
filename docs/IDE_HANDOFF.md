@@ -1,14 +1,14 @@
 # ALINA engineering handoff
 
-Work from `feature/alina-stabilization-rc2` (branched from `deepai-code/stabilization-baseline` at Cloud Intelligence RC1 `1de1563`). Read [ALINA_REPORT.md](ALINA_REPORT.md) first for voice/identity details, settings, rollback, evidence and release blockers. Do not overwrite personal configuration (`config.json` / `config.local.json`). **F-07 credential rotation remains open.** Cloud routing remains opt-in.
+Work from `feature/alina-core-stabilization-rc3` (branched from `deepai-code/stabilization-baseline` at ALINA RC2 `5dbce90`, which builds on Cloud Intelligence RC1 `1de1563`). Read [PHASE_3B_ACCEPTANCE_REPORT.md](phase3/PHASE_3B_ACCEPTANCE_REPORT.md) and [ALINA_REPORT.md](ALINA_REPORT.md) first for Phase 3B acceptance, voice/identity details, settings, rollback, evidence and release blockers. Do not overwrite personal configuration (`config.json` / `config.local.json`). **F-07 credential rotation remains open.** Cloud routing remains opt-in.
 
 ## Historical RC1 handoff
 
 > **Checkpoint clarification.** RC1 at `1de1563` had 3,313 tests in the clean checkout. The 3,326 result below includes 13 tests in the then-untracked `tests/test_phase3_audit.py`. Both prior runs reported three skips. Neither count is the current RC2 gate. See the [working report](ALINA_REPORT.md).
 
-Last updated: `2026-12-25`  
-Previous checkpoint: `origin/feature/cloud-intelligence-rc1` @ `1de1563`  
-Target checkpoint branch: `origin/feature/alina-stabilization-rc2` (five logical commits on top of `1de1563`)  
+Last updated: `2026-12-26`  
+Previous checkpoint: `origin/feature/alina-stabilization-rc2` @ `5dbce90` (`origin/feature/cloud-intelligence-rc1` @ `1de1563` preserved)  
+Target checkpoint branch: `origin/feature/alina-core-stabilization-rc3` (five logical commits on top of `5dbce90`)  
 Default cloud state for fresh installs: **`cloud_brain_enabled: false`**, **`cloud_zero_cost_only: true`**.  
 Voice quality experimentation: **frozen** (`Kokoro v1.0` opt-in integrated; optional voice assets live outside Git via `$env:ALINA_VOICE_PACK`).
 
@@ -36,9 +36,16 @@ Voice quality experimentation: **frozen** (`Kokoro v1.0` opt-in integrated; opti
 5. **Security boundaries preserved**:
    - Guard/policy/origin isolation, approval broker expiry separation, `cloud_zero_cost_only: true`, `cloud_background_allowed: false`, `cloud_allow_private_to_trial_providers: false`, credential redaction and `config.json` isolation remain enforced.
    - `tests/__init__.py` skips closing user desktop apps when `ALINA_ISOLATED_TEST_DESKTOP=1`.
-6. **Isolated full regression gate (2026-12-25, pre-commit working tree)**:
-   - `scripts/run_tests.py --strict-warnings` on disposable non-input desktop (`SDL_AUDIODRIVER=dummy`): **`3,375` tests, `OK (skipped=3)`, `634.960s`, exit `0`, `real config unchanged: True`** (`1` Netflix live gate skip + `2` interactive-desktop Notepad skips).
-7. **`F-07` (`DEF-01` / `DEF-02`)**: Remains **open** (owner credential rotation & live vault migration).
+6. **WP-3B.2, WP-3B.3 & WP-3B.4 (consolidated in RC3, see [PHASE_3B_ACCEPTANCE_REPORT.md](phase3/PHASE_3B_ACCEPTANCE_REPORT.md))**:
+   - **WP-3B.3 closed:** Fixed **`DEF-20`** fail-closed `self_modification_disabled()`; applied owner-approved **`DEF-16`** (`self_evolution_enabled = False` default in `config_defaults.py`, owner `config.json` untouched); applied Owner Decision 2 (immediate local `voice`/`desktop` mute & disable without confirmation while keeping `DESTRUCTIVE_TOOLS` enforced for remote/untrusted/tainted origins); hardened `config.py`, `guard.py`, `settings_transfer.py`, `speech.py`, `system_tasks.py`, `commands.py`.
+   - **WP-3B.4 (`P-27` execution result normalisation):** Normalised `assistant/execution_result.py` (added real ALINA failure/cancelled/approval/timeout string prefixes incl. `"I couldn't save..."`, dict/agent statuses, `TimeoutError`/`TimeoutExpired` → `UNCERTAIN`, secret redaction in `_summary_of()` and `from_exception()`) and `assistant/guard.py` audit error redaction. Zero new enum values or competing abstractions.
+   - **WP-3B.2 (`DEF-11` routing, chains, routines & guard coverage):** Fixed `open_website` ordering before `handle_app_command` + `_open_url_safely()` honest error/False handling; blocked pronoun hijacks in `handle_app_command` and local-search hijacks in `google_search`; preserved self-corrections and negation+pronoun clauses in `command_chain.split_chain()`; added `MAX_SHORTCUT_DEPTH=3` + chain dispatch in `command_shortcuts.py`; added mid-routine cancellation (`ActionStatus.CANCELLED`) **and prevented restricted origins (`mobile`, `mcp`, `sms`, `whatsapp`, `overwatch`, `""`) from escalating to `origin="routine"`** in `command_routines.py`; routed 5 previously unguarded commands (`take_screenshot`, `lock_laptop`, `git_auto_commit_and_push`, `deep_test_project`, `scrape_project_ideas`) through `guard.call()`. Duplicate map & custom `safety.routine` findings in `docs/phase3/WP3B2_ROUTING_AND_DUPLICATES.md`.
+   - **Dev tooling:** Added `.agents/skills/` (10 workspace skills), `scripts/dev.py`, `tests/test_dev_cli.py` (`4/4 OK`), and `docs/DEV_SKILLS_AND_EFFICIENCY.md`.
+   - **Tests:** `tests/test_wp3b2_routing_chains_routines.py` (`10/10 OK`), `tests/test_wp3b3_config_controls.py` (`13/13 OK`), `tests/test_wp3b4_execution_contracts.py` (`8/8 OK`), `tests/test_dry_run.py` (`21/21 OK`).
+   - **Full isolated strict-warnings gate (2026-12-25, pre-RC3 commit):** **`3,409` tests in `1146.237s`, `OK (skipped=3)`, exit `0`, `real config unchanged: True`**. (Clean-worktree RC3 gate run on the committed RC3 SHA including the routine origin-preservation fix.)
+7. **Isolated full regression gate (2026-12-25, RC2 baseline `5dbce90`)**:
+   - `scripts/run_tests.py --strict-warnings` on disposable non-input desktop (`SDL_AUDIODRIVER=dummy`): **`3,375` tests, `OK (skipped=3)`, `599.202s`, exit `0`, `real config unchanged: True`** (`1` Netflix live gate skip + `2` interactive-desktop Notepad skips).
+8. **`F-07` (`DEF-01` / `DEF-02`)**: Remains **open** (owner credential rotation & live vault migration). Local `config.json` custom `safety.routine` (allows destructive without confirmation) flagged for owner review (left untouched).
 
 ---
 
@@ -136,8 +143,8 @@ Pre-commit RC2 working tree (2026-12-25):
 ## 7. Outstanding Issues & Known Limitations
 
 - **`F-07` release blocker (`DEF-01` / `DEF-02`, P0)**: Remains explicitly **open** pending owner-controlled credential rotation and live vault migration; production deployment is **not** ready.
-- **`DEF-20`**: Self-evolution fail-open config read / gate handling (WP-3B.3).
-- **`DEF-16`**: Self-evolution default-off decision (WP-3B.3).
+- **`DEF-20`**: Self-evolution fail-closed config read (fixed in WP-3B.3 / RC3).
+- **`DEF-16`**: Self-evolution fresh-install default set to `False` (fixed in WP-3B.3 / RC3; owner `config.json` untouched).
 - **`DEF-13`**: Plaintext push subscriptions / local residue.
 - **`DEF-12`**: Webhook idempotency.
 - **`DEF-04`**: Google Workspace demo/honesty reporting (WP-3F.1).
@@ -151,19 +158,18 @@ Pre-commit RC2 working tree (2026-12-25):
 
 ## 8. Development Roadmap (Upcoming Order)
 
-1. **WP-3B.3** — Configuration safeguards (`DEF-20` fail-closed self-evolution gate, `DEF-16` default-off decision, runtime voice/speech toggles).
-2. **WP-3B.4** — Execution contract normalisation (`ActionResult` / `CommandOutcome` across remaining wrappers/routes per `P-27`).
-3. **WP-3B.2** — Command routing, chains, routines, and canonical vs legacy local handlers (`DEF-11`).
-4. **Remaining Phase 3 master roadmap** — `docs/phase3/PHASE_3_MASTER_PLAN.md` (WP-3C browser/desktop/vision, WP-3F Google/integrations, WP-3H live acceptance, and owner-gated `F-07` rotation / merge review).
+1. **Phase 3B consolidated checkpoint (`RC3`)** — All Phase 3B implementation packages (`3B.0A`, `3B.0B`, `3B.1`, `3B.2`, `3B.3`, `3B.4`) accepted on `feature/alina-core-stabilization-rc3` (`3B.0B`/`3B.1` previously pushed in RC2 `5dbce90`; `3B.2`/`3B.3`/`3B.4`, dev tooling, and acceptance docs committed in RC3). See [PHASE_3B_ACCEPTANCE_REPORT.md](phase3/PHASE_3B_ACCEPTANCE_REPORT.md).
+2. **Phase 3C (`WP-3C.1` Browser & Web Access, `DEF-08`)** — **next package** (not yet started).
+3. **Remaining Phase 3 master roadmap** — `docs/phase3/PHASE_3_MASTER_PLAN.md` (WP-3C desktop/vision, WP-3F Google/integrations, WP-3H live acceptance, owner-gated `F-07` rotation & local `safety.routine` review).
 
 ---
 
 ## 9. Continuing in Another IDE
 
 ```powershell
-# Fetch and switch to the RC2 checkpoint branch (do not merge into main yet)
-git fetch origin feature/alina-stabilization-rc2
-git checkout -B feature/alina-stabilization-rc2 origin/feature/alina-stabilization-rc2
+# Fetch and switch to the RC3 checkpoint branch (do not merge into main yet)
+git fetch origin feature/alina-core-stabilization-rc3
+git checkout -B feature/alina-core-stabilization-rc3 origin/feature/alina-core-stabilization-rc3
 
 # Activate your existing Python 3.13 virtual environment
 # & "<main-checkout>\venv\Scripts\Activate.ps1"

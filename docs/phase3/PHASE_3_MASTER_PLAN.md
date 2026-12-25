@@ -1,5 +1,7 @@
 # Phase 3 Master Plan — Stabilization Roadmap
 
+> **RC3 status (2026-12-26):** Phase 3B (`WP-3B.0A`, `WP-3B.0B`, `WP-3B.1`, `WP-3B.2`, `WP-3B.3`, `WP-3B.4`) is accepted and checkpointed on `feature/alina-core-stabilization-rc3`. See [PHASE_3B_ACCEPTANCE_REPORT.md](PHASE_3B_ACCEPTANCE_REPORT.md). `F-07` remains open. Next package: `WP-3C.1 — Browser & Web Access` (not started).
+
 **Audit date:** 2026-12-23 · **Branch:** `deepai-code/stabilization-baseline` · **HEAD:** `a2b4ba1` · **Verified code candidate:** `bba97a1`
 
 ## 1. Scope and principles

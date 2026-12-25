@@ -73,14 +73,14 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [x] 3B.0A-04 Observe GUI: timeout, and answer after timeout (clear refusal, no second action).
 - [x] 3B.0A-05 Observe GUI: two pending approvals and two concurrent answers.
 - [x] 3B.0A-06 Timeout now emits `EVENT_CONFIRM_EXPIRED`. Cancellation retains denial. See `test_timeout_and_cancel_dismiss_card_on_next_poll` and the broker race tests.
-- [ ] 3B.0A-07 Owner review and eventual checkpoint. [Current checks](../ALINA_REPORT.md). No commit during implementation.
+- [x] 3B.0A-07 Owner review and RC2 checkpoint (`5dbce90`). [Current checks](../ALINA_REPORT.md) and [Phase 3B acceptance](PHASE_3B_ACCEPTANCE_REPORT.md).
 
 ### WP-3B.0B - Credential-Bearing HTTP Redirect Hardening
 - [x] 3B.0B-01 Routed all six documented callers (`github_agent.py`, `gitlab_agent.py`, `home.py`, `remote.py`, `channels/sms_twilio.py`, `channels/whatsapp.py`) plus additional caller `control/agent_auth.py::_post_json` through `web_api.open_checked()` (`_CheckedRedirectHandler` with `block_downgrade=True`, `reject_cross_origin_credentials=True`, effective-port check, `allowed_hosts`, bounded loops, fail-closed URL parse, and `unredirected_hdrs` stripping).
 - [x] 3B.0B-02 Added `tests/test_redirect_credentials.py` with synthetic credentials and loopback server coverage (cross-origin refuse, port change, `https -> http` downgrade, metadata refusal even with `allow_private=True`, same-origin keep, malformed URL fail-closed, `unredirected_hdrs` strip, `allowed_hosts`, redirect loop bound, and error redaction).
 - [x] 3B.0B-03 Confirmed via repo-wide `urlopen(` scan that no credential-bearing bare `urlopen` remains.
 - [x] 3B.0B-03b Full isolated non-input desktop strict-warnings gate passed: `3,375` tests, `OK (skipped=3)`, `634.960s`, exit `0`, `real config unchanged: True`.
-- [ ] 3B.0B-04 Commit explicit paths after owner review (no commit/push during this task).
+- [x] 3B.0B-04 Committed and pushed in RC2 (`5dbce90`); reconciled in [Phase 3B acceptance](PHASE_3B_ACCEPTANCE_REPORT.md).
 
 
 ### WP-3B.1 — Tool Registry, Selection & Reachability
@@ -95,34 +95,34 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [x] 3B.1-09 Integrated `check_tool_reachability()` (duplicates, schema/dispatch parity, static selector coverage, signature mismatches) into `scripts/phase3_audit.py --check`.
 - [x] 3B.1-10 Re-ran probes: `PROBE_SCORE=19/19` (including `"run terminal command dir"`, `"open a terminal and run python --version"`, `"start overwatch and click continue"`).
 - [x] 3B.1-11 Reconciled matrix classifications honestly (no false operational upgrades from static reachability alone) and verified `capability_sheet --check` (`current`) + `phase3_audit.py --check` (`CHECK OK`).
-- [ ] 3B.1-12 Commit explicit paths after owner review (no commit/push during this task).
+- [x] 3B.1-12 Committed and pushed in RC2 (`5dbce90`); reconciled in [Phase 3B acceptance](PHASE_3_ACCEPTANCE_REPORT.md).
 
 ### WP-3B.2 — Command Routing, Chains, Routines & Local Handlers
-- [ ] 3B.2-01 Build route table for V-02..V-35 local commands and identify duplicates.
-- [ ] 3B.2-02 Test notes add/read/clear (`T-001/023/091`), battery/date/time (`T-132/133/134`).
-- [ ] 3B.2-03 Test explain/failure report/undo/status/shortcuts (`V-09/10/12/13/18/35`).
-- [ ] 3B.2-04 Route `open_website` to existing opener; test with browser mock.
-- [ ] 3B.2-05 Test chain splitting and partial-failure behavior.
-- [ ] 3B.2-06 Test routines load/schedule (`V-03/04`, `B-19`).
-- [ ] 3B.2-07 Record canonical vs legacy duplicate handlers (`calendar_sync`, `email_tasks`, `ask_openclaw`, `propose_new_feature`) without deleting callers (`DEF-11`).
-- [ ] 3B.2-08 Gate green; commit; update matrix + todo evidence.
+- [x] 3B.2-01 Built `V-02`..`V-35` local command route table and canonical-vs-legacy map in `docs/phase3/WP3B2_ROUTING_AND_DUPLICATES.md`.
+- [x] 3B.2-02 Verified notes add/read/clear, battery/date/time, smoke (`11/11`), and `test_command_routing` / `test_wp3b2_routing_chains_routines`.
+- [x] 3B.2-03 Verified explain/failure report/undo/status/shortcuts; added `MAX_SHORTCUT_DEPTH=3`, chain dispatch (`execute_command_detailed`), and `_QuitRoutine` propagation in `assistant/command_shortcuts.py`.
+- [x] 3B.2-04 Fixed `open_website` ordering before `handle_app_command` in `assistant/commands.py` and added `_open_url_safely()` truthful `webbrowser.open()` error/False handling across `open_website`, `google_search`, and `youtube_search`.
+- [x] 3B.2-05 Hardened `command_chain.py::split_chain()` (preserves self-corrections and leading negation+pronoun clauses); prevented pronoun app-launch/close hijacks (`handle_app_command`) and local search hijacks (`google_search`).
+- [x] 3B.2-06 Audited scheduled & phrase routines (`routines.py`, `command_routines.py`); added mid-routine cancellation recording `ActionStatus.CANCELLED`; prevented restricted/remote/unset origins from escalating into `origin="routine"` (RC3 fix, `test_restricted_origin_cannot_escalate_to_routine_origin`); wrapped 5 previously unguarded routes (`take_screenshot`, `lock_laptop`, `git_auto_commit_and_push`, `deep_test_project`, `scrape_project_ideas`) in `guard.call()`. Owner custom `safety.routine` documented (config untouched).
+- [x] 3B.2-07 Recorded canonical vs legacy duplicates (`calendar_sync`, `email_tasks`, `ask_openclaw`, `propose_new_feature`, `open_website`, unwired `coding_supervisor` `F-11`) in `docs/phase3/WP3B2_ROUTING_AND_DUPLICATES.md` without deleting callers (`DEF-11`).
+- [x] 3B.2-08 Consolidated in RC3 checkpoint (`feature/alina-core-stabilization-rc3`); see [PHASE_3B_ACCEPTANCE_REPORT.md](PHASE_3B_ACCEPTANCE_REPORT.md).
 
 ### WP-3B.3 — Settings, Config & Runtime Toggles
-- [ ] 3B.3-01 Wire/test `disable_speech_output` (`T-038`) and `enable_speech_output` (`T-043`).
-- [ ] 3B.3-02 Wire/test `disable_voice_input` (`T-039`) and `enable_voice_input` (`T-044`).
-- [ ] 3B.3-03 Wire/test `update_setting` (`T-136`), settings voice (`V-16`), name change (`V-36`).
-- [ ] 3B.3-04 Decide self-evolution default-off (`DEF-16`, `D-11`); isolate change in its own commit; do not edit owner config.
-- [ ] 3B.3-05 Confirm settings transfer/config contract tests (`P-26`).
-- [ ] 3B.3-06 Gate green; commit; matrix/todo updated.
+- [x] 3B.3-01 Hardened and tested `disable_speech_output` (`T-038`) and `enable_speech_output` (`T-043`) (idempotent, persistence-truthful, cancels active/queued speech, `speech.speak()` checks saved `speech_enabled` too; text callback preserved).
+- [x] 3B.3-02 Hardened and tested `disable_voice_input` (`T-039`) and `enable_voice_input` (`T-044`) (idempotent, persistence-truthful, stops `barge_in`/wake word on disable, passive unmute on enable; all 4 mic/speech combinations tested).
+- [x] 3B.3-03 Expanded `guard._is_hard_denied("update_setting", ...)` for self-evolution, cloud/privacy, API/TLS/TTL, remote, file-share, wake-phrase, and credential keys; hardened `_handle_voice_speech_control` NL routing (20/20 probes: interrupt vs temp vs persistent vs status vs negation/explanation); strict type rejection in `config.update_setting()`.
+- [x] 3B.3-04 Fixed **`DEF-20`** fail-closed `self_modification_disabled()` (missing config, corrupt JSON, backup fallback, `local.config` errors, omitted key, non-bool, read exceptions all fail closed; `VAVE_DISABLE_SELF_MODIFICATION=1` always wins). Isolated **`DEF-16`** proposal saved at `docs/phase3/DEF16_PROPOSED_DEFAULT.patch` (`config_defaults.py` left untouched pending owner decision; owner `config.json` untouched).
+- [x] 3B.3-05 Hardened `settings_transfer` to exclude non-transferable authority/privacy/cloud/API/self-evolution keys and apply imports atomically under `_write_lock()`. Added `tests/test_wp3b3_config_controls.py` (`13/13 OK`) and `docs/phase3/WP3B3_CONFIGURATION_MAP.md`.
+- [x] 3B.3-06 Owner decisions applied: `DEF-16` (`self_evolution_enabled = False` default in `config_defaults.py`, owner `config.json` untouched; `test_self_evolution.py` and `test_dry_run.py` explicitly opt into `VAVE_DISABLE_SELF_MODIFICATION=0` where testing enabled paths) and Owner Decision 2 (immediate local `voice`/`desktop` mute & disable without confirmation in `guard._evaluate_policy`, keeping `DESTRUCTIVE_TOOLS` intact for remote/untrusted/tainted origins).
 
 ### WP-3B.4 — Safety Contracts, Approvals, Audit & Execution Result
-- [ ] 3B.4-01 Inventory wrappers/routes returning raw dicts/strings outside `P-27` contract.
-- [ ] 3B.4-02 Normalise wrappers to `ActionResult`/`CommandOutcome` with `handled`/`effect`/`verified`.
-- [ ] 3B.4-03 Add guard-tier tests for every destructive tool (shutdown/restart/close/format etc.).
-- [ ] 3B.4-04 Verify approval/deny/dry-run CLI (`C-10`, `C-11`, `C-13`) and API approval routes (`A-023`, `A-073..A-077`).
-- [ ] 3B.4-05 Verify audit ledger completeness (`B-02`, `P-03`) and emergency stop (`V-37`, `B-12`).
-- [ ] 3B.4-06 Confirm `P-27` existing tests still pass unchanged.
-- [ ] 3B.4-07 Gate green; commit; matrix/todo updated.
+- [x] 3B.4-01 Audited `execution_result.py` (`P-27`) and `guard.py` callers: identified missing failure/cancelled/approval/timeout string prefixes (incl. `"I couldn't save..."`), unmapped dict/agent statuses, `TimeoutError`/`TimeoutExpired` mapping to `FAILED` instead of `UNCERTAIN`, and unredacted secrets in `_summary_of()`, `from_exception()`, and `guard` audit error strings.
+- [x] 3B.4-02 Normalised `assistant/execution_result.py` (no competing abstractions, zero new enum values/fields) and `assistant/guard.py` audit error redaction so all 9 existing `ActionStatus` semantics map cleanly and redact secrets.
+- [x] 3B.4-03 Preserved `DESTRUCTIVE_TOOLS` tiers and verified remote/untrusted/tainted origins still require confirmation or deny on mute/disable tools (`tests/test_wp3b4_execution_contracts.py`).
+- [x] 3B.4-04 Verified dry-run, approval-required, cancellation, timeout-as-uncertain, partial-chain, and policy-block outcomes (`tests/test_wp3b4_execution_contracts.py` `8/8 OK`, `tests/test_dry_run.py` `21/21 OK`).
+- [x] 3B.4-05 Verified secret redaction in `ActionResult` summaries/exceptions and `guard` audit error logs.
+- [x] 3B.4-06 Existing `P-27` tests (`test_execution_result`, `test_execution_result_guard`, `test_command_outcomes`, `test_safety_hardening`, `test_origin_isolation`) pass unchanged.
+- [x] 3B.4-07 Consolidated in RC3 checkpoint (`feature/alina-core-stabilization-rc3`); see [PHASE_3B_ACCEPTANCE_REPORT.md](PHASE_3B_ACCEPTANCE_REPORT.md).
 
 ## 4. Phase 3C — Desktop automation and application control
 
