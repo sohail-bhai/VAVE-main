@@ -110,13 +110,13 @@ rows for 143 tool entries (142 + capability-only T-145; 145 at the freeze).
 | T-035 | create_spreadsheet | tasks_files.py | filesystem.write | 3 files (e.g. capability_risk) | Verified |  |
 | T-036 | daily_digest | daily_brief.py | system.notify | integrated_wiring | Verified |  |
 | T-037 | deep_test_project | dev_tools.py | system.shell.run | 2 files (e.g. capability_risk) | Verified |  |
-| T-038 | disable_speech_output | system_tasks.py | system.settings.write | — none | Unverified | No test file names this tool. |
-| T-039 | disable_voice_input | system_tasks.py | system.settings.write | — none | Unverified | No test file names this tool. |
+| T-038 | disable_speech_output | system_tasks.py | system.settings.write | test_alina | Partial | Exact guarded command. Live hardware and model selector still pending. |
+| T-039 | disable_voice_input | system_tasks.py | system.settings.write | test_alina | Partial | Exact guarded command. Live hardware and model selector still pending. |
 | T-040 | double_click_at | tasks_windows.py | system.input.control | 2 files (e.g. command_routing) | Verified |  |
 | T-041 | draft_gmail_message | tool_registry.py (wrapper) | google.gmail.draft | — none | Unverified | No test file names this tool. Needs connected Google Workspace account (OAuth/vault creds); clients mocked in tests. |
 | T-042 | drag_and_drop | tasks_windows.py | system.input.control | 3 files (e.g. command_routing) | Verified |  |
-| T-043 | enable_speech_output | system_tasks.py | system.settings.write | — none | Unverified | No test file names this tool. |
-| T-044 | enable_voice_input | system_tasks.py | system.settings.write | — none | Unverified | No test file names this tool. |
+| T-043 | enable_speech_output | system_tasks.py | system.settings.write | test_alina | Partial | Exact guarded command. Live hardware and model selector still pending. |
+| T-044 | enable_voice_input | system_tasks.py | system.settings.write | test_alina | Partial | Exact guarded command. Live hardware and model selector still pending. |
 | T-045 | export_to_google_drive | tool_registry.py (wrapper) | google.drive.write | — none | Unverified | No test file names this tool. Needs connected Google Workspace account (OAuth/vault creds); clients mocked in tests. |
 | T-046 | find_and_click_text | tasks_windows_uia.py | system.input.control | 7 files (e.g. brain_dependable) | Verified |  |
 | T-047 | find_local_path | tasks_files.py | filesystem.read | workflow_execution_fixes | Verified |  |
@@ -533,10 +533,10 @@ exists.
 |---|---|---|---|---|---|
 | I-01 | Ollama text models (tiers qwen2.5:3b etc.) | assistant/ai_brain.py, model_router.py, model_selection.py; config llm_model* | test_model_routing, test_orchestrator | Unstable | Needs ollama running + model pulled; routing logic itself Verified. |
 | I-02 | Ollama vision model (moondream) | assistant/vision.py analyze_screen; config vlm_model | test_vision_pointing (pointing), analyze mocked | Unstable | Needs VLM pulled. |
-| I-03 | Cloud free-tier provider chain (11 providers) | assistant/cloud_brain.py: Groq, Gemini, Cerebras, Mistral, OpenRouter, SambaNova, NVIDIA, GitHub Models, Together, HF, Featherless + cloud_plan.py | test_cloud_brain | Unstable | Needs per-provider keys (vault) + network; daily caps local-budgeted. |
-| I-04 | Edge TTS (cloud neural) | assistant/speech.py _audio_worker tier 1 (en-US-ChristopherNeural) | test_speech_lifecycle (faked) | Unstable | Network + circuit breaker; falls back offline. |
-| I-05 | Piper TTS (offline) | assistant/speech.py _get_piper_voice + winsound playback | test_offline_speech | Unstable | Needs voice model file (voice pack); Windows playback path. |
-| I-06 | pyttsx3 / SAPI TTS fallback | assistant/speech.py tier 3 | test_speech_lifecycle | Verified | Last-resort local engine. |
+| I-03 | Cloud provider chain (RC1) | assistant/cloud_brain.py: Cloudflare, Z.AI, Groq, Gemini, Cerebras, Mistral, OpenRouter, SambaNova, NVIDIA, GitHub Models, Together, HF, Featherless + cloud_plan.py | test_cloud_brain | Unstable | Needs per-provider keys (vault) + network; daily caps local-budgeted. |
+| I-04 | Edge TTS (cloud neural) | assistant/speech.py _audio_worker opt-in (en-US-JennyNeural) | No live request | Unstable | Network + circuit breaker; falls back offline. |
+| I-05 | Piper TTS (offline) | assistant/speech.py _get_piper_voice + winsound playback | Ryan synthesis probe | Unstable | Needs voice model file (voice pack); Windows playback path. |
+| I-06 | pyttsx3 / SAPI | assistant/speech.py system voice | test_speech_lifecycle | Partial | Default system voice, playback pending. |
 | I-07 | faster-whisper STT | assistant/speech.py transcribe_local/_load_whisper; config stt_engine, whisper_model=base.en | test_speech_lifecycle | Unstable | CUDA→CPU fallback; model download absent in base build (voice_pack). |
 | I-08 | SpeechRecognition (Google web STT) | assistant/speech.py setup_voice/_get_recognizer | test_speech_lifecycle | Unstable | Network recognition; 'auto' prefers whisper when installed. |
 | I-09 | openWakeWord (ONNX) | assistant/wakeword.py _load_wakeword_model (default hey_jarvis) | test_wakeword_lazy | Unstable | Mic + model; custom .onnx path supported. |
@@ -595,7 +595,7 @@ exists.
 | P-23 | Question answering (pending prompt) | assistant/questions.py | test_journal_reply | Verified | Spoken/typed answers to running tasks. |
 | P-24 | Try-it card (feature hints) | assistant/try_it.py | test_dependability_round2 (wiring) | Verified | Dismissal setting; Phase 0 logging fix. |
 | P-25 | Coverage floors (meta-tests) | tests/test_coverage_floors.py | gate | Verified | Pins minimum coverage areas so suites cannot silently thin. |
-| P-26 | Settings transfer + config contract | assistant/config.py DEFAULT_CONFIG deep-merge/sanitize | test_config_contract, test_config_reliability | Verified | 161 keys (§12); unknown keys rejected at edit points. |
+| P-26 | Settings transfer + config contract | assistant/config.py DEFAULT_CONFIG deep-merge/sanitize | test_config_contract, test_config_reliability | Verified | 189 keys in ALINA (161 at freeze), unknown keys rejected at edit points. |
 
 The desktop-gate split belongs here too: `scripts/run_desktop_gate.py`
 fixtures tier (mocked screens, isolated Win32 fixture window, OCR route,
@@ -738,3 +738,16 @@ enumeration (144 tools, 145 capabilities, 117 endpoints, 154 config keys,
 - Not inventoried by execution: installer build, Expo RN runtime, live
   external accounts — rows say so (Unverified/Unstable), per repo rules.
 
+
+## ALINA working inventory additions
+
+The original 457-row freeze remains historical. These six rows extend it to 463. Four earlier audit additions (T-146, S-22, P-27, P-28) remain matrix-only. See [current evidence](phase3/FEATURE_HEALTH_MATRIX.md).
+
+| ID | Surface | Implementation | Evidence | Status | Gap |
+|---|---|---|---|---|---|
+| V-38 | Conversation styles | assistant/personality.py and commands.py | test_alina | Partial | Verify longer dialogue and remote mode controls. |
+| V-39 | Hey Alina and follow-up | identity.voice_request and controller.run_once | test_alina | Partial | Measure owner speech, room echo and false activations. |
+| S-23 | scripts/preview_alina.py | Kokoro file-only comparison | test_alina plus local WAV generation (ALINA_REPORT.md) | Verified | Owner listening test before selecting a voice. |
+| I-34 | Kokoro ONNX | assistant/local_voice.py and speech.py | test_alina plus local preview run | Partial | Check playback, interruption and simultaneous Ollama use. |
+| P-29 | Assistant identity | assistant/identity.py and config.get_setting | test_alina, test_overlay, test_mobile_pwa | Partial | Inspect packaged and mobile builds. |
+| B-33 | Channel reminder worker | assistant/channels/base.py and reminders.py | test_channels, test_reminders | Partial | Verify delivery after restart on a real paired channel. |

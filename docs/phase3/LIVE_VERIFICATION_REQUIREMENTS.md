@@ -95,3 +95,11 @@ or live-tested; only the rotated token revocation (`2H-09`) is required.
 | _pending_ | WP-3H.2 | _example: Gmail read_ | _isolated profile, test account_ | _pending_ | _no secrets; status/latency only_ | _owner_ |
 
 No row in this file is marked verified until this log has an entry with dated, sanitized evidence.
+
+
+## 6. Evidence-level rule from Phase 3A.1
+
+No matrix row has E4 evidence. A mocked test, a FastAPI TestClient and a skipped live test are not
+end-to-end proof. A row can be VERIFIED WORKING only at E2 or better, and the capability matrix
+reports **0** end-to-end verified families. The live checks below are therefore still required
+before any external capability may be described as working live.

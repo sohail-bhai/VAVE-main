@@ -1,11 +1,15 @@
 # Test Coverage Gaps — Phase 3A
 
+> **ALINA follow-up, 2026-12-24.** Counts below describe the historical audit. [Current matrix](FEATURE_HEALTH_MATRIX.md) and [report](../ALINA_REPORT.md) supersede them. The 463 registry entries plus four matrix additions give 467 rows. Current tests mention all but 20 tool names. Exact guarded voice controls exist for T-038, T-039, T-043 and T-044. Three tools still lack demonstrated product routes. F-07 remains open.
+
 **Audit date:** 2026-12-23 · **Branch:** `deepai-code/stabilization-baseline` · **HEAD:** `a2b4ba1` · **Code candidate:** `bba97a1`
 
 This file records what the automated gate covers, what it does not, and the tests required in Phase 3.
 It is static/read-only analysis of test names, test files, skips and the Phase 2H acceptance report. No new
 tests were run in Phase 3A beyond the existing gate baseline (3,257 tests, `OK (skipped=3)` twice on
-`bba97a1`, exit 0; `data/test_history.json` shows 40 runs with last pass).
+`bba97a1`, exit 0). There is no skip-telemetry store: the 3 skips are named in test code, and
+`data/test_history.json` is generated owner data (polluted during Phase 3A by an invalid env-flag
+run) and is not used as evidence.
 
 ## 1. Gate baseline
 
@@ -145,3 +149,14 @@ A matrix row is promoted from UNVERIFIED/BLOCKED to VERIFIED WORKING only when:
    recorded (or the row stays honestly blocked with owner/environment reason).
 
 Static inspection or a mocked provider test alone never upgrades a live row.
+
+
+## 7. Phase 3A.1 evidence correction
+
+The Phase 3A count of 24 zero-mention tools is unchanged, but name mention is not coverage. The
+corrected matrix adds an evidence level: 156 rows are E1 (static or mention only), 231 are E2
+(isolated/mocked unit tests), 60 are E3 (FastAPI TestClient or app boot) and none are E4 (live).
+74 rows that were VERIFIED WORKING on a module mention are now UNVERIFIED. A cited test module
+counts as E2 only when an assertion-bearing test names the surface. The audit check enforces this
+rule and fails if an E2/E3 row cites no named test. Webhook signature verification is covered by
+`test_channels`; webhook idempotency is not. No skip telemetry exists.

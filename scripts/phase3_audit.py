@@ -362,6 +362,8 @@ def print_report(rep):
 
 def main(argv=None):
     args = list(argv if argv is not None else sys.argv[1:])
+    if "--check" in args:
+        return run_checks()
     with _audit_env():
         report = build_report()
         if "--json" in args:
@@ -370,6 +372,184 @@ def main(argv=None):
             print_report(report)
     return 0
 
+
+
+
+# ---------------------------------------------------------------------------
+# Phase 3A.1 deterministic consistency checks (--check)
+# ---------------------------------------------------------------------------
+
+MATRIX = ROOT / "docs" / "phase3" / "FEATURE_HEALTH_MATRIX.md"
+CAP_MATRIX = ROOT / "docs" / "phase3" / "CAPABILITY_HEALTH_MATRIX.md"
+DEFECT_DOC = ROOT / "docs" / "phase3" / "ROOT_CAUSE_REGISTER.md"
+STATUSES = {"VERIFIED WORKING", "PARTIALLY WORKING", "BROKEN", "UNVERIFIED",
+            "BLOCKED BY ENVIRONMENT", "BLOCKED BY OWNER ACTION", "DECOMMISSIONED"}
+LEVELS = {"E0", "E1", "E2", "E3", "E4"}
+WP_RE = re.compile(r"^WP-3[B-H]\.\d+[A-Z]?$")
+LEGACY_DEFECT_RE = re.compile(r"^(F|D|2H)-\d+$")
+DEFECT_RE = re.compile(r"^DEF-\d{2}$")
+
+
+def _cells(line):
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def parse_matrix(path=MATRIX):
+    """Return matrix rows as dicts. A malformed row raises ValueError."""
+    rows = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if re.match(r"^\| (?:T|V|A|G|C|S|B|I|P|M)-", line):
+            c = _cells(line)
+            if len(c) != 12:
+                raise ValueError(f"matrix row has {len(c)} columns, want 12: {c[0] if c else '?'}")
+            rows.append(dict(zip(
+                ["id", "name", "type", "impl", "evidence", "ev", "scope",
+                 "status", "remaining", "defects", "priority", "wp"], c)))
+    return rows
+
+
+def validate_matrix(rows, defect_ids=None, schema_tools=None):
+    """Mechanical invariants. Returns {check: [problems]}; empty list = pass."""
+    problems = defaultdict(list)
+    seen = Counter(r["id"] for r in rows)
+    for rid, n in seen.items():
+        if n > 1:
+            problems["unique_ids"].append(f"{rid} appears {n} times")
+    for r in rows:
+        rid = r["id"]
+        if r["status"] not in STATUSES:
+            problems["status_values"].append(f"{rid}: {r['status']!r}")
+        if r["ev"] not in LEVELS:
+            problems["evidence_levels"].append(f"{rid}: {r['ev']!r}")
+        if r["status"] == "VERIFIED WORKING" and r["ev"] in {"E0", "E1"}:
+            problems["status_evidence"].append(f"{rid}: {r['status']} with {r['ev']}")
+        if r["ev"] in {"E2", "E3", "E4"} and not re.search(r"\btest_[a-z0-9_]+", r["evidence"].lower()):
+            problems["unsupported_evidence"].append(f"{rid}: {r['ev']} but no named test in evidence")
+        if not WP_RE.match(r["wp"]):
+            problems["work_package"].append(f"{rid}: {r['wp']!r}")
+        for d in re.split(r",\s*", r["defects"]):
+            d = d.strip()
+            if not d or d in ("—", "-"):
+                continue
+            if DEFECT_RE.match(d) and defect_ids is not None and d not in defect_ids:
+                problems["defect_refs"].append(f"{rid}: unknown {d}")
+            elif not DEFECT_RE.match(d) and not LEGACY_DEFECT_RE.match(d):
+                problems["defect_refs"].append(f"{rid}: malformed {d!r}")
+    if schema_tools is not None:
+        names = {r["name"].split(" \u2014 ")[0].strip() for r in rows if r["id"].startswith("T-")}
+        for tool in schema_tools:
+            if tool not in names:
+                problems["registry_entries"].append(f"tool {tool} has no T- row")
+    return problems
+
+
+def validate_capabilities(rows, cap_path=CAP_MATRIX):
+    problems = defaultdict(list)
+    if not Path(cap_path).exists():
+        problems["capability_matrix"].append("missing file")
+        return problems
+    caps = []
+    for line in Path(cap_path).read_text(encoding="utf-8").splitlines():
+        if line.startswith("| CAP-"):
+            caps.append(_cells(line))
+    if len(caps) != 96:
+        problems["capability_matrix"].append(f"expected 96 capability rows, found {len(caps)}")
+    ids = [c[0] for c in caps]
+    if len(set(ids)) != len(ids):
+        problems["capability_matrix"].append("duplicate capability IDs")
+    known = {r["id"] for r in rows}
+    for c in caps:
+        for token in re.findall(r"\b[TVAGCSBIPM]-\d{2,3}\b", c[3]):
+            if token not in known:
+                problems["capability_refs"].append(f"{c[0]}: unknown row {token}")
+    return problems
+
+
+def validate_totals(rows):
+    """The totals table and distribution line must equal the actual rows."""
+    problems = defaultdict(list)
+    text = MATRIX.read_text(encoding="utf-8")
+    actual = Counter(r["status"] for r in rows)
+    if "Health distribution:" not in text:
+        problems["totals"].append("no health distribution line")
+        return problems
+    block = text.split("Health distribution:", 1)[1].split("\n\n", 1)[0]
+    for status, count in actual.items():
+        found = re.search(re.escape(status) + r"=(\d+)", block)
+        if not found or int(found.group(1)) != count:
+            problems["totals"].append(f"{status}: table {found.group(1) if found else '?'} != actual {count}")
+    try:
+        section = text.split("## 3. Corrected totals", 1)[1].split("## 4.", 1)[0]
+    except IndexError:
+        problems["totals"].append("no totals section")
+        return problems
+    tm = re.search(r"\| \*\*Total\*\* \| \*\*(\d+)\*\*", section)
+    if not tm or int(tm.group(1)) != len(rows):
+        problems["totals"].append(f"total row {tm.group(1) if tm else '?'} != {len(rows)}")
+    return problems
+
+
+def _defect_ids():
+    text = DEFECT_DOC.read_text(encoding="utf-8")
+    return set(re.findall(r"\|\s*(DEF-\d{2})\s*\|", text))
+
+
+def validate_tracker(rows, tracked):
+    fields = dict(id="id", type="type", status="status", ev="evidence_level",
+                  scope="scope", remaining="remaining_verification",
+                  defects="defects", wp="work_package")
+    expected = [{dst: row[src] for src, dst in fields.items()} for row in rows]
+    return [] if expected == tracked else ["tracker rows differ from matrix"]
+
+
+def run_checks():
+    with _audit_env():
+        rows = parse_matrix()
+        tools = current_tools()
+        report = build_report()
+        problems = defaultdict(list)
+        problems.update(validate_matrix(rows, _defect_ids(), tools["schema"]))
+        problems.update(validate_capabilities(rows))
+        problems.update(validate_totals(rows))
+
+        tracker = MATRIX.with_name("evidence_tracker.json")
+        problems["tracker"] = validate_tracker(
+            rows, json.loads(tracker.read_text(encoding="utf-8"))["rows"])
+        # Post-registry additions documented in the Phase 3 audit.
+        expected = Counter(r["id"] for r in parse_registry()[0])
+        expected.update(["T-146", "S-22", "P-27", "P-28"])
+        if expected != Counter(r["id"] for r in rows):
+            problems["registry_ids"].append("matrix differs from registry plus additions")
+
+        # Route drift: every live route must have an A row.
+        a_names = {r["name"].split(" — ")[0] for r in rows if r["id"].startswith("A-")}
+        for entry in report["routes"]["inventory"]:
+            method, _, path = entry.partition(" ")
+            if path in {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json", "/m"}:
+                continue
+            verb = "WEBSOCKET" if method == "WS" else method
+            if f"{verb} {path}" not in a_names:
+                problems["route_drift"].append(f"{entry} has no A- row")
+
+        # Capability mappings: one per schema tool where mapping exists.
+        missing_caps = [t for t in tools["schema"] if t not in tools["caps"]]
+        if missing_caps:
+            problems["capability_drift"].append(f"no capability mapping: {missing_caps}")
+
+        counts = Counter(r["status"] for r in rows)
+        evs = Counter(r["ev"] for r in rows)
+        print(f"rows={len(rows)} evidence={dict(sorted(evs.items()))}")
+        print(f"status={dict(sorted(counts.items()))}")
+        failures = {k: v for k, v in problems.items() if v}
+        if failures:
+            print("CHECK FAILED")
+            for k, items in failures.items():
+                print(f"  {k}: {len(items)}")
+                for item in items[:10]:
+                    print(f"    - {item}")
+            return 1
+        print("CHECK OK: matrix, capability map, totals, registry, routes and mappings agree")
+        return 0
 
 if __name__ == "__main__":
     raise SystemExit(main())

@@ -1,4 +1,11 @@
-# Phase 3A Audit Report — Feature Intelligence & Stabilization Plan
+# Phase 3A Audit Report
+
+> **ALINA follow-up, 2026-12-24.** Counts below describe the historical audit. [Current matrix](FEATURE_HEALTH_MATRIX.md) and [report](../ALINA_REPORT.md) supersede them. The 463 registry entries plus four matrix additions give 467 rows. Current tests mention all but 20 tool names. Exact guarded voice controls exist for T-038, T-039, T-043 and T-044. Three tools still lack demonstrated product routes. F-07 remains open.
+
+> **Superseded in part by Phase 3A.1.** The evidence classifications and health totals in this
+> report were corrected after independent review: see `PHASE_3A1_CORRECTION_REPORT.md` and the
+> corrected `FEATURE_HEALTH_MATRIX.md`. VERIFIED WORKING is 228, not 302; 74 rows were overstated.
+> Defect scope, DEF-20 and the revised roadmap are in the correction report. — Feature Intelligence & Stabilization Plan
 
 **Audit date:** 2026-12-23
 **Worktree:** `C:\Users\shaik sohail ahmed\.deepai-code\worktrees\JarvisAssistant_V1_2_Config\t3-dc591636`

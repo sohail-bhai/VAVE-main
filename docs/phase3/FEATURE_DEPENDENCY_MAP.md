@@ -92,3 +92,12 @@ source of truth. Use `FEATURE_HEALTH_MATRIX.md` for exact per-row ownership.
 7. `WP-3F.*` (integrations/background/security) owns DEF-04, DEF-05, DEF-12, DEF-13.
 8. `WP-3G.*` (GUI/API/mobile) closes remote and surface drift after the APIs it consumes are fixed.
 9. `WP-3H.*` supplies continuous test/live evidence; it does not replace per-WP acceptance.
+
+
+## Phase 3A.1 dependency note
+
+Every destructive tool depends on the approval lifecycle (`confirm.py` -> `approvals.py` ->
+approval routes -> GUI modal). The broker race was rejected with evidence (the race tests pass);
+WP-3B.0A verifies the GUI card reaches the terminal state. DEF-20 adds the self-evolution enable
+gate (`auto_implementer.self_modification_disabled`) as a fail-open dependency of `T-004` and
+`B-32`, owned by WP-3B.3.

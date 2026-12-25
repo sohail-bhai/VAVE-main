@@ -28,6 +28,8 @@ and every one of the 461 matrix rows maps to a WP (WP-3H.2 is cross-cutting and 
 
 | WP | Title | Rows | Phase |
 |---|---|---:|---|
+| WP-3B.0A | Approval Lifecycle Verification and GUI State Consistency | 8 | 3B |
+| WP-3B.0B | Credential-Bearing HTTP Redirect Hardening | 6 | 3B |
 | WP-3B.1 | Tool Registry, Selection & Reachability | 2 | 3B |
 | WP-3B.2 | Command Routing, Chains, Routines & Local Handlers | 17 | 3B |
 | WP-3B.3 | Settings, Config & Runtime Toggles | 8 | 3B |
@@ -67,7 +69,60 @@ tests; acceptance criteria; rollback strategy; definition of done. Exact row det
 
 ### Phase 3B — Core command routing and execution
 
-#### WP-3B.1 — Tool Registry, Selection & Reachability (FIRST 3B PACKAGE)
+#### WP-3B.0A — Approval Lifecycle Verification and GUI State Consistency (FIRST 3B PACKAGE)
+
+- **Objective:** confirm in the running product the approval lifecycle already pinned by
+  `tests/test_approvals.py::ConfirmationRacePhase2HTests`, and make the dashboard card reach the
+  same terminal state as the broker. Closes the verification item R-23; **no broker race exists**
+  (review finding R-04 rejected with evidence).
+- **Feature IDs covered (8):** P-02, G-10, T-068, C-10, A-039, A-040, A-041, A-042.
+- **Prerequisites:** none. Read `PHASE_3A1_CORRECTION_REPORT.md` §11.
+- **Files likely affected:** GUI approvals modal and toast handler; `assistant/confirm.py` only if
+  a terminal event must be emitted on timeout; new `tests/test_approval_gui_state.py`.
+- **Identified defects:** none confirmed. R-23 (card lifetime after timeout) is unverified.
+- **Proposed approach:** record the three existing race tests; observe the seven GUI cases
+  (approve, decline, cancel, timeout, late answer, two pending, two concurrent answers) on an
+  isolated desktop with a fake clock. Change code only if a card outlives its request: emit
+  `EVENT_CONFIRM_RESOLVED` on timeout/cancel and close on it, with a deterministic test. No sleeps.
+- **Required automated tests:** the existing 3 race tests plus any new event test; no timing sleeps.
+- **Required manual/live tests:** the seven observations above, isolated desktop only.
+- **Acceptance criteria:** all observations match; approval applied at most once; late answer
+  cannot run an action; approval boundaries unchanged; gate green.
+- **Rollback strategy:** revert the WP commit; event additions are additive.
+- **Definition of done:** observations recorded, matrix rows re-checked, TODO updated, `--check`
+  output attached.
+
+#### WP-3B.0B — Credential-Bearing HTTP Redirect Hardening
+
+- **Objective:** make all six credential-bearing HTTP callers use the existing checked redirect
+  helper so a cross-host or scheme-changing redirect cannot carry a bearer token, Basic credential
+  or PRIVATE-TOKEN. Closes the code part of DEF-05.
+- **Feature IDs covered (6 integration surfaces):** I-18, I-19, I-20, I-22, I-23, I-33; tool rows
+  T-055..T-066, T-030/T-052/T-071, A-008..A-016 as linked by DEF-05.
+- **Prerequisites:** none. Independent of owner rotation (`2H-09`).
+- **Files likely affected:** `assistant/github_agent.py`, `assistant/gitlab_agent.py`,
+  `assistant/home.py`, `assistant/remote.py`, `assistant/channels/sms_twilio.py`,
+  `assistant/channels/whatsapp.py`; reuse `assistant/web_api.py::_CheckedRedirectHandler` and
+  `check_address`; new `tests/test_redirect_credentials.py`.
+- **Identified defects:** DEF-05 (P1).
+- **Proposed approach:** route each call through the shared opener instead of bare `urlopen`.
+  Keep the helper's behaviour: check the redirect target, strip `authorization`, `private-token`
+  and `x-api-key` on host or scheme change, refuse private/metadata targets unless explicitly
+  allowed for an owner-configured local integration. Do not invent a second policy.
+- **Required automated tests (synthetic credentials only):** 302/307 to another host strips the
+  credential; same-host redirect keeps it; https -> http downgrade is refused or stripped; a
+  configured local Home Assistant/Tailscale endpoint still works; metadata address is refused;
+  each of the six callers has a focused test.
+- **Required manual/live tests:** none; live provider calls stay in WP-3H.2.
+- **Acceptance criteria:** no bare credential `urlopen` remains; all six callers tested with
+  synthetic values; no legitimate owner-configured endpoint breaks silently; no credential appears
+  in logs or fixtures; gate green.
+- **Rollback strategy:** revert the WP commit; per-caller commits allowed if one provider needs a
+  compatibility shim.
+- **Definition of done:** tests committed, DEF-05 rows re-checked, TODO updated, `--check` output
+  attached.
+
+#### WP-3B.1 — Tool Registry, Selection & Reachability (after 3B.0A/0B)
 
 - **Objective:** make every registered tool selectable and reachable through a real product entry point,
   make selector output predictable for prompts that currently drop tools, and close the selector part of
@@ -799,23 +854,31 @@ tests; acceptance criteria; rollback strategy; definition of done. Exact row det
 - **Definition of done:** release checklist signed by owner, all items either closed with evidence or
   explicitly open with owner/next action.
 
-## 4. Recommended execution order
+## 4. Recommended execution order (revised in Phase 3A.1)
 
-1. **WP-3B.1** — Tool Registry, Selection & Reachability (first Phase 3B package).
-2. **WP-3B.4** — Safety Contracts/Execution Result (small, unblocks honest results everywhere).
-3. **WP-3B.2** and **WP-3B.3** — routing/local handlers and settings/toggles/default-freeze.
-4. **WP-3C.1** (browser) → **WP-3C.4** (files/clipboard) → **WP-3C.2** (desktop isolated) → **WP-3C.3**
-   (vision) → **WP-3C.5** (overwatch/focus/workspaces).
-5. **WP-3F.1** (Google honesty — P1) and **WP-3F.2** (redirect security — P1) can start after 3B.1/3B.4
-   in parallel with 3C; then **WP-3F.3**, **WP-3F.4**.
-6. **WP-3D.3** → **WP-3D.1/3D.2** and **WP-3E.1** → **WP-3E.2** → **WP-3E.4** → **WP-3E.3**; these can
-   run in parallel with 3F once 3B is done.
-7. **WP-3G.2** (API/auth) → **WP-3G.1** (GUI) and **WP-3G.3** (mobile) → **WP-3G.4**.
-8. **WP-3H.1** continuously; **WP-3H.2/3H.3** as soon as owning WPs land; **WP-3H.4** last and owner-driven.
+1. **Owner actions `2H-09`/`2H-10`** start now and run in parallel. No code, P0.
+2. **WP-3B.0A — Approval Lifecycle Verification** (first package): the broker race is already
+   fixed and tested (R-04 rejected); verify the GUI card reaches the terminal state and change code
+   only if it does not.
+3. **WP-3B.0B — Credential Redirect Hardening** (DEF-05): small, local, security-relevant.
+4. **WP-3B.1** — Tool Registry, Selection & Reachability (DEF-03). Reconciliation of the 13-name
+   core set with the 12-tool cap is in scope; do not raise the cap blindly and do not make
+   dangerous tools universally available.
+5. **WP-3B.4** — Execution Integrity, Approvals and Result Contracts.
+6. **WP-3B.3** — Self-Evolution Safeguards (incl. DEF-20 fail-closed change).
+7. **WP-3B.2** — Routing, Chains and Duplicate Execution Paths (needs stable selection/contracts).
+8. **WP-3C.1** (browser) and **WP-3F.1** (Google honesty, moved earlier) in parallel.
+9. **WP-3F.2** (remaining redirect callers) → **WP-3F.3** → **WP-3F.4**.
+10. **WP-3C.4** → **WP-3C.2** → **WP-3C.3** → **WP-3C.5**.
+11. **WP-3D.3** → **WP-3D.1/3D.2**, and **WP-3E.1** → **WP-3E.2** → **WP-3E.4** → **WP-3E.3**.
+12. **WP-3G.2** → **WP-3G.1** and **WP-3G.3** → **WP-3G.4**.
+13. **WP-3H.1** continuously; **3H.2/3H.3** as owning WPs land; **3H.4** last and owner-driven.
 
-Owner actions **2H-09** (F-07 rotation) and **2H-10** (vault migration) should begin immediately in parallel
-with WP-3B.1; they are not blocked by code, and F-07 remains an unresolved production release blocker until
-rotation is evidenced.
+WP-3B.0A and WP-3B.0B cover rows that other WPs also touch, so the index total stays 461; their
+row counts overlap and are not additive.
+
+Owner actions **2H-09** (`F-07` rotation) and **2H-10** (vault migration) remain unresolved P0
+release blockers until the owner evidences them.
 
 ## 5. Cross-phase risk controls
 
@@ -826,4 +889,39 @@ rotation is evidenced.
 - Rollback is per-WP via revert commits; schema migrations are additive and backed up.
 - Each WP closes with matrix row status updates and `PHASE_3_TODO.md` checkboxes; no status is upgraded
   from static analysis alone.
+
+## 6. Extended ALINA Product Objectives Matrix (2026-12-25)
+
+Preserves all 28 existing work packages, IDs, and historical decisions (including `F-07` open and voice tuning frozen). Classifications: **A** already implemented and working, **B** implemented but defective, **C** partially implemented, **D** existing but unverified, **E** genuinely new capability.
+
+| Phase | Objective | Class | Owning WP | Notes |
+| --- | --- | :---: | --- | --- |
+| 3B | Natural command interpretation & conversation modes | A | WP-3B.1 / 3D.3 | Structural modes + compact prompt live from RC1 (`1de1563`) |
+| 3B | Tool selection and reachability | B→A | WP-3B.1 | 16 static omissions & `schedule_meeting` mismatch fixed; `19/19` probes |
+| 3B | Ambiguity handling & follow-up corrections | C | WP-3B.2 / 3D.3 | Ambiguous requests keep `mixed_floor`; structured follow-up pending |
+| 3B | Multi-step execution, verification & truthful reporting | C | WP-3B.4 / 3C.2 | `P-27` contract exists; not all wrappers normalized |
+| 3B | Failure recovery | C | WP-3B.4 | Retry/circuit-breaker present; wrapper consistency in 3B.4 |
+| 3C | Active app awareness, screen understanding & OCR | D | WP-3C.3 | Modules exist; live desktop/OCR proof open |
+| 3C | Visual execution verification & unexpected dialog recovery | C | WP-3C.2 / 3C.3 | Managed desktop checks partial; dialog recovery needs hardening |
+| 3C | Multi-window context & browser/desktop reliability | B | WP-3C.1 / 3C.2 | `DEF-08` browser limits & real-window skips open |
+| 3D | Wake-word reliability & speech interruption | C | WP-3D.1 / 3D.2 | Transcript gate + cancellation exist; acoustic wake/hardware open |
+| 3D | Low-latency speech & natural spoken responses | D | WP-3D.2 | Voice tuning frozen; Kokoro integrated, Pocket TTS offline-only |
+| 3D | Personality consistency & conversational corrections | C | WP-3D.3 | `assistant/personality.py` implemented; tone consistency partial |
+| 3D | Follow-up conversations & mic/speaker coordination | D | WP-3D.1 / 3D.2 | Needs real-device microphone/speaker trials |
+| 3E | Contextual intelligence, long-term memory & retrieval | A | WP-3E.2 | ChromaDB RAG + recall/forget unit-verified |
+| 3E | Project-specific knowledge & personal preferences | C | WP-3E.2 | Folder knowledge & settings exist; provenance tracking partial |
+| 3E | Task continuity across sessions | C | WP-3E.4 | Task resume exists; richer session continuity in 3E.4 |
+| 3E | Memory correction/deletion & source provenance | C | WP-3E.2 | Forget/recall exist; source provenance partial |
+| 3E | Coding assistance, project understanding & bounded autonomy | D | WP-3E.3 | Workflows/PM exist; live verification & `DEF-20` pending |
+| 3E | Cloud intelligence preservation | A | WP-3E.1 | RC1 verified (Cloudflare/Z.AI/NVIDIA/Ollama, opt-in default off) |
+| 3F | Context-aware reminders & notification prioritisation | C | WP-3F.3 | Reminder store partial (`DEF-12`); active-channel delivery open |
+| 3F | User-approved proactive suggestions & focus-aware control | E | WP-3F.3 | Beyond current morning brief/focus mode |
+| 3F | Calendar/task awareness & external integration reliability | B | WP-3F.1 / 3F.2 | `DEF-04` Google mock-as-real & `DEF-05` redirects open |
+| 3F | Background monitoring within permissions | B | WP-3C.5 / 3F.4 | Overwatch route & `DEF-20` fail-open open |
+| 3G | Desktop interface usability & live progress/provider visibility | C | WP-3G.1 | Dashboard + cloud card exist; live UX QA open |
+| 3G | Mobile pairing, cross-device continuation & remote approvals | D | WP-3G.2 / 3G.3 | PWA verified offline; RN/phone/push live proof open (`DEF-14`) |
+| 3H | Representative E2E workflows & capability evidence | D | WP-3H.2 / 3H.3 | 0 of 96 capability families at E4 |
+| 3H | Long-running reliability, resource consumption & offline recovery | D | WP-3H.3 | Short probes pass; long soak unverified |
+| 3H | Provider failure/exhaustion, privacy & security | A/B | WP-3H.2 / 3H.4 | Cloud failover verified synthetically; `F-07` (`DEF-01/02`) open |
+| 3H | Real desktop/voice testing & personal daily-use evaluation | D | WP-3H.3 / 3H.4 | Owner-gated |
 
