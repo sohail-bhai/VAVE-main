@@ -40,6 +40,18 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [x] 3A-19 Commit audit docs + read-only utility locally in logical commits (see audit report).
 - [x] 3A-20 Stop before Phase 3B; awaiting review.
 
+## 1a. Phase 3A.1 - Audit correction and evidence hardening (complete)
+
+- [x] 3A1-01 Verify worktree, branch, HEAD `5ab6358`, only ` M config.json`, config hash unchanged.
+- [x] 3A1-02 Reconcile the review findings; record 22 decisions with source evidence (`PHASE_3A_REVIEW_RESOLUTION.md`).
+- [x] 3A1-03 Reassess all 302 VERIFIED WORKING rows; add E0-E4, Scope and Remaining verification.
+- [x] 3A1-04 Downgrade 130 unsupported rows (128 UNVERIFIED, 2 PARTIALLY WORKING); recalculate totals.
+- [x] 3A1-05 Write `CAPABILITY_HEALTH_MATRIX.md` (96 families, worst-first, 0 end-to-end verified).
+- [x] 3A1-06 Add DEF-20 (fail-open); reject the approval race with test evidence; correct DEF-05/08/10/12/15/18.
+- [x] 3A1-07 Harden `scripts/phase3_audit.py` with `--check`; add focused tests.
+- [x] 3A1-08 Revise roadmap: add WP-3B.0A and WP-3B.0B, reorder 3B, move Google honesty earlier.
+- [x] 3A1-09 Run `--check` and the fast gate; commit audit corrections locally.
+
 ## 2. Owner / release blockers (Phase 2H Tracks B–D; NOT closed)
 
 - [ ] 2H-09 (P0, `DEF-01`, `F-07`) Owner rotates Telegram/email/cloud credentials leaked in pushed history; confirm old values revoked. **Unresolved production release blocker.**
@@ -54,19 +66,36 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 
 ## 3. Phase 3B — Core command routing and execution
 
-### WP-3B.1 — Tool Registry, Selection & Reachability (FIRST)
-- [ ] 3B.1-01 Freeze baseline: capture selector output for terminal/overwatch/toggle/Google prompts.
-- [ ] 3B.1-02 Identify why each of 16 tools is absent from static selector (catalog/groups/keywords/allow-list).
-- [ ] 3B.1-03 Add minimal catalog/keyword routing for `run_terminal_command`, `start_overwatch`, `stop_overwatch`.
-- [ ] 3B.1-04 Route the four speech/voice toggles (`T-038/39/43/44`) through selection to existing handlers.
-- [ ] 3B.1-05 Route `open_website`, `move_mouse`, `update_setting`, `write_to_screen_line`, `provide_morning_briefing`, `scrape_project_ideas`, Drive sync/export/semantic to selection where relevant.
-- [ ] 3B.1-06 Resolve `propose_new_feature` (`T-086`) to canonical gap path (coordinate 3B.2/3E.3).
-- [ ] 3B.1-07 Add selector goldens: must-include / must-not-include.
-- [ ] 3B.1-08 Add reachability meta-test (142 schema tools selectable or documented capability-only).
-- [ ] 3B.1-09 Add selector reachability assertion to `scripts/phase3_audit.py`.
-- [ ] 3B.1-10 Re-run probes `select_tools("run terminal command dir")`, `"open a terminal and run python --version"`, `"start overwatch and click continue"`.
-- [ ] 3B.1-11 Update `FEATURE_HEALTH_MATRIX.md` rows and `capability_sheet --check`.
-- [ ] 3B.1-12 Gates green; commit explicit paths; record evidence here.
+### WP-3B.0A - Approval Lifecycle Verification and GUI State Consistency (FIRST)
+- [x] 3B.0A-01 Record the three passing `ConfirmationRacePhase2HTests` (timeout, late resolve, concurrent).
+- [x] 3B.0A-02 Observe GUI: immediate approve and decline.
+- [x] 3B.0A-03 Observe GUI: cancel while pending.
+- [x] 3B.0A-04 Observe GUI: timeout, and answer after timeout (clear refusal, no second action).
+- [x] 3B.0A-05 Observe GUI: two pending approvals and two concurrent answers.
+- [x] 3B.0A-06 Timeout now emits `EVENT_CONFIRM_EXPIRED`. Cancellation retains denial. See `test_timeout_and_cancel_dismiss_card_on_next_poll` and the broker race tests.
+- [ ] 3B.0A-07 Owner review and eventual checkpoint. [Current checks](../ALINA_REPORT.md). No commit during implementation.
+
+### WP-3B.0B - Credential-Bearing HTTP Redirect Hardening
+- [x] 3B.0B-01 Routed all six documented callers (`github_agent.py`, `gitlab_agent.py`, `home.py`, `remote.py`, `channels/sms_twilio.py`, `channels/whatsapp.py`) plus additional caller `control/agent_auth.py::_post_json` through `web_api.open_checked()` (`_CheckedRedirectHandler` with `block_downgrade=True`, `reject_cross_origin_credentials=True`, effective-port check, `allowed_hosts`, bounded loops, fail-closed URL parse, and `unredirected_hdrs` stripping).
+- [x] 3B.0B-02 Added `tests/test_redirect_credentials.py` with synthetic credentials and loopback server coverage (cross-origin refuse, port change, `https -> http` downgrade, metadata refusal even with `allow_private=True`, same-origin keep, malformed URL fail-closed, `unredirected_hdrs` strip, `allowed_hosts`, redirect loop bound, and error redaction).
+- [x] 3B.0B-03 Confirmed via repo-wide `urlopen(` scan that no credential-bearing bare `urlopen` remains.
+- [x] 3B.0B-03b Full isolated non-input desktop strict-warnings gate passed: `3,375` tests, `OK (skipped=3)`, `634.960s`, exit `0`, `real config unchanged: True`.
+- [ ] 3B.0B-04 Commit explicit paths after owner review (no commit/push during this task).
+
+
+### WP-3B.1 — Tool Registry, Selection & Reachability
+- [x] 3B.1-01 Freeze baseline: captured selector output for all 19 terminal/overwatch/toggle/Google/desktop probes (`1/19` passing before fix).
+- [x] 3B.1-02 Identified all 16 tools absent from static selector (`disable_speech_output`, `disable_voice_input`, `enable_speech_output`, `enable_voice_input`, `export_to_google_drive`, `move_mouse`, `open_website`, `propose_new_feature`, `provide_morning_briefing`, `scrape_project_ideas`, `semantic_search_google_drive`, `start_overwatch`, `stop_overwatch`, `sync_google_drive`, `update_setting`, `write_to_screen_line`) plus `schedule_meeting` schema/impl mismatch (`time_str` vs `start_time_str`).
+- [x] 3B.1-03 Added minimal catalog/keyword routing for `run_terminal_command`, `start_overwatch`, `stop_overwatch`.
+- [x] 3B.1-04 Routed the four speech/voice toggles (`T-038/39/43/44`) ahead of generic mute/volume aliases.
+- [x] 3B.1-05 Routed `open_website`, `move_mouse`, `update_setting`, `write_to_screen_line`, `provide_morning_briefing`, `scrape_project_ideas`, Drive sync/export/semantic to selection.
+- [x] 3B.1-06 Routed `propose_new_feature` (`T-086`) alongside `record_capability_gap`/`list_capability_gaps`.
+- [x] 3B.1-07 Added selector goldens: must-include / must-not-include (`tests/test_wp3b1_reachability.py`).
+- [x] 3B.1-08 Added reachability & signature-parity meta-tests (`142/142` static coverage, `0` signature mismatches).
+- [x] 3B.1-09 Integrated `check_tool_reachability()` (duplicates, schema/dispatch parity, static selector coverage, signature mismatches) into `scripts/phase3_audit.py --check`.
+- [x] 3B.1-10 Re-ran probes: `PROBE_SCORE=19/19` (including `"run terminal command dir"`, `"open a terminal and run python --version"`, `"start overwatch and click continue"`).
+- [x] 3B.1-11 Reconciled matrix classifications honestly (no false operational upgrades from static reachability alone) and verified `capability_sheet --check` (`current`) + `phase3_audit.py --check` (`CHECK OK`).
+- [ ] 3B.1-12 Commit explicit paths after owner review (no commit/push during this task).
 
 ### WP-3B.2 — Command Routing, Chains, Routines & Local Handlers
 - [ ] 3B.2-01 Build route table for V-02..V-35 local commands and identify duplicates.
