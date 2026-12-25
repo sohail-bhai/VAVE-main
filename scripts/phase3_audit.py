@@ -502,6 +502,70 @@ def validate_tracker(rows, tracked):
     return [] if expected == tracked else ["tracker rows differ from matrix"]
 
 
+def check_tool_reachability(tools=None):
+    """Verify tool schema/dispatch parity, selector coverage, and signatures."""
+    import inspect as _inspect
+    from assistant import tool_groups, tool_registry
+
+    problems = defaultdict(list)
+    schemas = tool_registry.LLM_TOOLS
+    dispatch = tool_registry.AVAILABLE_FUNCTIONS
+    schema_names = [s["function"]["name"] for s in schemas]
+    counts = Counter(schema_names)
+    for name, n in sorted(counts.items()):
+        if n > 1:
+            problems["tool_duplicates"].append(f"{name} appears {n} times")
+
+    schema_set = set(schema_names)
+    dispatch_set = set(dispatch.keys())
+    for name in sorted(schema_set - dispatch_set):
+        problems["tool_parity"].append(f"schema without dispatch: {name}")
+    for name in sorted(dispatch_set - schema_set):
+        problems["tool_parity"].append(f"dispatch without schema: {name}")
+
+    in_groups = {n for _p, names in tool_groups.TOOL_GROUPS.values() for n in names}
+    in_semantic = {n for _p, names in tool_groups.SEMANTIC_TOOL_ALIASES for n in names}
+    static_all = (
+        in_groups
+        | in_semantic
+        | set(tool_groups.DEFAULT_TOOL_NAMES)
+        | set(tool_groups.CORE_TOOL_NAMES)
+    )
+    for name in sorted(schema_set - static_all):
+        problems["tool_selector_drift"].append(f"not in static selector: {name}")
+
+    for s in schemas:
+        name = s["function"]["name"]
+        fn = dispatch.get(name)
+        if fn is None:
+            continue
+        props = set((s["function"].get("parameters") or {}).get("properties", {}).keys())
+        req = set((s["function"].get("parameters") or {}).get("required", []))
+        try:
+            sig = _inspect.signature(fn)
+        except (TypeError, ValueError):
+            continue
+        params = sig.parameters
+        has_var_kw = any(p.kind == _inspect.Parameter.VAR_KEYWORD for p in params.values())
+        fn_params = {
+            k for k, p in params.items()
+            if p.kind not in (_inspect.Parameter.VAR_POSITIONAL, _inspect.Parameter.VAR_KEYWORD)
+        }
+        fn_req = {
+            k for k, p in params.items()
+            if p.default is _inspect.Parameter.empty
+            and p.kind not in (_inspect.Parameter.VAR_POSITIONAL, _inspect.Parameter.VAR_KEYWORD)
+        }
+        extra_schema = sorted(props - fn_params) if not has_var_kw else []
+        missing_req = sorted(fn_req - props)
+        bad_req = sorted(req - fn_params) if not has_var_kw else []
+        if extra_schema or missing_req or bad_req:
+            problems["tool_signature_mismatch"].append(
+                f"{name}: extra={extra_schema} missing_req={missing_req} bad_req={bad_req}"
+            )
+    return problems
+
+
 def run_checks():
     with _audit_env():
         rows = parse_matrix()
@@ -511,6 +575,7 @@ def run_checks():
         problems.update(validate_matrix(rows, _defect_ids(), tools["schema"]))
         problems.update(validate_capabilities(rows))
         problems.update(validate_totals(rows))
+        problems.update(check_tool_reachability(tools))
 
         tracker = MATRIX.with_name("evidence_tracker.json")
         problems["tracker"] = validate_tracker(

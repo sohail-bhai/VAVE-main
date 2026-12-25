@@ -168,9 +168,9 @@ GOOGLE_TOOLS = [
                 "type": "object",
                 "properties": {
                     "summary": {"type": "string", "description": "The title of the meeting"},
-                    "time_str": {"type": "string", "description": "The start time in ISO 8601 format, e.g. 2024-05-15T10:00:00-07:00"}
+                    "start_time_str": {"type": "string", "description": "The start time in ISO 8601 format, e.g. 2024-05-15T10:00:00-07:00"}
                 },
-                "required": ["summary", "time_str"]
+                "required": ["summary", "start_time_str"]
             }
         }
     },

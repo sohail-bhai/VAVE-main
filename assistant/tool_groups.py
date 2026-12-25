@@ -27,7 +27,7 @@ TOOL_GROUPS = {
          "browser_type", "browser_press", "browser_wait_for_login", "browser_wait_for",
          "browser_screenshot", "browser_ask_site", "browser_fill_form", "browser_tabs",
          "browser_new_tab", "browser_switch_tab", "remember_about_site",
-         "web_api_get", "web_api_call", "search_web"),
+         "web_api_get", "web_api_call", "search_web", "open_website"),
     ),
     "gitlab": (
         ("gitlab", "issue", "merge request", "repository", "repo", "branch",
@@ -53,7 +53,8 @@ TOOL_GROUPS = {
          "presentation", "deck"),
         ("read_unread_emails", "send_email", "summarize_gmail_inbox",
          "draft_gmail_message", "search_google_drive", "read_google_drive_file",
-         "upload_google_drive_file", "create_google_doc", "create_google_slides",
+         "upload_google_drive_file", "sync_google_drive", "semantic_search_google_drive",
+         "export_to_google_drive", "create_google_doc", "create_google_slides",
          "get_schedule", "schedule_meeting", "create_google_calendar_event"),
     ),
     "computer": (
@@ -71,8 +72,8 @@ TOOL_GROUPS = {
          "type_text", "press_key", "press_hotkey",
          "focus_window", "focus_browser_tab", "list_windows", "close_window",
          "read_screen", "analyze_screen", "get_clickable_elements", "click_element",
-         "scroll", "double_click_at", "right_click_at", "drag_and_drop", "find_and_click_text",
-         "wait", "find_local_path", "compress_to_zip", "copy_file_to_clipboard",
+         "scroll", "double_click_at", "right_click_at", "move_mouse", "drag_and_drop", "find_and_click_text",
+         "write_to_screen_line", "wait", "find_local_path", "compress_to_zip", "copy_file_to_clipboard",
          "list_directory", "read_file", "write_file",
          "read_clipboard", "write_clipboard", "run_terminal_command", "lock_laptop"),
     ),
@@ -107,7 +108,19 @@ TOOL_GROUPS = {
          "run_openclaw_command", "record_capability_gap", "list_capability_gaps",
          "approve_and_implement_gap", "scaffold_code", "write_file", "read_file",
          "run_terminal_command", "git_auto_commit_and_push",
+         "propose_new_feature", "scrape_project_ideas",
          "run_swarm_dag", "run_actor_critic", "deep_test_project"),
+    ),
+    "overwatch": (
+        ("overwatch", "auto-click", "auto click"),
+        ("start_overwatch", "stop_overwatch"),
+    ),
+    "settings": (
+        ("update setting", "change setting", "set setting", "voice output", "voice input",
+         "disable speech", "enable speech", "mute microphone", "unmute microphone",
+         "mute mic", "unmute mic", "turn off speech", "turn on speech", "morning briefing"),
+        ("update_setting", "disable_speech_output", "enable_speech_output",
+         "disable_voice_input", "enable_voice_input", "provide_morning_briefing"),
     ),
 }
 
@@ -140,6 +153,53 @@ _REMEMBER_RE = re.compile(
 SEMANTIC_TOOL_ALIASES = (
     (re.compile(r"\b(capability gaps?|missing capabilities|self[ -]evolution)\b"),
      ("list_capability_gaps", "record_capability_gap", "approve_and_implement_gap")),
+    (re.compile(r"\b(?:propose|suggest|design)\s+(?:a\s+)?(?:new\s+)?feature\b|\bfeature\s+proposal\b"),
+     ("propose_new_feature", "record_capability_gap", "list_capability_gaps")),
+    (re.compile(r"\b(?:scrape|find|fetch)\s+(?:new\s+)?project\s+ideas\b"),
+     ("scrape_project_ideas",)),
+    # Terminal command execution must appear ahead of generic desktop_core primitives.
+    (re.compile(r"\b(?:run|execute)\s+(?:a\s+|the\s+)?(?:terminal|shell|cmd|powershell|command\s+prompt|bash)\s+command\b"
+                r"|\brun\s+(?:in|on)\s+(?:a\s+|the\s+)?terminal\b"
+                r"|\bterminal\s+command\b"
+                r"|\bopen\s+(?:a\s+)?terminal\s+and\s+run\b"
+                r"|\bexecute\s+command\b"),
+     ("run_terminal_command",)),
+    # Overwatch start/stop.
+    (re.compile(r"\b(?:start|enable|turn\s+on|launch)\s+overwatch\b"),
+     ("start_overwatch", "stop_overwatch")),
+    (re.compile(r"\b(?:stop|disable|turn\s+off|end)\s+overwatch\b"),
+     ("stop_overwatch", "start_overwatch")),
+    # Runtime voice/speech toggles placed BEFORE generic mute/volume aliases.
+    (re.compile(r"\b(?:turn|switch)\s+off\s+(?:speech|voice\s+output|tts|talking|speaking)\b"
+                r"|\bdisable\s+(?:speech|voice\s+output|tts)\b"
+                r"|\bmute\s+(?:speech|voice\s+output|tts|yourself)\b"),
+     ("disable_speech_output",)),
+    (re.compile(r"\b(?:turn|switch)\s+on\s+(?:speech|voice\s+output|tts|talking|speaking)\b"
+                r"|\benable\s+(?:speech|voice\s+output|tts)\b"
+                r"|\bunmute\s+(?:speech|voice\s+output|tts|yourself)\b"),
+     ("enable_speech_output",)),
+    (re.compile(r"\b(?:mute|disable|turn\s+off|switch\s+off)\s+(?:the\s+|my\s+)?(?:mic|microphone|voice\s+input|listening)\b"),
+     ("disable_voice_input",)),
+    (re.compile(r"\b(?:unmute|enable|turn\s+on|switch\s+on)\s+(?:the\s+|my\s+)?(?:mic|microphone|voice\s+input|listening)\b"),
+     ("enable_voice_input",)),
+    (re.compile(r"\b(?:update|change|set)\s+(?:a\s+|the\s+)?setting\b"),
+     ("update_setting",)),
+    (re.compile(r"\b(?:move|hover|position)\s+(?:the\s+)?(?:mouse|cursor|pointer)\b"),
+     ("move_mouse",)),
+    (re.compile(r"\b(?:write|display|overlay|show)\b[^\n]{0,60}\b(?:to|on)\s+(?:the\s+)?screen\s+line\b"
+                r"|\bscreen\s+line\s+\d+\b"),
+     ("write_to_screen_line",)),
+    (re.compile(r"\bopen\s+(?:the\s+|a\s+)?(?:website|webpage|site|url)\b"),
+     ("open_website", "browse")),
+    (re.compile(r"\bsync\s+(?:my\s+)?(?:google\s+)?drive\b|\breindex\s+(?:my\s+)?(?:google\s+)?drive\b"),
+     ("sync_google_drive",)),
+    (re.compile(r"\bexport\b[^\n]{0,40}\b(?:to\s+)?(?:google\s+)?drive\b"),
+     ("export_to_google_drive",)),
+    (re.compile(r"\bsemantic\s+search\b[^\n]{0,40}\bdrive\b"
+                r"|\bsearch\s+(?:my\s+)?(?:google\s+)?drive\s+semantically\b"),
+     ("semantic_search_google_drive", "search_google_drive")),
+    (re.compile(r"\b(?:morning\s+brief(?:ing)?|daily\s+brief(?:ing)?)\b"),
+     ("provide_morning_briefing", "daily_digest")),
     # Requests the voice path answers by exact route must reach the same tool
     # through the brain: "remember that ..." is permanent memory, "lock my
     # computer" is lock_laptop, "shut down" is shutdown_laptop, "search
