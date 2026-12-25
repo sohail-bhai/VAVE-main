@@ -10,10 +10,14 @@ re-exports every name here so its callers do not change at all.
 """
 from __future__ import annotations
 
+import contextvars
 import logging
 logger = logging.getLogger(__name__)
 
 import re
+
+_shortcut_depth = contextvars.ContextVar("alina_shortcut_replay_depth", default=0)
+MAX_SHORTCUT_DEPTH = 3
 
 # commands re-exports these names at the bottom of its module, so the
 # import must be lazy (deferred to first attribute access) to avoid a
@@ -210,6 +214,16 @@ def apply_shortcut(command):
     store.record_command_shortcut_use(clean)
     commands._record_usage(f"shortcut:{clean}", category="shortcut")
     expansion = str(shortcut.get("expansion", "")).strip()
+    if _shortcut_depth.get() >= MAX_SHORTCUT_DEPTH:
+        commands.speak("That shortcut loops back into shortcuts, so I stopped.")
+        return True
     commands.speak(f"Shortcut: {expansion}.")
-    commands.execute_single_command(expansion)
+    depth_token = _shortcut_depth.set(_shortcut_depth.get() + 1)
+    try:
+        outcome = commands.execute_command_detailed(expansion)
+        if not outcome.should_continue:
+            from assistant.command_routines import _QuitRoutine
+            raise _QuitRoutine()
+    finally:
+        _shortcut_depth.reset(depth_token)
     return True

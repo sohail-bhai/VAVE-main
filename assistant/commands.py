@@ -926,10 +926,10 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
     if handle_line_write_command(command):
         return True
 
-    if handle_app_command(command):
+    if open_website(command):
         return True
 
-    if open_website(command):
+    if handle_app_command(command):
         return True
 
     if handle_web_interact_ai_command(command):
@@ -941,18 +941,28 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
     if google_search(command):
         return True
 
-    # Developer Mode Commands
+    # Developer Mode Commands (routed through guard.call so unattended origins
+    # such as routine/mobile cannot bypass safety policy).
     if _GIT_COMMIT_PATTERN.match(command):
         push_code = "push" in command.lower()
-        git_auto_commit_and_push(push=push_code)
+        try:
+            guard.call(git_auto_commit_and_push, "git_auto_commit_and_push", push=push_code)
+        except guard.ToolDenied:
+            speak("Git commit and push is not allowed under the current safety settings.")
         return True
 
     if _DEEP_TEST_PATTERN.match(command):
-        deep_test_project()
+        try:
+            guard.call(deep_test_project, "deep_test_project")
+        except guard.ToolDenied:
+            speak("Running the deep test workflow is not allowed under the current safety settings.")
         return True
 
     if _SCRAPE_IDEAS_PATTERN.match(command):
-        scrape_project_ideas()
+        try:
+            guard.call(scrape_project_ideas, "scrape_project_ideas")
+        except guard.ToolDenied:
+            speak("Scraping project ideas is not allowed under the current safety settings.")
         return True
 
     if _SCAFFOLD_PATTERN.match(command):
@@ -1050,10 +1060,16 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
         tell_battery()
     elif _SCREENSHOT_PATTERN.match(command):
         _record_usage("screenshot", category="system")
-        take_screenshot()
+        try:
+            guard.call(take_screenshot, "take_screenshot")
+        except guard.ToolDenied:
+            speak("Taking a screenshot is not allowed under the current safety settings.")
     elif _LOCK_PATTERN.match(command):
         _record_usage("lock", category="system")
-        lock_laptop()
+        try:
+            guard.call(lock_laptop, "lock_laptop")
+        except guard.ToolDenied:
+            speak("Locking the laptop is not allowed under the current safety settings.")
     elif _SYSTEM_SHUTDOWN_PATTERN.match(command):
         _record_usage("shutdown", category="system")
         try: guard.call(shutdown_laptop)

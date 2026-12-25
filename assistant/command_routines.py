@@ -78,7 +78,17 @@ def check_routines(command):
                                "I stopped instead of looping.")
                 return True
             commands.speak(f"Running routine: {routine_name.title()}")
-            token = commands.call_context.set_origin("routine")
+            ambient_origin = commands.call_context.get_origin()
+            # Only local interactive origins (or an already-entered routine)
+            # may transition into the "routine" policy block. Remote, mobile,
+            # mcp, background, or unset origins preserve their stricter origin
+            # so a permissive safety.routine block cannot escalate authority.
+            enter_routine_origin = ambient_origin in ("voice", "desktop", "routine")
+            token = (
+                commands.call_context.set_origin("routine")
+                if enter_routine_origin
+                else None
+            )
             depth_token = _replay_depth.set(_replay_depth.get() + 1)
             try:
                 # Phase 2C closure: replay consumes canonical outcomes, not
@@ -89,8 +99,20 @@ def check_routines(command):
                 # steps never run, so their effects cannot duplicate or
                 # cascade from a broken prerequisite. A quit step raises
                 # _QuitRoutine so the controller lifecycle flag survives.
-                from assistant.execution_result import STOP_STATUSES
+                from assistant.execution_result import ActionResult, ActionStatus, STOP_STATUSES
                 for cmd in commands_list:
+                    try:
+                        commands.call_context.check_cancelled()
+                    except Exception:
+                        commands.call_context.record_action(
+                            ActionResult(ActionStatus.CANCELLED, tool="routine",
+                                         summary="cancelled mid-routine"))
+                        commands.speak("Routine cancelled. Remaining steps were not run.")
+                        return True
+                    # Note: auto_confirm is conversational only (Phase 2D, F-08).
+                    # Actual authorization is enforced by guard.call() using
+                    # call_context.get_origin(), which stays pinned to the
+                    # stricter outer origin when invoked remotely/untrusted.
                     outcome = commands.execute_command_detailed(
                         cmd, auto_confirm=True)
                     if not outcome.should_continue:
@@ -105,7 +127,8 @@ def check_routines(command):
                 return True
             finally:
                 _replay_depth.reset(depth_token)
-                commands.call_context.reset_origin(token)
+                if token is not None:
+                    commands.call_context.reset_origin(token)
             
     return False
 

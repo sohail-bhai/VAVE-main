@@ -208,6 +208,20 @@ def handle_volume_command(command):
 
     return False
 
+def _open_url_safely(url, label):
+    """Open URL through webbrowser without falsely reporting success on failure."""
+    try:
+        opened = commands.webbrowser.open(url)
+    except Exception as error:
+        logger.warning("Failed to open %s (%s): %s", label, url, error)
+        commands.speak(f"I couldn't open {label}.")
+        return False
+    if opened is False:
+        commands.speak(f"I couldn't open {label}.")
+        return False
+    return True
+
+
 def open_website(command):
     command_lower = command.lower().strip()
     websites = commands.get_setting("websites", {})
@@ -215,8 +229,8 @@ def open_website(command):
     for site_name, url in websites.items():
         for prefix in ["open ", "launch ", "start "]:
             if command_lower == f"{prefix}{site_name.lower()}" or command_lower == f"{prefix}{site_name.lower()} please":
-                commands.speak(f"Opening {site_name}")
-                commands.webbrowser.open(url)
+                if _open_url_safely(url, site_name):
+                    commands.speak(f"Opening {site_name}")
                 return True
 
     return False
@@ -256,9 +270,15 @@ def handle_app_command(command):
     # Only fires for short, simple app names (1-3 words). Longer phrases go to AI.
     if command_lower.startswith("open "):
         target = command_lower[5:].strip()
-        reserved = ["notes", "my notes", "file", "the door", "link", "a", "an", "the"]
-        action_words = ["read", "write", "type", "check", "find", "search", "click",
-                        "tell", "summarize", "copy", "my", "a ", "an ", "the "]
+        reserved = {
+            "notes", "my notes", "file", "the door", "link", "a", "an", "the",
+            "it", "that", "this", "them", "those", "same", "other", "previous",
+        }
+        action_words = (
+            "read", "write", "type", "check", "find", "search", "click",
+            "tell", "summarize", "copy", "my", "a ", "an ", "the ",
+            "that ", "this ", "previous ", "other ",
+        )
         target_words = target.split()
         # Only handle if it looks like an app name: short, no sentence structure
         if (target
@@ -273,12 +293,23 @@ def handle_app_command(command):
     # Generic "close <target>" or "kill <target>"
     if command_lower.startswith("close ") or command_lower.startswith("kill "):
         target = command_lower.split(" ", 1)[1].strip()
-        reserved = ["notes", "my notes", "file", "the door", "switch", "all"]
-        if target and target not in reserved:
+        reserved = {
+            "notes", "my notes", "file", "the door", "switch", "all",
+            "it", "that", "this", "them", "those", "previous", "other",
+        }
+        if target and target not in reserved and not target.startswith(("the previous ", "the other ", "that ", "this ")):
             commands.close_app(target)
             return True
 
     return False
+
+_LOCAL_SEARCH_HINT = re.compile(
+    r"\b(?:my\s+)?(?:files?|folders?|director(?:y|ies)|downloads?|documents?|"
+    r"drive|emails?|gmail|inbox|notes?|clipboard|memory|memories|projects?|"
+    r"codebase|repo|local|computer|pc|laptop)\b",
+    re.IGNORECASE,
+)
+
 
 def google_search(command):
     query = ""
@@ -288,12 +319,16 @@ def google_search(command):
     elif command.startswith("google search "):
         query = command[len("google search "):].strip()
     elif command.startswith("search "):
-        query = command[len("search "):].strip()
+        candidate = command[len("search "):].strip()
+        # Avoid hijacking local/personal searches ("search my files for notes")
+        # to a public web search engine.
+        if candidate and not _LOCAL_SEARCH_HINT.search(candidate):
+            query = candidate
 
     if query:
-        commands.speak(f"Searching Google for {query}")
         encoded_query = urllib.parse.quote_plus(query)
-        commands.webbrowser.open(f"https://www.google.com/search?q={encoded_query}")
+        if _open_url_safely(f"https://www.google.com/search?q={encoded_query}", f"Google search for {query}"):
+            commands.speak(f"Searching Google for {query}")
         return True
 
     return False
@@ -315,9 +350,9 @@ def youtube_search(command):
         query = command[len("search on youtube "):].strip()
 
     if query:
-        commands.speak(f"Searching YouTube for {query}")
         encoded_query = urllib.parse.quote_plus(query)
-        commands.webbrowser.open(f"https://www.youtube.com/results?search_query={encoded_query}")
+        if _open_url_safely(f"https://www.youtube.com/results?search_query={encoded_query}", f"YouTube search for {query}"):
+            commands.speak(f"Searching YouTube for {query}")
         return True
 
     return False
