@@ -58,14 +58,40 @@ class Verification(str, Enum):
 # ("Could not capture screenshot.", "Failed to send ...", swarm's
 # "Agent failed." / "Agent reached maximum steps.").
 _FAILURE_PREFIXES = (
-    "error:", "error -", "failed", "could not", "unable to",
-    "i could not", "agent failed", "agent reached maximum steps",
-    "refused:", "denied:", "exception", "traceback",
+    "error:", "error -", "failed", "could not", "couldn't", "unable to",
+    "i could not", "i couldn't", "cannot ", "can't ", "agent failed",
+    "agent reached maximum steps", "refused:", "denied:", "exception",
+    "traceback", "permission denied", "access denied",
+)
+_CANCELLED_PREFIXES = (
+    "cancelled", "canceled", "aborted", "stopped before",
+)
+_APPROVAL_PREFIXES = (
+    "approval required", "waiting for approval", "needs approval",
+    "pending approval",
+)
+_UNCERTAIN_PREFIXES = (
+    "timed out", "timeout", "may already have",
 )
 _UNSUPPORTED_PREFIXES = (
     "not configured", "is not configured", "not available",
     "unsupported", "not installed", "no llm model available",
 )
+
+
+def _redact_text(text: Any) -> str:
+    raw = str(text or "")
+    try:
+        import re as _re
+        from assistant.events import _scrub_text
+        cleaned = _scrub_text(raw)
+        return _re.sub(
+            r"(?i)\b(?:api[_ -]?key|password|passwd|access[_ -]?token|token|authorization|secret)\s*[:=]\s*[^\s,;'\"]+",
+            "[redacted]",
+            cleaned,
+        )
+    except Exception:
+        return raw
 
 
 @dataclass(frozen=True)
@@ -108,9 +134,9 @@ def _summary_of(value: Any) -> str:
         for key in ("output", "report", "summary", "message", "result"):
             text = str(value.get(key) or "").strip()
             if text:
-                return text[:300]
+                return _redact_text(text)[:300]
         return ""
-    return str(value or "")[:300]
+    return _redact_text(value)[:300]
 
 
 def from_legacy(tool: str, value: Any, *, dry_run: bool = False,
@@ -156,6 +182,7 @@ def from_legacy(tool: str, value: Any, *, dry_run: bool = False,
 
 
 def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResult:
+    raw_status = str(value.get("status") or "").strip().lower()
     if value.get("dry_run"):
         status = (ActionStatus.BLOCKED if value.get("blocked")
                   else ActionStatus.DRY_RUN)
@@ -163,15 +190,32 @@ def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResu
                             summary=_summary_of(value),
                             detail="dry run: no action was executed",
                             verification=Verification.NONE)
-    if str(value.get("status") or "").lower() == "unsupported":
+    if raw_status == "unsupported":
         return ActionResult(ActionStatus.UNSUPPORTED, tool=tool,
                             summary=_summary_of(value),
                             verification=Verification.NONE)
+    if raw_status in ("cancelled", "canceled") or value.get("cancelled"):
+        return ActionResult(ActionStatus.CANCELLED, tool=tool,
+                            summary=_summary_of(value),
+                            verification=verification)
+    if raw_status in ("approval_required", "pending_approval") or value.get("approval_required"):
+        return ActionResult(ActionStatus.APPROVAL_REQUIRED, tool=tool,
+                            summary=_summary_of(value),
+                            verification=Verification.NONE)
+    if raw_status in ("blocked", "denied", "rejected"):
+        return ActionResult(ActionStatus.BLOCKED, tool=tool,
+                            summary=_summary_of(value),
+                            verification=Verification.NONE)
+    if raw_status in ("timeout", "timed_out", "uncertain", "partial") or value.get("timeout") or value.get("partial"):
+        return ActionResult(ActionStatus.UNCERTAIN, tool=tool,
+                            summary=_summary_of(value),
+                            detail=_redact_text(value.get("detail") or value.get("reason") or "")[:300],
+                            verification=verification)
     if "outcome" in value:  # agent_loop dialect
         return from_agent_outcome(tool, value)
     if value.get("error"):
         return ActionResult(ActionStatus.FAILED, tool=tool,
-                            summary=_summary_of(value) or str(value["error"])[:300],
+                            summary=_summary_of(value) or _redact_text(value["error"])[:300],
                             verification=verification)
     if "ok" in value:
         ok = bool(value.get("ok"))
@@ -183,13 +227,22 @@ def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResu
 
 
 def _from_string(tool: str, value: str, verification: Verification) -> ActionResult:
-    text = value.strip()
+    text = _redact_text(value.strip())
     if not text:
         return ActionResult(ActionStatus.UNCERTAIN, tool=tool,
                             summary="empty result",
                             detail="tool returned an empty string; outcome unknown",
                             verification=Verification.NONE)
     lowered = text.lower()
+    if lowered.startswith(_CANCELLED_PREFIXES):
+        return ActionResult(ActionStatus.CANCELLED, tool=tool, summary=text[:300],
+                            verification=verification)
+    if lowered.startswith(_APPROVAL_PREFIXES):
+        return ActionResult(ActionStatus.APPROVAL_REQUIRED, tool=tool, summary=text[:300],
+                            verification=Verification.NONE)
+    if lowered.startswith(_UNCERTAIN_PREFIXES) or "may already have changed" in lowered:
+        return ActionResult(ActionStatus.UNCERTAIN, tool=tool, summary=text[:300],
+                            verification=verification)
     if lowered.startswith(_FAILURE_PREFIXES):
         return ActionResult(ActionStatus.FAILED, tool=tool, summary=text[:300],
                             verification=verification)
@@ -208,28 +261,35 @@ def from_agent_outcome(tool: str, reply: dict) -> ActionResult:
     """Map the agent loop's outcome dialect onto the canonical model.
 
     ``completed`` with desktop-confirmed steps is verified evidence;
-    bare completion is the tool's own report. ``out_of_steps`` may have
-    partial effects, so it is UNCERTAIN, never a success.
+    bare completion is the tool's own report. ``out_of_steps`` / timeout
+    may have partial effects, so they are UNCERTAIN, never a success.
     """
     outcome = str(reply.get("outcome") or "").strip().lower()
     summary = _summary_of(reply)
+    detail = _redact_text(reply.get("reason") or "")[:300]
     if outcome == "completed":
         verification = (Verification.VERIFIED if reply.get("verified_steps")
                         else Verification.REPORTED)
         return ActionResult(ActionStatus.SUCCEEDED, tool=tool, summary=summary,
                             verification=verification)
-    if outcome == "out_of_steps":
+    if outcome in ("out_of_steps", "timeout", "timed_out", "partial"):
         return ActionResult(ActionStatus.UNCERTAIN, tool=tool, summary=summary,
-                            detail=str(reply.get("reason") or "")[:300],
-                            verification=Verification.REPORTED)
+                            detail=detail, verification=Verification.REPORTED)
+    if outcome in ("cancelled", "canceled"):
+        return ActionResult(ActionStatus.CANCELLED, tool=tool, summary=summary,
+                            detail=detail, verification=Verification.REPORTED)
+    if outcome in ("approval_required", "pending_approval"):
+        return ActionResult(ActionStatus.APPROVAL_REQUIRED, tool=tool, summary=summary,
+                            detail=detail, verification=Verification.NONE)
+    if outcome in ("blocked", "denied"):
+        return ActionResult(ActionStatus.BLOCKED, tool=tool, summary=summary,
+                            detail=detail, verification=Verification.NONE)
     if outcome == "repeated_call_stopped":
         return ActionResult(ActionStatus.FAILED, tool=tool, summary=summary,
-                            detail=str(reply.get("reason") or "")[:300],
-                            verification=Verification.REPORTED)
+                            detail=detail, verification=Verification.REPORTED)
     # "failed", "error", and anything unrecognised: never a success.
     return ActionResult(ActionStatus.FAILED, tool=tool, summary=summary,
-                        detail=str(reply.get("reason") or "")[:300],
-                        verification=Verification.REPORTED)
+                        detail=detail, verification=Verification.REPORTED)
 
 
 def from_exception(tool: str, exc: BaseException, *,
@@ -242,9 +302,11 @@ def from_exception(tool: str, exc: BaseException, *,
         status, verification = ActionStatus.APPROVAL_REQUIRED, Verification.NONE
     elif name == "ToolDenied" or denied_kind == "policy":
         status, verification = ActionStatus.BLOCKED, Verification.NONE
+    elif isinstance(exc, TimeoutError) or name in ("TimeoutExpired", "timeout"):
+        status, verification = ActionStatus.UNCERTAIN, Verification.REPORTED
     else:
         status, verification = ActionStatus.FAILED, Verification.REPORTED
-    return ActionResult(status, tool=tool, summary=str(exc)[:300],
+    return ActionResult(status, tool=tool, summary=_redact_text(exc)[:300],
                         verification=verification)
 
 

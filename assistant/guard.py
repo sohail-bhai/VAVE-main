@@ -596,7 +596,7 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
                     "audit_id": audit_id,
                     "tool": tool_name,
                     "dry_run": True,
-                    "error": str(error),
+                    "error": audit.redact(str(error)),
                 })
                 _record_action(tool_name, exc=error, dry_run=True)
                 raise
@@ -688,7 +688,7 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
             "event": "tool_call_error",
             "audit_id": audit_id,
             "tool": tool_name,
-            "error": type(e).__name__ if typing else str(e)
+            "error": type(e).__name__ if typing else audit.redact(str(e))
         })
         raise
 
