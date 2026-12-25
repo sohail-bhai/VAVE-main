@@ -404,7 +404,8 @@ class DryRunWorkflowTests(VaveTestCase):
         try:
             gap = record_capability_gap("Task", "Feature", "Missing", "Build")
             approve_gap(gap.id)
-            with mock.patch(
+            with mock.patch.dict(os.environ, {"VAVE_DISABLE_SELF_MODIFICATION": "0"}), \
+                 mock.patch(
                 "assistant.self_evolution.auto_implementer.ProjectManager"
             ) as manager:
                 result = implement_capability(gap.id)

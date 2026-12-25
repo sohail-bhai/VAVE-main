@@ -9,9 +9,12 @@ from __future__ import annotations
 import copy
 import datetime
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
+
+logger = logging.getLogger(__name__)
 
 BUNDLE_VERSION = 1
 
@@ -61,6 +64,38 @@ _SECRET_SUBSTRINGS = (
 )
 
 
+# Authority/privacy/device settings that a portable settings import must never
+# silently override (WP-3B.3). Owners enable these explicitly per machine.
+_NON_TRANSFERABLE_AUTHORITY_KEYS = frozenset({
+    "self_evolution_enabled",
+    "cloud_brain_enabled",
+    "cloud_zero_cost_only",
+    "cloud_background_allowed",
+    "cloud_allow_private_to_trial_providers",
+    "cloud_routing_mode",
+    "cloud_base_url",
+    "api_require_auth",
+    "api_trust_localhost",
+    "api_host",
+    "api_port",
+    "api_cors_origins",
+    "api_sse_query_token",
+    "api_tls_enabled",
+    "device_token_ttl_seconds",
+    "agent_token_ttl_seconds",
+    "file_shares",
+    "files_allow_write",
+    "files_allow_delete",
+    "require_wake_phrase",
+    "safety",
+    "overwatch",
+    "vave_server",
+    "vave_server_token_host",
+    "ollama_models_dir",
+    "cloudflare_account_id",
+})
+
+
 def is_secret_key(key: str) -> bool:
     """True if a config key holds credentials, PII, or private machine paths."""
     from assistant.config import SECRET_KEYS
@@ -76,7 +111,7 @@ def is_secret_key(key: str) -> bool:
 def _strip_secrets(settings: Dict[str, Any]) -> Dict[str, Any]:
     clean: Dict[str, Any] = {}
     for key, val in settings.items():
-        if not is_secret_key(key):
+        if not is_secret_key(key) and key not in _NON_TRANSFERABLE_AUTHORITY_KEYS:
             clean[key] = copy.deepcopy(val)
     return clean
 
@@ -132,6 +167,9 @@ def validate_settings_bundle(payload: Any) -> Tuple[bool, List[str]]:
         if is_secret_key(key):
             errors.append(f"Secret or private key rejected: {key}")
             continue
+        if key in _NON_TRANSFERABLE_AUTHORITY_KEYS:
+            errors.append(f"Authority or privacy setting rejected from import: {key}")
+            continue
         if key not in DEFAULT_CONFIG:
             errors.append(f"Unknown setting key rejected: {key}")
             continue
@@ -182,8 +220,8 @@ def import_non_secret_settings(
     source: Union[str, Path, Dict[str, Any]],
     backup: bool = True,
 ) -> Dict[str, Any]:
-    """Validate and apply non-secret settings while keeping local secrets intact."""
-    from assistant.config import update_setting
+    """Validate and atomically apply non-secret settings while keeping local secrets intact."""
+    from assistant import config as cfg_mod
 
     payload = _load_bundle_source(source)
     ok, errors = validate_settings_bundle(payload)
@@ -191,9 +229,38 @@ def import_non_secret_settings(
         raise ValueError("Invalid settings bundle: " + "; ".join(errors))
 
     backup_path = _backup_active_config() if backup else None
-    applied: List[str] = []
-    for key, val in sorted(payload["settings"].items()):
-        update_setting(key, copy.deepcopy(val))
-        applied.append(key)
+    applied = sorted(payload["settings"].keys())
+    if not applied:
+        return {"applied": [], "backup_path": backup_path}
+
+    with cfg_mod._write_lock():
+        cfg_mod.reset_config_cache()
+        current = copy.deepcopy(cfg_mod.load_config())
+        for local_key in cfg_mod.LOCAL_SETTING_KEYS:
+            current.pop(local_key, None)
+        try:
+            original = cfg_mod._read_json_object(cfg_mod.CONFIG_FILE)
+        except (OSError, ValueError):
+            original = {}
+        for secret_key in cfg_mod.SECRET_KEYS:
+            if original.get(secret_key):
+                current[secret_key] = original[secret_key]
+        for key in applied:
+            current[key] = copy.deepcopy(payload["settings"][key])
+        sanitized, issues = cfg_mod.validate_config(current)
+        for key in applied:
+            if any(item.get("path") == key for item in issues):
+                raise ValueError(f"Validation failed for '{key}' during import.")
+        cfg_mod.save_config(sanitized, create_backup=False)
+        cfg_mod.reset_config_cache()
+        if "speech_enabled" in payload["settings"]:
+            try:
+                from assistant.speech import set_speech_enabled
+                set_speech_enabled(bool(payload["settings"]["speech_enabled"]))
+            except Exception:
+                logger.debug(
+                    "Could not sync runtime speech_enabled after settings import.",
+                    exc_info=True,
+                )
 
     return {"applied": applied, "backup_path": backup_path}

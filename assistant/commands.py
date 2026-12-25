@@ -100,6 +100,95 @@ _DRY_RUN_REQUEST_PATTERN = re.compile(
 )
 
 
+_NEGATED_OR_META_VOICE = re.compile(
+    r"^\s*(?:don['’]?t|do\s+not|never|how\s+do\s+i|how\s+to|how\s+can\s+i|"
+    r"explain|what\s+happens|why\s+would|if\s+i|can\s+you\s+explain)\b",
+    re.IGNORECASE,
+)
+_VOICE_INTERRUPT_PATTERN = re.compile(
+    r"^\s*(?:stop\s+(?:speaking|talking)(?:\s+for\s+now)?|be\s+silent|hush|shush)\s*[.!?]?\s*$",
+    re.IGNORECASE,
+)
+_SPEECH_OFF_PATTERN = re.compile(
+    r"^\s*(?:(?:disable|turn\s+off|mute)\s+(?:your\s+)?(?:speech(?:\s+output)?|voice(?:\s+(?:output|replies|responses))?)"
+    r"|reply\s+in\s+text\s+only|text\s+only(?:\s+mode)?"
+    r"|keep\s+listening\s+(?:but\s+)?(?:don['’]?t|do\s+not)\s+(?:speak|talk)"
+    r"|(?:stop\s+(?:talking|speaking)|don['’]?t\s+(?:speak|talk))\s+(?:but\s+)?keep\s+listening)\s*[.!?]?\s*$",
+    re.IGNORECASE,
+)
+_SPEECH_ON_PATTERN = re.compile(
+    r"^\s*(?:(?:enable|turn\s+on|unmute)\s+(?:your\s+)?(?:speech(?:\s+output)?|voice(?:\s+(?:output|replies|responses))?)"
+    r"|turn\s+(?:your\s+)?voice\s+back\s+on)\s*[.!?]?\s*$",
+    re.IGNORECASE,
+)
+_MIC_OFF_PATTERN = re.compile(
+    r"^\s*(?:(?:mute|disable|turn\s+off)\s+(?:(?:the|your)\s+)?(?:mic|microphone|voice\s+input)"
+    r"|stop\s+listening)\s*[.!?]?\s*$",
+    re.IGNORECASE,
+)
+_MIC_ON_PATTERN = re.compile(
+    r"^\s*(?:(?:unmute|enable|turn\s+on)\s+(?:(?:the|your)\s+)?(?:mic|microphone|voice\s+input)"
+    r"|start\s+listening\s+again)\s*[.!?]?\s*$",
+    re.IGNORECASE,
+)
+_BOTH_VOICE_OFF_PATTERN = re.compile(
+    r"^\s*(?:disable|turn\s+off|mute)\s+(?:both\s+)?(?:(?:your\s+)?(?:mic|microphone|voice\s+input)\s+and\s+(?:your\s+)?(?:speech(?:\s+output)?|voice(?:\s+output)?)"
+    r"|(?:your\s+)?(?:speech(?:\s+output)?|voice(?:\s+output)?)\s+and\s+(?:your\s+)?(?:mic|microphone|voice\s+input))\s*[.!?]?\s*$",
+    re.IGNORECASE,
+)
+_BOTH_VOICE_ON_PATTERN = re.compile(
+    r"^\s*(?:enable|turn\s+on|unmute)\s+(?:both\s+)?(?:(?:your\s+)?(?:mic|microphone|voice\s+input)\s+and\s+(?:your\s+)?(?:speech(?:\s+output)?|voice(?:\s+output)?)"
+    r"|(?:your\s+)?(?:speech(?:\s+output)?|voice(?:\s+output)?)\s+and\s+(?:your\s+)?(?:mic|microphone|voice\s+input))\s*[.!?]?\s*$",
+    re.IGNORECASE,
+)
+_VOICE_STATUS_PATTERN = re.compile(
+    r"^\s*(?:(?:are\s+you\s+listening|is\s+(?:the|your)\s+(?:mic|microphone)\s+(?:on|enabled|muted)|"
+    r"are\s+(?:voice|speech)\s+(?:responses|replies|output)\s+(?:on|enabled|off)|"
+    r"is\s+(?:speech|voice(?:\s+output)?)\s+(?:on|enabled|off))"
+    r"|(?:don['’]?t\s+change\s+anything[.!]?\s+)?(?:tell\s+me|show|what\s+are)\s+(?:the\s+|my\s+)?current\s+settings)\s*[.!?]?\s*$",
+    re.IGNORECASE,
+)
+_SPEAK_NORMAL_PATTERN = re.compile(
+    r"^\s*(?:speak|talk)\s+normally(?:\s+again)?\s*[.!?]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _current_voice_settings_reply() -> str:
+    mic_muted = get_setting("microphone_muted", False) is True
+    speech_on = get_setting("speech_enabled", True) is not False
+    from assistant import personality
+    style, _serious = personality.preferences()
+    mic_txt = "off (muted)" if mic_muted else "enabled"
+    speech_txt = "on" if speech_on else "off"
+    note = " (temporary quiet mode active)" if style == "quiet" and speech_on else ""
+    return f"Microphone is {mic_txt}. Voice replies are {speech_txt}{note}. Conversation style is {style}."
+
+
+def _handle_voice_speech_control(command):
+    """Classify local voice/speech runtime controls without conflating system volume."""
+    text = str(command or "").strip()
+    if not text:
+        return None
+    if _VOICE_STATUS_PATTERN.match(text):
+        return ("status", _current_voice_settings_reply())
+    if _NEGATED_OR_META_VOICE.match(text):
+        return None
+    if _BOTH_VOICE_OFF_PATTERN.match(text):
+        return ("both", ("disable_speech_output", "disable_voice_input"))
+    if _BOTH_VOICE_ON_PATTERN.match(text):
+        return ("both", ("enable_voice_input", "enable_speech_output"))
+    if _SPEECH_OFF_PATTERN.match(text):
+        return ("tool", "disable_speech_output")
+    if _SPEECH_ON_PATTERN.match(text):
+        return ("tool", "enable_speech_output")
+    if _MIC_OFF_PATTERN.match(text):
+        return ("tool", "disable_voice_input")
+    if _MIC_ON_PATTERN.match(text):
+        return ("tool", "enable_voice_input")
+    return None
+
+
 def _handle_dry_run_control(command):
     """Handle persistent toggle/status commands. None means not a control."""
     if _DRY_RUN_ENABLE_PATTERN.match(command):
@@ -556,10 +645,19 @@ def execute_command_detailed(command, auto_confirm=False):
         finally:
             call_context.reset_dry_run(token)
 
-    if command.casefold().rstrip(".!?") in ("stop speaking", "stop talking", "be silent"):
+    if _VOICE_INTERRUPT_PATTERN.match(command):
         from assistant.speech import interrupt_speech
         interrupt_speech()
         return CommandOutcome(handled=True)
+
+    if _SPEAK_NORMAL_PATTERN.match(command):
+        from assistant import personality
+        if not guard.dry_run_active():
+            reply = personality.switch("talk normally") or "Back to your usual style."
+            if get_setting("speech_enabled", True) is False:
+                reply = f"{reply} Voice replies are still off — say 'enable speech output' to turn them back on."
+            speak(reply)
+            return CommandOutcome(handled=True)
 
     from assistant import personality
     if not guard.dry_run_active():
@@ -680,18 +778,21 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
         ask_ai(command, auto_confirm=True)
         return True
 
-    voice_control = {
-        "mute microphone": "disable_voice_input",
-        "unmute microphone": "enable_voice_input",
-        "disable speech output": "disable_speech_output",
-        "enable speech output": "enable_speech_output",
-    }.get(command.casefold().rstrip(".!"))
+    voice_control = _handle_voice_speech_control(command)
     if voice_control:
+        kind, payload = voice_control
+        if kind == "status":
+            speak(payload)
+            return True
         from assistant import system_tasks
-        try:
-            speak(guard.call(getattr(system_tasks, voice_control), voice_control))
-        except guard.ToolDenied:
-            speak("That voice setting was not changed.")
+        tools = payload if kind == "both" else (payload,)
+        replies = []
+        for tool_name in tools:
+            try:
+                replies.append(str(guard.call(getattr(system_tasks, tool_name), tool_name)))
+            except guard.ToolDenied:
+                replies.append("That voice setting was not changed.")
+        speak(" ".join(r for r in replies if r))
         return True
 
     # While teaching, commands are part of the demonstration.

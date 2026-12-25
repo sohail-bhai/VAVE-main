@@ -738,8 +738,12 @@ def speak(text):
         logger.debug("Could not read the call origin; assuming voice.", exc_info=True)
 
     # Do not play audio out loud on laptop speakers for remote tasks
-    # (mobile app, PWA, SMS/WhatsApp): the reply goes to that channel.
-    if origin in ("mobile", "sms", "whatsapp") or not _speech_enabled:
+    # (mobile app, PWA, SMS/WhatsApp) or when speech is muted in runtime/config.
+    if (
+        origin in ("mobile", "sms", "whatsapp")
+        or not _speech_enabled
+        or get_setting("speech_enabled", True) is False
+    ):
         return
 
     from assistant.personality import preferences

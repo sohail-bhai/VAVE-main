@@ -58,13 +58,16 @@ class IsolationError(RuntimeError):
 def self_modification_disabled():
     """(disabled, reason): whether autonomous self-implementation is frozen.
 
-    The stabilization freeze (Phase 0) is a process-level switch, not a
-    per-gap decision: ``VAVE_DISABLE_SELF_MODIFICATION=1`` wins over the
-    ``self_evolution_enabled`` setting, and an explicit ``0``/``false``
-    unfreezes this process even when the file says off - a test or a
-    maintainer running one build must be able to say so out loud. Recording
-    and approving gaps is not gated here; only implementing one is, because
-    that is the step that writes code and merges it into the live checkout.
+    Fail-closed contract (DEF-20):
+    - ``VAVE_DISABLE_SELF_MODIFICATION=1`` (or true/yes/on) always disables,
+      winning over config.
+    - ``VAVE_DISABLE_SELF_MODIFICATION=0`` (or false/no/off) explicitly
+      unfreezes this process (documented maintainer/test override).
+    - Otherwise, permission must be verified explicitly as boolean ``True``
+      from a valid primary config source with no validation error on
+      ``config``, ``local.config``, or ``self_evolution_enabled``. Missing
+      config, malformed JSON, backup fallback, non-boolean values, omitted
+      permission, or any read exception fail closed.
     """
     env = os.environ.get("VAVE_DISABLE_SELF_MODIFICATION", "").strip().lower()
     if env in ("1", "true", "yes", "on"):
@@ -72,13 +75,39 @@ def self_modification_disabled():
     if env in ("0", "false", "no", "off"):
         return False, ""
     try:
-        from assistant.config import get_setting
+        from assistant import config as _cfg
 
-        if get_setting("self_evolution_enabled", True) is False:
+        cfg_path = Path(_cfg.CONFIG_FILE)
+        existed_before = cfg_path.exists()
+        get_setting_is_real = getattr(_cfg.get_setting, "__module__", "") == "assistant.config"
+        if not existed_before and get_setting_is_real:
+            return True, "config.json is missing; self-modification permission is unknown"
+        value = _cfg.get_setting("self_evolution_enabled", None)
+        if value is False:
             return True, "self_evolution_enabled is false in config"
-    except Exception:
-        logger.debug("Could not read the self-evolution setting; "
-                     "treating self-modification as enabled.", exc_info=True)
+        if value is not True:
+            return True, "self_evolution_enabled must be explicitly boolean true in config"
+        if not existed_before:
+            return True, "config.json is missing; self-modification permission is unknown"
+        raw_primary = _cfg._read_json_object(cfg_path)
+        if "self_evolution_enabled" not in raw_primary:
+            return True, "self_evolution_enabled is not explicitly set in config.json"
+        if raw_primary.get("self_evolution_enabled") is not True:
+            return True, "self_evolution_enabled is not explicitly boolean true in config.json"
+        source = _cfg.config_source()
+        if source != "primary":
+            return True, f"config source is '{source}', not primary; failing closed"
+        for issue in _cfg.get_config_issues():
+            path = str(issue.get("path") or "")
+            if path in ("config", "self_evolution_enabled", "local.config"):
+                return True, f"config validation issue on '{path}'; failing closed"
+    except Exception as error:
+        logger.warning(
+            "Could not verify self_evolution_enabled (%s); failing closed.",
+            type(error).__name__,
+            exc_info=True,
+        )
+        return True, f"could not verify self_evolution_enabled ({type(error).__name__})"
     return False, ""
 
 

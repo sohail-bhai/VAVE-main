@@ -205,15 +205,56 @@ def _is_hard_denied(tool_name: str, args: dict) -> tuple:
     """Hard invariants that unconditionally reject actions regardless of origin policy."""
     args = args or {}
 
-    # 1. Invariant: Settings for safety and overwatch cannot be modified programmatically
+    # 1. Invariant: Sensitive, authority, safety, overwatch, credential, and
+    # privacy settings cannot be modified through generic update_setting calls.
     if tool_name == "update_setting":
         key = str(args.get("key", "") or args.get("setting", "")).strip().lower()
-        if key == "microphone_muted":
+        base_key = key.split(".", 1)[0]
+        if base_key == "microphone_muted":
             return True, "Use the explicit microphone controls."
-        if key == "online_speech_allowed":
+        if base_key == "online_speech_allowed":
             return True, "Only the owner can change online speech permission in Settings."
-        if key.startswith("safety") or key.startswith("overwatch"):
+        if base_key.startswith("safety") or base_key.startswith("overwatch"):
             return True, f"Modifying safety/overwatch setting '{key}' is hard-denied."
+        _protected_exact = frozenset({
+            "self_evolution_enabled",
+            "cloud_brain_enabled",
+            "cloud_zero_cost_only",
+            "cloud_background_allowed",
+            "cloud_allow_private_to_trial_providers",
+            "cloud_routing_mode",
+            "cloud_base_url",
+            "cloud_daily_limit",
+            "cloudflare_daily_neuron_budget",
+            "cloudflare_account_id",
+            "api_require_auth",
+            "api_trust_localhost",
+            "api_host",
+            "api_port",
+            "api_cors_origins",
+            "api_sse_query_token",
+            "api_tls_enabled",
+            "device_token_ttl_seconds",
+            "agent_token_ttl_seconds",
+            "vave_server",
+            "vave_server_token",
+            "vave_server_token_host",
+            "vave_data_dir",
+            "file_shares",
+            "files_allow_write",
+            "files_allow_delete",
+            "require_wake_phrase",
+        })
+        if base_key in _protected_exact:
+            return True, f"Modifying protected setting '{key}' is hard-denied; use Settings or explicit owner controls."
+        try:
+            from assistant.config import LOCAL_SETTING_KEYS
+            from assistant.settings_transfer import is_secret_key
+            if base_key in LOCAL_SETTING_KEYS or is_secret_key(base_key):
+                return True, f"Modifying credential or local setting '{key}' via update_setting is hard-denied."
+        except Exception:
+            # Fail closed on protected-key check failure.
+            return True, f"Could not verify whether setting '{key}' is protected; update denied."
 
     # 2. Invariant: Self-writes and deletions to codebase, configs, logs, and secrets
     file_mutation_tools = (
@@ -339,6 +380,18 @@ def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
         logger.warning(f"Hard-deny triggered for {tool_name}: {reason}")
         _denial_kind.set("policy")
         return False
+
+    # Owner Decision 2 (WP-3B.3): local interactive requests to silence speech
+    # or mute the microphone execute immediately without a confirmation modal.
+    # Remote, mobile, background, untrusted, unknown, or tainted origins still
+    # go through the full DESTRUCTIVE_TOOLS policy below.
+    if (
+        tool_name in ("disable_speech_output", "disable_voice_input")
+        and origin in ("voice", "desktop")
+        and origin_configured
+        and not call_context.is_tainted()
+    ):
+        return True
 
     # A live control-plane grant outranks the static config tiers. Approving
     # an action and then denying it again at the tool call stranded approved

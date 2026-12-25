@@ -1,0 +1,11 @@
+--- a/assistant/config_defaults.py
++++ b/assistant/config_defaults.py
+@@ -165,7 +165,7 @@ DEFAULT_CONFIG = {
+     # approved gap is gated. The Phase 0 stabilization freeze sets this
+     # false (or VAVE_DISABLE_SELF_MODIFICATION=1) so no code can rewrite
+     # itself while the baseline is being established.
+-    "self_evolution_enabled": True,
++    "self_evolution_enabled": False,
+     # Passed through to Ollama as num_gpu; null leaves the server default.
+     "ollama_num_gpu": None,
+     # A model running on the CPU needs longer to read a long prompt than one

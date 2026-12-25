@@ -349,14 +349,24 @@ def deep_merge(base: dict, override: dict) -> dict:
             merged[k] = v
     return merged
 
+_local_read_error = ""
+
+
 def _read_local_config():
     """The machine's own settings and credentials, if it has any."""
+    global _local_read_error
     if not LOCAL_CONFIG_FILE.exists():
+        _local_read_error = ""
         return {}, 0
     try:
         with open(LOCAL_CONFIG_FILE, "r", encoding="utf-8") as file:
-            return json.load(file), os.path.getmtime(LOCAL_CONFIG_FILE)
+            data = json.load(file)
+        if not isinstance(data, dict):
+            raise ValueError("config.local.json root must be a JSON object")
+        _local_read_error = ""
+        return data, os.path.getmtime(LOCAL_CONFIG_FILE)
     except Exception as error:
+        _local_read_error = f"could not read config.local.json: {type(error).__name__}"
         logger.info("Could not read config.local.json: %s", error)
         return {}, 0
 
@@ -461,6 +471,8 @@ def load_config() -> dict:
             return _config_cache
 
         issues = []
+        if _local_read_error:
+            issues.append(_issue("local.config", _local_read_error, "error"))
         try:
             user_config = _read_json_object(CONFIG_FILE)
             _config_source = "primary"
@@ -905,9 +917,15 @@ def update_setting(key: str, value) -> None:
                 config[secret_key] = original[secret_key]
         config, issues = validate_config(config)
         rejected = [item for item in issues if item.get("path") == key]
-        if rejected and config.get(key) != value:
+        if rejected:
             raise ValueError(rejected[0]["message"])
         save_config(config)
+        if key == "speech_enabled":
+            try:
+                from assistant.speech import set_speech_enabled
+                set_speech_enabled(config[key])
+            except Exception:
+                logger.debug("Could not sync runtime speech_enabled state.", exc_info=True)
 
 
 def _update_local_setting(key, value):
@@ -918,7 +936,7 @@ def _update_local_setting(key, value):
         local_config[key] = value
         local_config, issues = validate_config(local_config)
         rejected = [item for item in issues if item.get("path") == key]
-        if rejected and local_config.get(key) != value:
+        if rejected:
             raise ValueError(rejected[0]["message"])
         # Validate before staging any credential, then publish only a verified
         # reference. A failed config write leaves the old reference intact.

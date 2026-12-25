@@ -162,10 +162,9 @@ DEFAULT_CONFIG = {
     "dry_run_enabled": False,
     # Autonomous self-modification (self-evolution builds). Recording a
     # capability gap stays available either way; only implementing an
-    # approved gap is gated. The Phase 0 stabilization freeze sets this
-    # false (or VAVE_DISABLE_SELF_MODIFICATION=1) so no code can rewrite
-    # itself while the baseline is being established.
-    "self_evolution_enabled": True,
+    # approved gap is gated. Default-off (DEF-16): explicit opt-in required
+    # (or VAVE_DISABLE_SELF_MODIFICATION=0 for a single process).
+    "self_evolution_enabled": False,
     # Passed through to Ollama as num_gpu; null leaves the server default.
     "ollama_num_gpu": None,
     # A model running on the CPU needs longer to read a long prompt than one

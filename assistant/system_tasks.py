@@ -793,42 +793,78 @@ def notify_user(title, message=""):
 
 
 def disable_voice_input():
-    """Disables the wake word engine and microphone listening."""
+    """Persistently mute microphone input and stop active wake/barge-in capture."""
+    from assistant.config import get_setting, update_setting
+    already_muted = get_setting("microphone_muted", False) is True
+    if not already_muted:
+        try:
+            update_setting("microphone_muted", True)
+        except Exception as error:
+            logger.warning("Failed to persist microphone_muted=True: %s", error)
+            return "I couldn't save that setting. Your previous preference is unchanged."
     try:
-        from assistant.wakeword import pause_wakeword
-        from assistant.config import update_setting
-        update_setting("microphone_muted", True)
         from assistant import barge_in
         barge_in.stop()
+    except Exception:
+        logger.debug("Barge-in stop unavailable during disable_voice_input.", exc_info=True)
+    try:
+        from assistant.wakeword import pause_wakeword
         pause_wakeword()
-        return "Microphone and wake word listening have been disabled."
-    except ImportError:
-        return "Wake word engine not found."
+    except Exception:
+        logger.debug("Wake word pause unavailable during disable_voice_input.", exc_info=True)
+    if already_muted:
+        return "Your microphone is already off. You can turn it back on from Settings or text chat."
+    return "Your microphone is off. You can turn it back on from Settings or text chat."
+
 
 def enable_voice_input():
-    """Permit the next manual listen without starting a microphone."""
-    from assistant.config import update_setting
-    update_setting("microphone_muted", False)
+    """Permit manual listening without automatically starting microphone capture."""
+    from assistant.config import get_setting, update_setting
+    if get_setting("microphone_muted", False) is False:
+        return "Your microphone is already enabled. Start listening when ready."
+    try:
+        update_setting("microphone_muted", False)
+    except Exception as error:
+        logger.warning("Failed to persist microphone_muted=False: %s", error)
+        return "I couldn't save that setting. Your previous preference is unchanged."
     return "Microphone unmuted. Start listening when ready."
 
 
 def disable_speech_output():
-    """Mutes ALINA so she stops speaking out loud (Text-to-Speech). She will only reply via text."""
-    from assistant.speech import set_speech_enabled
-    from assistant.config import update_setting
-    update_setting("speech_enabled", False)
+    """Persistently disable spoken TTS replies and cancel active/queued speech."""
+    from assistant.config import get_setting, update_setting
+    from assistant.speech import interrupt_speech, is_speech_enabled, set_speech_enabled
+    already_off = (get_setting("speech_enabled", True) is False) and (not is_speech_enabled())
+    if not already_off:
+        try:
+            update_setting("speech_enabled", False)
+        except Exception as error:
+            logger.warning("Failed to persist speech_enabled=False: %s", error)
+            return "I couldn't save that setting. Your previous preference is unchanged."
     set_speech_enabled(False)
-    from assistant.speech import interrupt_speech
     interrupt_speech()
-    return "My voice output has been disabled. I will only communicate via text."
+    if already_off:
+        return "Voice replies are already off."
+    if get_setting("microphone_muted", False) is True:
+        return "Voice replies are off. I'll stay in text mode."
+    return "Voice replies are off. I'll keep listening."
+
 
 def enable_speech_output():
-    """Unmutes ALINA so she speaks out loud again using Text-to-Speech."""
-    from assistant.speech import set_speech_enabled
-    from assistant.config import update_setting
-    update_setting("speech_enabled", True)
+    """Persistently enable spoken TTS replies without touching microphone state."""
+    from assistant.config import get_setting, update_setting
+    from assistant.speech import is_speech_enabled, set_speech_enabled
+    already_on = (get_setting("speech_enabled", True) is True) and is_speech_enabled()
+    if already_on:
+        set_speech_enabled(True)
+        return "Speech is already enabled."
+    try:
+        update_setting("speech_enabled", True)
+    except Exception as error:
+        logger.warning("Failed to persist speech_enabled=True: %s", error)
+        return "I couldn't save that setting. Your previous preference is unchanged."
     set_speech_enabled(True)
-    return "My voice output has been enabled. I can speak again."
+    return "Voice replies are enabled."
 
 
 def media_control(action="play_pause"):

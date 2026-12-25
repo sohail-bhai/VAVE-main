@@ -33,6 +33,10 @@ class TestSelfEvolution(unittest.TestCase):
         self.test_dir = tempfile.mkdtemp()
         self.orig_gaps_file = gaps_mod.GAPS_FILE
         gaps_mod.GAPS_FILE = os.path.join(self.test_dir, "capability_gaps.json")
+        # DEF-16: self_evolution_enabled defaults to False on fresh installs.
+        # Opt in explicitly here for unit tests that exercise the build pipeline;
+        # freeze/override tests pop or override this env variable explicitly.
+        self.enterContext(patch.dict(os.environ, {"VAVE_DISABLE_SELF_MODIFICATION": "0"}))
 
     def tearDown(self):
         gaps_mod.GAPS_FILE = self.orig_gaps_file
@@ -192,14 +196,16 @@ class TestSelfEvolution(unittest.TestCase):
             task_description="Task cfg freeze", missing_capability="Feature cfg",
             reason="Missing cfg", proposed_solution="Build cfg",
         )
-        with patch("assistant.config.get_setting", return_value=False):
-            disabled, reason = self_modification_disabled()
-            self.assertTrue(disabled)
-            self.assertIn("self_evolution_enabled", reason)
-            with patch.dict(os.environ, {"VAVE_DISABLE_SELF_MODIFICATION": "0"}):
-                disabled, _reason = self_modification_disabled()
-                self.assertFalse(disabled)
-                result = implement_capability(gap.id)
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("VAVE_DISABLE_SELF_MODIFICATION", None)
+            with patch("assistant.config.get_setting", return_value=False):
+                disabled, reason = self_modification_disabled()
+                self.assertTrue(disabled)
+                self.assertIn("self_evolution_enabled", reason)
+                with patch.dict(os.environ, {"VAVE_DISABLE_SELF_MODIFICATION": "0"}):
+                    disabled, _reason = self_modification_disabled()
+                    self.assertFalse(disabled)
+                    result = implement_capability(gap.id)
         self.assertIn("explicitly approved", result["error"])
         mock_pm_cls.assert_not_called()
 
