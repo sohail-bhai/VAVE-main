@@ -7,6 +7,7 @@ places that need attention.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import customtkinter as ctk
 from gui import icons, theme
 import logging
@@ -34,7 +35,7 @@ class Sidebar(ctk.CTkFrame):
 
         title_lbl = ctk.CTkLabel(
             brand_frame,
-            text="VAVE",
+            text=PRODUCT,
             font=theme.font(18, "bold"),
             text_color=theme.SIDEBAR_TEXT,
             anchor="w",
@@ -145,7 +146,7 @@ class Sidebar(ctk.CTkFrame):
 
         self.status_title = ctk.CTkLabel(
             status_row,
-            text=" VAVE Online",
+            text=f" {PRODUCT} Online",
             font=theme.font(12, "bold"),
             text_color=theme.SIDEBAR_TEXT,
         )

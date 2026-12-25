@@ -216,7 +216,7 @@ SYSTEM_TOOLS = [
         "type": "function",
         "function": {
             "name": "stop_overwatch",
-            "description": "Deactivates Overwatch Mode. VAVE will stop constantly scanning the screen in the background.",
+            "description": "Deactivates Overwatch Mode. ALINA will stop constantly scanning the screen in the background.",
             "parameters": {"type": "object", "properties": {}}
         }
     },
@@ -224,7 +224,7 @@ SYSTEM_TOOLS = [
         "type": "function",
         "function": {
             "name": "disable_speech_output",
-            "description": "Mutes VAVE's Text-to-Speech voice so he stops speaking out loud. He will only reply via text. Use this if the user wants quiet time.",
+            "description": "Mutes ALINA's Text-to-Speech voice so she stops speaking out loud. She will only reply via text. Use this if the user wants quiet time.",
             "parameters": {"type": "object", "properties": {}}
         }
     },
@@ -232,7 +232,7 @@ SYSTEM_TOOLS = [
         "type": "function",
         "function": {
             "name": "enable_speech_output",
-            "description": "Unmutes VAVE's Text-to-Speech voice so he can speak out loud again.",
+            "description": "Unmutes ALINA's Text-to-Speech voice so she can speak out loud again.",
             "parameters": {"type": "object", "properties": {}}
         }
     },
@@ -240,7 +240,7 @@ SYSTEM_TOOLS = [
         "type": "function",
         "function": {
             "name": "disable_voice_input",
-            "description": "Temporarily turns off VAVE's microphone, stopping him from listening to the user's voice or wake words. Useful if the user wants quiet time or wants to type instead.",
+            "description": "Temporarily turns off ALINA's microphone, stopping her from listening to the user's voice or wake words. Useful if the user wants quiet time or wants to type instead.",
             "parameters": {"type": "object", "properties": {}}
         }
     },
@@ -248,7 +248,7 @@ SYSTEM_TOOLS = [
         "type": "function",
         "function": {
             "name": "enable_voice_input",
-            "description": "Turns the microphone and wake word detection back on so VAVE can hear the user again.",
+            "description": "Unmutes the microphone. Listening must be started by the user.",
             "parameters": {"type": "object", "properties": {}}
         }
     },
@@ -278,7 +278,7 @@ SYSTEM_TOOLS = [
         "type": "function",
         "function": {
             "name": "update_setting",
-            "description": "Dynamically change VAVE settings (like voice speed/volume).",
+            "description": "Dynamically change ALINA settings (like voice speed/volume).",
             "parameters": {
                 "type": "object",
                 "properties": {

@@ -14,6 +14,8 @@ stays broken.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
+
 import json
 import logging
 import re
@@ -197,6 +199,8 @@ def _agent_loop_body(conversation, extra_messages=None, auto_confirm=False, max_
     latest_request = next((str(m.get("content") or "")
                            for m in reversed(conversation)
                            if m.get("role") == "user"), "")
+    from assistant.personality import guidance
+    style = guidance(latest_request)
     model_name = select_model(latest_request)
 
     # A compound request is easier to finish when its parts are named. Small
@@ -344,6 +348,10 @@ def _agent_loop_body(conversation, extra_messages=None, auto_confirm=False, max_
                 "role": "system",
                 "content": get_system_prompt_for_tools([]),
             }
+        if current_messages and current_messages[0].get("role") == "system":
+            system = current_messages[0].get("content") or ""
+            if system.startswith(f"You are {PRODUCT},"):
+                current_messages[0] = {"role": "system", "content": system + "\n" + style}
         for extra in injected:
             current_messages.insert(-1, extra)
         if auto_confirm:
@@ -389,6 +397,7 @@ def _agent_loop_body(conversation, extra_messages=None, auto_confirm=False, max_
         _msg_content = str(message.get("content", ""))
         if _msg_content and ("CRITICAL RULE" in _msg_content
                              or "NEVER ask for permission" in _msg_content
+                             or f"You are {PRODUCT}" in _msg_content
                              or "You are VAVE" in _msg_content):
             logger.info("[VAVE] Model leaked system prompt; retrying with fresh context.")
             conversation.append({

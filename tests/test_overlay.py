@@ -342,7 +342,7 @@ class OverlayOrbBehaviorTests(unittest.TestCase):
 
             orb.set_state("idle")
             # Caption, audio, and vector FX clear immediately on return to idle.
-            self.assertEqual("VAVE", orb.canvas.items["title"]["text"])
+            self.assertEqual("ALINA", orb.canvas.items["title"]["text"])
             self.assertEqual("Standing by", orb.canvas.items["sub"]["text"])
             self.assertEqual(0.0, orb._audio_level)
             self.assertEqual(0.0, orb._target_audio_level)
@@ -409,7 +409,7 @@ class OverlayOrbBehaviorTests(unittest.TestCase):
 
         orb.set_attention(False)
         self.assertEqual("hidden", orb.canvas.items["fx_badge"]["state"])
-        self.assertEqual("VAVE", orb.canvas.items["title"]["text"])
+        self.assertEqual("ALINA", orb.canvas.items["title"]["text"])
         self.assertEqual("Standing by", orb.canvas.items["sub"]["text"])
         self.assertEqual(1, orb.canvas.items["rim"]["width"])
 
@@ -464,7 +464,7 @@ class OverlayOrbBehaviorTests(unittest.TestCase):
         orb = self._make_orb(x=500, y=500)
         orb.set_state("idle")
         orb.set_focus_mode(True)
-        self.assertEqual("VAVE", orb.canvas.items["title"]["text"])
+        self.assertEqual("ALINA", orb.canvas.items["title"]["text"])
         self.assertEqual("Focus mode", orb.canvas.items["sub"]["text"])
         self.assertEqual(2, orb.canvas.items["rim"]["width"])
         with mock.patch.object(orb, "_schedule_tick"):
@@ -703,7 +703,7 @@ class TrayMenuTests(unittest.TestCase):
 
         labels = [item if isinstance(item, str) else getattr(item, "text", "")
                   for item in menu.items]
-        self.assertIn("Talk to VAVE (mic)", labels)
+        self.assertIn("Talk to ALINA (mic)", labels)
         self.assertIn("Snap to Corner", labels)
         self.assertIn("Focus Mode (25 min)", labels)
 
@@ -714,7 +714,7 @@ class TrayMenuTests(unittest.TestCase):
                          [item.text for item in snap.action.items])
 
         next(item for item in menu.items
-             if getattr(item, "text", "") == "Talk to VAVE (mic)").action()
+             if getattr(item, "text", "") == "Talk to ALINA (mic)").action()
         next(item for item in menu.items
              if getattr(item, "text", "") == "Focus Mode (25 min)").action()
         for item in snap.action.items:
@@ -725,8 +725,8 @@ class TrayMenuTests(unittest.TestCase):
         menu = self._start()
         labels = [item if isinstance(item, str) else getattr(item, "text", "")
                   for item in menu.items]
-        self.assertEqual(["Open VAVE", "Show or hide the pill", "separator",
-                          "Quit VAVE"], labels)
+        self.assertEqual(["Open ALINA", "Show or hide the pill", "separator",
+                          "Quit ALINA"], labels)
 
     @unittest.skipUnless(importlib.util.find_spec("pystray") is not None,
                          "pystray not installed")

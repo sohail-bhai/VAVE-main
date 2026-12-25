@@ -131,7 +131,7 @@ export default function HomeScreen() {
       router.push(`/task/${task.id}`);
     } catch (error) {
       haptics.error();
-      setProblem(error instanceof Error ? error.message : 'VAVE could not start that.');
+      setProblem(error instanceof Error ? error.message : 'ALINA could not start that.');
     }
   }, [dispatch, router]);
 

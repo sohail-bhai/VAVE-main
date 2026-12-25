@@ -1,4 +1,4 @@
-/* VAVE mobile remote control client. */
+/* ALINA mobile remote control client. */
 
 const STORAGE = { host: "vave_host", token: "vave_token", name: "vave_name" };
 const QUEUE_KEY = "vave_queue";
@@ -244,7 +244,7 @@ async function refreshTasks() {
   const list = $("task-list");
   list.innerHTML = tasks.length
     ? tasks.map(renderTask).join("")
-    : `<div class="empty">No tasks yet. Type what you want VAVE to handle above.</div>`;
+    : `<div class="empty">No tasks yet. Type what you want ALINA to handle above.</div>`;
   list.querySelectorAll(".card").forEach((el) => {
     el.addEventListener("click", (ev) => {
       if (ev.target.closest("button")) return;
@@ -742,7 +742,7 @@ async function loadApprovals() {
   const confirmations = (confRaw && Array.isArray(confRaw.pending_ids)) ? confRaw.pending_ids : [];
   const total = approvals.length + confirmations.length;
   setBadge("badge-approvals", total);
-  document.title = total ? `(${total}) VAVE` : "VAVE Mobile";
+  document.title = total ? `(${total}) ALINA` : "ALINA Mobile";
   return { approvals, confirmations, total };
 }
 
@@ -762,7 +762,7 @@ async function refreshApprovalsQuiet() {
   try {
     const count = (await loadApprovals()).total;
     if (count > lastApprovalCount && document.hidden && canNotify()) {
-      new Notification("VAVE needs you", {
+      new Notification("ALINA needs you", {
         body: count === 1 ? "One approval is waiting" : `${count} approvals are waiting`,
         tag: "vave-approvals",
       });
@@ -794,7 +794,7 @@ async function decideApproval(id, approved, btn, isConfirmation = false) {
 function renderAlert(n) {
   const ts = n.created_at || n.ts || n.time || 0;
   return `<div class="card alert ${n.unread === false || n.read ? "" : "unread"}" data-alert="${esc(n.id)}">
-    <div class="alert-title">${esc(n.title || n.kind || "VAVE")}</div>
+    <div class="alert-title">${esc(n.title || n.kind || "ALINA")}</div>
     <div class="alert-body">${esc(n.message || n.body || n.text || "")}</div>
     <div class="alert-time">${esc(timeAgo(ts))}${n.unread === false || n.read ? "" : " · unread"}</div>
   </div>`;
@@ -859,7 +859,7 @@ function updatePushStatus() {
   const btnEl = $("btn-enable-push");
   if (!textEl || !btnEl) return;
   if (!("Notification" in window) || !("PushManager" in window)) {
-    textEl.textContent = "Browser notifications unavailable here (use the VAVE app for alerts).";
+    textEl.textContent = "Browser notifications unavailable here (use the ALINA app for alerts).";
     btnEl.hidden = true;
     return;
   }
@@ -867,7 +867,7 @@ function updatePushStatus() {
     textEl.textContent = "Browser notifications allowed.";
     btnEl.hidden = true;
   } else if (Notification.permission === "denied") {
-    textEl.textContent = "Blocked in browser settings — use the VAVE app or allow notifications.";
+    textEl.textContent = "Blocked in browser settings — use the ALINA app or allow notifications.";
     btnEl.hidden = true;
   } else {
     textEl.textContent = "Tap Enable to receive push alerts when approvals wait.";

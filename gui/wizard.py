@@ -11,6 +11,7 @@ exercise the decisions without building a Tk window.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import json
 import threading
 import urllib.error
@@ -153,7 +154,7 @@ def save_cloud_key(provider: str, key: str) -> tuple:
                        "One key, one provider.")
     if not cloud_brain.set_key(name, value):
         return False, "That provider could not be saved."
-    return True, (f"Saved the {entry['label']} key. VAVE uses it only when "
+    return True, (f"Saved the {entry['label']} key. {PRODUCT} uses it only when "
                   "the online brain is switched on in Settings.")
 
 
@@ -273,7 +274,7 @@ class SetupWizard(ctk.CTkToplevel):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.title("Welcome to VAVE")
+        self.title(f"Welcome to {PRODUCT}")
         self.geometry("560x460")
         self.resizable(False, False)
         self.configure(fg_color=theme.CARD_BG)
@@ -340,7 +341,7 @@ class SetupWizard(ctk.CTkToplevel):
         frame = ctk.CTkFrame(self._body, fg_color="transparent")
         ctk.CTkLabel(
             frame,
-            text=("VAVE is your local-first AI assistant. Three things make it\n"
+            text=(f"{PRODUCT} is your local-first AI assistant. Three things make it\n"
                   "work: a model on this computer, a microphone, and a moment\n"
                   "to test them. This takes about two minutes."),
             font=theme.font(12), justify="left", wraplength=480,
@@ -361,7 +362,7 @@ class SetupWizard(ctk.CTkToplevel):
             font=theme.font(11), text_color=theme.TEXT_MUTED,
             justify="left",
         ).pack(anchor="w", pady=(12, 0))
-        return "Welcome to VAVE", frame
+        return f"Welcome to {PRODUCT}", frame
 
     def _step_brain(self):
         frame = ctk.CTkFrame(self._body, fg_color="transparent")
@@ -531,7 +532,7 @@ class SetupWizard(ctk.CTkToplevel):
                          "machine.")
             else:
                 self._speech_status.configure(
-                    text="Installed, but not detected yet - restart VAVE to "
+                    text=f"Installed, but not detected yet - restart {PRODUCT} to "
                          "use it.")
         else:
             self._speech_status.configure(
@@ -553,7 +554,7 @@ class SetupWizard(ctk.CTkToplevel):
         frame = ctk.CTkFrame(self._body, fg_color="transparent")
         ctk.CTkLabel(
             frame,
-            text=("VAVE works fully offline. A free hosted provider is a "
+            text=(f"{PRODUCT} works fully offline. A free hosted provider is a "
                   "backup for hard questions and for a small local model. "
                   "Skip this and nothing changes."),
             font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w",

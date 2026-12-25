@@ -33,7 +33,7 @@ export default function ApprovalsScreen() {
       });
     } catch (error) {
       Alert.alert(
-        'Could not reach VAVE',
+        'Could not reach ALINA',
         error instanceof Error ? error.message : 'Your PC did not answer.',
       );
     }
@@ -47,7 +47,7 @@ export default function ApprovalsScreen() {
       await approvalsService.approve(id);
       haptics.success();
       await loadApprovals();
-      Alert.alert('Approved', `VAVE is continuing with "${title}".`);
+      Alert.alert('Approved', `ALINA is continuing with "${title}".`);
     } catch (error) {
       haptics.error();
       Alert.alert('Could not approve', error instanceof Error ? error.message : 'Try again.');
@@ -104,7 +104,7 @@ export default function ApprovalsScreen() {
               </View>
 
               <Text style={[styles.title, { color: colors.textPrimary }]}>
-                {approval.title || 'VAVE needs your approval'}
+                {approval.title || 'ALINA needs your approval'}
               </Text>
               <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
                 {approval.description}

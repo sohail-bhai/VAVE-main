@@ -4,6 +4,7 @@ Production-quality CustomTkinter desktop interface designed for normal, non-tech
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import logging
 import threading
 import time
@@ -16,6 +17,7 @@ from assistant.events import (
     EVENT_AUDIO_LEVEL,
     EVENT_CONFIRM_REQUEST,
     EVENT_CONFIRM_RESOLVED,
+    EVENT_CONFIRM_EXPIRED,
     EVENT_ERROR,
     EVENT_GUIDANCE_END,
     EVENT_GUIDANCE_STEP,
@@ -84,7 +86,7 @@ class VaveDashboardApp(ctk.CTk):
         # Build hidden and reveal after the first real paint.
         self.withdraw()
 
-        self.title("VAVE — Your AI, Everywhere")
+        self.title(f"{PRODUCT} — Your AI, Everywhere")
         # The old default window left four environment cards sharing about
         # 600px, which clipped their labels and made the whole page read as
         # zoomed out. A wider default gives every column its natural width.
@@ -760,7 +762,7 @@ class VaveDashboardApp(ctk.CTk):
             "activity": "Activity History",
             "settings": "Settings",
         }
-        self.topbar.set_title(title_map.get(page_id, "VAVE"))
+        self.topbar.set_title(title_map.get(page_id, PRODUCT))
         # Navigation also happens from cards and the command palette, so the
         # sidebar has to follow the app rather than only lead it.
         self.sidebar.highlight(page_id)
@@ -893,6 +895,8 @@ class VaveDashboardApp(ctk.CTk):
         # going and there were two listeners - and when the old one finally
         # exited, its cleanup quietly stopped the new one.
         stop = threading.Event()
+        self.controller._follow_until = 0.0
+        self.controller.listen_stop = stop
         self._listen_stop = stop
         self.listening_active = True
         self.sidebar.update_voice_state(True)
@@ -900,15 +904,24 @@ class VaveDashboardApp(ctk.CTk):
 
         def _voice_loop():
             try:
+                from assistant.speech import output_pending
+                from assistant.config import get_setting
                 while not stop.is_set():
-                    self.controller.run_once()
+                    if get_setting("microphone_muted", False) is True:
+                        break
+                    if output_pending():
+                        stop.wait(0.05)
+                        continue
+                    if self.controller.run_once() is False:
+                        break
             except Exception as ex:
                 logger.error(f"Voice loop ended: {ex}")
             finally:
                 # Only the run that still owns the status clears it.
                 if self._listen_stop is stop:
+                    self.controller.listen_stop = None
                     self.listening_active = False
-                    self.after(0, lambda: self.sidebar.update_voice_state(False))
+                    ui_queue.post(lambda: self.sidebar.update_voice_state(False))
 
         self.listener_thread = threading.Thread(target=_voice_loop, daemon=True)
         self.listener_thread.start()
@@ -1130,7 +1143,7 @@ class VaveDashboardApp(ctk.CTk):
                         "on_stop_task": self.controller.stop_current_task if origin == "desktop" else None,
                     })
 
-                elif evt.event_type == EVENT_CONFIRM_RESOLVED:
+                elif evt.event_type in (EVENT_CONFIRM_RESOLVED, EVENT_CONFIRM_EXPIRED):
                     self._dismiss_pending_confirm(evt.payload.get("req_id", ""))
 
             dropped = getattr(self.event_bus, "dropped_events", 0)
@@ -1225,7 +1238,7 @@ class VaveDashboardApp(ctk.CTk):
 
             header = ctk.CTkFrame(dialog, fg_color="transparent")
             header.pack(fill="x", padx=20, pady=(16, 4))
-            ctk.CTkLabel(header, text="VAVE hit an unexpected error",
+            ctk.CTkLabel(header, text=f"{PRODUCT} hit an unexpected error",
                          font=ctk.CTkFont(size=16, weight="bold")).pack()
             ctk.CTkLabel(
                 header,
@@ -1276,7 +1289,7 @@ class VaveDashboardApp(ctk.CTk):
             self._dismiss_desktop_overlays()
             self.withdraw()
             store.add_system_log(
-                "VAVE is still running. Use the tray icon to bring it back.",
+                f"{PRODUCT} is still running. Use the tray icon to bring it back.",
                 "info")
             return
         self._quit()

@@ -4,6 +4,7 @@ Allows natural language input and one-click execution of suggestions.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import customtkinter as ctk
 from typing import Callable
 from gui import a11y, icons, theme
@@ -30,7 +31,7 @@ class CommandPalette(ctk.CTkToplevel):
         self.withdraw()
         self.on_execute = on_execute
 
-        self.title("Ask VAVE")
+        self.title(f"Ask {PRODUCT}")
         self.geometry("540x380")
         self.resizable(False, False)
         self.configure(fg_color=theme.CARD_BG)

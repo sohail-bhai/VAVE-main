@@ -102,7 +102,7 @@ def _ask_about_text(text: str, question: str) -> str:
 
         messages = [
             {"role": "system",
-             "content": ("You are VAVE, a desktop assistant. The user pointed "
+             "content": ("You are ALINA, a desktop assistant. The user pointed "
                          "at part of their screen. Answer from that text "
                          "only, briefly and concretely. You can read but you "
                          "cannot act, so never claim to have changed "

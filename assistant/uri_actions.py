@@ -100,7 +100,7 @@ def ensure_registered() -> bool:
 
         key_path = f"Software\\Classes\\{SCHEME}"
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_path) as key:
-            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, "VAVE action link")
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, "ALINA action link")
             # The marker that makes Windows treat this scheme as a protocol.
             winreg.SetValueEx(key, "URL Protocol", 0, winreg.REG_SZ, "")
         command_path = f"{key_path}\\shell\\open\\command"

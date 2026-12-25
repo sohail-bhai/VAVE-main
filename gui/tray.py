@@ -7,6 +7,7 @@ app hands us functions that queue work with `gui.ui_queue`.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import logging
 import threading
 from pathlib import Path
@@ -47,7 +48,7 @@ def _load_image():
 def start_tray(on_show: Callable[[], None],
                on_toggle_presence: Callable[[], None],
                on_quit: Callable[[], None],
-               tooltip: str = "VAVE — your AI, everywhere",
+               tooltip: str = f"{PRODUCT} — your AI, everywhere",
                on_mic_trigger: Optional[Callable[[], None]] = None,
                on_snap_corner: Optional[Callable[[str], None]] = None,
                on_toggle_focus: Optional[Callable[[], None]] = None
@@ -66,11 +67,11 @@ def start_tray(on_show: Callable[[], None],
 
     try:
         image = _load_image()
-        items = [pystray.MenuItem("Open VAVE", lambda *_: on_show(),
+        items = [pystray.MenuItem(f"Open {PRODUCT}", lambda *_: on_show(),
                                   default=True)]
         if on_mic_trigger is not None:
             items.append(pystray.MenuItem(
-                "Talk to VAVE (mic)", lambda *_: on_mic_trigger()))
+                f"Talk to {PRODUCT} (mic)", lambda *_: on_mic_trigger()))
         items.append(pystray.MenuItem("Show or hide the pill",
                                       lambda *_: on_toggle_presence()))
         if on_snap_corner is not None:
@@ -88,7 +89,7 @@ def start_tray(on_show: Callable[[], None],
             items.append(pystray.MenuItem(
                 "Focus Mode (25 min)", lambda *_: on_toggle_focus()))
         items.append(pystray.Menu.SEPARATOR)
-        items.append(pystray.MenuItem("Quit VAVE", lambda *_: on_quit()))
+        items.append(pystray.MenuItem(f"Quit {PRODUCT}", lambda *_: on_quit()))
         menu = pystray.Menu(*items)
         icon = pystray.Icon("vave", image, tooltip, menu)
     except Exception:

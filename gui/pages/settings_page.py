@@ -5,6 +5,7 @@ What VAVE Remembers (Memory), and AI Helpers.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import threading
 import time
 
@@ -187,7 +188,7 @@ class SettingsPage(
 
         ctk.CTkLabel(
             header,
-            text="Customize your VAVE preferences, connected accounts, and privacy.",
+            text=f"Customize your {PRODUCT} preferences, connected accounts, and privacy.",
             font=theme.font(12),
             text_color=theme.TEXT_SECONDARY,
             anchor="w",
@@ -198,7 +199,7 @@ class SettingsPage(
             from assistant.crash_report import app_version
             ctk.CTkLabel(
                 header,
-                text=f"VAVE {app_version()}",
+                text=f"{PRODUCT} {app_version()}",
                 font=theme.font(10),
                 text_color=theme.TEXT_MUTED,
                 anchor="w",
@@ -341,8 +342,8 @@ class SettingsPage(
         card = ctk.CTkFrame(self.content_container, fg_color=theme.CARD_BG, corner_radius=theme.RADIUS, border_width=1, border_color=theme.CARD_BORDER)
         card.pack(fill="x", pady=4)
 
-        ctk.CTkLabel(card, text="What VAVE Remembers", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
-        ctk.CTkLabel(card, text="VAVE learns your preferences so you don't have to repeat yourself.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
+        ctk.CTkLabel(card, text=f"What {PRODUCT} Remembers", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
+        ctk.CTkLabel(card, text=f"{PRODUCT} learns your preferences so you don't have to repeat yourself.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
 
         # A memory the user types here goes through the same vector store as
         # one VAVE saves by voice.
@@ -350,7 +351,7 @@ class SettingsPage(
         entry_row.pack(fill="x", padx=16, pady=(0, 12))
         self.memory_entry = ctk.CTkEntry(
             entry_row,
-            placeholder_text="Something VAVE should remember...",
+            placeholder_text=f"Something {PRODUCT} should remember...",
             placeholder_text_color=theme.TEXT_MUTED,
             font=theme.font(11),
             fg_color=theme.MAIN_BG,
@@ -385,7 +386,7 @@ class SettingsPage(
                 card,
                 text=("Loading memories..."
                       if self._memory_state == "loading" else
-                      "Nothing remembered yet. Ask VAVE to remember something "
+                      f"Nothing remembered yet. Ask {PRODUCT} to remember something "
                       "and it will appear here."),
                 font=theme.font(11),
                 text_color=theme.TEXT_MUTED,
@@ -429,7 +430,7 @@ class SettingsPage(
         import tkinter.messagebox as messagebox
         if not messagebox.askyesno(
                 "Forget this",
-                f"VAVE will stop remembering this fact:\n\n{fact}\n\nForget it?",
+                f"{PRODUCT} will stop remembering this fact:\n\n{fact}\n\nForget it?",
                 parent=self.winfo_toplevel()):
             return
         store.forget_memory(memory_id)
@@ -440,7 +441,7 @@ class SettingsPage(
         card.pack(fill="x", pady=4)
 
         ctk.CTkLabel(card, text="Connected Services", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
-        ctk.CTkLabel(card, text="Third-party platforms and integrations connected to VAVE.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
+        ctk.CTkLabel(card, text=f"Third-party platforms and integrations connected to {PRODUCT}.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
 
         # Every line is checked rather than assumed, so this page can be
         # trusted to say when something is not actually connected.
@@ -493,13 +494,13 @@ class SettingsPage(
         card.pack(fill="x", pady=4)
 
         ctk.CTkLabel(card, text="Your AI Helpers", font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
-        ctk.CTkLabel(card, text="VAVE coordinates specialized internal helpers for you behind the scenes.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
+        ctk.CTkLabel(card, text=f"{PRODUCT} coordinates specialized internal helpers for you behind the scenes.", font=theme.font(11), text_color=theme.TEXT_MUTED).pack(anchor="w", padx=16, pady=(0, 12))
 
         store.refresh_helpers()
         if not store.ai_helpers:
             ctk.CTkLabel(
                 card,
-                text="No helpers registered yet. VAVE registers one when a helper starts.",
+                text=f"No helpers registered yet. {PRODUCT} registers one when a helper starts.",
                 font=theme.font(11),
                 text_color=theme.TEXT_MUTED,
                 anchor="w",
@@ -852,7 +853,7 @@ class SettingsPage(
         if not rows:
             ctk.CTkLabel(
                 card,
-                text="No model calls measured yet. The table fills as VAVE thinks.",
+                text=f"No model calls measured yet. The table fills as {PRODUCT} thinks.",
                 font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w",
                 justify="left", wraplength=480,
             ).pack(fill="x", padx=16, pady=(0, 14))

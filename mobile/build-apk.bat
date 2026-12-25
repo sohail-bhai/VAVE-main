@@ -1,5 +1,5 @@
 @echo off
-REM Builds a standalone VAVE APK on Windows.
+REM Builds a standalone ALINA APK on Windows.
 REM
 REM Release, not debug: the debug variant has no JavaScript bundled into it and
 REM looks for a Metro dev server at startup. The release variant embeds the
@@ -8,7 +8,7 @@ REM signed with the debug keystore that ships with the Android project, which
 REM is fine for sideloading but not for publishing to Play.
 
 echo ==========================================
-echo  Building VAVE Standalone Android APK
+echo  Building ALINA Standalone Android APK
 echo ==========================================
 
 set "MOBILE_DIR=%~dp0"

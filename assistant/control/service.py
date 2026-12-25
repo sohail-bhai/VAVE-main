@@ -195,7 +195,7 @@ class ControlPlane(DeviceMethods, HelperMethods, TaskMethods, AccessMethods):
     def resume(self):
         """Allow new work again after an emergency stop."""
         self._stopped = False
-        self.record("VAVE is accepting new work again.", EventType.NOTE)
+        self.record("ALINA is accepting new work again.", EventType.NOTE)
         return {"stopped": False}
 
     @property

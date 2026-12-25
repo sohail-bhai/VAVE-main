@@ -84,7 +84,7 @@ class ConversationTabTests(VaveTestCase):
         rows = activity.conversation_items(10)
         self.assertEqual(1, len(rows))
         self.assertNotIn("PLANTEDSECRET", repr(rows))
-        self.assertIn("VAVE:", rows[0]["detail"])
+        self.assertIn("ALINA:", rows[0]["detail"])
 
     def test_row_names_tools_and_outcome_when_no_reply_was_kept(self):
         from assistant import activity, task_journal

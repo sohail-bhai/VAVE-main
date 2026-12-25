@@ -208,6 +208,10 @@ def _is_hard_denied(tool_name: str, args: dict) -> tuple:
     # 1. Invariant: Settings for safety and overwatch cannot be modified programmatically
     if tool_name == "update_setting":
         key = str(args.get("key", "") or args.get("setting", "")).strip().lower()
+        if key == "microphone_muted":
+            return True, "Use the explicit microphone controls."
+        if key == "online_speech_allowed":
+            return True, "Only the owner can change online speech permission in Settings."
         if key.startswith("safety") or key.startswith("overwatch"):
             return True, f"Modifying safety/overwatch setting '{key}' is hard-denied."
 
@@ -315,7 +319,7 @@ def _evaluate_policy(tool_name: str, args: dict, origin: str) -> bool:
                                       or tool_name in REACHES_OUTWARD):
         source = call_context.taint_source() or "a web page or the screen"
         asked = confirm.ask(
-            f"{tool_name} was chosen after reading {source}, which VAVE does "
+            f"{tool_name} was chosen after reading {source}, which ALINA does "
             f"not control. Arguments: {audit.redact(args)}. Run it?",
             origin, tool=tool_name, tier=tier)
         if not asked:
@@ -528,7 +532,7 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
         hard_denied, reason = _is_hard_denied(tool_name, kwargs)
         blocked = reason if hard_denied else ""
         if _kill_switch:
-            blocked = "VAVE emergency stop is active."
+            blocked = "ALINA emergency stop is active."
         if not blocked and tool_name in DRY_RUN_AWARE_TOOLS:
             coerced = coerce_args(func, kwargs)
             try:

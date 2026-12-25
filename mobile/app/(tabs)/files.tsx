@@ -124,7 +124,7 @@ export default function FilesScreen() {
       } else if (action.startsWith('Ask')) {
         await jarvisService.processCommand(`Tell me about the file ${file.sourcePath ?? file.name}`);
         haptics.success();
-        Alert.alert('VAVE is on it', 'Check the Tasks tab for progress.');
+        Alert.alert('ALINA is on it', 'Check the Tasks tab for progress.');
       }
     } catch (error) {
       haptics.error();

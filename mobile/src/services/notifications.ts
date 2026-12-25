@@ -53,25 +53,25 @@ function titleForNotification(item: ServerNotification): string {
     case 'approval_requested':
       return 'Approval Needed on PC';
     case 'task_finished':
-      return 'VAVE Task Completed';
+      return 'ALINA Task Completed';
     case 'task_failed':
-      return 'VAVE Task Attention Needed';
+      return 'ALINA Task Attention Needed';
     case 'helper_finished':
       return 'Helper Agent Finished';
     case 'helper_stalled':
       return 'Helper Needs Attention';
     case 'security_violation':
     case 'device_revoked':
-      return 'VAVE Security Alert';
+      return 'ALINA Security Alert';
     default:
-      return item.urgency === 'problem' ? 'VAVE Alert' : 'VAVE Update';
+      return item.urgency === 'problem' ? 'ALINA Alert' : 'ALINA Update';
   }
 }
 
 export async function ensureNotificationChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(ALERT_CHANNEL_ID, {
-    name: 'VAVE Alerts',
+    name: 'ALINA Alerts',
     description: 'Notifications when watched PC apps, tasks, or approvals finish',
     importance: Notifications.AndroidImportance.HIGH,
     sound: 'default',
@@ -81,7 +81,7 @@ export async function ensureNotificationChannel(): Promise<void> {
   });
   await Notifications.setNotificationChannelAsync(WATCH_STATUS_CHANNEL_ID, {
     name: 'Active App Watchers',
-    description: 'Silent ongoing lock-screen status while VAVE watches a PC app',
+    description: 'Silent ongoing lock-screen status while ALINA watches a PC app',
     importance: Notifications.AndroidImportance.LOW,
     sound: null,
     enableVibrate: false,
@@ -130,7 +130,7 @@ export async function syncActiveWatchStickyNotification(
       identifier: ACTIVE_WATCH_NOTIFICATION_ID,
       content: {
         title: `Watching on PC: ${label}${suffix}`,
-        body: 'VAVE will alert your lock screen as soon as it finishes.',
+        body: 'ALINA will alert your lock screen as soon as it finishes.',
         sticky: true,
         autoDismiss: false,
         sound: undefined,
@@ -152,7 +152,7 @@ export async function presentLocalNotification(item: ServerNotification): Promis
     await Notifications.scheduleNotificationAsync({
       content: {
         title: titleForNotification(item),
-        body: item.message || 'Check your PC status in VAVE.',
+        body: item.message || 'Check your PC status in ALINA.',
         sound: 'default',
         data: {
           notificationId: item.id,

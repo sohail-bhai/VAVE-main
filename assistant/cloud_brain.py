@@ -2270,7 +2270,7 @@ def status():
             provider=primary_name,
             model=_chosen_model() or entry["model"],
             model_label=entry["label"],
-            detail=(f"{entry['label']} is ready if you want it. Off: VAVE is "
+            detail=(f"{entry['label']} is ready if you want it. Off: ALINA is "
                     f"thinking on this computer."),
         )
         return state

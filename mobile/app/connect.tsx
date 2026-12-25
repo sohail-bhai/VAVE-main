@@ -84,7 +84,7 @@ export default function ConnectScreen() {
       haptics.error();
       setProblem(
         error instanceof ApiError
-          ? `${error.message} Confirm VAVE is running on your PC.`
+          ? `${error.message} Confirm ALINA is running on your PC.`
           : 'Could not reach that computer address.',
       );
     } finally {
@@ -129,7 +129,7 @@ export default function ConnectScreen() {
           </Animated.View>
 
           <Animated.View entering={FadeInDown.delay(70).springify()}>
-            <Text style={[styles.title, { color: colors.textPrimary }]}>Connect to VAVE</Text>
+            <Text style={[styles.title, { color: colors.textPrimary }]}>Connect to ALINA</Text>
             <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
               Run prompts, view your PC screen, approve actions, and share files securely from your phone.
             </Text>

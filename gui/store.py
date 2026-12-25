@@ -6,6 +6,7 @@ else starts empty and fills from real events.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import datetime
 import logging
 import threading
@@ -41,7 +42,7 @@ class AppStore:
         self.current_task: Dict[str, Any] = {
             "id": "task-idle",
             "title": "No task running",
-            "subtitle": "Ask VAVE to do something and its progress will appear here.",
+            "subtitle": f"Ask {PRODUCT} to do something and its progress will appear here.",
             "status": "idle",
             "steps": [],
             "helper": "",
@@ -214,7 +215,7 @@ class AppStore:
             "icon": "monitor",
             "capabilities": ["Access your files", "Run local tasks", "Use your browser"],
             "connected_helpers": [],
-            "recent_activity": "This is the computer VAVE runs on.",
+            "recent_activity": f"This is the computer {PRODUCT} runs on.",
         }
 
     def rename_device(self, device_id: str, name: str) -> bool:
@@ -554,7 +555,7 @@ class AppStore:
         def _worker():
             # Step 1
             self.current_task["title"] = "[demo] Preparing your project"
-            self.current_task["subtitle"] = "VAVE is researching your files and the web and preparing everything for you."
+            self.current_task["subtitle"] = f"{PRODUCT} is researching your files and the web and preparing everything for you."
             self.current_task["status"] = "working"
             self.current_task["steps"] = [
                 {"id": 1, "text": "Finding relevant files", "status": "active"},
@@ -598,7 +599,7 @@ class AppStore:
                     on_complete()
 
             self.trigger_approval(
-                title="VAVE needs your approval",
+                title=f"{PRODUCT} needs your approval",
                 description="[Demo script - nothing real ran or changed.]\n\n"
                             "I'm ready to merge your project changes.\n"
                             "14 files were changed.\n"

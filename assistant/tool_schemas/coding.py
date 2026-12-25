@@ -26,7 +26,7 @@ CODING_TOOLS = [
         "type": "function",
         "function": {
             "name": "manage_coding_project",
-            "description": "Smart AI Project Manager mode. Takes a project goal, synthesizes a Vision Specification with strict acceptance criteria and automated test commands, divides work across OpenCode CLI, VAVE Swarm, and OpenClaw, evaluates outputs, and loops critique remarks back until approved.",
+            "description": "Smart AI Project Manager mode. Takes a project goal, synthesizes a Vision Specification with strict acceptance criteria and automated test commands, divides work across OpenCode CLI, ALINA Swarm, and OpenClaw, evaluates outputs, and loops critique remarks back until approved.",
             "parameters": {
                 "type": "object",
                 "properties": {

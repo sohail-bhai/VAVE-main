@@ -1,3 +1,4 @@
+from assistant.identity import PRODUCT
 import argparse
 import sys
 
@@ -27,7 +28,7 @@ def _port_in_use(host: str, port: int) -> bool:
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="VAVE Desktop Assistant"
+        description=f"{PRODUCT} Desktop Assistant"
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -222,7 +223,7 @@ def main(argv=None):
         from assistant import uri_actions
         parsed = uri_actions.parse_uri(args.toast_action)
         if parsed is None:
-            print("That is not a VAVE action link.")
+            print(f"That is not a {PRODUCT} action link.")
             return 1
         kind, approval_id, link_nonce = parsed
         if kind == "approve":
@@ -283,7 +284,7 @@ def main(argv=None):
         instance_lock = InstanceLock(role)
         if not instance_lock.acquire():
             print(
-                f"VAVE {role} is already running"
+                f"{PRODUCT} {role} is already running"
                 + (
                     f" under PID {instance_lock.owner_pid}."
                     if instance_lock.owner_pid
@@ -311,8 +312,8 @@ def main(argv=None):
         if args.server:
             if _port_in_use(args.host, args.port):
                 print(
-                    f"VAVE server cannot start: {args.host}:{args.port} is "
-                    "already in use (another VAVE, or another program)."
+                    f"{PRODUCT} server cannot start: {args.host}:{args.port} is "
+                    f"already in use (another {PRODUCT}, or another program)."
                 )
                 print("Stop it, or pick a free port: --port 8766")
                 return 2
@@ -321,7 +322,7 @@ def main(argv=None):
             except ModuleNotFoundError as error:
                 if error.name in {"fastapi", "uvicorn", "python_multipart"}:
                     print(
-                        "VAVE API dependencies are missing in this Python environment.\n"
+                        f"{PRODUCT} API dependencies are missing in this Python environment.\n"
                         "Use the project venv or install requirements:\n\n"
                         "    source venv/bin/activate\n"
                         "    python main.py --server --host 0.0.0.0 --port 8765\n\n"

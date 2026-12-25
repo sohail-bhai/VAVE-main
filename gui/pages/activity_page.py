@@ -5,6 +5,7 @@ plane's real web tasks, ordered by recorded time. Nothing is seeded.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import threading
 
 import customtkinter as ctk
@@ -92,7 +93,7 @@ class ActivityPage(ctk.CTkScrollableFrame):
 
         ctk.CTkLabel(
             title_col,
-            text="What VAVE has been doing",
+            text=f"What {PRODUCT} has been doing",
             font=theme.font(20, "bold"),
             text_color=theme.TEXT_PRIMARY,
             anchor="w",
@@ -314,7 +315,7 @@ class ActivityPage(ctk.CTkScrollableFrame):
             empty_box.pack(fill="x", pady=20, padx=4)
             ctk.CTkLabel(
                 empty_box,
-                text="Nothing recorded here yet.\nAsk VAVE to do something and it will show up here.",
+                text=f"Nothing recorded here yet.\nAsk {PRODUCT} to do something and it will show up here.",
                 font=theme.font(12),
                 text_color=theme.TEXT_MUTED,
                 pady=30,

@@ -157,7 +157,7 @@ export function VaveOrb({ mode, size = 112, statusLabel, onPress }: VaveOrbProps
           onPress?.();
         }}
         accessibilityRole="button"
-        accessibilityLabel={statusLabel || `VAVE ${mode}`}
+        accessibilityLabel={statusLabel || `ALINA ${mode}`}
         style={[styles.touchBox, { width: size * 1.45, height: size * 1.15 }]}
       >
         <Animated.View

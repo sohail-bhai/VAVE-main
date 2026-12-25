@@ -34,7 +34,7 @@ export function ApprovalSheet({ approval, visible, onApprove, onDeny, onClose }:
               <Ionicons name="shield-checkmark" size={26} color={colors.primary} />
             </View>
             <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-              VAVE needs your approval
+              ALINA needs your approval
             </Text>
           </View>
 

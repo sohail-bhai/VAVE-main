@@ -81,7 +81,7 @@ export default function ActivityScreen() {
             <Ionicons name="pulse-outline" size={44} color={colors.textTertiary} />
             <Text style={[styles.emptyText, { color: colors.textPrimary }]}>No activity yet</Text>
             <Text style={[styles.emptySubtext, { color: colors.textSecondary }]}>
-              Actions VAVE executes on your PC appear here live.
+              Actions ALINA executes on your PC appear here live.
             </Text>
           </View>
         }

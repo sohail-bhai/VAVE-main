@@ -249,7 +249,7 @@ class TestWave2HighSafetyAndHonesty(unittest.TestCase):
 
     @mock.patch("assistant.system_tasks._ensure_com")
     @mock.patch("assistant.system_tasks.speak")
-    @mock.patch("os.system")
+    @mock.patch("subprocess.run", return_value=mock.Mock(returncode=0))
     @mock.patch("assistant.system_tasks._find_window", return_value=None)
     def test_open_app_honest_unconfirmed_report(self, mock_find, mock_os, mock_speak, mock_com):
         from assistant import system_tasks
@@ -260,7 +260,7 @@ class TestWave2HighSafetyAndHonesty(unittest.TestCase):
 
     @mock.patch("assistant.system_tasks._ensure_com")
     @mock.patch("assistant.system_tasks.speak")
-    @mock.patch("os.system")
+    @mock.patch("subprocess.run", return_value=mock.Mock(returncode=0))
     @mock.patch("assistant.system_tasks.activate_window")
     def test_open_app_honest_confirmed_report(self, mock_act, mock_os, mock_speak, mock_com):
         from assistant import system_tasks

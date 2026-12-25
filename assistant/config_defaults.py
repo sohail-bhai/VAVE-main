@@ -6,11 +6,23 @@ the keys it does not know. Changing a setting means changing this table
 and nothing else.
 """
 
+from assistant.identity import SPOKEN
+
 DEFAULT_CONFIG = {
     "user_name": "Sohail",
-    "assistant_name": "Vave",
+    "assistant_name": SPOKEN,
+    "conversation_style": "friend",
+    "humour_enabled": True,
+    "voice_engine": "system",
+    "kokoro_voice": "af_heart",
+    "online_speech_allowed": False,
     "voice_rate": 170,
     "voice_volume": 1.0,
+    "require_wake_phrase": False,
+    "follow_up_seconds": 8,
+    "microphone_muted": False,
+    "microphone_index": -1,
+    "barge_in_enabled": True,
     "wake_word_enabled": True,
     "llm_model": "qwen2.5:3b",
     # Legacy Featherless settings. Featherless is now one provider on the

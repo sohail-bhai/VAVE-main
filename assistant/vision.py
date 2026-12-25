@@ -1,3 +1,4 @@
+from assistant.identity import assistant_window
 import logging
 logger = logging.getLogger(__name__)
 
@@ -463,13 +464,13 @@ def read_screen_text():
         # Priority 2: Check current foreground window if not VAVE
         fg = auto.GetForegroundControl()
         if fg and fg.ControlType == auto.ControlType.WindowControl:
-            if fg.ProcessId != current_pid and "vave" not in fg.Name.lower() and fg not in candidates:
+            if fg.ProcessId != current_pid and not assistant_window(fg.Name) and fg not in candidates:
                 candidates.append(fg)
 
         # Priority 3: Desktop windows excluding VAVE
         for w in auto.GetRootControl().GetChildren():
             if w.ControlType == auto.ControlType.WindowControl:
-                if w.ProcessId != current_pid and "vave" not in w.Name.lower() and w not in candidates:
+                if w.ProcessId != current_pid and not assistant_window(w.Name) and w not in candidates:
                     candidates.append(w)
 
         # 1. First search all candidate windows specifically for real document/editor controls (Notepad, Word, editors)

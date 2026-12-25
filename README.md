@@ -1,8 +1,8 @@
-# ⚡ VAVE: The Personal AI Control Plane
+# ALINA personal AI assistant
 
 > **Built by Builders, For Builders.**
 
-**Project showcase:** [Explore VAVE](https://sohail-bhai.github.io/VAVE-main/).
+**Project showcase:** [Explore ALINA](https://sohail-bhai.github.io/VAVE-main/).
 Responsive overview, features/workflow, and Windows setup pages live in the
 repository's [`showcase/`](showcase/README.md) folder. Preview a repository checkout with
 `python build_release.py --output-dir showcase/downloads`, then
@@ -26,25 +26,36 @@ the desktop app and PWA; website sources remain in the repository.
   <b>The Unified Operating Layer for AI Helpers, Multi-Device Execution, Google Workspace, and Autonomous Web Workflows.</b>
 </p>
 
-> *"The user thinks in goals. VAVE handles agents, devices, tools, permissions, services, and execution."*
+> *"The user thinks in goals. ALINA handles agents, devices, tools, permissions, services, and execution."*
 
 [Official Docs](docs/PROJECT_SUMMARY.md) • [Jarvis Autonomy Roadmap](docs/jarvis-autonomy-roadmap.md) • [Explore Architecture](#-system-architecture) • [Key Capabilities](#-core-capabilities) • [Live Demo Workflow](#-the-3-minute-demo-workflow) • [Zero-Trust Security](#-zero-trust-safety--human-in-the-loop) • [Quickstart](#-quickstart-guide)
 
 ---
 
-![VAVE dashboard design concept](assets/jarvis_dashboard_mockup.jpg)
+![ALINA dashboard design concept](assets/jarvis_dashboard_mockup.jpg)
 
 </div>
 
 ---
 
+## Using Alina
+
+Run `python vave_gui.py` in your existing environment. The launcher name, profile, API headers and pairing links remain compatible. The dashboard starts with voice capture off. Select **Settings → General → Voice, personality and listening** for the following options.
+
+- Choose `conversation_style` from friend, focus, professional, mentor, engineer and quiet. `humour_enabled` permits occasional humour. “Alina, let's focus”, “keep it short”, “be professional”, “teach me this”, “stop joking for a while” and “go quiet” last up to 30 minutes in that local channel. “Talk normally” clears temporary changes.
+- `voice_engine` defaults to system and prefers a female voice if available. Piper uses the existing local pack. Kokoro needs the [optional environment and models](docs/ALINA_REPORT.md#optional-voice-setup). Choose `kokoro_voice` before previewing. Edge needs both explicit selection and `online_speech_allowed`, off by default. Edge sends spoken text to an online service. Speech recognition has its own setting. Choose `stt_engine=whisper` for offline-only input with a cached model. Auto can use Google.
+- `require_wake_phrase` filters transcripts while listening. Use “Hey Alina” or “Alina” plus a request. Set `follow_up_seconds` from 0 to 60. This filter is separate from the optional `wakeword_model` acoustic detector. `microphone_index=-1` selects the default device. `microphone_muted` blocks input. Unmuting permits a manual start. `barge_in_enabled` controls voice interruption.
+- “Stop speaking” cancels queued speech. Ctrl+Shift+Space interrupts playback. “Mute microphone”, “unmute microphone”, “disable speech output” and “enable speech output” use existing authorization checks. When muted, use the dashboard or type the command.
+
+See the [engineering report](docs/ALINA_REPORT.md) for limitations, evidence and the release checklist.
+
 ## 🎯 Vision & Executive Summary
 
 Most existing AI tools force users to act as **infrastructure managers**: switching between isolated chat windows, pasting API keys, managing Python environments, running separate agent frameworks, and manually synchronizing files across computers, phones, and Google Drive.
 
-**VAVE fundamentally flips this paradigm.** 
+**ALINA fundamentally flips this paradigm.**
 
-VAVE is not merely a voice chatbot, a script runner, or an OpenClaw frontend. It is a **Personal AI Control Plane**—a single, elegant, and secure command interface that translates high-level human intent into coordinated, multi-agent execution across every machine, service, and data source you own.
+ALINA is not merely a voice chatbot, a script runner, or an OpenClaw frontend. It is a **Personal AI Control Plane**—a single, elegant, and secure command interface that translates high-level human intent into coordinated, multi-agent execution across every machine, service, and data source you own.
 
 ```
                   ┌─────────────────────────────────────────────────┐
@@ -54,7 +65,7 @@ VAVE is not merely a voice chatbot, a script runner, or an OpenClaw frontend. It
                                            │
                                            ▼
                   ┌─────────────────────────────────────────────────┐
-                  │           ⚡ VAVE AI CONTROL CORE             │
+                  │           ⚡ ALINA AI CONTROL CORE             │
                   │   • Intent Resolution  • Task Decomposition    │
                   │   • Shared Semantic RAG • Zero-Trust Gate       │
                   └──────┬─────────────────┬─────────────────┬──────┘
@@ -72,11 +83,11 @@ VAVE is not merely a voice chatbot, a script runner, or an OpenClaw frontend. It
 
 ## 🏛️ System Architecture
 
-VAVE is architected as a modular, resilient, and framework-agnostic control fabric:
+ALINA is architected as a modular, resilient, and framework-agnostic control fabric:
 
 <div align="center">
 
-![VAVE technical architecture concept](assets/jarvis_architecture_diagram.jpg)
+![ALINA technical architecture concept](assets/jarvis_architecture_diagram.jpg)
 
 </div>
 
@@ -84,7 +95,7 @@ VAVE is architected as a modular, resilient, and framework-agnostic control fabr
 
 | Layer | Component | Description |
 | :--- | :--- | :--- |
-| **1. Goal Ingestion** | **Omni-Channel Interface** | Accepts human goals via natural voice (`pvporcupine` + `pyttsx3`), desktop GUI (`customtkinter`), the paired mobile app / PWA, or CLI. |
+| **1. Goal Ingestion** | **Omni-Channel Interface** | Accepts human goals via natural voice (`faster-whisper` + `pyttsx3`), desktop GUI (`customtkinter`), the paired mobile app / PWA, or CLI. |
 | **2. Control Core** | **Brain & Intent Engine** | Powered by local LLMs (Ollama `qwen2.5`) with multi-step recursive reasoning, dynamic tool selection, and short/long-term ChromaDB vector memory. |
 | **3. Safety & Policy** | **Zero-Trust Guard (`guard.py`)** | Strict interception boundary evaluating every tool call against permission tiers (`safe`, `sensitive`, `destructive`). Emits append-only redacted audit logs. |
 | **4. Helper Network** | **Framework-Agnostic Mesh** | Coordinates native sub-agents, OpenClaw nodes, LangGraph pipelines, CrewAI swarms, and MCP servers without vendor lock-in. |
@@ -97,8 +108,8 @@ VAVE is architected as a modular, resilient, and framework-agnostic control fabr
 ## 🚀 Core Capabilities
 
 ### 1. 🤖 Framework-Agnostic AI Helper Mesh
-Never be locked into a single AI agent ecosystem. VAVE abstracts agent frameworks into a unified **AI Helper Registry**:
-- **Capability-Based Discovery**: Don't pick servers or protocols—tell VAVE *"Train this model"*, and it automatically discovers and assigns the ML Helper.
+Never be locked into a single AI agent ecosystem. ALINA abstracts agent frameworks into a unified **AI Helper Registry**:
+- **Capability-Based Discovery**: Don't pick servers or protocols—tell ALINA *"Train this model"*, and it automatically discovers and assigns the ML Helper.
 - **Inter-Helper Handoff**: A coding helper needing a GPU passes context to an ML Helper on a remote machine, collects the output, and continues its task.
 - **Actor-Critic Research Swarms**: Spawns concurrent research, review, and verification sub-agents that autonomously critique and refine deliverables.
 
@@ -134,14 +145,14 @@ Say goodbye to cryptic terminal outputs and dangerous hallucinated hidden reason
   [12:34:03] [INFO]   Found 3 matching project documents.
   [12:34:04] [INFO]   Searching connected Google Drive for supplementary slides...
   [12:34:06] [TOOL]   Activating Web Research Helper for latest market data...
-  [12:34:10] [WARN]   VAVE needs your approval: Ready to commit 14 modified files.
+  [12:34:10] [WARN]   ALINA needs your approval: Ready to commit 14 modified files.
   ```
 
 ### 6. 🎨 Minimalist Control Dashboard
 A completely redesigned, true dark-mode CustomTkinter interface inspired by premium tools like ChatGPT and Linear.
 - **Dynamic Conversational UI**: Starts as an ultra-minimal void. Upon interaction, morphs into an auto-scrolling chat window with clean right/left aligned message bubbles.
 - **Native In-App Overlays**: Popups like Notifications, Command Palettes, and Approval Modals render natively as floating frames inside the app, avoiding cluttered OS windows.
-- **Live System Log Dual-View**: Your natural conversation stays centered in the chat view, while VAVE's internal background thoughts and actions stream independently into the right-hand System Log.
+- **Live System Log Dual-View**: Your natural conversation stays centered in the chat view, while ALINA's internal background thoughts and actions stream independently into the right-hand System Log.
 - **Devices Management**: Inspect paired device health, view token expiry status, and rotate credentials on the fly.
 
 ### 7. 🔐 Capability-Scoped Secrets & Token Lifecycle
@@ -160,7 +171,7 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - **Verified Communication Guard**: RFC email syntax validation, safe drafting (`draft_gmail_message`), zero-trust send approvals, and capability-scoped credential protection (`google.gmail.*`).
 
 ### 10. 🔥 Desktop Presence
-- **Always-on-top pill**: a small always-on-top window (`gui/overlay.py`) shows what VAVE is doing - standing by, listening, thinking, speaking, or needing attention - while the dashboard is behind other windows.
+- **Always-on-top pill**: a small always-on-top window (`gui/overlay.py`) shows what ALINA is doing - standing by, listening, thinking, speaking, or needing attention - while the dashboard is behind other windows.
 - **Tray residency**: the window's X hides the dashboard and its desktop overlays. The system tray menu brings the dashboard back, toggles the pill, or quits.
 - **Shortcuts**: `Ctrl+Shift+H` shows or hides the pill; the pill itself is draggable (its position is remembered) with a right-click menu for open, hide and quit.
 - **Controls where you are**: the Quick-Ask pill carries three buttons - **Mic** (one press = one listen-and-answer, same as push-to-talk), **25m** (25 minutes of Focus Mode, or back to normal), and **Snap** (move the orb to a corner). The tray menu has the same three, so the orb can be behind everything and still be reachable.
@@ -170,13 +181,13 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 ### 11. 🎯 Point and Ask
 - **Point to a control**: say or type “point to Send”. The orb glides beside the visible button or label and draws an arrow to it. The arrow stays until you click or press a key on the dashboard (“okay” also works), with `point_hold_ms` as the backstop for walking away; “cancel pointing” clears it at once. Icon-only buttons that OCR cannot read are found by their accessible name instead.
 - **`/point` anything**: type “/point Send” and whatever follows is taken as the label to point at, with no phrasing to remember.
-- **Point it out, or do it**: for a how-to that names an app VAVE can open itself (“how do i open notepad”, “point to how i can open netflix”), VAVE asks once - “point it out” moves the orb to the app's label, “do it” opens it through the normal guard-checked path, and “never mind” drops the question. A longer sentence is offered on its leading app (“open netflix and watch a movie” asks about Netflix); “do it” then re-runs the whole request through the normal route, so nothing after it is dropped. Anything that is not opening a known app - “how do i send this email”, “how do i save as PDF”, “how do i watch a movie on netflix” - is not offered and keeps its existing guidance/model route.
-- **Click what was pointed at**: while the arrow is visible, say “click it”. VAVE checks that the original window and control still match before clicking. Dismissing the arrow clears the target.
+- **Point it out, or do it**: for a how-to that names an app ALINA can open itself (“how do i open notepad”, “point to how i can open netflix”), ALINA asks once - “point it out” moves the orb to the app's label, “do it” opens it through the normal guard-checked path, and “never mind” drops the question. A longer sentence is offered on its leading app (“open netflix and watch a movie” asks about Netflix); “do it” then re-runs the whole request through the normal route, so nothing after it is dropped. Anything that is not opening a known app - “how do i send this email”, “how do i save as PDF”, “how do i watch a movie on netflix” - is not offered and keeps its existing guidance/model route.
+- **Click what was pointed at**: while the arrow is visible, say “click it”. ALINA checks that the original window and control still match before clicking. Dismissing the arrow clears the target.
 - **When a label is missing**: the answer names the nearby labels it can see (“I can see ‘Save’ and ‘Save all’”) so `/point` with one of those is the next step, instead of only “not found” - and “/point 1” points at the first of them, which is easier to say than a label that was just mis-heard.
-- **Not only apps**: “how do i take a screenshot” is offered too, and says plainly that there is nothing on screen to point at; “do it” still runs it. The same offer covers what VAVE does with no button to point at - the volume, the lock screen, playback, a window, shutdown/restart - so “do it” is still the whole answer.
+- **Not only apps**: “how do i take a screenshot” is offered too, and says plainly that there is nothing on screen to point at; “do it” still runs it. The same offer covers what ALINA does with no button to point at - the volume, the lock screen, playback, a window, shutdown/restart - so “do it” is still the whole answer.
 - **Said, not only drawn**: a point is written to the System Log, spoken, and raised as the Windows system alert that Narrator and NVDA listen for (`assistant/announce.py`), because an arrow is no answer for someone who cannot see it.
 - **One question at a time**: while an approval is waiting, a point question is not asked, and “do it” answers the approval rather than the pointer (`assistant/questions.py`).
-- **Drag, don't describe**: press `Ctrl+Shift+T`, drag a box around anything on screen (an error, a form, a chart, a paragraph) and VAVE answers about that box only.
+- **Drag, don't describe**: press `Ctrl+Shift+T`, drag a box around anything on screen (an error, a form, a chart, a paragraph) and ALINA answers about that box only.
 - **Reads, never acts**: the region's text goes through RapidOCR (Tesseract fallback) and the local brain (`assistant/point_at.py`); a region with no text goes to the local vision model (`moondream`). There is no click or type path in this feature at all.
 - **Answer lands in the pill**: spoken, written to the system log, and shown on the presence pill.
 - **Settings**: `point_at_enabled`, `point_at_question`, `point_hold_ms` (the backstop, default 5200), `point_hold_until_dismissed` (arrow waits for a click or key, default on), `point_announce_spoken`, `point_announce_events` in `config.json`. The Ctrl+/ sheet lists the phrases.
@@ -207,7 +218,7 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 - **Try it**: a new profile shows a Home card with four real commands (time, screenshot, battery, daily brief). It hides after three recorded commands or when you click Hide (`try_it_dismissed`).
 - **Undo toast**: every action that registers an undo (or writes a durable receipt) shows a short toast with an Undo button, wherever you are in the dashboard.
 - **Daily brief to the phone**: say `send me the daily brief` to send it now, or set `daily_brief_push_enabled` to true with `daily_brief_push_hour` (0–23, default 18) to send it once a day. It uses ntfy when push is enabled.
-- **Learned routines**: after you run the same two-step chain three times, VAVE offers to save it. Say `save this routine` to add it to `routines` (or `do not save this routine` to stop the offer).
+- **Learned routines**: after you run the same two-step chain three times, ALINA offers to save it. Say `save this routine` to add it to `routines` (or `do not save this routine` to stop the offer).
 
 ### 15. 🧪 Demo Content
 - **Off by default**: the dashboard starts with an empty system log, no notifications, and a "No task running" card. My Devices lists only this computer (its real hostname) until a phone is actually paired, and My Files stays empty until you search a name - it only looks in folders you added to `file_shares` or `knowledge_folders`. Early hackathon demo replies ("found your presentation", canned email summaries) are gated behind `demo_commands_enabled` in `config.json`; with it off, every command reaches the real assistant.
@@ -233,13 +244,13 @@ A completely redesigned, true dark-mode CustomTkinter interface inspired by prem
 
 ## ⏱️ The 3-Minute Demo Workflow
 
-Experience how VAVE turns a high-level goal into reality:
+Experience how ALINA turns a high-level goal into reality:
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor User as 👤 User
-    participant J as ⚡ VAVE Control Core
+    participant J as ⚡ ALINA Control Core
     participant W as 🤖 AI Helpers (Coder/Researcher)
     participant D as 💻 Device & Google Workspace
     participant S as 🛡️ Zero-Trust Gate
@@ -260,9 +271,9 @@ sequenceDiagram
 
 ---
 
-## 🕹️ Comparison: Why VAVE Wins
+## 🕹️ Comparison: Why ALINA Wins
 
-| Capability | Traditional Chatbots | Single-Agent Tools | OpenClaw Alone | ⚡ VAVE Control Plane |
+| Capability | Traditional Chatbots | Single-Agent Tools | OpenClaw Alone | ⚡ ALINA Control Plane |
 | :--- | :---: | :---: | :---: | :---: |
 | **Paradigm** | Question / Answer | Single Task Execution | Gateway / Node Transport | **Goal-Oriented Control Plane** |
 | **Framework Independence** | ❌ None | ❌ Framework Locked | ❌ Custom Protocol | **✅ Agnostic (OpenClaw/CrewAI/MCP)** |
@@ -297,7 +308,7 @@ venv\Scripts\activate      # On Windows
 pip install -r requirements.txt
 ```
 
-Or install VAVE itself as a package (same dependencies, plus the `vave`
+Or install ALINA itself as a package (same dependencies, plus the `vave`
 command). Development still happens from the repo; the install is for
 running:
 ```bash
@@ -330,7 +341,7 @@ text-only (never audio, never calls):
   someone in that chat writes first): WhatsApp Cloud API
   (`whatsapp_*` settings, webhook `/api/webhooks/whatsapp`), Twilio SMS
   (`twilio_*`, `/api/webhooks/sms`, signature-checked), and incoming Twilio
-  voice calls (`voice_calls_enabled`, `/api/webhooks/voice`) - VAVE answers,
+  voice calls (`voice_calls_enabled`, `/api/webhooks/voice`) - ALINA answers,
   takes one spoken instruction and speaks the reply; it never dials out.
   Senders get roles from `channel_peers`; unknown senders are guests.
   Owner commands run on the channels' single queue; reminders asked for in
@@ -348,7 +359,7 @@ opens the dashboard.
 ```json
 {
   "user_name": "Sohail",
-  "assistant_name": "Vave",
+  "assistant_name": "Alina",
   "llm_model": "qwen2.5:7b",
   "llm_model_fast": "qwen2.5:7b",
   "llm_model_smart": "qwen2.5:14b",
@@ -375,29 +386,29 @@ run, sensitive and destructive steps ask — never another origin's
 allowances (Phase 2D, ADR-0002).
 
 Model storage is machine-specific. In **Settings → AI Helpers → Local Ollama
-Model Directory**, choose an existing folder and click **Save & Apply**. VAVE
+Model Directory**, choose an existing folder and click **Save & Apply**. ALINA
 stores this override in ignored `config.local.json`, applies `OLLAMA_MODELS` to
 its process and Windows user environment, and asks you to restart Ollama. This
 lets a desktop use `F:\ollama\models` while a laptop uses a different drive
 without creating Git conflicts or moving model data automatically.
 
-### 3. Launching VAVE
+### 3. Launching ALINA
 
 #### 🖥️ Launch the Modern Desktop Control Dashboard
 ```bash
 python vave_gui.py
 ```
 
-On Windows, install the development desktop shortcut from the VAVE virtual
+On Windows, install the development desktop shortcut from the ALINA virtual
 environment. Pass the checkout that holds your existing settings and data.
 
 ```powershell
-python scripts/main_shortcut.py --install "D:\path\to\your VAVE checkout"
+python scripts/main_shortcut.py --install "D:\path\to\your ALINA checkout"
 ```
 
-The **VAVE** shortcut launches the current committed local `main`. It keeps each
+The **ALINA** shortcut launches the current committed local `main`. It keeps each
 build separate from your working branches and reuses your existing settings,
-notes, and logs through `VAVE_STATE_ROOT`. Quit VAVE from its tray menu and reopen
+notes, and logs through `VAVE_STATE_ROOT`. Quit ALINA from its tray menu and reopen
 the shortcut after a merge to load the new build. Use `--check` in place of
 `--install` to see the selected commit without opening the app.
 *Access the ultra-minimalist, dark-mode ChatGPT-style interface with native in-app overlays, a dynamic conversational chat layout, Live System Log, and single-click task approvals.*
@@ -435,7 +446,7 @@ installed. Calling `python -m assistant.api` from a shell that has not run
        -H 'Content-Type: application/json' \
        -d '{"goal": "Summarize my notes and check battery", "autoplan": true, "run": true}'
   ```
-  `autoplan` lets VAVE break the goal into steps; independent steps run at
+  `autoplan` lets ALINA break the goal into steps; independent steps run at
   the same time, and a running step can be stopped mid-flight.
 - Full API data model and endpoint reference: [`docs/control-plane.md`](docs/control-plane.md).
 
@@ -452,7 +463,7 @@ Only the SHA-256 hash of a token is stored, and `DELETE /api/devices/{id}/token`
 revokes one device without disturbing the others.
 
 #### 📱 Phone to Desktop Agent Work
-Run VAVE on the desktop or server that owns the model, browser, files and OS tools:
+Run ALINA on the desktop or server that owns the model, browser, files and OS tools:
 ```bash
 python main.py --server --host 0.0.0.0 --port 8765
 ```
@@ -486,7 +497,7 @@ separately built native app lives alongside in `mobile/`. See
 [`docs/mobile.md`](docs/mobile.md).
 
 On desktop or the phone web app, try `summarize Meeting Notes.md and save the summary`.
-Use a filename or a path in a shared folder. VAVE reads UTF-8 `.txt`, `.md`, or
+Use a filename or a path in a shared folder. ALINA reads UTF-8 `.txt`, `.md`, or
 `.csv` files up to 16 KB and uses the local Ollama model. It saves a new
 `Meeting Notes - summary.md` beside the source and reports the path after
 reading the result back. On the phone, tap **Preview**, then **Run task**.
@@ -494,21 +505,21 @@ Answer any file permission requests in **Approvals**. Offline goals are saved
 on the phone for review when you reconnect.
 
 Click **Stop task** on the dashboard, or enter `stop this task` through an active
-input channel. VAVE stops before sending its next action and keeps earlier
+input channel. ALINA stops before sending its next action and keeps earlier
 activity in the journal.
 
-If you leave Netflix partway through a profile or playback request, VAVE
+If you leave Netflix partway through a profile or playback request, ALINA
 pauses the desktop actions. You can ask it for other work, including a file
 summary, while it waits. The floating orb names each step as it starts
 (`Opening Netflix`, `Looking for the 'Sohail' profile`) and says when it
 paused. Say `continue` - or press **Resume** on the paused card in Activity -
-and VAVE brings the saved Netflix window forward itself; a window that closed
+and ALINA brings the saved Netflix window forward itself; a window that closed
 or a tab that moved on is reported with what to do instead, and nothing is
 clicked. If more than one Netflix task is paused, say
 `continue Netflix for <profile>`. The Activity page shows what each paused
 task needs (the window, the tab, or the profile), how long is left, and offers
 **Cancel paused task**, or say `cancel the paused Netflix task`. A cancelled
-task stays cancelled. Paused tasks are kept for 30 minutes in the current VAVE
+task stays cancelled. Paused tasks are kept for 30 minutes in the current ALINA
 session, and one that expires says so in Activity instead of vanishing.
 
 #### 📁 Your Files, From Anywhere
@@ -532,7 +543,7 @@ first download. `python main.py --revoke-handoff <token-or-link>` kills one
 before its time, for the link that went to the wrong chat.
 
 #### 🗣️ Personal Voice Shortcuts
-Teach VAVE your own shorthand once, and it survives restarts:
+Teach ALINA your own shorthand once, and it survives restarts:
 ```
 "When I say coffee mode, do open youtube."
 "Delete shortcut coffee mode."
@@ -544,7 +555,7 @@ Shortcuts and the most-used command patterns are also reachable over REST:
 `GET /api/commands/frequent`, `GET|POST|DELETE /api/commands/shortcuts`.
 
 #### 🏠 Smart Home (Home Assistant)
-Point VAVE at Home Assistant and speak plainly — "turn off the bedroom
+Point ALINA at Home Assistant and speak plainly — "turn off the bedroom
 light", "dim the kitchen to 40", "set the living room to 24 degrees":
 ```json
 "home_assistant_url": "http://homeassistant.local:8123"
@@ -556,7 +567,7 @@ approval-held capability (`home.control`) over `GET /api/home/devices` and
 `POST /api/home/control`.
 
 #### 🧑‍💻 Coding Workflow (Distributed Agents)
-Ask for code in plain language and VAVE runs a small engineering team instead
+Ask for code in plain language and ALINA runs a small engineering team instead
 of a single model:
 1. **Planner** turns the goal into a file-level plan with dependencies.
 2. **Coder** / **TestWriter** agents execute independent tasks in waves.
@@ -602,7 +613,7 @@ other orchestrators. Exhaustion stops the work honestly ("Stopped: …" /
 token/cost counters: no provider here reports reliable consumption.
 
 #### 🚀 Manager Mode & Self-Evolution
-Open **Projects** in desktop dashboard to run higher-level Manager Mode. VAVE
+Open **Projects** in desktop dashboard to run higher-level Manager Mode. ALINA
 turns goal into bounded Vision Spec, delegates tasks, runs real test command,
 and sends failures plus reviewer remarks into next cycle. Supported engines:
 
@@ -610,7 +621,7 @@ and sends failures plus reviewer remarks into next cycle. Supported engines:
 - **OpenCode** — reserved for complex scaffolding when
   `opencode_only_for_complex` is enabled.
 - **OpenClaw** — browser, messaging, and gateway work.
-- **VAVE coding workflow** — guarded local fallback.
+- **ALINA coding workflow** — guarded local fallback.
 
 External Windows `.cmd`/`.bat` launchers are resolved to underlying executable
 instead of passing model text through `cmd.exe`. Engine failures, missing
@@ -618,7 +629,7 @@ deliverables, unsafe target paths, blocked test commands, and malformed review
 responses all fail closed. Emergency Stop halts between external calls; process
 already running finishes first.
 
-When VAVE records missing capability, review it under **Capability Gaps &
+When ALINA records missing capability, review it under **Capability Gaps &
 Evolution**. Implementation cannot start from `pending`: user must explicitly
 approve pending gap first. Registry uses atomic state transition
 `approved -> implementing -> implemented|failed`, preventing duplicate builds.
@@ -707,7 +718,7 @@ disable dry run mode
 
 Persistent config key is `"dry_run_enabled": false`. While active:
 
-- Safe read-only tools may execute so VAVE can inspect and plan.
+- Safe read-only tools may execute so ALINA can inspect and plan.
 - Sensitive, destructive, unknown, and outward-reaching tools return redacted
   `DRY RUN` results without calling underlying action.
 - Hard-denied operations remain blocked; rehearsal never weakens invariants.
@@ -727,8 +738,8 @@ Natural-language planning still needs a configured local Ollama model.
 
 | Shortcut | Action | Scope |
 | :--- | :--- | :--- |
-| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> | **Push-to-Talk** | From any app: press, say one command, VAVE answers. Set `push_to_talk_hotkey` to `""` in config.json to disable. |
-| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> | **Interrupt Speech** | Instantly silences VAVE TTS speech output. |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> | **Push-to-Talk** | From any app: press, say one command, ALINA answers. Set `push_to_talk_hotkey` to `""` in config.json to disable. |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> | **Interrupt Speech** | Instantly silences ALINA TTS speech output. |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd> | **GLOBAL KILL-SWITCH** | Freezes all active tasks, revokes temporary tokens, and blocks all tool calls. |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd> | **Next Walkthrough Step** | Advances the running guided walkthrough, if one is active. |
 
@@ -847,11 +858,11 @@ Natural-language planning still needs a configured local Ollama model.
 - [x] **Phase 17: Installed Apps First, OpenClaw Worker**:
   - An installed desktop app is the only route offered for that service: Netflix, Spotify and friends open in their own app and the browser tools are not given to the model at all. The hint, the tool list and the empty-elements fallback all say the same thing, so a chained request no longer leaves the app for a website halfway through.
   - “Open Netflix and open my profile” uses your saved name to choose the matching profile from Netflix's profile picker.
-  - Add “and play a new movie” to continue from that profile. VAVE follows visible catalog controls and reports playback once it can identify the movie in the player. It stops with the unverified step if the window loses focus or Netflix's controls are unreadable.
+  - Add “and play a new movie” to continue from that profile. ALINA follows visible catalog controls and reports playback once it can identify the movie in the player. It stops with the unverified step if the window loses focus or Netflix's controls are unreadable.
   - Installed-app detection is exact. It used to substring-match any word, so "play lofi hip hop" counted as a desktop app request ("hop" lived inside an unrelated shortcut name) and took the browser away from a web task.
   - When no app is installed the same request keeps its browser route, so "desktop app only" never leaves a service with nowhere to go.
   - `choose_from_list` clicks the closest row on a chooser screen (a profile, a menu), and every click now reports whether the focused window changed, so a dead click reads as dead instead of as progress.
-  - OpenClaw is installed at `E:\programs\openclaw` and reachable as `ask_openclaw`: it runs one embedded agent turn (local Ollama, no API key) and hands the reply back. Guarded as `agent.delegate` (sensitive), with a doctor line. VAVE still works with OpenClaw absent, as CLAUDE.md requires. A long job can run with `background=true`: the turn returns at once and the outcome is written to the task journal.
+  - OpenClaw is installed at `E:\programs\openclaw` and reachable as `ask_openclaw`: it runs one embedded agent turn (local Ollama, no API key) and hands the reply back. Guarded as `agent.delegate` (sensitive), with a doctor line. ALINA still works with OpenClaw absent, as CLAUDE.md requires. A long job can run with `background=true`: the turn returns at once and the outcome is written to the task journal.
   - `create_spreadsheet` writes a real `.xlsx` workbook when openpyxl is installed (now in `requirements.txt`), and still falls back to CSV without it.
   - A multi-word service name counts as one app ("prime video" used to be checked word by word and could never be detected as installed).
   - `find_and_click_text` looks twice in a Store app that was just focused, so a first-frame screenshot no longer reads as "text not found".

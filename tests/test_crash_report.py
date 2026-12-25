@@ -51,7 +51,7 @@ class CrashReportTests(VaveTestCase):
         except KeyError:
             report = crash_report.format_report(*sys.exc_info())
         self.assertIn("KeyError", report)
-        self.assertIn("VAVE", report)
+        self.assertIn("ALINA", report)
         self.assertIn("Python", report)
 
     def test_callback_exception_logs_and_opens_dialog_safely(self):

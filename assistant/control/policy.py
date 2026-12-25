@@ -98,7 +98,7 @@ class PolicyEngine:
         if not is_known(capability):
             return Judgement(
                 capability, Decision.REQUIRE_APPROVAL, risk,
-                "VAVE does not recognise this capability, so it asks first.")
+                "ALINA does not recognise this capability, so it asks first.")
 
         decision = RISK_DEFAULTS[risk]
         reason = (f"{describe(capability)} is {risk.value} risk."

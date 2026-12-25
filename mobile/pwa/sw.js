@@ -1,4 +1,4 @@
-/* VAVE mobile service worker: caches the app shell only, never API data. */
+/* ALINA mobile service worker: caches the app shell only, never API data. */
 
 const SHELL = ["./", "index.html", "styles.css", "app.js",
                "manifest.webmanifest", "icon-192.svg", "icon-512.svg"];
@@ -52,7 +52,7 @@ self.addEventListener("push", (event) => {
   } catch (e) {
     data = { message: event.data ? event.data.text() : "" };
   }
-  event.waitUntil(self.registration.showNotification(data.title || "VAVE", {
+  event.waitUntil(self.registration.showNotification(data.title || "ALINA", {
     body: data.message || "",
     icon: "icon-192.svg",
     badge: "icon-192.svg"

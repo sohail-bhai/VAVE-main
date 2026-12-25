@@ -2,6 +2,8 @@
 
 Status: **Stabilised release candidate** (cloud routing remains **disabled by default**: `cloud_brain_enabled: false`, `cloud_zero_cost_only: true`).
 
+> **Checkpoint clarification.** RC1 at `1de1563` had 3,313 tests in the clean checkout. The 3,326 result below includes 13 tests in the then-untracked `tests/test_phase3_audit.py`. Both prior runs reported three skips. Neither count is the current ALINA gate. See the [working report](ALINA_REPORT.md).
+
 ## 1. Scope & Baseline
 
 - Worktree: `E:/deepai/Desktop/home/worktrees/JarvisAssistant_V1_2_Config/t3-dc591636`

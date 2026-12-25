@@ -81,7 +81,7 @@ class MobilePwaTests(unittest.TestCase):
     def test_shell_files_served(self):
         index = self.client.get("/m/")
         self.assertEqual(200, index.status_code)
-        self.assertIn("VAVE Mobile", index.text)
+        self.assertIn("ALINA Mobile", index.text)
 
         for asset in ("styles.css", "app.js", "sw.js",
                       "manifest.webmanifest", "icon-192.svg", "icon-512.svg"):

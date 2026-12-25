@@ -95,7 +95,7 @@ class AccessMethods:
         permission or it holds nothing.
         """
         if self._stopped:
-            raise RuntimeError("VAVE is stopped. Reset before starting new work.")
+            raise RuntimeError("ALINA is stopped. Reset before starting new work.")
 
         judgement = self.policy.evaluate(capability, agent_id=agent_id,
                                          task_id=task_id, resource=resource)

@@ -94,7 +94,7 @@ def handle_settings_command(command):
         return True
 
     if "what is your name" in command:
-        commands.speak(f"My name is {commands.get_setting('assistant_name', 'Vave')}.")
+        commands.speak(f"My name is {commands.get_setting('assistant_name')}.")
         return True
 
     return False

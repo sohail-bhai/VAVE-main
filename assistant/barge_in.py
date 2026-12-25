@@ -48,7 +48,8 @@ NOISE_FLOOR_SMOOTHING = 0.05
 
 def _enabled() -> bool:
     from assistant.config import get_setting
-    return bool(get_setting("barge_in_enabled", True))
+    return (bool(get_setting("barge_in_enabled", True))
+            and get_setting("microphone_muted", False) is not True)
 
 
 def _setting(name, default, cast=float):
@@ -68,7 +69,8 @@ def open_microphone():
     from assistant.speech import _get_speech_recognition_module
 
     sr = _get_speech_recognition_module()
-    source = sr.Microphone()
+    index = _setting("microphone_index", -1, int)
+    source = sr.Microphone(device_index=index) if index >= 0 else sr.Microphone()
     with source:
         stream = getattr(source, "stream", None)
         if stream is None or not callable(getattr(stream, "read", None)):
@@ -148,7 +150,7 @@ class BargeInMonitor:
             if not self._speaking.is_set():
                 self._speaking.wait(0.25)
                 continue
-            if self._suspended.is_set():
+            if self._suspended.is_set() or not _enabled():
                 self._stop.wait(0.25)
                 continue
             try:

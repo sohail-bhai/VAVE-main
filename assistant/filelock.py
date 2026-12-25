@@ -87,7 +87,7 @@ def hold(path, timeout: float = 10.0):
         deadline = time.monotonic() + timeout
         while not try_lock(fd):
             if time.monotonic() >= deadline:
-                raise TimeoutError(f"{path.name} is held by another VAVE process")
+                raise TimeoutError(f"{path.name} is held by another assistant process")
             time.sleep(0.02)
         try:
             yield

@@ -93,7 +93,7 @@ class ScopedSystemPromptTests(unittest.TestCase):
         compact = brain_prompts.get_system_prompt_for_tools(["analyze_screen", "read_screen", "list_windows", "take_screenshot"])
         self.assertLess(len(compact), 2200)
         self.assertLess(len(compact), len(full) // 3)
-        self.assertIn("VAVE", compact)
+        self.assertIn("ALINA", compact)
 
     def test_broad_tool_set_keeps_full_system_prompt(self):
         full = brain_prompts.get_system_prompt()

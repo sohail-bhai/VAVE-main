@@ -181,7 +181,7 @@ def subscriptions_count():
     return len(_read())
 
 
-def notify(text, title="VAVE"):
+def notify(text, title="ALINA"):
     """Push one line to every stored subscription. Returns how many went out."""
     if not enabled() or not text:
         return 0

@@ -423,6 +423,11 @@ class WorktreeIsolationTests(unittest.TestCase):
     """Self-evolution works on a branch, somewhere other than the checkout."""
 
     def setUp(self):
+        # This disposable repo sets its own identity. On Windows an environment
+        # restore can drop empty GIT_CONFIG_VALUE_n entries but leave the count,
+        # making even "git init" fail before isolation can be exercised.
+        self.enterContext(patch.dict(os.environ))
+        os.environ.pop("GIT_CONFIG_COUNT", None)
         self.repo = Path(tempfile.mkdtemp(prefix="vave-evo-repo-"))
         self.addCleanup(shutil.rmtree, self.repo, ignore_errors=True)
         self._git("init")

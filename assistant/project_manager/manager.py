@@ -323,7 +323,7 @@ class ProjectManager:
             task,
             bool(result.get("ok")),
             report,
-            "VAVE coding workflow did not complete successfully.",
+            "ALINA coding workflow did not complete successfully.",
         )
 
     @staticmethod
@@ -591,7 +591,7 @@ class ProjectManager:
 
         for cycle in range(1, max_loops + 1):
             if _stop_requested():
-                remarks = "Project stopped by VAVE emergency stop."
+                remarks = "Project stopped by emergency stop."
                 last_eval = EvaluationResult(
                     approved=False,
                     test_passed=False,
@@ -615,7 +615,7 @@ class ProjectManager:
                     task_output = self._finish_delegation(
                         task,
                         False,
-                        error="Task cancelled by VAVE emergency stop.",
+                        error="Task cancelled by emergency stop.",
                     )
                     cycle_tasks.append({
                         "id": task.id,
@@ -667,7 +667,7 @@ class ProjectManager:
                 eval_res = EvaluationResult(
                     approved=False,
                     test_passed=False,
-                    remarks="Project stopped by VAVE emergency stop.",
+                    remarks="Project stopped by emergency stop.",
                     missing_criteria=["project was cancelled"],
                     cycle=cycle,
                 )

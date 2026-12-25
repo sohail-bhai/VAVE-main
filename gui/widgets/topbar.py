@@ -4,6 +4,7 @@ Contains global search trigger (Ctrl+K), notification bell, and user avatar.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import customtkinter as ctk
 from gui import icons, theme
 
@@ -79,7 +80,7 @@ class TopBar(ctk.CTkFrame):
         self.search_btn = ctk.CTkButton(
             center_frame,
             image=self.search_image,
-            text="   Ask VAVE anything\u2026",
+            text=f"   Ask {PRODUCT} anything\u2026",
             font=theme.font(12),
             fg_color=theme.CARD_BG,
             hover_color=theme.CARD_HOVER,

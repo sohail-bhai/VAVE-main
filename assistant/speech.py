@@ -255,7 +255,9 @@ def _apply_voice_settings(engine):
     voices = engine.getProperty("voices")
 
     if voices:
-        engine.setProperty("voice", voices[0].id)
+        female = next((v for v in voices if "zira" in str(v.id).lower()
+                       or str(getattr(v, "gender", "")).lower() == "female"), voices[0])
+        engine.setProperty("voice", female.id)
 
     engine.setProperty("rate", get_int_setting("voice_rate", 170))
     engine.setProperty("volume", get_float_setting("voice_volume", 1.0))
@@ -308,6 +310,7 @@ import threading
 _speech_queue = queue.Queue(maxsize=64)
 _speech_thread = None
 _speech_stop_event = None
+_generation = threading.Event()
 _speech_lock = threading.RLock()
 _pygame_lock = threading.Lock()
 _edge_breaker = None
@@ -342,7 +345,43 @@ def _get_edge_breaker():
         )
     return _edge_breaker
 
+_last_voice = "Idle"
+
+
+def voice_status():
+    return _last_voice
+
+
+def _offline_wav(text, path, engine):
+    """Return False for the system engine, including synthesis failures."""
+    global _last_voice
+    if engine == "kokoro":
+        try:
+            from assistant.local_voice import synthesize
+            voice = get_setting("kokoro_voice", "af_heart")
+            synthesize(text, path, voice, get_int_setting("voice_rate", 170),
+                       get_float_setting("voice_volume", 1.0), adaptive=True)
+            _last_voice = f"Kokoro · {voice}"
+            return True
+        except Exception as exc:
+            logger.info("Kokoro unavailable (%s). Trying system voice.", type(exc).__name__)
+    elif engine != "system":
+        try:
+            import wave
+            voice = _get_piper_voice()
+            if voice:
+                with wave.open(path, "wb") as stream:
+                    voice.synthesize_wav(text, stream)
+                _last_voice = "Piper"
+                return True
+        except Exception as exc:
+            logger.info("Piper unavailable (%s). Trying system voice.", type(exc).__name__)
+    _last_voice = "System voice"
+    return False
+
+
 def _audio_worker(worker_queue=None, stop_event=None):
+    global _last_voice
     import asyncio
 
     active_queue = worker_queue if worker_queue is not None else _speech_queue
@@ -357,6 +396,19 @@ def _audio_worker(worker_queue=None, stop_event=None):
                 break
             continue
         text, start_cb, end_cb = item
+        # The test harness can exercise enqueue and cancellation, but ordinary
+        # tests must never play audio or contact a hosted synthesizer.
+        if os.environ.get("VAVE_TEST_QUIET") and active_queue is _speech_queue:
+            active_queue.task_done()
+            continue
+        cancelled = getattr(start_cb, "cancelled", _generation)
+
+        def obsolete():
+            return cancelled.is_set() or stopped.is_set()
+
+        if obsolete():
+            active_queue.task_done()
+            continue
 
         file_id = str(uuid.uuid4())
 
@@ -368,9 +420,14 @@ def _audio_worker(worker_queue=None, stop_event=None):
         temp_wav = os.path.join(tempfile.gettempdir(),
                                 f"vave_speech_{file_id}.wav")
 
+        choice = "system"
         try:
             from assistant.reliability.circuit_breaker import CircuitOpen
 
+            choice = get_setting("voice_engine", "system")
+            if (choice != "edge" or get_setting("online_speech_allowed", False) is not True
+                    or not getattr(start_cb, "allow_online", False)):
+                raise CircuitOpen("offline speech selected")
             breaker = _get_edge_breaker()
             if not breaker.allow():
                 raise CircuitOpen("cloud speech circuit is open")
@@ -379,7 +436,7 @@ def _audio_worker(worker_queue=None, stop_event=None):
 
             async def _generate():
                 try:
-                    communicate = edge_tts.Communicate(text, "en-US-ChristopherNeural")
+                    communicate = edge_tts.Communicate(text, "en-US-JennyNeural")
                     await communicate.save(temp_audio)
                 finally:
                     # Allow aiohttp SSL transport callbacks on Windows ProactorEventLoop
@@ -387,14 +444,18 @@ def _audio_worker(worker_queue=None, stop_event=None):
                     await asyncio.sleep(0.25)
 
             asyncio.run(_generate())
-            if stopped.is_set():
+            if obsolete():
                 continue
 
             envelope = extract_audio_envelope(temp_audio, step_ms=50)
             with _pygame_lock:
+                if obsolete():
+                    continue
                 pygame.mixer.init()
                 pygame.mixer.music.load(temp_audio)
+                pygame.mixer.music.set_volume(get_float_setting("voice_volume", 1.0))
                 pygame.mixer.music.play()
+                _last_voice = "Edge · online"
             env_stop = threading.Event()
             env_thread = None
             start_cb(text)
@@ -444,17 +505,12 @@ def _audio_worker(worker_queue=None, stop_event=None):
             except Exception:
                 logger.info("[VAVE] Cloud voice unavailable. Using offline voice.")
             try:
-                if stopped.is_set():
+                if obsolete():
                     continue
-                voice = _get_piper_voice()
-                if voice:
-                    import wave
-                    import winsound
-                    with wave.open(temp_wav, 'wb') as wav_file:
-                        voice.synthesize_wav(text, wav_file)
-
-                    if stopped.is_set():
+                if _offline_wav(text, temp_wav, choice):
+                    if obsolete():
                         continue
+                    import winsound
                     envelope = extract_wav_envelope(temp_wav, step_ms=50)
                     env_stop = threading.Event()
                     env_thread = None
@@ -468,19 +524,24 @@ def _audio_worker(worker_queue=None, stop_event=None):
                         )
                         env_thread.start()
                     try:
-                        winsound.PlaySound(temp_wav, winsound.SND_FILENAME)
+                        import wave
+                        with wave.open(temp_wav, "rb") as wav:
+                            duration = wav.getnframes() / wav.getframerate()
+                        with _speech_lock:
+                            if obsolete():
+                                continue
+                            winsound.PlaySound(temp_wav, winsound.SND_FILENAME | winsound.SND_ASYNC)
+                        cancelled.wait(duration + 0.05)
                     finally:
                         env_stop.set()
                         if env_thread is not None:
                             env_thread.join(timeout=0.3)
                 else:
                     # Hard fallback to built-in Windows pyttsx3
-                    from assistant.config import get_setting
-                    logger.info("[VAVE] High-quality offline voice missing. Falling back to pyttsx3...")
+                    logger.debug("Using system speech synthesis")
                     import pyttsx3
                     engine = pyttsx3.init()
-                    engine.setProperty('rate', get_setting("voice_rate", 170))
-                    engine.setProperty('volume', get_setting("voice_volume", 1.0))
+                    _apply_voice_settings(engine)
                     try:
                         engine.connect(
                             "started-word",
@@ -508,9 +569,12 @@ def _audio_worker(worker_queue=None, stop_event=None):
                         cadence_thread = threading.Thread(
                             target=_cadence_loop, daemon=True, name="vave-pyttsx3-cadence"
                         )
-                    engine.say(text)
+                    with _speech_lock:
+                        if obsolete():
+                            continue
+                        _set_active_pyttsx3(engine)
+                        engine.say(text)
                     start_cb(text)
-                    _set_active_pyttsx3(engine)
                     if cadence_thread is not None:
                         cadence_thread.start()
                     try:
@@ -521,7 +585,8 @@ def _audio_worker(worker_queue=None, stop_event=None):
                             cadence_thread.join(timeout=0.3)
                         _set_active_pyttsx3(None)
             except Exception as error:
-                logger.info("Speech output error: %s", error)
+                _last_voice = "Unavailable"
+                logger.info("Speech output error: %s", type(error).__name__)
 
         finally:
             try:
@@ -618,6 +683,9 @@ def interrupt_speech():
     """Instantly clears the speech queue and stops any currently playing audio."""
     # 1. Clear queued speech under _speech_lock, then run callbacks outside it.
     with _speech_lock:
+        global _generation
+        _generation.set()
+        _generation = threading.Event()
         active_queue = _speech_queue
         drained = _drain_speech_queue(active_queue)
     _finalize_drained_speech(active_queue, drained)
@@ -640,14 +708,26 @@ def interrupt_speech():
     _barge_in("note_speech_finished")
     logger.info("\n[VAVE] Audio Interrupted!\n")
 
+def output_pending():
+    return bool(_speech_queue.unfinished_tasks)
+
+
+def safe_text(text):
+    import re
+    from assistant.events import _scrub_text
+    return re.sub(r"(?i)\b(?:api[_ -]?key|password|access[_ -]?token|authorization|secret)\s*[:=]\s*[^\n]+",
+                  "[redacted]", _scrub_text(str(text)))
+
+
 def speak(text):
-    assistant_name = get_setting("assistant_name", "VAVE")
+    text = safe_text(text)
+    assistant_name = get_setting("assistant_name", "Alina")
     try:
         logger.info(f"{assistant_name.upper()}: {text}")
     except UnicodeEncodeError:
         encoding = sys.stdout.encoding or "utf-8"
-        safe_text = text.encode(encoding, errors="replace").decode(encoding)
-        logger.info(f"{assistant_name.upper()}: {safe_text}")
+        printable = text.encode(encoding, errors="replace").decode(encoding)
+        logger.info(f"{assistant_name.upper()}: {printable}")
     _notify(_assistant_response_callback, text)
 
     origin = "voice"
@@ -662,6 +742,9 @@ def speak(text):
     if origin in ("mobile", "sms", "whatsapp") or not _speech_enabled:
         return
 
+    from assistant.personality import preferences
+    if preferences()[0] == "quiet":
+        return
     with _speech_lock:
         try:
             start_speech_thread()
@@ -669,6 +752,7 @@ def speak(text):
             logger.debug("Speech worker unavailable (runtime stopping)")
             return
         target_queue = _speech_queue
+        generation = _generation
 
     allow_barge_in = _voice_reply.get()
     playing = False
@@ -693,11 +777,17 @@ def speak(text):
         _notify(_speech_finished_callback, t)
 
     with _speech_lock:
-        if target_queue is not _speech_queue:
+        if generation.is_set() or target_queue is not _speech_queue:
             logger.warning("Speech cancelled during shutdown")
             return
         try:
-            target_queue.put_nowait((text, start_cb, end_cb))
+            from assistant.speech_text import chunks
+            start_cb.cancelled = generation
+            start_cb.allow_online = (get_setting("online_speech_allowed", False) is True
+                                     and get_setting("voice_engine", "system") == "edge"
+                                     and "[redacted]" not in text and "***" not in text)
+            for part in chunks(text):
+                target_queue.put_nowait((part, start_cb, end_cb))
         except queue.Full:
             logger.warning("Speech queue full; declining new audio")
 
@@ -816,6 +906,9 @@ def listen(
     """
 
     global MIC_CALIBRATED, _google_notice_shown
+    if get_setting("microphone_muted", False) is True:
+        _emit_listen_status("Microphone muted", status_callback)
+        return ""
 
     try:
         sr = _get_speech_recognition_module()
@@ -840,7 +933,8 @@ def listen(
     _barge_in("suspend")
 
     try:
-        with sr.Microphone() as source:
+        index = get_int_setting("microphone_index", -1)
+        with (sr.Microphone(device_index=index) if index >= 0 else sr.Microphone()) as source:
             if not MIC_CALIBRATED:
                 message = "Calibrating microphone"
                 logger.info(f"{message}. Stay silent for 1 second...")
@@ -872,6 +966,8 @@ def listen(
                     source.stream = raw_stream
                     _notify(_audio_level_callback, 0.0)
 
+        if get_setting("microphone_muted", False) is True:
+            return ""
         logger.info("Recognizing...")
         engine = active_engine()
         # The status line names where the audio is going, so a default install
@@ -906,7 +1002,7 @@ def listen(
             return ""
         command = command.lower().strip()
 
-        logger.info(f"You: {command}")
+        logger.info("You: %s", safe_text(command))
         return command
 
     except sr.WaitTimeoutError:

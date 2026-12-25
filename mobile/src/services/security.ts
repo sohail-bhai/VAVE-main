@@ -101,7 +101,7 @@ export const securityService = {
         : 'protected';
 
     const message = status.stopped
-      ? 'Everything is stopped. VAVE will not start new work.'
+      ? 'Everything is stopped. ALINA will not start new work.'
       : status.agents_quarantined > 0
         ? `${status.agents_quarantined} helper is isolated.`
         : "You're protected";

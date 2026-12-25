@@ -62,7 +62,7 @@ export default function WhileAwayScreen() {
   const handleStartWorking = async () => {
     const chosen = options.filter(o => o.enabled);
     if (chosen.length === 0) {
-      Alert.alert('Select Tasks', 'Enable at least one check for VAVE to start.');
+      Alert.alert('Select Tasks', 'Enable at least one check for ALINA to start.');
       return;
     }
     setBusy(true);

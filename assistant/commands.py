@@ -254,7 +254,7 @@ _QUIT_PATTERN = re.compile(
     r"(?:power|turn)\s+(?:off|down))"
     # Only an addressee that unambiguously means the assistant itself. "the app"
     # and "the window" are deliberately absent: those mean the foreground app.
-    r"(?:\s+(?:yourself|jarvis|vave|the\s+assistant))?"
+    r"(?:\s+(?:yourself|alina|jarvis|vave|the\s+assistant))?"
     r"\s*[.!]?\s*$",
     re.IGNORECASE,
 )
@@ -530,7 +530,12 @@ def execute_command_detailed(command, auto_confirm=False):
 
     global _last_command
     as_said = str(command or "").strip()
-    command = _trim_request(as_said)
+    from assistant.identity import addressed_request
+    request = addressed_request(as_said)
+    if as_said and not request:
+        speak("I'm listening.")
+        return CommandOutcome(handled=True)
+    command = _trim_request(request)
 
     controlled = _handle_dry_run_control(command)
     if controlled is not None:
@@ -551,6 +556,21 @@ def execute_command_detailed(command, auto_confirm=False):
         finally:
             call_context.reset_dry_run(token)
 
+    if command.casefold().rstrip(".!?") in ("stop speaking", "stop talking", "be silent"):
+        from assistant.speech import interrupt_speech
+        interrupt_speech()
+        return CommandOutcome(handled=True)
+
+    from assistant import personality
+    if not guard.dry_run_active():
+        reply = personality.switch(command)
+        if reply:
+            if personality.preferences()[0] == "quiet":
+                from assistant.speech import interrupt_speech
+                interrupt_speech()
+            speak(reply)
+            return CommandOutcome(handled=True)
+
     if is_quit_command(command):
         # "stop" is also how a running walkthrough is ended. The bare word
         # used to quit the assistant out from under a walkthrough, which is
@@ -566,6 +586,12 @@ def execute_command_detailed(command, auto_confirm=False):
             handled=True, should_continue=False,
             result=ActionResult(ActionStatus.SUCCEEDED, tool="quit",
                                 summary="conversation ended by user"))
+
+    # A scenario describes the entire chain. Splitting it would turn the
+    # clause after "then" into an independently executable command.
+    if re.match(r"^(?:imagine|suppose)\b", command, re.I):
+        ask_ai(command, auto_confirm=auto_confirm)
+        return CommandOutcome(handled=True)
 
     _last_command = command
     from assistant.command_chain import split_chain
@@ -652,6 +678,20 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
 
     if guard.dry_run_active():
         ask_ai(command, auto_confirm=True)
+        return True
+
+    voice_control = {
+        "mute microphone": "disable_voice_input",
+        "unmute microphone": "enable_voice_input",
+        "disable speech output": "disable_speech_output",
+        "enable speech output": "enable_speech_output",
+    }.get(command.casefold().rstrip(".!"))
+    if voice_control:
+        from assistant import system_tasks
+        try:
+            speak(guard.call(getattr(system_tasks, voice_control), voice_control))
+        except guard.ToolDenied:
+            speak("That voice setting was not changed.")
         return True
 
     # While teaching, commands are part of the demonstration.

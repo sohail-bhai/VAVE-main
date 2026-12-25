@@ -1,4 +1,4 @@
-# What VAVE can do
+# What ALINA can do
 
 Generated from `assistant/control/capabilities.py` by
 `python -m assistant.capability_sheet --write`. Do not edit by hand: the
@@ -47,7 +47,7 @@ approval.
 | `google.gmail.send` | high | Send email as you |
 | `home.control` | high | Switch home devices on and off |
 | `home.read` | medium | Read your smart home device states |
-| `memory.read` | low | Read what VAVE remembers |
+| `memory.read` | low | Read what ALINA remembers |
 | `memory.write` | medium | Remember something new |
 | `repo.apply` | high | Apply a coding change in a repository |
 | `system.action` | low | Trigger multimedia or system events |
@@ -56,7 +56,7 @@ approval.
 | `system.notify` | low | Send you a message |
 | `system.power` | high | Lock, restart or shut down |
 | `system.screen.read` | medium | See what is on screen |
-| `system.settings.write` | medium | Change VAVE settings |
+| `system.settings.write` | medium | Change ALINA settings |
 | `system.shell.run` | critical | Run terminal commands |
 | `system.window.close` | high | Close a window on this computer |
 | `system.window.manage` | low | Resize, reposition or snap application windows |

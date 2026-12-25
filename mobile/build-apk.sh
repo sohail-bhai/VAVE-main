@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds a standalone VAVE APK.
+# Builds a standalone ALINA APK.
 #
 # Release, not debug, and that is the whole point: the debug variant is listed
 # in `debuggableVariants`, so Gradle skips bundling the JavaScript into it and
@@ -13,7 +13,7 @@
 set -euo pipefail
 
 echo "=========================================="
-echo " Building VAVE Standalone Android APK   "
+echo " Building ALINA Standalone Android APK   "
 echo "=========================================="
 
 MOBILE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

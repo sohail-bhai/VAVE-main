@@ -4,6 +4,7 @@ Shows web searches, background research tasks, and live browser progress.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import logging
 import threading
 
@@ -42,7 +43,7 @@ class WebPage(ctk.CTkScrollableFrame):
 
         ctk.CTkLabel(
             header,
-            text="Ask VAVE to find answers, research topics, or perform web actions for you.",
+            text=f"Ask {PRODUCT} to find answers, research topics, or perform web actions for you.",
             font=theme.font(12),
             text_color=theme.TEXT_SECONDARY,
             anchor="w",
@@ -241,7 +242,7 @@ class WebPage(ctk.CTkScrollableFrame):
             self._build_browser_progress_refresh()
             return
         if task is None:
-            store.add_system_log("VAVE is stopped, so that task did not start.",
+            store.add_system_log(f"{PRODUCT} is stopped, so that task did not start.",
                                  "waiting")
             store.browser_progress["state"] = "idle"
             self._build_browser_progress_refresh()

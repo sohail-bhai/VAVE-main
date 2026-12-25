@@ -86,12 +86,12 @@ def _toast_stored_approval(entry, message, tool="", tier="") -> None:
             ("Approve", uri_actions.build_uri("approve", approval_id, nonce)),
             ("Deny", uri_actions.build_uri("deny", approval_id, nonce)),
         ]
-        if not system_tasks.notify_actions("VAVE needs approval", text,
+        if not system_tasks.notify_actions("ALINA needs approval", text,
                                           actions):
             # No actionable toast here: the question is still waiting in the
             # approvals queue, and a plain notice says where to find it.
             system_tasks.notify_user(
-                "VAVE needs approval",
+                "ALINA needs approval",
                 f"{text}\nAnswer it with: python main.py --approve {approval_id}")
     except Exception as error:
         logger.debug("Could not announce the stored approval: %s", error)
@@ -218,6 +218,11 @@ class ConfirmationBroker:
             return result
 
         logger.warning(f"Confirmation {req_id} timed out.")
+        # Expiry is neither consent nor a denial. Retire only the expired card.
+        try:
+            self._bus.emit(events.EVENT_CONFIRM_EXPIRED, "Approval timed out", req_id=req_id)
+        except Exception:
+            logger.debug("Could not signal approval timeout", exc_info=True)
         # A question nobody answered in the window is not a no. Keep it
         # where it can still be answered instead of dropping it.
         try:

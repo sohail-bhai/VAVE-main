@@ -256,6 +256,41 @@ class GuiConfirmQueueAndResyncTests(VaveTestCase):
         ctk.set_appearance_mode("dark")
         return _Harness()
 
+    def test_timeout_and_cancel_dismiss_card_on_next_poll(self):
+        from assistant import confirm, events
+
+        bus = events.EventBus()
+        broker = confirm.ConfirmationBroker()
+        broker.configure(bus)
+        app = self._build_harness(bus)
+        self.addCleanup(app.destroy)
+        emit = bus.emit
+
+        def show_before_deadline(kind, *args, **payload):
+            emit(kind, *args, **payload)
+            if kind == events.EVENT_CONFIRM_REQUEST:
+                app._poll_events()
+                self.assertIsNotNone(app._approval_modal)
+                self.assertEqual([payload["req_id"]], broker.list_pending())
+                seen.append(payload["req_id"])
+                if cancel:
+                    confirm.cancel_pending()
+
+        with mock.patch.object(confirm, "_broker", broker), \
+                mock.patch.object(confirm, "WAIT_SECONDS", 0), \
+                mock.patch.object(confirm, "_toast_stored_approval"), \
+                mock.patch("assistant.approvals.consume_grant", return_value=False), \
+                mock.patch("assistant.approvals.record") as record, \
+                mock.patch.object(bus, "emit", side_effect=show_before_deadline):
+            for cancel in (False, True):
+                seen = []
+                self.assertFalse(broker.request_confirmation("Test request?", "desktop"))
+                self.assertFalse(broker.resolve(seen[0], True))
+                app._poll_events()
+                self.assertIsNone(app._approval_modal)
+                self.assertEqual(set(), app._pending_confirms)
+            record.assert_called_once()
+
     def test_two_concurrent_confirm_requests_display_sequentially(self):
         from assistant import confirm, events
 

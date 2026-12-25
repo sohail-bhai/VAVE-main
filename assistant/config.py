@@ -94,6 +94,8 @@ _STRING_LIMITS = {
 
 _NUMBER_RANGES = {
     "voice_rate": (80, 400),
+    "microphone_index": (-1, 1024),
+    "follow_up_seconds": (0, 60),
     "voice_volume": (0.0, 1.0),
     "llm_tool_temperature": (0.0, 2.0),
     "llm_chat_temperature": (0.0, 2.0),
@@ -212,6 +214,19 @@ def _validate_value(key, value, default, path, issues):
         if key in ("user_name", "assistant_name") and not value.strip():
             issues.append(_issue(path, "must not be empty; default restored"))
             return default
+        if key == "voice_engine" and value not in ("system", "kokoro", "piper", "edge"):
+            issues.append(_issue(path, "unknown voice engine; system voice restored"))
+            return default
+        if key == "conversation_style":
+            from assistant.personality import STYLES
+            if value not in STYLES:
+                issues.append(_issue(path, "unknown conversational style"))
+                return default
+        if key == "kokoro_voice":
+            from assistant.local_voice import VOICES
+            if value not in VOICES:
+                issues.append(_issue(path, "unknown Kokoro voice"))
+                return default
         if key == "cloud_routing_mode" and value not in _CLOUD_ROUTING_MODES:
             issues.append(_issue(
                 path, "must be one of 'auto', 'manual', 'local_only'; default restored"))
@@ -747,6 +762,9 @@ def repair_config():
 
 def get_setting(key: str, default=None):
     config = load_config()
+    if key == "assistant_name":
+        from assistant.identity import spoken_name
+        return spoken_name(config.get(key, default))
     return config.get(key, default)
 
 

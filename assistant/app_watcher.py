@@ -8,6 +8,7 @@ ControlPlane so connected phones get alerted right away.
 
 from __future__ import annotations
 
+from assistant.identity import assistant_window
 from dataclasses import dataclass
 import hashlib
 import logging
@@ -56,7 +57,7 @@ def _score_window_title(target: str, candidate_title: str) -> int:
     """Rank how well `candidate_title` matches `target` (0 = no match)."""
     raw_target = str(target or "").strip().lower()
     lower_title = str(candidate_title or "").strip().lower()
-    if not raw_target or not lower_title or "vave" in lower_title:
+    if not raw_target or not lower_title or assistant_window(lower_title):
         return 0
     if lower_title == raw_target:
         return 1000
@@ -84,7 +85,7 @@ def _score_browser_candidate(target: str, candidate_title: str, browser_hints: s
     title_score = _score_window_title(target, candidate_title)
     lower_title = str(candidate_title or "").strip().lower()
     lower_hints = str(browser_hints or "").strip().lower()
-    if not lower_title or "vave" in lower_title:
+    if not lower_title or assistant_window(lower_title):
         return 0
 
     tokens = _significant_tokens(target)
@@ -181,7 +182,7 @@ def _list_open_window_titles() -> list[str]:
                 name = str(getattr(win, "Name", "") or "").strip()
                 if not name or getattr(win, "ProcessId", None) == current_pid:
                     continue
-                if "vave" in name.lower():
+                if assistant_window(name):
                     continue
                 if name not in seen:
                     seen.add(name)
@@ -298,7 +299,7 @@ def _default_window_probe(target: str) -> WindowProbeSnapshot:
                 name = str(getattr(win, "Name", "") or "").strip()
                 if not name or getattr(win, "ProcessId", None) == current_pid:
                     continue
-                if "vave" in name.lower():
+                if assistant_window(name):
                     continue
                 candidates.append((name, win))
 

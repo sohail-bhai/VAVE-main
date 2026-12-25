@@ -86,7 +86,7 @@ class HealthReport:
             CheckStatus.FAILED: "FAIL",
             CheckStatus.SKIPPED: "SKIP",
         }
-        lines = [f"VAVE Doctor: {self.level.value.upper()}"]
+        lines = [f"ALINA Doctor: {self.level.value.upper()}"]
         for check in self.checks:
             latency = f" ({check.latency_ms:.0f} ms)" if check.latency_ms else ""
             lines.append(

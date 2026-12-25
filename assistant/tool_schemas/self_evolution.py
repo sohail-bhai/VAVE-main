@@ -30,7 +30,7 @@ SELF_EVOLUTION_TOOLS = [
                     "task_description": {"type": "string", "description": "The user request or task that could not be completed reliably."},
                     "missing_capability": {"type": "string", "description": "Concise title of the missing tool or feature (e.g. 'Telegram File Uploader', 'Docker Container Manager')."},
                     "reason": {"type": "string", "description": "Why current tools failed or were insufficient."},
-                    "proposed_solution": {"type": "string", "description": "Technical design or blueprint for how VAVE should implement this capability."}
+                    "proposed_solution": {"type": "string", "description": "Technical design or blueprint for how ALINA should implement this capability."}
                 },
                 "required": ["task_description", "missing_capability", "reason", "proposed_solution"]
             }

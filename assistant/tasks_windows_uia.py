@@ -14,6 +14,7 @@ way tasks_windows is imported: after assistant.system_tasks.
 """
 from __future__ import annotations
 
+from assistant.identity import assistant_window
 import logging
 logger = logging.getLogger(__name__)
 
@@ -235,13 +236,13 @@ def write_to_screen_line(line_number: int, text: str):
     # Priority 2: Check current foreground window if not VAVE
     fg = auto.GetForegroundControl()
     if fg and fg.ControlType == auto.ControlType.WindowControl:
-        if fg.ProcessId != current_pid and "vave" not in fg.Name.lower() and fg not in candidates:
+        if fg.ProcessId != current_pid and not assistant_window(fg.Name) and fg not in candidates:
             candidates.append(fg)
 
     # Priority 3: Desktop windows excluding VAVE
     for w in auto.GetRootControl().GetChildren():
         if w.ControlType == auto.ControlType.WindowControl:
-            if w.ProcessId != current_pid and "vave" not in w.Name.lower() and w not in candidates:
+            if w.ProcessId != current_pid and not assistant_window(w.Name) and w not in candidates:
                 candidates.append(w)
 
     target_win = None
@@ -410,11 +411,11 @@ def get_clickable_elements(window_title=None):
                         f"Use list_windows to see what is available.")
         else:
             active_window = auto.GetForegroundControl()
-            if not active_window or active_window.ProcessId == current_pid or "vave" in (active_window.Name or "").lower():
+            if not active_window or active_window.ProcessId == current_pid or assistant_window((active_window.Name or "")):
                 active_window = None
                 for w in auto.GetRootControl().GetChildren():
                     if w.ControlType == auto.ControlType.WindowControl and w.BoundingRectangle.width() > 100:
-                        if w.ProcessId != current_pid and "vave" not in (w.Name or "").lower():
+                        if w.ProcessId != current_pid and not assistant_window((w.Name or "")):
                             active_window = w
                             break
             if not active_window:

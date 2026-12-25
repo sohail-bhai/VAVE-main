@@ -22,7 +22,7 @@ PLANNING_PROMPT = """Break this goal into at most {limit} steps.
 Goal: {goal}
 
 Rules:
-- Each label is what VAVE will DO, phrased for a person watching:
+- Each label is the action you will take, phrased for a person watching:
   "Analysing the repository", not "read_file()".
 - If the goal is already a single simple action or read-only question, return a
   single 1-item array rather than inventing extra steps. Never invent generic

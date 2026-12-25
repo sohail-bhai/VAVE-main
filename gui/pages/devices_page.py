@@ -5,6 +5,7 @@ is connected to this computer.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import customtkinter as ctk
 
 from assistant.api.server import get_local_server
@@ -38,7 +39,7 @@ class DevicesPage(ctk.CTkScrollableFrame):
 
         ctk.CTkLabel(
             header,
-            text="These are the devices VAVE can work with.",
+            text=f"These are the devices {PRODUCT} can work with.",
             font=theme.font(12),
             text_color=theme.TEXT_SECONDARY,
             anchor="w",
@@ -509,7 +510,7 @@ class DevicesPage(ctk.CTkScrollableFrame):
         # Capabilities list
         ctk.CTkLabel(
             inner,
-            text="\nVAVE can:",
+            text=f"\n{PRODUCT} can:",
             font=theme.font(11, "bold"),
             text_color=theme.TEXT_MUTED,
             anchor="w",

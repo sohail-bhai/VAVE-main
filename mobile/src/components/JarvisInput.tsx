@@ -26,7 +26,7 @@ interface JarvisInputProps {
   placeholder?: string;
 }
 
-export function JarvisInput({ onSubmit, placeholder = 'Ask VAVE anything…' }: JarvisInputProps) {
+export function JarvisInput({ onSubmit, placeholder = 'Ask ALINA anything…' }: JarvisInputProps) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
   const [text, setText] = useState('');
@@ -76,7 +76,7 @@ export function JarvisInput({ onSubmit, placeholder = 'Ask VAVE anything…' }: 
         if (!perm.granted) {
           Alert.alert(
             'Microphone Permission',
-            'Allow microphone access so VAVE can transcribe your voice command on your PC.',
+            'Allow microphone access so ALINA can transcribe your voice command on your PC.',
           );
           return;
         }

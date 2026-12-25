@@ -44,7 +44,7 @@ CATALOG = {
     "system.input.control": (RiskLevel.HIGH, "Control the mouse and keyboard"),
     "system.shell.run": (RiskLevel.CRITICAL, "Run terminal commands"),
     "system.power": (RiskLevel.HIGH, "Lock, restart or shut down"),
-    "system.settings.write": (RiskLevel.MEDIUM, "Change VAVE settings"),
+    "system.settings.write": (RiskLevel.MEDIUM, "Change ALINA settings"),
     "system.notify": (RiskLevel.LOW, "Send you a message"),
     "system.action": (RiskLevel.LOW, "Trigger multimedia or system events"),
     "system.app.launch": (RiskLevel.MEDIUM, "Launch an application on this computer"),
@@ -77,7 +77,7 @@ CATALOG = {
     "home.control": (RiskLevel.HIGH, "Switch home devices on and off"),
 
     # -- Knowledge --------------------------------------------------------
-    "memory.read": (RiskLevel.LOW, "Read what VAVE remembers"),
+    "memory.read": (RiskLevel.LOW, "Read what ALINA remembers"),
     "memory.write": (RiskLevel.MEDIUM, "Remember something new"),
     "web.search": (RiskLevel.LOW, "Search the web"),
 
@@ -278,7 +278,7 @@ def risk_for(capability):
 def describe(capability):
     """Plain language for the approval screen, never the raw name alone."""
     entry = CATALOG.get(capability)
-    return entry[1] if entry else f"Do something VAVE does not recognise ({capability})"
+    return entry[1] if entry else f"Do something ALINA does not recognise ({capability})"
 
 
 def capability_for_tool(tool_name):

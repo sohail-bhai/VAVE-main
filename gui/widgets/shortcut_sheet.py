@@ -8,6 +8,7 @@ nobody can find is a command that does not exist.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import customtkinter as ctk
 
 from gui import a11y, theme
@@ -16,7 +17,7 @@ from gui import a11y, theme
 # not the manual.
 PHRASE_ROWS = (
     ("/point Save", "Point the orb at a label on screen"),
-    ("point it out / do it", "Answer VAVE's \"point or do it\" question"),
+    ("point it out / do it", f"Answer {PRODUCT}'s \"point or do it\" question"),
     ("click it", "Press the spot the pointer just found"),
     ("walk me through ...", "Start a step-by-step walkthrough"),
     ("next / back / repeat / stop", "Drive a running walkthrough"),

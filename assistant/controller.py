@@ -43,6 +43,7 @@ class AssistantController:
         self._speak_depth = 0
         self._running = False
         self._listening = False
+        self._follow_until = 0.0
         self._task_lock = threading.Lock()
         self._active_task = None
         self._last_audio_emit_at = 0.0
@@ -138,7 +139,7 @@ class AssistantController:
         threading.Thread(target=_runner, daemon=True, name="task-auto-resume").start()
 
     def _on_wakeword_detected(self):
-        """Called by the background thread when 'Hey Vave' is heard."""
+        """Called by the background thread after an acoustic detection."""
         from assistant.speech import interrupt_speech
         from assistant.wakeword import pause_wakeword, record_outcome
         
@@ -181,6 +182,14 @@ class AssistantController:
                 self.greet()
 
         while self._running:
+            from assistant.speech import output_pending
+            if get_setting("microphone_muted", False) is True:
+                self.events.emit(EVENT_STATUS, "Microphone muted")
+                self._running = False
+                break
+            if output_pending():
+                time.sleep(0.05)
+                continue
             self.run_once()
 
         self.set_state(AssistantState.STOPPED)
@@ -254,9 +263,9 @@ class AssistantController:
 
     def greet(self):
         user_name = get_setting("user_name", "Sir")
-        assistant_name = get_setting("assistant_name", "Vave")
+        assistant_name = get_setting("assistant_name")
 
-        speak(f"Hello {user_name}, I am {assistant_name}. Version 1.2 is ready.")
+        speak(f"Hi {user_name}, I'm {assistant_name}.")
         speak("How can I help you?")
 
     def run_once(self):
@@ -270,6 +279,9 @@ class AssistantController:
             return True
 
         try:
+            if get_setting("microphone_muted", False) is True:
+                self.events.emit(EVENT_STATUS, "Microphone muted")
+                return True
             if self._listening:
                 self.events.emit(EVENT_STATUS, "Listening is already in progress.")
                 return True
@@ -277,7 +289,22 @@ class AssistantController:
             self._listening = True
             try:
                 _stt_started = time.time()
+                from assistant.identity import voice_request
+                from assistant.speech import output_pending
+                required = (get_setting("require_wake_phrase", False) is True
+                            and not getattr(self, "_wake_outcome_hook", None))
+                following = time.monotonic() < getattr(self, "_follow_until", 0)
+                if required and not following:
+                    self.events.emit(EVENT_STATUS, "Listening for Hey Alina or Alina")
+                stop = getattr(self, "listen_stop", None)
                 command = self._listen_for_command()
+                if stop is not None and stop.is_set():
+                    self.set_state(AssistantState.IDLE)
+                    return True
+                if command and not output_pending() and get_setting("microphone_muted", False) is not True:
+                    command = voice_request(command, required, following)
+                else:
+                    command = ""
                 # One STT sample per listen attempt: how long until text
                 # arrived, or until the listen gave up as empty.
                 try:
@@ -298,7 +325,11 @@ class AssistantController:
                     token = (call_context.set_origin("voice")
                              if not call_context.get_origin() else None)
                     try:
-                        return self.process_command(command)
+                        result = self.process_command(command)
+                        if required:
+                            duration = max(0, min(60, get_int_setting("follow_up_seconds", 8)))
+                            self._follow_until = time.monotonic() + duration
+                        return result
                     finally:
                         if token is not None:
                             call_context.reset_origin(token)

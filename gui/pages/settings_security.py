@@ -1,6 +1,7 @@
 """Security, waiting-approvals, TLS toggle, and backup cards for SettingsPage."""
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import sys
 
 import datetime
@@ -65,13 +66,13 @@ class SettingsSecurityMixin:
         inner.pack(fill="x", padx=16, pady=14)
 
         ctk.CTkLabel(
-            inner, text="VAVE is stopped" if stopped else "You're protected",
+            inner, text=f"{PRODUCT} is stopped" if stopped else "You're protected",
             font=theme.font(14, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w",
         ).pack(anchor="w")
         ctk.CTkLabel(
             inner,
-            text=("● All actions are paused until you resume VAVE." if stopped
-                  else "● VAVE is working normally within safe boundaries."),
+            text=(f"● All actions are paused until you resume {PRODUCT}." if stopped
+                  else f"● {PRODUCT} is working normally within safe boundaries."),
             font=theme.font(11),
             text_color=theme.DANGER if stopped else theme.SUCCESS,
             anchor="w",
@@ -190,7 +191,7 @@ class SettingsSecurityMixin:
         ).pack(anchor="w", pady=(2, 10))
 
         ctk.CTkButton(
-            stop_inner, text="Stop VAVE", font=theme.font(12, "bold"),
+            stop_inner, text=f"Stop {PRODUCT}", font=theme.font(12, "bold"),
             fg_color=theme.DANGER, hover_color=theme.DANGER_HOVER,
             text_color=theme.ON_ACCENT, corner_radius=8, height=34,
             command=self._confirm_emergency_stop,
@@ -198,7 +199,7 @@ class SettingsSecurityMixin:
 
         if stopped:
             ctk.CTkButton(
-                stop_inner, text="Resume VAVE", font=theme.font(11, "bold"),
+                stop_inner, text=f"Resume {PRODUCT}", font=theme.font(11, "bold"),
                 fg_color=theme.MAIN_BG, hover_color=theme.CARD_BORDER,
                 text_color=theme.SUCCESS, border_width=1,
                 border_color=theme.SUCCESS_BORDER, corner_radius=8, height=32,
@@ -383,9 +384,9 @@ class SettingsSecurityMixin:
             from assistant.safety_stop import reset_hard_stop
             reset_hard_stop()
         except Exception as error:
-            store.add_system_log(f"Could not resume VAVE: {error}", "waiting")
+            store.add_system_log(f"Could not resume {PRODUCT}: {error}", "waiting")
             return
-        store.add_system_log("VAVE resumed: actions are allowed again.", "completed")
+        store.add_system_log(f"{PRODUCT} resumed: actions are allowed again.", "completed")
         self._render_content()
 
     def _revoke_grant(self, permission_id: str):
@@ -437,7 +438,7 @@ class SettingsSecurityMixin:
         path = filedialog.asksaveasfilename(
             title="Save credential backup",
             defaultextension=".vault",
-            filetypes=[("VAVE vault", "*.vault"), ("All files", "*")],
+            filetypes=[(f"{PRODUCT} vault", "*.vault"), ("All files", "*")],
             parent=self.winfo_toplevel(),
         )
         if not path:
@@ -470,7 +471,7 @@ class SettingsSecurityMixin:
     def _confirm_emergency_stop(self):
         modal = ctk.CTkToplevel(self)
         modal.withdraw()
-        modal.title("Stop VAVE?")
+        modal.title(f"Stop {PRODUCT}?")
         modal.resizable(False, False)
         modal.configure(fg_color=theme.CARD_BG)
         modal.transient(self)
@@ -478,7 +479,7 @@ class SettingsSecurityMixin:
         inner = ctk.CTkFrame(modal, fg_color=theme.CARD_BG)
         inner.pack(fill="both", expand=True, padx=20, pady=20)
 
-        ctk.CTkLabel(inner, text="Stop VAVE?", font=theme.font(16, "bold"), text_color=theme.DANGER).pack(anchor="w")
+        ctk.CTkLabel(inner, text=f"Stop {PRODUCT}?", font=theme.font(16, "bold"), text_color=theme.DANGER).pack(anchor="w")
 
         info = (
             "This will:\n\n"

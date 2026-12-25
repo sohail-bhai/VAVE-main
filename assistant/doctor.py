@@ -157,9 +157,9 @@ def run_checks(include_packages: bool = True,
     # keep holding.
     try:
         from assistant.crash_report import app_version
-        results.append(_result("VAVE version", OK, app_version()))
+        results.append(_result("Assistant version", OK, app_version()))
     except Exception as error:
-        results.append(_result("VAVE version", OK, f"unknown ({error})"))
+        results.append(_result("Assistant version", OK, f"unknown ({error})"))
     return results
 
 

@@ -388,7 +388,7 @@ def _guard_not_stopped(plane) -> None:
     if _is_system_stopped(plane):
         raise HTTPException(
             status_code=409,
-            detail="VAVE is stopped. Tap Resume before accessing the screen or changing modes.",
+            detail="ALINA is stopped. Tap Resume before accessing the screen or changing modes.",
         )
 
 
@@ -522,7 +522,7 @@ def register_system_routes(app, plane, get_setting_fn=get_setting, local_address
         device = getattr(request.state, "device", None)
         who = device.name if device else "your phone"
         event = plane.record(
-            f"Test alert delivered to {who} — VAVE notifications are working.",
+            f"Test alert delivered to {who} — ALINA notifications are working.",
             event_type=EventType.APP_WATCH_FINISHED,
             actor="VAVE",
         )

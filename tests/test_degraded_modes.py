@@ -134,5 +134,5 @@ class FreshProfileTests(VaveTestCase):
         ]
         text = HealthReport(checks).render_text()
 
-        self.assertIn("VAVE Doctor:", text)
+        self.assertIn("ALINA Doctor:", text)
         self.assertIn("Summary:", text)

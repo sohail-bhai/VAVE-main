@@ -54,5 +54,5 @@ Write-Host "Installing $ApkPath onto $serial..." -ForegroundColor Cyan
 & $Adb -s $serial install -r -d $ApkPath
 if ($LASTEXITCODE -ne 0) { throw "APK install failed." }
 
-Write-Host "Launching VAVE on $serial..." -ForegroundColor Green
+Write-Host "Launching ALINA on $serial..." -ForegroundColor Green
 & $Adb -s $serial shell monkey -p com.vave.app -c android.intent.category.LAUNCHER 1

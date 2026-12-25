@@ -404,7 +404,7 @@ def _implement_capability_body(
 
     # Formulate engineering prompt for ProjectManager
     engineering_goal = (
-        f"Implement new VAVE capability: '{gap.missing_capability}'.\n"
+        f"Implement new assistant capability: '{gap.missing_capability}'.\n"
         f"Background / Triggering task: {gap.task_description}\n"
         f"Limitation / Missing feature: {gap.reason}\n"
         f"Proposed Blueprint:\n{gap.proposed_solution}\n\n"

@@ -725,7 +725,7 @@ def handle_point_request(command: str) -> bool:
         if not label:
             _speak("Which button or label should I point to?")
         elif bus is None:
-            _speak("Open the VAVE dashboard to use the on-screen pointer.")
+            _speak("Open the ALINA dashboard to use the on-screen pointer.")
         else:
             bus.emit(EVENT_SCREEN_POINT, target=label)
         return True
@@ -740,7 +740,7 @@ def handle_point_request(command: str) -> bool:
     if not label or label.casefold() in {"it", "this", "that", "the screen"}:
         _speak("Which button or label should I point to?")
     elif bus is None:
-        _speak("Open the VAVE dashboard to use the on-screen pointer.")
+        _speak("Open the ALINA dashboard to use the on-screen pointer.")
     else:
         bus.emit(EVENT_SCREEN_POINT, target=label)
     return True

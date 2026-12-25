@@ -29,7 +29,7 @@ export default function DevicesScreen() {
     } catch (error) {
       setDevices([]);
       Alert.alert(
-        'Could not reach VAVE',
+        'Could not reach ALINA',
         error instanceof Error ? error.message : 'Your PC did not answer.',
       );
     }

@@ -120,7 +120,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   await loadConnection();
 
   if (!host) {
-    throw new ApiError('VAVE is not connected to a computer yet.', 0, 'unreachable');
+    throw new ApiError('ALINA is not connected to a computer yet.', 0, 'unreachable');
   }
 
   const headers: Record<string, string> = { Accept: 'application/json' };
@@ -139,7 +139,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       signal: controller.signal,
     });
   } catch {
-    throw new ApiError(`Could not reach VAVE at ${host}.`, 0, 'unreachable');
+    throw new ApiError(`Could not reach ALINA at ${host}.`, 0, 'unreachable');
   } finally {
     clearTimeout(timer);
   }
@@ -159,7 +159,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (!response.ok) {
     const envelope = payload?.error ?? {};
     throw new ApiError(
-      envelope.message ?? payload?.detail ?? `VAVE returned ${response.status}.`,
+      envelope.message ?? payload?.detail ?? `ALINA returned ${response.status}.`,
       response.status,
       (envelope.kind as ErrorKind) ?? kindFromStatus(response.status),
     );
@@ -191,7 +191,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 export async function requestDataUri(path: string, timeoutMs = 15000): Promise<string> {
   await loadConnection();
   if (!host) {
-    throw new ApiError('VAVE is not connected to a computer yet.', 0, 'unreachable');
+    throw new ApiError('ALINA is not connected to a computer yet.', 0, 'unreachable');
   }
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -202,13 +202,13 @@ export async function requestDataUri(path: string, timeoutMs = 15000): Promise<s
   try {
     response = await fetch(`${host}${path}`, { headers, signal: controller.signal });
   } catch {
-    throw new ApiError(`Could not reach VAVE at ${host}.`, 0, 'unreachable');
+    throw new ApiError(`Could not reach ALINA at ${host}.`, 0, 'unreachable');
   } finally {
     clearTimeout(timer);
   }
 
   if (!response.ok) {
-    let message = `VAVE returned ${response.status}.`;
+    let message = `ALINA returned ${response.status}.`;
     try {
       const errBody = await response.json();
       message = errBody?.detail ?? errBody?.error?.message ?? message;
@@ -230,7 +230,7 @@ export async function requestUpload<T>(
 ): Promise<T> {
   await loadConnection();
   if (!host) {
-    throw new ApiError('VAVE is not connected to a computer yet.', 0, 'unreachable');
+    throw new ApiError('ALINA is not connected to a computer yet.', 0, 'unreachable');
   }
 
   const formData = new FormData();
@@ -254,7 +254,7 @@ export async function requestUpload<T>(
       signal: controller.signal,
     });
   } catch {
-    throw new ApiError(`Could not reach VAVE at ${host}.`, 0, 'unreachable');
+    throw new ApiError(`Could not reach ALINA at ${host}.`, 0, 'unreachable');
   } finally {
     clearTimeout(timer);
   }
@@ -271,7 +271,7 @@ export async function requestUpload<T>(
   if (!response.ok) {
     const envelope = payload?.error ?? {};
     throw new ApiError(
-      envelope.message ?? payload?.detail ?? `VAVE returned ${response.status}.`,
+      envelope.message ?? payload?.detail ?? `ALINA returned ${response.status}.`,
       response.status,
       (envelope.kind as ErrorKind) ?? kindFromStatus(response.status),
     );

@@ -4,6 +4,7 @@ Autonomous Project Manager control, tool orchestration, and capability gap revie
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import json
 import logging
 import threading
@@ -291,7 +292,7 @@ class ProjectsPage(ctk.CTkScrollableFrame):
             empty_card.pack(fill="x", pady=10)
             ctk.CTkLabel(
                 empty_card,
-                text="🎉 No Capability Gaps Recorded!\nVAVE is operating with full tool coverage.",
+                text="🎉 No Capability Gaps Recorded!\nNo gaps have been reported yet.",
                 font=theme.font(13),
                 text_color=theme.TEXT_SECONDARY,
                 justify="center",

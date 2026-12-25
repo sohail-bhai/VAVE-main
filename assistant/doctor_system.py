@@ -232,7 +232,7 @@ def check_phone_port(host: str = "127.0.0.1", port: int = 8765) -> Dict[str, str
         sock.close()
     if free:
         return _result("Phone port", OK, f"{host}:{port} is free")
-    return _result("Phone port", OK, f"{host}:{port} is in use (VAVE server may be running)")
+    return _result("Phone port", OK, f"{host}:{port} is in use (ALINA server may be running)")
 
 
 def check_tailscale() -> Dict[str, str]:
@@ -248,7 +248,7 @@ def check_tailscale() -> Dict[str, str]:
             "Tailscale",
             WARN,
             f"installed, {state}",
-            "Open Tailscale and sign in to reach VAVE over 5G/remote networks.",
+            "Open Tailscale and sign in to reach ALINA over 5G/remote networks.",
         )
 
     ip = info.get("ip") or "no IP"

@@ -149,7 +149,7 @@ class LocalServer:
         busy = self._port_in_use()
         if busy:
             self._error = (f"Port {self.port} is already in use. Another copy of "
-                           "VAVE, or another program, is using it.")
+                           "ALINA, or another program, is using it.")
             logger.warning("Cannot start the phone connection: %s", self._error)
             return False
 
@@ -233,7 +233,7 @@ class LocalServer:
             # How uvicorn reports a bind failure once it is already running.
             if not self._error:
                 self._error = (f"Port {self.port} is already in use. Another copy "
-                               "of VAVE, or another program, is using it.")
+                               "of ALINA, or another program, is using it.")
             logger.warning("Phone connection could not bind port %s", self.port)
         except OSError as error:
             # Almost always "address already in use", which is worth saying

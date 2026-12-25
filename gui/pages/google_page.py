@@ -8,6 +8,7 @@ rather than dressing them up as the user's own mail and files.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import datetime
 import threading
 import webbrowser
@@ -116,7 +117,7 @@ class GooglePage(ctk.CTkScrollableFrame):
 
         ctk.CTkLabel(
             header,
-            text="VAVE connects to your Google ecosystem so you never have to juggle tabs.",
+            text=f"{PRODUCT} connects to your Google ecosystem so you never have to juggle tabs.",
             font=theme.font(12),
             text_color=theme.TEXT_SECONDARY,
             anchor="w",
@@ -375,7 +376,7 @@ class GooglePage(ctk.CTkScrollableFrame):
                                     border_color=theme.CARD_BORDER)
         actions_card.pack(fill="x", pady=8)
 
-        ctk.CTkLabel(actions_card, text="Quick Google Actions with VAVE",
+        ctk.CTkLabel(actions_card, text=f"Quick Google Actions with {PRODUCT}",
                      font=theme.font(13, "bold"),
                      text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 8))
 
@@ -648,7 +649,7 @@ class GooglePage(ctk.CTkScrollableFrame):
                      font=theme.font(13, "bold"),
                      text_color=theme.TEXT_PRIMARY).pack(anchor="w", padx=16, pady=(14, 4))
         ctk.CTkLabel(card,
-                     text="VAVE writes the document or deck in your Drive. "
+                     text=f"{PRODUCT} writes the document or deck in your Drive. "
                           "Nothing is shared with anyone by creating it.",
                      font=theme.font(11), text_color=theme.TEXT_SECONDARY,
                      anchor="w").pack(anchor="w", padx=16)

@@ -109,7 +109,7 @@ def _wakeword_worker():
         CHUNK = 1280
 
         while not _wakeword_stop.is_set():
-            if not _wakeword_active:
+            if not _wakeword_active or get_setting("microphone_muted", False) is True:
                 _wakeword_stop.wait(0.5)
                 continue
             if not breaker.allow():
@@ -126,12 +126,19 @@ def _wakeword_worker():
 
             mic_stream = None
             try:
-                mic_stream = audio.open(format=FORMAT, channels=CHANNELS, rate=RATE, input=True, frames_per_buffer=CHUNK)
+                from assistant.config import get_int_setting
+                index = get_int_setting("microphone_index", -1)
+                mic_stream = audio.open(format=FORMAT, channels=CHANNELS, rate=RATE, input=True,
+                                        input_device_index=index if index >= 0 else None,
+                                        frames_per_buffer=CHUNK)
                 breaker.record_success()
                 logger.info("[VAVE] Wake word listening started.")
 
                 while _wakeword_active and not _wakeword_stop.is_set():
                     data = np.frombuffer(mic_stream.read(CHUNK, exception_on_overflow=False), dtype=np.int16)
+                    from assistant.speech import output_pending
+                    if output_pending():
+                        continue
                     prediction = owwModel.predict(data)
 
                     # Only one model is loaded, so the top score is that model's.

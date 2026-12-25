@@ -99,11 +99,23 @@ class AsyncGrantTests(unittest.TestCase):
         broker = confirm.ConfirmationBroker()
         bus = mock.Mock()
         broker.configure(bus)
-        with mock.patch("assistant.approvals.consume_grant",
-                        return_value=False):
-            broker._ask_async_channel("delete a file", "mobile")
+        from assistant import events
+        with mock.patch("assistant.approvals.consume_grant", return_value=False), \
+                mock.patch.object(confirm, "WAIT_SECONDS", 0), \
+                mock.patch("assistant.approvals.record") as record, \
+                mock.patch.object(confirm, "_toast_stored_approval"):
+            self.assertFalse(broker._ask_async_channel("delete a file", "mobile"))
 
-        bus.emit.assert_called_once()
+        # Exactly one prompt. Expiration is a separate event for the same ID.
+        request_id = bus.emit.call_args_list[0].kwargs["req_id"]
+        self.assertEqual(bus.emit.call_args_list, [
+            mock.call(events.EVENT_CONFIRM_REQUEST, "delete a file",
+                      req_id=request_id, origin="mobile"),
+            mock.call(events.EVENT_CONFIRM_EXPIRED, "Approval timed out",
+                      req_id=request_id),
+        ])
+        record.assert_called_once()
+        self.assertFalse(broker.resolve(request_id, True))
 
 
 class DesktopOriginTests(unittest.TestCase):

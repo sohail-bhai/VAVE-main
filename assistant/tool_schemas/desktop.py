@@ -130,7 +130,7 @@ DESKTOP_TOOLS = [
         "type": "function",
         "function": {
             "name": "click_element",
-            "description": "Clicks a button, menu item, link, tab or checkbox by its visible label. PREFER THIS over click_at: you name the button and VAVE finds it, so there are no coordinates to get wrong. Use the label exactly as get_clickable_elements printed it.",
+            "description": "Clicks a button, menu item, link, tab or checkbox by its visible label. PREFER THIS over click_at: you name the button and ALINA finds it, so there are no coordinates to get wrong. Use the label exactly as get_clickable_elements printed it.",
             "parameters": {
                 "type": "object",
                 "properties": {

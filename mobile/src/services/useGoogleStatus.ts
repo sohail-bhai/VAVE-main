@@ -51,7 +51,7 @@ export function useGoogleStatus(): GoogleStatusView {
     connected: Boolean(status?.connected),
     revoked: Boolean(status?.revoked),
     demo: !status?.connected,
-    detail: status?.detail ?? 'JARVIS could not reach your computer.',
+    detail: status?.detail ?? 'ALINA could not reach your computer.',
     refresh,
   };
 }

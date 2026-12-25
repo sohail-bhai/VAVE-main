@@ -426,7 +426,7 @@ def check_remote_channels():
     return HealthCheck(
         "remote_channels",
         CheckStatus.OK,
-        f"{len(devices)} paired device(s) can reach VAVE remotely",
+        f"{len(devices)} paired device(s) can reach ALINA remotely",
     )
 
 

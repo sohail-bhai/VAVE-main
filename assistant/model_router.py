@@ -71,7 +71,7 @@ _CHAIN_WORDS = ("and then", "after that", "step by step", "then ", " and ")
 FILLER_WORDS = ("hey", "hi", "hello", "yo", "um", "uh", "ah", "oh", "okay",
                 "ok", "wait", "well", "so", "just", "now", "again", "sorry",
                 "thanks", "thank", "you", "please", "there", "look", "vave",
-                "jarvis", "dear", "friend", "buddy", "mate", "man", "dude")
+                "alina", "jarvis", "dear", "friend", "buddy", "mate", "man", "dude")
 
 
 def _is_filler_part(part):
@@ -163,7 +163,7 @@ _GREETING_RE = re.compile(
 # Structural conversational-mode patterns (no endless exact-phrase list).
 _OPTIONAL_ADDRESS_PREFIX_RE = re.compile(
     r"^\s*(?:(?:hey+|hi+|hii+|hello+|helo+|yo|ok(?:ay)?|well|so|um+|uh+"
-    r"|please|plz|pls|vave|jarvis|buddy|mate|friend)[,\s]+)+",
+    r"|please|plz|pls|alina|vave|jarvis|buddy|mate|friend)[,\s]+)+",
     re.IGNORECASE,
 )
 _NEGATED_ACTION_RE = re.compile(
@@ -218,7 +218,7 @@ _LIVE_OR_PERSONAL_TARGET_RE = re.compile(
 _PURE_CHAT_TOKEN_RE = re.compile(
     r"^(?:hi+|hey+|hello+|helo+|hii+|yo|greetings?|good\s+(?:morning|afternoon|evening|night)|"
     r"bye+|goodbye|see\s+ya|farewell|thanks?|thank\s+you|thx|ty|ok(?:ay)?|cool|nice|"
-    r"great|awesome|sorry|please|plz|pls|vave|jarvis|buddy|mate|friend|there|"
+    r"great|awesome|sorry|please|plz|pls|alina|vave|jarvis|buddy|mate|friend|there|"
     r"how|are|is|you|doing|going|it|your|day|what'?s|up|who|can|do|tell|me|a|an|"
     r"joke|riddle|fun|fact|say|greet|back|briefly|quickly|short|shortly|politely|"
     r"warmly|friendly|nicely|kindly|calmly|softly|cheerfully|simply|plainly|casually|"
@@ -231,7 +231,7 @@ _PURE_CHAT_TOKEN_RE = re.compile(
 _PURE_CHAT_ANCHOR_RE = re.compile(
     r"\b(?:hi+|hey+|hello+|helo+|hii+|yo|greetings?|good\s+(?:morning|afternoon|evening|night)|"
     r"bye+|goodbye|see\s+ya|farewell|thanks?|thank\s+you|thx|ty|ok(?:ay)?|cool|nice|"
-    r"great|awesome|sorry|vave|jarvis|how(?:'s|\s+is|\s+are)|what'?s\s+up|who\s+are\s+you|"
+    r"great|awesome|sorry|alina|vave|jarvis|how(?:'s|\s+is|\s+are)|what'?s\s+up|who\s+are\s+you|"
     r"what\s+can\s+you\s+do|tell\s+me\s+(?:a\s+)?(?:joke|riddle|fun\s+fact)|"
     r"say\s+(?:hi+|hello+|hey+|welcome|good\s+(?:morning|evening|afternoon|night))|"
     r"greet\s+me|what\s+is\s+\d+\s*(?:plus|minus|times|divided|\+|\-|\*|\/)\s*\d+)\b",
@@ -271,6 +271,9 @@ def classify_conversation_mode(instruction: str) -> str:
 
     # Strip optional conversational address prefix ("Hey VAVE, ...").
     body = _OPTIONAL_ADDRESS_PREFIX_RE.sub("", cleaned).strip() or cleaned
+
+    if re.match(r"^(?:imagine\b|suppose\b|how (?:do|can|would) I delete\b|what if I delete\b)", body, re.I):
+        return "meta_explanation"
 
     if _NEGATED_ACTION_RE.search(body) and not _AFFIRMATIVE_PIVOT_RE.search(body):
         return "negated_action"

@@ -213,7 +213,7 @@ export function toTask(raw: RawTask): Task {
 function describeStatus(status: TaskStatus): string {
   switch (status) {
     case 'running':
-      return 'JARVIS is working on this.';
+      return 'ALINA is working on this.';
     case 'waiting_approval':
       return 'Waiting for your approval.';
     case 'completed':
@@ -284,7 +284,7 @@ export function toApproval(raw: RawApproval): ApprovalRequest {
   return {
     id: raw.id,
     taskId: raw.task_id,
-    title: raw.action || 'JARVIS needs your approval',
+    title: raw.action || 'ALINA needs your approval',
     description: raw.question,
     action: toApprovalAction(raw.action, raw.capability),
     metadata,
@@ -359,7 +359,7 @@ export function toAgent(raw: RawAgent): Agent {
     failureRate: raw.error_rate ?? 0,
     lastActive: relativeLabel(raw.last_active),
     quarantineReason:
-      raw.status === 'quarantined' ? 'JARVIS stopped this helper.' : undefined,
+      raw.status === 'quarantined' ? 'ALINA stopped this helper.' : undefined,
   };
 }
 

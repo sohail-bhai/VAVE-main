@@ -19,7 +19,7 @@ def enabled():
     return bool(get_setting("voice_calls_enabled", False))
 
 
-def gather_twiml(prompt="VAVE here. What should I do?"):
+def gather_twiml(prompt="Alina here. What should I do?"):
     """The TwiML that answers a call and listens for one instruction."""
     return (
         '<?xml version="1.0" encoding="UTF-8"?>'

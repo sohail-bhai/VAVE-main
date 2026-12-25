@@ -7,6 +7,7 @@ cannot drift from what VAVE can actually do. Everything is searchable.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import customtkinter as ctk
 
 from gui import a11y, theme
@@ -58,7 +59,7 @@ class HelpSheet(ctk.CTkToplevel):
         # Laid out while still hidden: a light-theme Toplevel that maps
         # early is a white rectangle in the top-left corner first.
         self.withdraw()
-        self.title("What VAVE can do")
+        self.title(f"What {PRODUCT} can do")
         self.geometry("640x520")
         self.configure(fg_color=theme.CARD_BG)
         self.transient(parent)
@@ -68,7 +69,7 @@ class HelpSheet(ctk.CTkToplevel):
 
         header = ctk.CTkFrame(self, fg_color="transparent")
         header.pack(fill="x", padx=20, pady=(16, 8))
-        ctk.CTkLabel(header, text="What VAVE can do",
+        ctk.CTkLabel(header, text=f"What {PRODUCT} can do",
                      font=theme.font(16, "bold"),
                      text_color=theme.TEXT_PRIMARY).pack(side="left")
         ctk.CTkLabel(header, text="ESC to close",

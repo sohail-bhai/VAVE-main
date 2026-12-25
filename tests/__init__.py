@@ -144,7 +144,9 @@ def _report_and_stop_managed_threads() -> None:
 
 # Registered first so atexit LIFO executes it last (after bootstrap.shutdown_runtime).
 atexit.register(_report_and_stop_managed_threads)
-atexit.register(_close_apps_opened_by_the_run)
+# Isolated gates use a non-input desktop. Never close apps on the user's desktop.
+if os.environ.get("ALINA_ISOLATED_TEST_DESKTOP") != "1":
+    atexit.register(_close_apps_opened_by_the_run)
 
 
 # Tcl objects (StringVar, after callbacks) must be finalized in the same

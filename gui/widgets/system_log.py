@@ -4,6 +4,7 @@ Displays transparent, human-friendly timeline of what VAVE is doing behind the s
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import customtkinter as ctk
 
 from gui import icons, scrolling, theme
@@ -85,7 +86,7 @@ class SystemLogPanel(ctk.CTkFrame):
 
         note_title = ctk.CTkLabel(
             note_header,
-            text=" VAVE is working in the background.",
+            text=f" {PRODUCT} is working in the background.",
             font=theme.font(10, "bold"),
             text_color=theme.TEXT_PRIMARY,
         )

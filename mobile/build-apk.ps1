@@ -1,4 +1,4 @@
-# Builds a standalone VAVE APK on Windows (keeping SDK/Gradle/C++/npm caches off C:
+# Builds a standalone ALINA APK on Windows (keeping SDK/Gradle/C++/npm caches off C:
 # and routing CMake .cxx staging directories to a short path to avoid Windows MAX_PATH limits).
 param(
     [string]$Architectures = "arm64-v8a"
@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 Write-Host "==========================================" -ForegroundColor Cyan
-Write-Host " Building VAVE Standalone Android APK     " -ForegroundColor Cyan
+Write-Host " Building ALINA Standalone Android APK     " -ForegroundColor Cyan
 Write-Host "==========================================" -ForegroundColor Cyan
 
 $MobileDir = $PSScriptRoot

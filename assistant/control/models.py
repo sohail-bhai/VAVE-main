@@ -124,7 +124,7 @@ class EventType(str, Enum):
 
 @dataclass
 class Device:
-    """A machine VAVE can work on."""
+    """A machine ALINA can work on."""
     id: str = field(default_factory=new_id)
     name: str = ""
     kind: str = "computer"          # computer, phone, server, nas, cloud
@@ -377,7 +377,7 @@ class Approval:
     id: str = field(default_factory=new_id)
     task_id: str = ""
     action: str = ""                # short label: "Send email"
-    question: str = ""              # what VAVE is about to do
+    question: str = ""              # what ALINA is about to do
     reason: str = ""                # why
     impact: str = ""                # what changes
     status: ApprovalStatus = ApprovalStatus.PENDING

@@ -73,7 +73,7 @@ class Notification:
     def as_text(self):
         """One line for a channel that can only carry words."""
         prefix = {"action": "Needs you", "problem": "Problem",
-                  "security": "Security", "done": "Done"}.get(self.urgency, "VAVE")
+                  "security": "Security", "done": "Done"}.get(self.urgency, "ALINA")
         return f"{prefix}: {self.event.message}"
 
 
@@ -112,7 +112,7 @@ class NtfyChannel:
         url = f"{server}/{topic}"
         priority = "4" if notification.urgency in ("action", "problem", "security") else "3"
         headers = {
-            "Title": "VAVE Alert",
+            "Title": "ALINA Alert",
             "Priority": priority,
             "Tags": "robot" if notification.urgency == "done" else "warning",
             "Content-Type": "text/plain; charset=utf-8",

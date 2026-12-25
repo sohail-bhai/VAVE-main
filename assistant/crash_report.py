@@ -43,7 +43,7 @@ def app_version() -> str:
 def format_report(exc_type, exc, tb) -> str:
     """Full, copyable crash text: version, platform, and the traceback."""
     return "\n".join([
-        f"VAVE {app_version()}",
+        f"ALINA {app_version()}",
         f"Python {platform.python_version()} on {platform.system()} "
         f"{platform.release()}",
         "",

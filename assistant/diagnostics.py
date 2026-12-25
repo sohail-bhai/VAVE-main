@@ -104,7 +104,7 @@ def build_bundle(destination: Path | None = None,
 
     with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("versions.txt", "\n".join([
-            f"VAVE: {app_version()}",
+            f"ALINA: {app_version()}",
             f"Python: {platform.python_version()}",
             f"Platform: {platform.platform()}",
             f"Machine: {platform.machine()}",

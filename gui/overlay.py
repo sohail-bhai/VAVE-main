@@ -10,6 +10,7 @@ pulse when attention is needed.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import logging
 import math
 import sys
@@ -68,7 +69,7 @@ BUBBLE_BG = "#1C1611"
 TITLE_COLOUR = "#FDF1E3"
 SUBTITLE_COLOUR = "#C2AE9A"
 MUTED_RING = "#8A6A49"
-QUICK_ASK_PLACEHOLDER = "Ask VAVE\u2026"
+QUICK_ASK_PLACEHOLDER = f"Ask {PRODUCT}\u2026"
 
 TICK_MS = 35  # ~28-30 FPS for fluid 3D kinetic motion during active commands
 IDLE_TICK_MS = 250  # Calm stationary poll rate when standing by
@@ -83,14 +84,14 @@ CORNER_LABELS = _CORNER_LABELS
 _ALL_ANIM_STATES: Tuple[str, ...] = ("idle", "listening", "thinking", "speaking")
 
 _STATE_LOOK = {
-    "idle": ("VAVE", "Standing by", MUTED_RING, 0.0),
-    "calibrating": ("VAVE", "Calibrating", "#FFD4A1", 1.5),
+    "idle": (PRODUCT, "Standing by", MUTED_RING, 0.0),
+    "calibrating": (PRODUCT, "Calibrating", "#FFD4A1", 1.5),
     "listening": ("Listening", "Go ahead", "#FFB454", 1.8),
     "recognizing": ("Listening", "Got it", "#FFB454", 2.2),
     "processing": ("Thinking", "Working on it", "#8CC8FF", 2.6),
     "speaking": ("Speaking", "", "#7BD9AE", 2.0),
     "error": ("Attention", "", "#E2705F", 1.6),
-    "stopped": ("VAVE", "Stopped", MUTED_RING, 0.0),
+    "stopped": (PRODUCT, "Stopped", MUTED_RING, 0.0),
 }
 
 SETTLE_DURATION_MS = 200
@@ -630,7 +631,7 @@ class PresenceOverlay:
             canvas, TEXT_X - 6, 8, EXPANDED_WIDTH - 6, HEIGHT - 8, 16,
             fill=BUBBLE_BG, outline=CARD_OUTER, width=1, state="hidden")
         self._title_id = canvas.create_text(
-            TEXT_X + 6, 25, anchor="w", text="VAVE", fill=TITLE_COLOUR,
+            TEXT_X + 6, 25, anchor="w", text=PRODUCT, fill=TITLE_COLOUR,
             font=TITLE_FONT, state="hidden")
         self._subtitle_id = canvas.create_text(
             TEXT_X + 6, 44, anchor="w", text="", fill=SUBTITLE_COLOUR,
@@ -734,9 +735,9 @@ class PresenceOverlay:
         canvas.bind("<Leave>", self._on_leave)
 
         menu = tk.Menu(window, tearoff=0)
-        menu.add_command(label="Ask VAVE\u2026", command=self.open_quick_ask)
+        menu.add_command(label=f"Ask {PRODUCT}\u2026", command=self.open_quick_ask)
         if self.on_mic_trigger is not None:
-            menu.add_command(label="Talk to VAVE (mic)",
+            menu.add_command(label=f"Talk to {PRODUCT} (mic)",
                              command=self.on_mic_trigger)
 
         corner_menu = tk.Menu(menu, tearoff=0)
@@ -760,10 +761,10 @@ class PresenceOverlay:
             menu.add_command(label="Focus Mode (25 min)",
                              command=self.on_toggle_focus)
         menu.add_separator()
-        menu.add_command(label="Open VAVE", command=self._open)
+        menu.add_command(label=f"Open {PRODUCT}", command=self._open)
         menu.add_command(label="Hide Orb", command=self.hide)
         menu.add_separator()
-        menu.add_command(label="Quit VAVE", command=self._quit_from_menu)
+        menu.add_command(label=f"Quit {PRODUCT}", command=self._quit_from_menu)
         self._menu = menu
 
         self._paint_static()
@@ -1476,4 +1477,4 @@ class PresenceOverlay:
             try:
                 self.on_quit()
             except Exception:
-                logger.debug("Presence orb could not quit VAVE", exc_info=True)
+                logger.debug(f"Presence orb could not quit {PRODUCT}", exc_info=True)

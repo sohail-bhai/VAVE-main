@@ -120,7 +120,7 @@ def _prompt_provider(name: str, *, prompt_fn=None) -> bool:
     print(f"Key portal: {entry['key_url']}")
     print(f"Note: {entry['note']}")
     if entry.get("privacy") == "trial_may_improve_models":
-        print("Privacy warning: free trial may log prompts to improve models. VAVE blocks private/memory/screenshot data here by default.")
+        print("Privacy warning: free trial may log prompts to improve models. ALINA blocks private/memory/screenshot data here by default.")
 
     if name == "cloudflare":
         current_id = str(get_setting("cloudflare_account_id", "") or "").strip()
@@ -466,7 +466,7 @@ def main(argv=None) -> int:
             print("Unknown provider for --only. Choose from: " + ", ".join(TARGET_PROVIDERS), file=sys.stderr)
             return 2
 
-    print("VAVE Secure Multi-Provider Cloud Setup")
+    print("ALINA Secure Multi-Provider Cloud Setup")
     print("Credentials are entered via hidden prompts and stored locally (never printed or logged).")
     ok = True
     for name in targets:

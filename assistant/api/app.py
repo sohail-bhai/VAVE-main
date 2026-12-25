@@ -203,7 +203,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
                                 runner.shutdown(timeout=5.0)
 
     app = FastAPI(
-        title="VAVE Control Plane",
+        title="ALINA Control Plane",
         version=API_VERSION,
         description="Goals, helpers, devices, permissions and activity.",
         lifespan=lifespan,
@@ -422,7 +422,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
     def root():
         """Point a browser at something useful instead of a bare 404."""
         return {
-            "name": "VAVE Control Plane",
+            "name": "ALINA Control Plane",
             "version": API_VERSION,
             "documentation": "/docs",
             "endpoints": {
@@ -778,12 +778,12 @@ def request_pairing_code(port):
         if status == 404:
             print(
                 f"Something is listening on port {port}, but it is not the current "
-                "VAVE pairing API.\n"
+                "ALINA pairing API.\n"
                 "Stop that process, then start this server again:\n\n"
                 f"    python main.py --server --host 0.0.0.0 --port {port}"
             )
             return 1
-        print(f"Could not reach VAVE on port {port}. Is it running?  ({error})")
+        print(f"Could not reach ALINA on port {port}. Is it running?  ({error})")
         return 1
 
     body = response.json()
@@ -799,7 +799,7 @@ def request_pairing_code(port):
 def _print_welcome(host, port, scheme="http"):
     """Tell the user what to type on the phone, since only they can see this."""
     print()
-    print("  VAVE is listening.")
+    print("  ALINA is listening.")
     print()
     if host in ("127.0.0.1", "localhost"):
         print(f"  This computer only:      {scheme}://127.0.0.1:{port}")
@@ -907,13 +907,13 @@ def main(argv=None):
                 stream.reconfigure(encoding="utf-8", errors="replace")
             except Exception:
                 logger.debug("Could not reconfigure stdio stream encoding.", exc_info=True)
-    parser = argparse.ArgumentParser(description="Run the VAVE control plane API.")
+    parser = argparse.ArgumentParser(description="Run the ALINA control plane API.")
     parser.add_argument("--host", default="127.0.0.1",
                         help="Bind address. Use 0.0.0.0 to allow phone access.")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--pair", action="store_true",
                         help="Show a code for a new phone, then exit. "
-                             "VAVE must already be running.")
+                             "ALINA must already be running.")
     parser.add_argument("--tls", action="store_true",
                         help="Enable self-signed local HTTPS (or use api_tls_enabled).")
     args = parser.parse_args(argv)

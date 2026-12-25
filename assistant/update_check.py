@@ -49,5 +49,5 @@ def check_for_update(url: str = "", timeout: float = 5.0) -> dict:
                 "detail": f"up to date ({current})"}
     return {"status": "outdated",
             "detail": f"installed {current}, published {latest} "
-                      "(download from the release page; VAVE never "
+                      "(download from the release page; ALINA never "
                       "self-installs)"}

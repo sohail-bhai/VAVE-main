@@ -5,6 +5,7 @@ truthful state. Nothing here returns a credential value - only whether one is
 present - because credentials must never reach the interface or the logs.
 """
 
+from assistant.identity import PRODUCT
 import logging
 import os
 import shutil
@@ -77,7 +78,7 @@ def phone_status():
         devices = []
     if devices:
         return {"connected": True, "label": "Connected",
-                "detail": "You can send VAVE commands from your phone."}
+                "detail": f"You can send {PRODUCT} commands from your phone."}
     return {"connected": False, "label": "Not connected",
             "detail": "Pair the mobile app or open the PWA to connect your phone."}
 
@@ -87,7 +88,7 @@ def internet_status():
     try:
         socket.create_connection(("1.1.1.1", 53), timeout=1.5).close()
         return {"connected": True, "label": "Ready",
-                "detail": "VAVE can search and read the web."}
+                "detail": f"{PRODUCT} can search and read the web."}
     except OSError:
         return {"connected": False, "label": "Offline",
                 "detail": "No internet connection right now."}
@@ -105,7 +106,7 @@ def local_ai_status():
     except Exception:
         logger.debug("Best-effort step failed; continuing.", exc_info=True)
     return {"connected": False, "label": "Not running",
-            "detail": "Start Ollama to let VAVE think locally."}
+            "detail": f"Start Ollama to let {PRODUCT} think locally."}
 
 
 def cloud_brain_status():
@@ -116,14 +117,14 @@ def cloud_brain_status():
 
 def computer_status():
     return {"connected": True, "label": "Online",
-            "detail": "This computer is ready for VAVE to use."}
+            "detail": f"This computer is ready for {PRODUCT} to use."}
 
 
 def overwatch_status():
     from assistant.overwatch.engine import is_available
     if is_available():
         return {"connected": True, "label": "Available",
-                "detail": "VAVE can watch windows on this computer."}
+                "detail": f"{PRODUCT} can watch windows on this computer."}
     return {"connected": False, "label": "Unavailable",
             "detail": "Watching windows needs Windows."}
 
@@ -132,10 +133,10 @@ def browser_automation_status():
     try:
         import playwright  # noqa: F401
         return {"connected": True, "label": "Ready",
-                "detail": "VAVE can carry out steps in a browser."}
+                "detail": f"{PRODUCT} can carry out steps in a browser."}
     except ImportError:
         return {"connected": False, "label": "Not installed",
-                "detail": "Install Playwright to let VAVE use a browser."}
+                "detail": f"Install Playwright to let {PRODUCT} use a browser."}
 
 
 def screen_reading_status():
@@ -144,12 +145,12 @@ def screen_reading_status():
         import pytesseract  # noqa: F401
     except ImportError:
         return {"connected": False, "label": "Not installed",
-                "detail": "Install pytesseract to let VAVE read the screen."}
+                "detail": f"Install pytesseract to let {PRODUCT} read the screen."}
 
     if shutil.which("tesseract") or os.path.exists(
             r"C:\Program Files\Tesseract-OCR\tesseract.exe"):
         return {"connected": True, "label": "Ready",
-                "detail": "VAVE can read what is on your screen."}
+                "detail": f"{PRODUCT} can read what is on your screen."}
     return {"connected": False, "label": "Needs Tesseract",
             "detail": "Install the Tesseract program to enable screen reading."}
 
@@ -191,7 +192,7 @@ def cached(name, on_refresh=None):
                 value = checker()
             except Exception:
                 value = {"connected": False, "label": "Unavailable",
-                         "detail": "VAVE could not check this right now."}
+                         "detail": f"{PRODUCT} could not check this right now."}
             with _cache_lock:
                 _cache[name] = (time.monotonic(), value)
                 _inflight.discard(name)
@@ -207,7 +208,7 @@ def cached(name, on_refresh=None):
     if entry is not None:
         return entry[1]
     return {"connected": False, "label": "Checking\u2026",
-            "detail": "VAVE is checking this now."}
+            "detail": f"{PRODUCT} is checking this now."}
 
 
 _CHECKS = {}

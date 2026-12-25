@@ -1,11 +1,11 @@
-# VAVE project showcase
+# ALINA project showcase
 
 Brand tagline: **Built by Builders, For Builders.**
 
 Three dependency-free static pages: overview and interactive explanation,
 features/workflow/architecture, and a Windows source-download/setup guide.
 The browser walkthrough is explicitly illustrative; it does not operate the
-visitor's computer, connect to a VAVE API, or claim to be real execution footage.
+visitor's computer, connect to a ALINA API, or claim to be real execution footage.
 
 ## Preview locally
 
@@ -93,7 +93,7 @@ The current orbital diagram, approval card, and interactive tasks are conceptual
 or illustrative and labelled accordingly. Existing repository mockup images are
 not presented as screenshots. To add real evidence:
 
-1. Manually launch VAVE with a working model and use typed input.
+1. Manually launch ALINA with a working model and use typed input.
 2. Record a bounded task showing request, actual actions, an approval where
    applicable, and the visible outcome. Keep secrets and personal data offscreen.
 3. Add a compressed video/poster to `assets/`, or use an approved hosted video.

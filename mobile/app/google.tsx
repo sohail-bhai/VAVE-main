@@ -38,7 +38,7 @@ export default function GoogleWorkspaceScreen() {
       }
     } catch (error) {
       Alert.alert('Google', error instanceof Error ? error.message
-        : 'JARVIS could not reach your computer.');
+        : 'ALINA could not reach your computer.');
     } finally {
       setLoading(false);
     }
@@ -56,13 +56,13 @@ export default function GoogleWorkspaceScreen() {
       await google.refresh();
     } catch (error) {
       Alert.alert('Connect Google', error instanceof Error ? error.message
-        : 'JARVIS could not start the Google sign-in.');
+        : 'ALINA could not start the Google sign-in.');
     } finally {
       setLoading(false);
     }
   };
 
-  // No counts here: JARVIS has not looked at any of these accounts, so it has
+  // No counts here: ALINA has not looked at any of these accounts, so it has
   // nothing to count.
   const services = [
     { name: 'Google Drive', icon: 'folder-open-outline', color: '#4285F4', desc: 'Find and read your files' },
@@ -146,15 +146,15 @@ export default function GoogleWorkspaceScreen() {
         <View style={styles.bannerCard}>
           <Ionicons name="logo-google" size={28} color="#4285F4" />
           <View style={styles.bannerText}>
-            <Text style={styles.bannerTitle}>JARVIS Google Control Layer</Text>
+            <Text style={styles.bannerTitle}>ALINA Google Control Layer</Text>
             <Text style={styles.bannerSub}>
-              Ask JARVIS to search Drive, draft emails, check your schedule, or generate slides.
+              Ask ALINA to search Drive, draft emails, check your schedule, or generate slides.
             </Text>
           </View>
         </View>
 
         {/* Quick Assistant Commands */}
-        <Text style={styles.sectionTitle}>Ask JARVIS about Google Workspace</Text>
+        <Text style={styles.sectionTitle}>Ask ALINA about Google Workspace</Text>
         <View style={styles.commandList}>
           <Pressable
             style={({ pressed }) => [styles.commandCard, pressed && styles.pressed]}

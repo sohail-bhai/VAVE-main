@@ -77,7 +77,7 @@ export default function TasksScreen() {
 
   const handleCreateTask = async () => {
     if (!newTaskTitle.trim()) {
-      Alert.alert('Empty Command', 'Enter a task description for VAVE.');
+      Alert.alert('Empty Command', 'Enter a task description for ALINA.');
       return;
     }
     try {
@@ -91,7 +91,7 @@ export default function TasksScreen() {
     } catch (error) {
       haptics.error();
       Alert.alert(
-        'VAVE could not start that',
+        'ALINA could not start that',
         error instanceof Error ? error.message : 'Your PC did not answer.',
       );
     }
@@ -141,7 +141,7 @@ export default function TasksScreen() {
               {activeTab === 'Active' ? 'No active tasks' : 'No completed tasks'}
             </Text>
             <Text style={[styles.emptySubtext, { color: colors.textSecondary }]}>
-              {activeTab === 'Active' ? 'Tap + or ask VAVE from Home.' : 'Finished tasks will appear here.'}
+              {activeTab === 'Active' ? 'Tap + or ask ALINA from Home.' : 'Finished tasks will appear here.'}
             </Text>
           </View>
         }
@@ -159,7 +159,7 @@ export default function TasksScreen() {
             onPress={e => e.stopPropagation()}
           >
             <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>New VAVE Task</Text>
+              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>New ALINA Task</Text>
               <SpringPressable onPress={() => setCreateModalVisible(false)} hitSlop={8}>
                 <Ionicons name="close" size={20} color={colors.textSecondary} />
               </SpringPressable>
@@ -174,7 +174,7 @@ export default function TasksScreen() {
                   borderColor: colors.border,
                 },
               ]}
-              placeholder="What would you like VAVE to run on your PC?"
+              placeholder="What would you like ALINA to run on your PC?"
               placeholderTextColor={colors.textTertiary}
               value={newTaskTitle}
               onChangeText={setNewTaskTitle}

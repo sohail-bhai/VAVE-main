@@ -1,4 +1,4 @@
-"""Cross-process singleton locks for long-lived VAVE roles.
+"""Cross-process singleton locks for long-lived ALINA roles.
 
 One implementation, not two. ``assistant.instance_guard`` holds an operating
 system lock for the life of the process, so a crash releases it and a launcher
@@ -66,7 +66,7 @@ class InstanceLock:
     def __enter__(self):
         if not self.acquire():
             raise RuntimeError(
-                f"VAVE role '{self.role}' is already running under PID "
+                f"ALINA role '{self.role}' is already running under PID "
                 f"{self.owner_pid}."
             )
         return self

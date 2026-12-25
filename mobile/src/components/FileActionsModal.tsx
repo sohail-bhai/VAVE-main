@@ -22,7 +22,7 @@ export function FileActionsModal({ file, visible, onClose, onAction }: FileActio
     }
     // No handler means nothing would actually happen, so say that rather than
     // reporting an action that was never performed.
-    Alert.alert(actionName, `JARVIS cannot ${actionName.toLowerCase()} ${file.name} from here yet.`);
+    Alert.alert(actionName, `ALINA cannot ${actionName.toLowerCase()} ${file.name} from here yet.`);
   };
 
   const getFileIcon = (type: FileItem['type']) => {
@@ -85,10 +85,10 @@ export function FileActionsModal({ file, visible, onClose, onAction }: FileActio
 
             <Pressable
               style={({ pressed }) => [styles.actionRow, pressed && styles.pressed]}
-              onPress={() => handleAction('Ask JARVIS about this file')}
+              onPress={() => handleAction('Ask ALINA about this file')}
             >
               <Ionicons name="sparkles-outline" size={20} color={colors.primary} />
-              <Text style={[styles.actionLabel, { color: colors.primary }]}>Ask JARVIS about this file</Text>
+              <Text style={[styles.actionLabel, { color: colors.primary }]}>Ask ALINA about this file</Text>
             </Pressable>
 
             <View style={styles.divider} />

@@ -457,7 +457,7 @@ class BrowserSession:
             return {
                 "typed_into": label,
                 "submitted": False,
-                "warning": ("VAVE security policy: VAVE does not type passwords. "
+                "warning": ("ALINA security policy: ALINA does not type passwords. "
                             "Please sign in directly in the browser window."),
             }
 

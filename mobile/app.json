@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "VAVE",
+    "name": "ALINA",
     "slug": "vave",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -39,7 +39,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Allow VAVE to record short voice commands for your PC."
+          "microphonePermission": "Allow ALINA to record short voice commands for your PC."
         }
       ],
       [

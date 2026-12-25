@@ -17,7 +17,7 @@ from pathlib import Path
 
 SHEET_PATH = Path(__file__).resolve().parent.parent / "docs" / "capabilities.md"
 
-HEADER = """# What VAVE can do
+HEADER = """# What ALINA can do
 
 Generated from `assistant/control/capabilities.py` by
 `python -m assistant.capability_sheet --write`. Do not edit by hand: the

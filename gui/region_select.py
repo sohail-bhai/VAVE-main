@@ -7,6 +7,7 @@ the screenshot they just asked VAVE to read.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import logging
 import tkinter as tk
 from typing import Callable, Optional
@@ -61,7 +62,7 @@ class RegionSelector:
                            cursor="crosshair")
         canvas.pack(fill="both", expand=True)
         canvas.create_text(
-            width // 2, 46, text="Drag a box over what VAVE should look at",
+            width // 2, 46, text=f"Drag a box over what {PRODUCT} should look at",
             fill=HINT_COLOUR, font=theme.font(15, "bold"))
         canvas.create_text(
             width // 2, 72,

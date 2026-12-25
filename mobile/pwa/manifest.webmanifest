@@ -1,7 +1,7 @@
 {
-  "name": "VAVE Mobile",
-  "short_name": "VAVE",
-  "description": "Control your VAVE assistant from your phone.",
+  "name": "ALINA Mobile",
+  "short_name": "ALINA",
+  "description": "Control your ALINA assistant from your phone.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

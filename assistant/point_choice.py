@@ -1,4 +1,4 @@
-"""Ask once when a how-to names something VAVE can do anyway.
+"""Ask once when a how-to names something ALINA can do anyway.
 
 "point to how i can open notepad" is two requests in one sentence: show me
 where it is, or open it for me. Guessing picks the wrong one half the time;
@@ -362,7 +362,7 @@ def answer_point_choice(command) -> bool:
 
         bus = get_global_event_bus()
         if bus is None:
-            _speak("Open the VAVE dashboard to use the on-screen pointer.")
+            _speak("Open the ALINA dashboard to use the on-screen pointer.")
         else:
             bus.emit(EVENT_SCREEN_POINT, target=entry["label"])
         return True

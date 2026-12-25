@@ -66,7 +66,7 @@ export default function YouScreen() {
     haptics.warning();
     Alert.alert(
       'Disconnect this phone?',
-      'VAVE keeps running on your PC. You will need a new code to pair again.',
+      'ALINA keeps running on your PC. You will need a new code to pair again.',
       [
         { text: 'Not now', style: 'cancel' },
         {
@@ -90,7 +90,7 @@ export default function YouScreen() {
             style={styles.settingsButton}
             onPress={() =>
               Alert.alert(
-                'VAVE Android',
+                'ALINA Android',
                 `Connected to ${getHost() || 'not paired yet'}.`,
               )
             }

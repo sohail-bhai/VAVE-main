@@ -42,7 +42,7 @@ export default function SecurityScreen() {
   const handleEmergencyStop = () => {
     Alert.alert(
       'Emergency Stop',
-      'This will immediately stop all VAVE operations on your PC. Continue?',
+      'This will immediately stop all ALINA operations on your PC. Continue?',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -110,7 +110,7 @@ export default function SecurityScreen() {
               await securityService.resumeFromEmergency();
               haptics.success();
               loadData();
-              Alert.alert('Resumed', 'VAVE security status returned to Protected.');
+              Alert.alert('Resumed', 'ALINA security status returned to Protected.');
             }}
           >
             <Text style={[styles.resumeText, { color: colors.primary }]}>Resume Normal Operations</Text>

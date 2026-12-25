@@ -533,7 +533,7 @@ def provide_morning_briefing():
     time_str = datetime.datetime.now().strftime("%I:%M %p")
     
     prompt = f"""
-You are VAVE. It is currently {time_str}.
+You are ALINA. It is currently {time_str}.
 Your personality is a friendly buddy who has {user_name}'s back. You make funny jokes and use casual, conversational language instead of being a robotic servant.
 Provide a concise, conversational morning briefing for {user_name} based on the following raw data.
 Keep it strictly under 4 sentences. Speak naturally, throw in a quick joke, and do not list markdown bullets.
@@ -759,7 +759,7 @@ def notify_actions(title, message="", actions=None) -> bool:
     there are no actionable toasts this returns False and the caller falls
     back to a plain notification.
     """
-    title = str(title or "VAVE").strip() or "VAVE"
+    title = str(title or "ALINA").strip() or "ALINA"
     message = str(message or "").strip()
     if get_os() != "windows":
         return False
@@ -768,7 +768,7 @@ def notify_actions(title, message="", actions=None) -> bool:
 
 def notify_user(title, message=""):
     """Shows a desktop notification with a title and message text."""
-    title = str(title or "VAVE").strip() or "VAVE"
+    title = str(title or "ALINA").strip() or "ALINA"
     message = str(message or "").strip()
     system = get_os()
     if system == "darwin":
@@ -797,37 +797,33 @@ def disable_voice_input():
     try:
         from assistant.wakeword import pause_wakeword
         from assistant.config import update_setting
-        update_setting("wake_word_enabled", False)
+        update_setting("microphone_muted", True)
+        from assistant import barge_in
+        barge_in.stop()
         pause_wakeword()
         return "Microphone and wake word listening have been disabled."
     except ImportError:
         return "Wake word engine not found."
 
 def enable_voice_input():
-    """Enables the wake word engine and microphone listening."""
-    try:
-        from assistant.wakeword import ensure_started, resume_wakeword
-        from assistant.config import update_setting
-        update_setting("wake_word_enabled", True)
-        resume_wakeword()
-        # The engine starts lazily, so turning hands-free back on has to start
-        # it when nothing was running yet.
-        ensure_started()
-        return "Microphone and wake word listening have been enabled."
-    except ImportError:
-        return "Wake word engine not found."
+    """Permit the next manual listen without starting a microphone."""
+    from assistant.config import update_setting
+    update_setting("microphone_muted", False)
+    return "Microphone unmuted. Start listening when ready."
 
 
 def disable_speech_output():
-    """Mutes VAVE so he stops speaking out loud (Text-to-Speech). He will only reply via text."""
+    """Mutes ALINA so she stops speaking out loud (Text-to-Speech). She will only reply via text."""
     from assistant.speech import set_speech_enabled
     from assistant.config import update_setting
     update_setting("speech_enabled", False)
     set_speech_enabled(False)
+    from assistant.speech import interrupt_speech
+    interrupt_speech()
     return "My voice output has been disabled. I will only communicate via text."
 
 def enable_speech_output():
-    """Unmutes VAVE so he speaks out loud again using Text-to-Speech."""
+    """Unmutes ALINA so she speaks out loud again using Text-to-Speech."""
     from assistant.speech import set_speech_enabled
     from assistant.config import update_setting
     update_setting("speech_enabled", True)

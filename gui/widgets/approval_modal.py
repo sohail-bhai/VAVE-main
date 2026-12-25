@@ -4,6 +4,7 @@ Prompts for permission with plain-English context and clear action buttons.
 """
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import customtkinter as ctk
 from gui import a11y, icons, theme
 from gui.store import store
@@ -59,7 +60,7 @@ class ApprovalModal(ctk.CTkToplevel):
 
         ctk.CTkLabel(
             hdr,
-            text=approval_data.get("title", "VAVE needs your approval"),
+            text=approval_data.get("title", f"{PRODUCT} needs your approval"),
             font=theme.font(16, "bold"),
             text_color=theme.TEXT_PRIMARY,
         ).pack(side="left")
@@ -138,9 +139,13 @@ class ApprovalModal(ctk.CTkToplevel):
         if req_id:
             try:
                 from assistant import confirm
-                confirm.resolve(req_id, True)
+                accepted = confirm.resolve(req_id, True)
             except Exception:
-                logger.debug("Best-effort step failed; continuing.", exc_info=True)
+                logger.debug("Approval delivery failed.", exc_info=True)
+                accepted = False
+            if not accepted:
+                store.add_system_log("Approval expired or already answered. No new approval was applied.", "waiting")
+                return
         on_resolve = self.approval_data.get("on_resolve")
         if callable(on_resolve):
             try:

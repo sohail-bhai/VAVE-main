@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 
 class PlannedStep(BaseModel):
-    label: str = Field(..., min_length=1, description="What VAVE will do.")
+    label: str = Field(..., min_length=1, description="What ALINA will do.")
     depends_on: list[int] = Field(default_factory=list,
                                   description="Positions that must finish first.")
     agent_id: str = Field("", description="Which agent should do it.")
@@ -31,7 +31,7 @@ class CreateTaskRequest(BaseModel):
     run: bool = Field(False,
                       description="Start working the steps immediately.")
     autoplan: bool = Field(False,
-                           description="Let VAVE break the goal into steps.")
+                           description="Break the goal into steps.")
 
 class StepUpdateRequest(BaseModel):
     position: int
@@ -116,7 +116,7 @@ def register_task_routes(app, plane, runner):
         """
         if plane.is_stopped:
             raise HTTPException(status_code=409,
-                                detail="VAVE is stopped. Resume before starting work.")
+                                detail="ALINA is stopped. Resume before starting work.")
 
         task = plane.get_task(task_id)
         if task is None:

@@ -596,7 +596,7 @@ def restore_bundle(bundle_path, passphrase, data_dir=None, yes=False, force=Fals
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Back up or restore the VAVE credential vault.")
+    parser = argparse.ArgumentParser(description="Back up or restore the assistant credential vault.")
     sub = parser.add_subparsers(dest="command", required=True)
 
     exp = sub.add_parser("export", help="Write an encrypted bundle of the key and vault.")

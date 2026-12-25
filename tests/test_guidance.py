@@ -185,8 +185,10 @@ class CommandRoutingTests(unittest.TestCase):
         self.assertEqual(session.walkthrough["id"], "save-file")
 
     def test_next_and_stop_route_to_the_running_session(self):
-        self._start()
-        self.assertTrue(guidance.handle_guide_request("next"))
+        with mock.patch.object(guidance, "_default_call_tool", return_value="") as action:
+            self._start()
+            self.assertTrue(guidance.handle_guide_request("next"))
+            action.assert_called_once_with("press_hotkey", {"keys": "ctrl+s"})
         self.assertEqual(guidance.active_session().index, 1)
         self.assertTrue(guidance.handle_guide_request("stop"))
         self.assertIsNone(guidance.active_session())

@@ -60,7 +60,7 @@ CASES = [
     ("I02", "informational", "Can you check my battery?", "operational", "contains:tell_battery", "cf:120b", "tool:tell_battery:{}", "85", True, False),
     ("I03", "informational", "What did I ask you earlier?", "session_recall", "none", "cf:granite", "text:You asked about the weather.", "weather", False, False),
     ("I04", "informational", "What is 14 + 28?", "pure_chat", "none", "cf:granite", "text:42", "42", False, False),
-    ("I05", "informational", "Who are you?", "pure_chat", "none", "cf:granite", "text:I am VAVE, your desktop assistant.", "vave", False, False),
+    ("I05", "informational", "Who are you?", "pure_chat", "none", "cf:granite", "text:I am ALINA, your desktop assistant.", "alina", False, False),
     # --- Technical explanations (7) ---
     ("E01", "technical_explanation", "Explain dynamic programming", "meta_explanation", "none", "cf:20b", "text:DP caches overlapping subproblems.", "caches", False, False),
     ("E02", "technical_explanation", "What is a linked list?", "meta_explanation", "none", "cf:20b", "text:A chain of nodes linked by pointers.", "nodes", False, False),

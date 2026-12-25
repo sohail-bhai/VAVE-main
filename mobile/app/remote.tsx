@@ -401,7 +401,7 @@ export default function RemoteControlScreen() {
     if (!granted) {
       Alert.alert(
         'Enable Notifications',
-        'Allow notifications for VAVE in Android App Info so you see alerts when watched PC apps finish.',
+        'Allow notifications for ALINA in Android App Info so you see alerts when watched PC apps finish.',
       );
     } else {
       haptics.success();
@@ -453,7 +453,7 @@ export default function RemoteControlScreen() {
       if (!granted) {
         Alert.alert(
           'Notification Permission Needed',
-          'PC sent the test alert, but Android notification permission is turned off for VAVE.',
+          'PC sent the test alert, but Android notification permission is turned off for ALINA.',
         );
       }
     } catch (error) {
@@ -852,7 +852,7 @@ export default function RemoteControlScreen() {
               ]}
             >
               <Ionicons name="play-circle" size={22} color={colors.success} />
-              <Text style={[styles.tacticalLabel, { color: colors.success }]}>Resume VAVE</Text>
+              <Text style={[styles.tacticalLabel, { color: colors.success }]}>Resume ALINA</Text>
               <Text style={[styles.tacticalSub, { color: colors.success }]}>Restore PC control</Text>
             </SpringPressable>
           ) : (
@@ -1048,7 +1048,7 @@ export default function RemoteControlScreen() {
             <Ionicons name="battery-charging-outline" size={16} color={colors.primary} />
             <Text style={[styles.dozeText, { color: colors.textSecondary }]}>
               {hasActiveWatch
-                ? 'Live watch active — keep VAVE Battery set to Unrestricted for locked-screen alerts.'
+                ? 'Live watch active — keep ALINA Battery set to Unrestricted for locked-screen alerts.'
                 : 'Want reliable lock-screen alerts on 5G? Set Battery to Unrestricted in App Info.'}
             </Text>
             <SpringPressable

@@ -1,6 +1,7 @@
 """General preferences, routines, knowledge, and model cards for SettingsPage."""
 from __future__ import annotations
 
+from assistant.identity import PRODUCT
 import sys
 from pathlib import Path
 
@@ -49,10 +50,13 @@ class SettingsGeneralMixin:
         c1 = ctk.CTkFrame(row1, fg_color="transparent")
         c1.pack(side="left", fill="both", expand=True)
         ctk.CTkLabel(c1, text="Spoken Voice Responses", font=theme.font(12, "bold"), text_color=theme.TEXT_PRIMARY, anchor="w").pack(anchor="w")
-        ctk.CTkLabel(c1, text="VAVE speaks aloud when completing tasks", font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w").pack(anchor="w")
+        ctk.CTkLabel(c1, text=f"{PRODUCT} speaks aloud when completing tasks", font=theme.font(11), text_color=theme.TEXT_MUTED, anchor="w").pack(anchor="w")
         switch1 = ctk.CTkSwitch(row1, text="", onvalue=True, offvalue=False)
-        switch1.select()
+        if _cfg_get("speech_enabled", True):
+            switch1.select()
+        switch1.configure(command=lambda: self._set_spoken(bool(switch1.get())))
         switch1.pack(side="right")
+        self._render_voice_options(card)
 
         # Preference 2: Simple Language Mode
         row2 = ctk.CTkFrame(card, fg_color="transparent")
@@ -156,6 +160,103 @@ class SettingsGeneralMixin:
         self._render_downloads_card()
         self._render_scheduled_card()
         self._render_models_card()
+
+    @staticmethod
+    def _set_spoken(enabled):
+        from assistant import speech
+        _cfg_update("speech_enabled", enabled)
+        speech.set_speech_enabled(enabled)
+        if not enabled:
+            speech.interrupt_speech()
+
+    def _render_voice_options(self, card):
+        from assistant import local_voice, personality, speech
+
+        button = ctk.CTkButton(card, text="Voice, personality and listening")
+        button.pack(anchor="w", padx=16, pady=6)
+        holder = ctk.CTkFrame(card, fg_color="transparent")
+        holder.pack(fill="x", padx=16)
+        panel = ctk.CTkFrame(holder, fg_color=theme.MAIN_BG)
+
+        def toggle():
+            if panel.winfo_manager():
+                panel.pack_forget()
+            else:
+                status.configure(text=f"Last output engine · {speech.voice_status()}")
+                panel.pack(fill="x", pady=6)
+
+        button.configure(command=toggle)
+
+        def choice(title, key, options, default, cast=str):
+            row = ctk.CTkFrame(panel, fg_color="transparent")
+            row.pack(fill="x", padx=10, pady=3)
+            ctk.CTkLabel(row, text=title, font=theme.font(12)).pack(side="left")
+            menu = ctk.CTkOptionMenu(row, values=list(options),
+                                     command=lambda value: _cfg_update(key, cast(value)))
+            menu.set(str(_cfg_get(key, default)))
+            menu.pack(side="right")
+
+        def flag(title, key, default):
+            switch = ctk.CTkSwitch(panel, text=title, font=theme.font(12))
+            if _cfg_get(key, default):
+                switch.select()
+            switch.configure(command=lambda: _cfg_update(key, bool(switch.get())))
+            switch.pack(anchor="w", padx=10, pady=5)
+
+        def name(title, key, default):
+            row = ctk.CTkFrame(panel, fg_color="transparent")
+            row.pack(fill="x", padx=10, pady=3)
+            ctk.CTkLabel(row, text=title).pack(side="left")
+            entry = ctk.CTkEntry(row, width=120)
+            entry.insert(0, str(_cfg_get(key, default)))
+
+            def save():
+                value = entry.get().strip()
+                if 0 < len(value) <= 80:
+                    _cfg_update(key, value)
+                    status.configure(text="Saved")
+                else:
+                    status.configure(text="Enter a name of 1 to 80 characters.")
+
+            ctk.CTkButton(row, text="Save", width=54, command=save).pack(side="right")
+            entry.pack(side="right", padx=4)
+
+        name("Your name", "user_name", "")
+        name("Spoken name", "assistant_name", PRODUCT.title())
+        choice("Conversation", "conversation_style", personality.STYLES, "friend")
+        flag("Allow occasional humour", "humour_enabled", True)
+        choice("Voice engine", "voice_engine", ("system", "kokoro", "piper", "edge"), "system")
+        choice("Kokoro voice", "kokoro_voice", local_voice.VOICES, "af_heart")
+        choice("Rate · system and Kokoro", "voice_rate", ("130", "150", "170", "190", "210"), 170, int)
+        choice("Volume · except Piper", "voice_volume", ("0.25", "0.5", "0.75", "1.0"), 1.0, float)
+        flag("Allow Edge to send reply text online", "online_speech_allowed", False)
+        def mute():
+            from assistant import system_tasks
+            if muted.get():
+                system_tasks.disable_voice_input()
+            else:
+                system_tasks.enable_voice_input()
+
+        muted = ctk.CTkSwitch(panel, text="Mute microphone", command=mute, font=theme.font(12))
+        if _cfg_get("microphone_muted", False):
+            muted.select()
+        muted.pack(anchor="w", padx=10, pady=5)
+        flag("Require Hey Alina or Alina while listening", "require_wake_phrase", False)
+        choice("Follow-up seconds", "follow_up_seconds", ("0", "5", "8", "15", "30"), 8, int)
+        choice("Microphone index (−1 default)", "microphone_index", map(str, range(-1, 32)), -1, int)
+        flag("Interrupt with voice activity", "barge_in_enabled", True)
+        status = ctk.CTkLabel(panel, text="", font=theme.font(11))
+        status.pack(anchor="w", padx=10)
+
+        def preview():
+            if not speech.is_speech_enabled() or personality.preferences()[0] == "quiet":
+                status.configure(text="Enable speech and leave quiet mode to preview.")
+                return
+            speech.interrupt_speech()
+            speech.speak(f"Hi, I'm {_cfg_get('assistant_name', PRODUCT.title())}. What are we working on today?")
+            status.configure(text="Preview requested. Reopen for the last engine used.")
+
+        ctk.CTkButton(panel, text="Preview voice", command=preview).pack(anchor="w", padx=10, pady=8)
 
     def _toggle_high_contrast(self):
         """Flip the setting and re-tone the quiet text straight away."""
@@ -271,7 +372,7 @@ class SettingsGeneralMixin:
         from assistant.settings_transfer import export_non_secret_settings
 
         path = filedialog.asksaveasfilename(
-            title="Export VAVE settings (non-secret)",
+            title=f"Export {PRODUCT} settings (non-secret)",
             defaultextension=".json",
             filetypes=[("JSON settings", "*.json"), ("All files", "*")],
             parent=self.winfo_toplevel(),
@@ -291,7 +392,7 @@ class SettingsGeneralMixin:
         from assistant.settings_transfer import import_non_secret_settings
 
         path = filedialog.askopenfilename(
-            title="Import VAVE settings (non-secret)",
+            title=f"Import {PRODUCT} settings (non-secret)",
             filetypes=[("JSON settings", "*.json"), ("All files", "*")],
             parent=self.winfo_toplevel(),
         )

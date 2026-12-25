@@ -27,7 +27,7 @@ class TaskMethods:
         which safety policy a step runs under.
         """
         if self._stopped:
-            raise RuntimeError("VAVE is stopped. Reset before starting new work.")
+            raise RuntimeError("ALINA is stopped. Reset before starting new work.")
 
         goal = str(goal or "").strip()
         if not goal:

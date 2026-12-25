@@ -243,7 +243,7 @@ class TaskExecutor:
                     detail="Stopped while it was running, so it was not run again.")
                 self.plane.fail_task(
                     task.id,
-                    f"'{unsafe.label}' was running when VAVE stopped. It may "
+                    f"'{unsafe.label}' was running when ALINA stopped. It may "
                     "already have changed something, so it was not run again. "
                     "Check what it did, then ask again if you still want it.")
                 continue
@@ -368,7 +368,7 @@ class TaskExecutor:
             return task
 
         if self.plane.is_stopped:
-            return self.plane.cancel_task(task_id, "VAVE is stopped.")
+            return self.plane.cancel_task(task_id, "ALINA is stopped.")
 
         token = CancelToken()
         with self._lock:
@@ -803,7 +803,7 @@ class TaskExecutor:
     def _halt_reason(self, task_id):
         """Why this task should stop now, or an empty string to keep going."""
         if self.plane.is_stopped:
-            return "VAVE is stopped."
+            return "ALINA is stopped."
 
         task = self.plane.get_task(task_id)
         if task is None:
@@ -829,7 +829,7 @@ class TaskExecutor:
             if task is None or task.status.is_terminal:
                 return False
             if self.plane.is_stopped:
-                self.plane.cancel_task(task_id, "VAVE is stopped.")
+                self.plane.cancel_task(task_id, "ALINA is stopped.")
                 return False
             if task.status != TaskStatus.WAITING_APPROVAL:
                 return True
