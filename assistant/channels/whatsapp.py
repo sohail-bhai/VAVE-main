@@ -8,6 +8,7 @@ answers Meta's subscribe handshake when the verify token matches.
 
 import json
 import logging
+import urllib.parse
 import urllib.request
 
 logger = logging.getLogger(__name__)
@@ -46,11 +47,20 @@ def send(chat_id, text):
         "Content-Type": "application/json",
     })
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        from assistant.web_api import open_checked, sanitize_http_error
+        with open_checked(
+            req,
+            timeout=15,
+            allow_private=False,
+            block_downgrade=True,
+            reject_cross_origin_credentials=True,
+            allowed_hosts=(urllib.parse.urlparse(GRAPH_URL).hostname or "graph.facebook.com",),
+        ) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         return bool(data.get("messages"))
-    except Exception:
-        logger.info("WhatsApp send failed", exc_info=True)
+    except Exception as error:
+        from assistant.web_api import sanitize_http_error
+        logger.info("WhatsApp send failed: %s", sanitize_http_error(error, cfg["token"]))
         return False
 
 

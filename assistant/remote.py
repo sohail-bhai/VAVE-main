@@ -91,7 +91,7 @@ class RemoteControlPlane:
                                      capability="remote.request")
 
         if not self.host:
-            raise ValueError("No VAVE server configured.")
+            raise ValueError("No assistant server configured.")
 
         self._subscribers = []
         self._lock = threading.Lock()
@@ -112,19 +112,29 @@ class RemoteControlPlane:
             request.add_header("Authorization", f"Bearer {self.token}")
 
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            from assistant.web_api import open_checked, sanitize_http_error
+            with open_checked(
+                request,
+                timeout=timeout,
+                allow_private=True,
+                block_downgrade=True,
+                reject_cross_origin_credentials=True,
+                allowed_hosts=(urllib.parse.urlparse(url).hostname,),
+            ) as response:
                 text = response.read().decode()
                 return json.loads(text) if text else None
         except urllib.error.HTTPError as error:
             raise self._from_http_error(error) from None
         except urllib.error.URLError as error:
-            raise RemoteError(f"Could not reach VAVE at {self.host}. ({error.reason})") from None
+            raise RemoteError(f"Could not reach the server at {self.host}. ({sanitize_http_error(error.reason, self.token)})") from None
+        except Exception as error:
+            raise RemoteError(f"Could not reach the server at {self.host}. ({sanitize_http_error(error, self.token)})") from None
 
     @staticmethod
     def _from_http_error(error):
         """Turn the API's one error envelope into one exception."""
         status = error.code
-        message = f"VAVE answered {status}."
+        message = f"The server returned {status}."
         kind = "internal_error"
 
         try:

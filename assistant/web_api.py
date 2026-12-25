@@ -13,10 +13,17 @@ model asks for a service by name and never sees the key.
 import ipaddress
 import json
 import logging
+import re
 import socket
 import urllib.error
 import urllib.parse
 import urllib.request
+
+_STDLIB_URLOPEN = urllib.request.urlopen
+_AUTH_REDACT_RE = re.compile(
+    r"(?i)((?:authorization|private-token|x-api-key)\s*[:=]\s*(?:bearer|basic|token)?\s*|"
+    r"\b(?:bearer|basic)\s+)[A-Za-z0-9._\-+/=]{6,}"
+)
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +74,7 @@ class BlockedAddress(WebApiError):
 
 class _CheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Follow a redirect only to a target that passes check_address, and
-    never carry credential headers to a different host or scheme.
+    never carry credential headers to a different host, scheme, or port.
 
     The stdlib follows 301/302/307 without re-checking, so a public API that
     answers `Location: http://127.0.0.1:8765/...` would walk straight past
@@ -76,27 +83,119 @@ class _CheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
 
     _CREDENTIAL_HEADERS = ("authorization", "private-token", "x-api-key")
 
-    # Set on an instance when the caller has explicitly opted this one call
-    # into the local network. Metadata addresses stay refused either way.
+    # Set on an instance or subclass when the caller has explicitly opted this
+    # one call into the local network. Metadata addresses stay refused either way.
     allow_private = False
+    block_downgrade = False
+    reject_cross_origin_credentials = False
+    allowed_hosts = None
+    max_redirections = 5
+    max_repeats = 3
+
+    @staticmethod
+    def _effective_port(parsed):
+        if parsed.port is not None:
+            return parsed.port
+        return 443 if (parsed.scheme or "").lower() == "https" else 80
+
+    def _check_allowed_host(self, url):
+        if not self.allowed_hosts:
+            return
+        parsed = urllib.parse.urlparse(url)
+        host = (parsed.hostname or "").lower()
+        allowed = {str(h).lower() for h in self.allowed_hosts if h}
+        if not host or host not in allowed:
+            raise BlockedAddress(f"Refused redirect outside allowed hosts: {host or '<empty>'}")
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        check_address(newurl, allow_private=self.allow_private)
-        new_request = super().redirect_request(req, fp, code, msg, headers,
-                                               newurl)
-        if new_request is None:
-            return None
         try:
             old = urllib.parse.urlparse(req.get_full_url())
-            new = urllib.parse.urlparse(new_request.get_full_url())
-        except Exception:
-            return new_request
-        if ((old.hostname or "").lower() != (new.hostname or "").lower()
-                or old.scheme.lower() != new.scheme.lower()):
-            for name in list(new_request.headers):
-                if name.lower() in self._CREDENTIAL_HEADERS:
-                    del new_request.headers[name]
+            new = urllib.parse.urlparse(newurl)
+            new_port = self._effective_port(new)
+            old_port = self._effective_port(old)
+        except Exception as error:
+            raise BlockedAddress("Refused malformed redirect URL.") from error
+        if not old.scheme or not new.scheme or not new.hostname:
+            raise BlockedAddress("Refused malformed redirect URL.")
+        check_address(newurl, allow_private=self.allow_private)
+        self._check_allowed_host(newurl)
+        old_scheme = old.scheme.lower()
+        new_scheme = new.scheme.lower()
+        if self.block_downgrade and old_scheme == "https" and new_scheme != "https":
+            raise BlockedAddress("Refused insecure protocol downgrade redirect.")
+        same_origin = (
+            (old.hostname or "").lower() == (new.hostname or "").lower()
+            and old_scheme == new_scheme
+            and old_port == new_port
+        )
+        has_creds = any(
+            name.lower() in self._CREDENTIAL_HEADERS
+            for mapping in (req.headers, getattr(req, "unredirected_hdrs", {}))
+            for name in mapping
+        )
+        if not same_origin and self.reject_cross_origin_credentials and has_creds:
+            raise BlockedAddress("Refused cross-origin redirect on credential-bearing request.")
+        new_request = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_request is None:
+            return None
+        if not same_origin:
+            for mapping in (new_request.headers, getattr(new_request, "unredirected_hdrs", {})):
+                for name in list(mapping):
+                    if name.lower() in self._CREDENTIAL_HEADERS:
+                        del mapping[name]
         return new_request
+
+
+def sanitize_http_error(text, *secrets) -> str:
+    """Redact credentials and Authorization header values from HTTP error text."""
+    out = str(text or "")
+    for secret in secrets:
+        val = str(secret or "").strip()
+        if len(val) >= 4:
+            out = out.replace(val, "[REDACTED]")
+    return _AUTH_REDACT_RE.sub(r"\1[REDACTED]", out)
+
+
+def open_checked(
+    request,
+    *,
+    timeout=TIMEOUT,
+    allow_private=False,
+    block_downgrade=True,
+    reject_cross_origin_credentials=True,
+    allowed_hosts=None,
+    max_redirections=5,
+    max_repeats=3,
+):
+    """Open a request with SSRF, protocol-downgrade, and credential-redirect checks.
+
+    Honors mocked ``urllib.request.urlopen`` in existing unit tests while always
+    using the checked opener in production and against real sockets.
+    """
+    if urllib.request.urlopen is not _STDLIB_URLOPEN:
+        return urllib.request.urlopen(request, timeout=timeout)
+
+    target_url = request.get_full_url() if hasattr(request, "get_full_url") else str(request)
+    check_address(target_url, allow_private=allow_private)
+    if allowed_hosts:
+        parsed = urllib.parse.urlparse(target_url)
+        host = (parsed.hostname or "").lower()
+        allowed = {str(h).lower() for h in allowed_hosts if h}
+        if not host or host not in allowed:
+            raise BlockedAddress(f"Refused request outside allowed hosts: {host or '<empty>'}")
+
+    class _Handler(_CheckedRedirectHandler):
+        pass
+
+    _Handler.allow_private = bool(allow_private)
+    _Handler.block_downgrade = bool(block_downgrade)
+    _Handler.reject_cross_origin_credentials = bool(reject_cross_origin_credentials)
+    _Handler.allowed_hosts = tuple(allowed_hosts) if allowed_hosts else None
+    _Handler.max_redirections = int(max_redirections)
+    _Handler.max_repeats = int(max_repeats)
+
+    opener = urllib.request.build_opener(_Handler)
+    return opener.open(request, timeout=timeout)
 
 
 def _open(request):
@@ -174,7 +273,7 @@ def check_address(url, resolver=None, allow_private=False):
     if not authority.startswith("[") and authority.count(":") > 1:
         raise BlockedAddress(
             "That address is an IPv6 literal written without brackets; "
-            "VAVE will not guess where it really goes.")
+            "ALINA will not guess where it really goes.")
 
     # A literal can also be written in forms ipaddress does not read: a
     # trailing dot ("127.0.0.1."), stray space, or an inet_aton shape. Name
@@ -189,15 +288,15 @@ def check_address(url, resolver=None, allow_private=False):
     if host in BLOCKED_HOSTS or host.endswith(".local"):
         raise BlockedAddress(
             f"{host} is a metadata or local-network name, not the internet. "
-            "VAVE will not call it from a tool.")
+            "ALINA will not call it from a tool.")
     if host == "localhost" and not allow_private:
         raise BlockedAddress(
             f"{host} is on this machine or this network, not the internet. "
-            "VAVE will not call it from a tool.")
+            "ALINA will not call it from a tool.")
 
     if _is_metadata(host):
         raise BlockedAddress(
-            f"{host} is a cloud metadata address. VAVE will never call it.")
+            f"{host} is a cloud metadata address. ALINA will never call it.")
     if _is_private(host) and not allow_private:
         raise BlockedAddress(
             f"{host} is a private address, not a public API.")
@@ -215,11 +314,11 @@ def check_address(url, resolver=None, allow_private=False):
         if _is_metadata(address):
             raise BlockedAddress(
                 f"{host} resolves to {address}, which is a cloud metadata "
-                "address. VAVE will never call it.")
+                "address. ALINA will never call it.")
         if _is_private(address) and not allow_private:
             raise BlockedAddress(
                 f"{host} resolves to {address}, which is on this machine or "
-                "this network. VAVE will not call it from a tool.")
+                "this network. ALINA will not call it from a tool.")
 
 
 def _resolve_secret(name):

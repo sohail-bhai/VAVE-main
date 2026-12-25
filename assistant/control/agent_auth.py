@@ -115,12 +115,22 @@ def _post_json(url, payload, timeout=30):
     """One JSON POST. The default transport; tests pass their own."""
     import urllib.request
 
+    from assistant.web_api import open_checked
+    import urllib.parse
+
     request = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST")
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with open_checked(
+        request,
+        timeout=timeout,
+        allow_private=False,
+        block_downgrade=True,
+        reject_cross_origin_credentials=True,
+        allowed_hosts=(urllib.parse.urlparse(url).hostname,),
+    ) as response:
         return json.loads(response.read().decode("utf-8"))
 
 def redeem_grants(broker_url, grants, agent_id: str = "", http=None) -> dict:

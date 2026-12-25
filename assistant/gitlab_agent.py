@@ -68,14 +68,24 @@ def _request(method, path, payload=None, params=None, transport=None):
     request = urllib.request.Request(url, data=body, method=method)
     capability = "gitlab.read" if method.upper() in ("GET", "HEAD") else (
         "gitlab.merge" if path.rstrip("/").endswith("/merge") else "gitlab.write")
-    request.add_header("PRIVATE-TOKEN", _token(capability))
+    token = _token(capability)
+    request.add_header("PRIVATE-TOKEN", token)
     request.add_header("Content-Type", "application/json")
 
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        from assistant.web_api import open_checked, sanitize_http_error
+        with open_checked(
+            request,
+            timeout=TIMEOUT,
+            allow_private=True,
+            block_downgrade=True,
+            reject_cross_origin_credentials=True,
+            allowed_hosts=(urllib.parse.urlparse(url).hostname,),
+        ) as response:
             text = response.read().decode("utf-8")
     except Exception as error:
-        raise GitLabError(f"GitLab said no: {error}") from error
+        from assistant.web_api import sanitize_http_error
+        raise GitLabError(f"GitLab said no: {sanitize_http_error(error, token)}") from None
 
     return json.loads(text) if text else {}
 

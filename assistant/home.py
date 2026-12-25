@@ -88,7 +88,15 @@ def _request(method, path, base_url, token, payload=None, transport=None):
         req.add_header("Content-Type", "application/json")
 
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        from assistant.web_api import open_checked, sanitize_http_error
+        with open_checked(
+            req,
+            timeout=TIMEOUT,
+            allow_private=True,
+            block_downgrade=True,
+            reject_cross_origin_credentials=True,
+            allowed_hosts=(urllib.parse.urlparse(url).hostname,),
+        ) as resp:
             body = resp.read().decode("utf-8")
             return json.loads(body) if body else {}
     except urllib.error.HTTPError as error:
@@ -98,9 +106,11 @@ def _request(method, path, base_url, token, payload=None, transport=None):
             detail = parsed.get("message", detail)
         except Exception:
             logger.debug("Best-effort step failed; continuing.", exc_info=True)
-        raise HomeAssistantError(f"Home Assistant {error.code}: {detail}")
+        raise HomeAssistantError(f"Home Assistant {error.code}: {sanitize_http_error(detail, token)}")
     except urllib.error.URLError as error:
-        raise HomeAssistantError(f"Cannot reach Home Assistant: {error.reason}")
+        raise HomeAssistantError(f"Cannot reach Home Assistant: {sanitize_http_error(error.reason, token)}")
+    except Exception as error:
+        raise HomeAssistantError(f"Cannot reach Home Assistant: {sanitize_http_error(error, token)}")
 
 
 class HomeAssistantClient:

@@ -49,11 +49,20 @@ def send(chat_id, text):
         "Content-Type": "application/x-www-form-urlencoded",
     })
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        from assistant.web_api import open_checked, sanitize_http_error
+        with open_checked(
+            req,
+            timeout=15,
+            allow_private=False,
+            block_downgrade=True,
+            reject_cross_origin_credentials=True,
+            allowed_hosts=("api.twilio.com",),
+        ) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         return bool(data.get("sid"))
-    except Exception:
-        logger.info("SMS send failed", exc_info=True)
+    except Exception as error:
+        from assistant.web_api import sanitize_http_error
+        logger.info("SMS send failed: %s", sanitize_http_error(error, cfg["token"], auth))
         return False
 
 
