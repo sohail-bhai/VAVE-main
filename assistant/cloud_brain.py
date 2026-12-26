@@ -270,6 +270,46 @@ _ZAI_OVERLOAD_CODES = frozenset({"1305"})
 _ZAI_QUOTA_CODES = frozenset({"1110", "1111", "1112", "1113", "1308", "1309", "1310"})
 _ZAI_AUTH_CODES = frozenset({"1000", "1001", "1002", "1003", "1004"})
 _ZAI_MODEL_CODES = frozenset({"1211", "1214"})
+_ZAI_POLICY_CODES = frozenset({"1301"})
+_MAX_FALLBACK_CANDIDATES = 6
+
+
+def attempt_budget_for(tier: int, workload: str = "foreground") -> int:
+    """Shared per-call hosted attempt cap across retries + fallbacks combined."""
+    if str(workload or "foreground").strip().lower() == "background":
+        return 1
+    if int(tier) <= 1:
+        return 2
+    return 3
+
+
+def _outbound_payload_blocked(messages, provider: str) -> str:
+    """Recheck outbound payload eligibility immediately before HTTP dispatch."""
+    try:
+        from assistant.model_selection import (
+            _extract_message_texts,
+            _text_has_privacy_context,
+            _text_is_local_only_sensitive,
+        )
+        texts, has_img = _extract_message_texts(messages)
+        for chunk in texts:
+            reason = _text_is_local_only_sensitive(chunk)
+            if reason:
+                return reason
+        allow_personal = bool(_setting("cloud_allow_personal_context", False))
+        if not allow_personal:
+            for chunk in texts:
+                ctx_reason = _text_has_privacy_context(chunk)
+                if ctx_reason and ctx_reason != "context:on my screen":
+                    return ctx_reason
+        if (has_img or any(_text_has_privacy_context(chunk) for chunk in texts)) and (
+            _provider_privacy(provider) in _TRIAL_PRIVACY_TIERS
+            and not bool(_setting("cloud_allow_private_to_trial_providers", False))
+        ):
+            return "trial_provider_blocked"
+        return ""
+    except Exception:
+        return "privacy_recheck_error"
 _CF_AUTH_CODES = frozenset({"10000", "9109", "6003", "6111"})
 _CF_MODEL_CODES = frozenset({"7000", "7003", "5007"})
 _CF_QUOTA_CODES = frozenset({"4006"})
@@ -335,6 +375,10 @@ def _extract_provider_error(provider: str, http_code: int | None, detail: str) -
         if internal_code in _ZAI_AUTH_CODES or http_code in (401, 403):
             return {"health": HEALTH_AUTH_FAILED, "internal_code": internal_code,
                     "message": message or "Authentication failed."}
+        if internal_code in _ZAI_POLICY_CODES:
+            return {"health": HEALTH_HEALTHY, "internal_code": internal_code,
+                    "message": message or "Request rejected by provider content filter.",
+                    "policy_rejected": True}
         if internal_code in _ZAI_MODEL_CODES or _is_invalid_model(http_code or 0, raw):
             return {"health": HEALTH_MODEL_UNAVAILABLE, "internal_code": internal_code,
                     "message": message or "Model unavailable."}
@@ -828,6 +872,11 @@ def _chain_entry_allowed(candidate, *, privacy_sensitive=False, requires_tools=F
         return False
     if workload == "background" and not background_budget_ok(provider):
         return False
+    if provider == "cloudflare" and neuron_budget(provider) > 0:
+        est_n = estimate_cloudflare_neurons(model, context_tokens, expected_output)
+        nrem = neurons_remaining(provider)
+        if nrem is not None and (nrem <= 0 or (est_n > 0 and est_n > nrem)):
+            return False
     return True
 
 
@@ -986,6 +1035,15 @@ def look(image_b64, prompt="Describe what is on this screen."):
     data = str(image_b64 or "").strip()
     if not data:
         return None
+    # Enforce privacy defense-in-depth on vision prompt before outbound dispatch.
+    try:
+        from assistant.model_selection import _text_is_local_only_sensitive
+        if _text_is_local_only_sensitive(str(prompt or "")):
+            logger.info("[VAVE] sensitive vision prompt kept local (cloud vision skipped).")
+            return None
+    except Exception:
+        logger.warning("[VAVE] vision sensitivity check failed; failing closed to local.")
+        return None
     messages = [{"role": "user", "content": [
         {"type": "text", "text": str(prompt or "Describe this image.")},
         {"type": "image_url",
@@ -994,23 +1052,35 @@ def look(image_b64, prompt="Describe what is on this screen."):
     from assistant import call_context
     origin = call_context.get_origin()
     workload = "background" if origin in ("routine", "overwatch") else "foreground"
+    est_in = estimate_tokens(messages)
+    out_cap = 512
     candidates = select_candidates(
         tier=4,
         task_type="vision",
         requires_vision=True,
+        context_tokens=est_in,
+        expected_output=out_cap,
         privacy_sensitive=True,
         workload=workload,
     )
-    for candidate in candidates:
+    for candidate in candidates[:_MAX_FALLBACK_CANDIDATES]:
         provider = candidate["provider"]
         if not _ready(candidate) or model_paused(candidate["model"], provider):
             continue
         if not _acquire_slot(provider):
             continue
         try:
-            if not _reserve_one(candidate):
+            rid = reserve_call(
+                provider, candidate["model"],
+                est_input_tokens=est_in, max_output_tokens=out_cap,
+                workload=workload,
+            )
+            if not rid:
                 continue
-            reply = _call(candidate, messages, None, None)
+            reply, _tag = _call_outcome(
+                candidate, messages, None, None,
+                max_tokens=out_cap, reservation_id=rid, workload=workload,
+            )
             text = str((reply or {}).get("content") or "").strip()
             if text:
                 return text
@@ -1056,11 +1126,14 @@ from assistant.cloud_usage import (  # noqa: F401
     record_outcome,
     record_request,
     refund_request,
+    release_reservation,
     remaining,
     rejection,
     rejections,
+    reserve_call,
     retired_models,
     rpm_ok,
+    settle_reservation,
     usage,
 )
 from assistant.cloud_brain_cli import main  # noqa: F401
@@ -1174,27 +1247,17 @@ def available(provider=None):
     return any(_ready(c) for c in candidates)
 
 
-def _reserve_one(candidate):
-    """Claim one request from that provider's budget. The lock makes it exact."""
-    provider = candidate["provider"]
-    with _lock:
-        state = _budget(provider)
-        if state["paused_until"] > time.time():
-            return False
-        limit = daily_limit(provider)
-        if limit > 0 and state["requests"] >= limit:
-            return False
-        if not rpm_ok(provider):
-            return False
-        nb = neuron_budget(provider)
-        if nb > 0 and float(state.get("neurons_used") or 0.0) >= nb:
-            return False
-        state["requests"] += 1
-        hits = list(state.get("minute_hits") or [])
-        hits.append(round(time.time(), 3))
-        state["minute_hits"] = hits[-200:]
-        _save_budget(provider, state)
-    return True
+def _reserve_one(candidate, *, est_input_tokens: int = 0,
+                 max_output_tokens: int = 0, workload: str = "foreground") -> bool:
+    """Claim one request (and optional Neuron hold) from that provider's budget."""
+    rid = reserve_call(
+        candidate["provider"],
+        candidate.get("model", ""),
+        est_input_tokens=est_input_tokens,
+        max_output_tokens=max_output_tokens,
+        workload=workload,
+    )
+    return bool(rid)
 
 
 def reserve(provider=None):
@@ -1386,8 +1449,9 @@ def _backoff_sleep(attempt: int, retry_after_s: float | None = None) -> None:
     time.sleep(delay)
 
 
-def _call_outcome(candidate, messages, offered, timeout, model=None, max_tokens=None):
-    """Execute one provider attempt with bounded transient retries.
+def _call_outcome(candidate, messages, offered, timeout, model=None, max_tokens=None,
+                  reservation_id=None, workload="foreground", max_attempts=None):
+    """Execute one provider attempt with bounded transient retries and reservations.
 
     Returns ``(message_or_none, status_tag)`` where ``status_tag`` is one of:
     ``"ok"``, ``"context_overflow"``, ``"rate_limited"``, ``"auth"``,
@@ -1399,6 +1463,7 @@ def _call_outcome(candidate, messages, offered, timeout, model=None, max_tokens=
     target_model = candidate["model"]
     label = candidate["entry"]["label"]
     est_in = estimate_tokens(messages, offered)
+    out_cap = int(max_tokens) if (max_tokens and int(max_tokens) > 0) else 0
     payload = {
         "model": target_model,
         "messages": messages,
@@ -1406,38 +1471,62 @@ def _call_outcome(candidate, messages, offered, timeout, model=None, max_tokens=
         "temperature": _number("llm_tool_temperature" if offered else "llm_chat_temperature",
                                0.1 if offered else 0.7),
     }
-    if max_tokens and int(max_tokens) > 0:
-        payload["max_tokens"] = int(max_tokens)
+    if out_cap > 0:
+        payload["max_tokens"] = out_cap
     if offered:
         payload["tools"] = offered
         payload["tool_choice"] = "auto"
 
-    if provider == "zai" and max_tokens and int(max_tokens) <= 1024 and not offered:
+    if provider == "zai" and out_cap and out_cap <= 1024 and not offered:
         payload["thinking"] = {"type": "disabled"}
     if provider == "cloudflare" and "gpt-oss" in target_model:
         payload["reasoning_effort"] = "low"
-    if provider == "nvidia" and "nemotron" in target_model and max_tokens and int(max_tokens) <= 1024 and not offered:
+    if provider == "nvidia" and "nemotron" in target_model and out_cap and out_cap <= 1024 and not offered:
         payload["chat_template_kwargs"] = {"enable_thinking": False}
 
     max_retries = max(0, min(5, int(_number("cloud_max_retries", 2))))
+    if max_attempts is not None:
+        max_retries = max(0, min(max_retries, int(max_attempts) - 1))
     started = time.monotonic()
     body = None
     headers = {}
     last_tag = "retryable"
+    active_rid = reservation_id
+    attempts_used = 0
 
     for attempt in range(max_retries + 1):
         try:
             call_context.check_cancelled()
         except call_context.Cancelled:
-            if attempt == 0:
+            if active_rid:
+                release_reservation(provider, active_rid)
+            elif attempt == 0:
                 refund_request(provider)
             return None, "cancelled"
 
-        if attempt > 0 and not _reserve_one(candidate):
-            logger.info("[VAVE] %s budget/RPM reached before retry %d; failing over.",
-                        label, attempt)
-            return None, "rate_limited"
+        # Recheck outbound payload eligibility immediately before every send.
+        block_reason = _outbound_payload_blocked(payload["messages"], provider)
+        if block_reason:
+            logger.info("[VAVE] outbound cloud dispatch blocked pre-send (%s) for %s.", block_reason, provider)
+            if active_rid:
+                release_reservation(provider, active_rid)
+                active_rid = None
+            elif attempt == 0:
+                refund_request(provider)
+            return None, "privacy_blocked"
 
+        if attempt > 0:
+            active_rid = reserve_call(
+                provider, target_model,
+                est_input_tokens=est_in, max_output_tokens=out_cap,
+                workload=workload,
+            )
+            if not active_rid:
+                logger.info("[VAVE] %s budget/RPM reached before retry %d; failing over.",
+                            label, attempt)
+                return None, "rate_limited"
+
+        attempts_used += 1
         try:
             body, headers = _post_with_headers(candidate, payload, timeout)
             break
@@ -1450,72 +1539,99 @@ def _call_outcome(candidate, messages, offered, timeout, model=None, max_tokens=
             quota_hdrs = _extract_quota_headers(error.headers)
             if err_health == HEALTH_QUOTA_EXHAUSTED:
                 pause(min(3600, max(300, _number("cloud_pause_seconds", 60) * 5)), provider)
-                record_outcome(
-                    provider, target_model, ok=False, latency_seconds=elapsed,
-                    error_code=error.code, internal_code=internal_code,
-                    health_state=HEALTH_QUOTA_EXHAUSTED, error_detail=clean_msg,
-                    reported_quota=quota_hdrs,
+                settle_reservation(
+                    provider, active_rid, target_model, ok=False, uncertain=False,
+                    latency_seconds=elapsed, error_code=error.code,
+                    internal_code=internal_code, health_state=HEALTH_QUOTA_EXHAUSTED,
+                    error_detail=clean_msg, reported_quota=quota_hdrs,
                 )
+                active_rid = None
                 logger.info("[VAVE] %s quota exhausted (%s/%s): %s",
                             label, error.code, internal_code or "-", clean_msg)
                 return None, "rate_limited"
             if error.code == 429 and err_health == HEALTH_RATE_LIMITED:
                 wait_s = parse_retry_after(error.headers, _number("cloud_pause_seconds", 60))
                 pause(wait_s, provider)
-                record_outcome(
-                    provider, target_model, ok=False, latency_seconds=elapsed,
-                    error_code=error.code, internal_code=internal_code,
-                    health_state=HEALTH_RATE_LIMITED, error_detail=clean_msg,
-                    rate_limited=True, reported_quota=quota_hdrs,
+                settle_reservation(
+                    provider, active_rid, target_model, ok=False, uncertain=False,
+                    latency_seconds=elapsed, error_code=error.code,
+                    internal_code=internal_code, health_state=HEALTH_RATE_LIMITED,
+                    error_detail=clean_msg, rate_limited=True, reported_quota=quota_hdrs,
                 )
+                active_rid = None
                 logger.info("[VAVE] %s rate-limited (%s/%s); pausing %ss and moving on.",
                             label, error.code, internal_code or "-", wait_s)
                 return None, "rate_limited"
             if error.code in (401, 403) or err_health == HEALTH_AUTH_FAILED:
                 _reject(provider, error.code)
-                record_outcome(
-                    provider, target_model, ok=False, latency_seconds=elapsed,
-                    error_code=error.code, internal_code=internal_code,
-                    health_state=HEALTH_AUTH_FAILED, error_detail=clean_msg,
-                    reported_quota=quota_hdrs,
+                settle_reservation(
+                    provider, active_rid, target_model, ok=False, uncertain=False,
+                    latency_seconds=elapsed, error_code=error.code,
+                    internal_code=internal_code, health_state=HEALTH_AUTH_FAILED,
+                    error_detail=clean_msg, reported_quota=quota_hdrs,
                 )
+                active_rid = None
                 logger.info("[VAVE] %s rejected credentials (%s/%s); skipping until replaced.",
                             label, error.code, internal_code or "-")
                 return None, "auth"
             if _is_context_overflow(error.code, error.detail):
-                record_outcome(
-                    provider, target_model, ok=False, latency_seconds=elapsed,
-                    error_code=error.code, internal_code=internal_code,
-                    error_detail=clean_msg, reported_quota=quota_hdrs,
+                settle_reservation(
+                    provider, active_rid, target_model, ok=False, uncertain=False,
+                    latency_seconds=elapsed, error_code=error.code,
+                    internal_code=internal_code, error_detail=clean_msg,
+                    reported_quota=quota_hdrs,
                 )
+                active_rid = None
                 logger.info("[VAVE] %s context overflow (%s); routing to larger window.",
                             label, error.code)
                 return None, "context_overflow"
             if error.code == 410 or parsed_err.get("retired"):
                 mark_model_retired(target_model, clean_msg, provider=provider, code=410)
-                record_outcome(
-                    provider, target_model, ok=False, latency_seconds=elapsed,
-                    error_code=410, internal_code=internal_code or "410",
-                    health_state=HEALTH_MODEL_UNAVAILABLE, error_detail=clean_msg,
-                    reported_quota=quota_hdrs,
+                settle_reservation(
+                    provider, active_rid, target_model, ok=False, uncertain=False,
+                    latency_seconds=elapsed, error_code=410,
+                    internal_code=internal_code or "410",
+                    health_state=HEALTH_MODEL_UNAVAILABLE,
+                    error_detail=clean_msg, reported_quota=quota_hdrs,
                 )
+                active_rid = None
                 logger.info("[VAVE] %s model %s permanently retired (410); will not retry.",
                             label, target_model)
                 return None, "invalid_model"
-            if err_health == HEALTH_MODEL_UNAVAILABLE or _is_invalid_model(error.code, error.detail):
-                pause_model(target_model, 600, provider)
-                record_outcome(
-                    provider, target_model, ok=False, latency_seconds=elapsed,
-                    error_code=error.code, internal_code=internal_code,
-                    health_state=HEALTH_MODEL_UNAVAILABLE, error_detail=clean_msg,
+            if parsed_err.get("policy_rejected"):
+                settle_reservation(
+                    provider, active_rid, target_model, ok=False, uncertain=False,
+                    latency_seconds=elapsed, error_code=error.code,
+                    internal_code=internal_code, error_detail=clean_msg,
                     reported_quota=quota_hdrs,
                 )
+                active_rid = None
+                logger.info("[VAVE] %s rejected request under content policy (%s/%s); not retrying.",
+                            label, error.code, internal_code or "-")
+                return None, "policy_rejected"
+            if err_health == HEALTH_MODEL_UNAVAILABLE or _is_invalid_model(error.code, error.detail):
+                pause_model(target_model, 600, provider)
+                settle_reservation(
+                    provider, active_rid, target_model, ok=False, uncertain=False,
+                    latency_seconds=elapsed, error_code=error.code,
+                    internal_code=internal_code, health_state=HEALTH_MODEL_UNAVAILABLE,
+                    error_detail=clean_msg, reported_quota=quota_hdrs,
+                )
+                active_rid = None
                 logger.info("[VAVE] %s model %s invalid/unavailable (%s/%s); cooling model down.",
                             label, target_model, error.code, internal_code or "-")
                 return None, "invalid_model"
             if error.code in _RETRYABLE_HTTP_CODES or internal_code in _ZAI_OVERLOAD_CODES:
-                effective_retries = min(max_retries, 1) if internal_code in _ZAI_OVERLOAD_CODES else max_retries
+                effective_retries = 0 if (internal_code in _ZAI_OVERLOAD_CODES and max_attempts is not None and int(max_attempts) <= 2) else (min(max_retries, 1) if internal_code in _ZAI_OVERLOAD_CODES else max_retries)
                 if attempt < effective_retries:
+                    settle_reservation(
+                        provider, active_rid, target_model, ok=False, uncertain=False,
+                        latency_seconds=elapsed, error_code=error.code,
+                        internal_code=internal_code,
+                        health_state=HEALTH_TEMPORARILY_UNAVAILABLE,
+                        error_detail=clean_msg, reported_quota=quota_hdrs,
+                    )
+                    active_rid = None
                     logger.info("[VAVE] %s transient error (%s/%s); retry %d/%d.",
                                 label, error.code, internal_code or "-", attempt + 1, effective_retries)
                     _backoff_sleep(attempt)
@@ -1524,44 +1640,55 @@ def _call_outcome(candidate, messages, offered, timeout, model=None, max_tokens=
                     pause_model(target_model, 90, provider)
                 else:
                     pause(min(60, _number("cloud_pause_seconds", 60)), provider)
-                record_outcome(
-                    provider, target_model, ok=False, latency_seconds=elapsed,
-                    error_code=error.code, internal_code=internal_code,
-                    health_state=HEALTH_TEMPORARILY_UNAVAILABLE, error_detail=clean_msg,
-                    reported_quota=quota_hdrs,
+                settle_reservation(
+                    provider, active_rid, target_model, ok=False, uncertain=False,
+                    latency_seconds=elapsed, error_code=error.code,
+                    internal_code=internal_code, health_state=HEALTH_TEMPORARILY_UNAVAILABLE,
+                    error_detail=clean_msg, reported_quota=quota_hdrs,
                 )
+                active_rid = None
                 return None, "retryable"
-            record_outcome(
-                provider, target_model, ok=False, latency_seconds=elapsed,
-                error_code=error.code, internal_code=internal_code,
-                health_state=err_health, error_detail=clean_msg,
-                reported_quota=quota_hdrs,
-            )
+            # error.code == 0 indicates local endpoint validation refusal before send.
+            if error.code == 0 and active_rid:
+                release_reservation(provider, active_rid)
+                active_rid = None
+            else:
+                settle_reservation(
+                    provider, active_rid, target_model, ok=False, uncertain=False,
+                    latency_seconds=elapsed, error_code=error.code,
+                    internal_code=internal_code, health_state=err_health,
+                    error_detail=clean_msg, reported_quota=quota_hdrs,
+                )
+                active_rid = None
             logger.info("[VAVE] %s returned %s: %s", label, error.code, clean_msg)
             return None, "bad_response"
         except (TimeoutError, OSError, urllib.error.URLError) as error:
             clean_err = _sanitize_error_text(str(error))
             is_timeout = isinstance(error, TimeoutError) or "timed out" in clean_err.lower()
+            elapsed = time.monotonic() - started
+            # Bytes may already have reached the provider: mark uncertain so
+            # reserved Neurons are NOT auto-refunded.
+            settle_reservation(
+                provider, active_rid, target_model, ok=False, uncertain=is_timeout,
+                latency_seconds=elapsed, health_state=HEALTH_TEMPORARILY_UNAVAILABLE,
+                error_detail=clean_err, timeout=is_timeout,
+            )
+            active_rid = None
             if attempt < max_retries:
                 logger.info("[VAVE] %s transport error (%s); retry %d/%d.",
                             label, clean_err, attempt + 1, max_retries)
                 _backoff_sleep(attempt)
                 continue
-            elapsed = time.monotonic() - started
-            record_outcome(
-                provider, target_model, ok=False, latency_seconds=elapsed,
-                health_state=HEALTH_TEMPORARILY_UNAVAILABLE,
-                error_detail=clean_err, timeout=is_timeout,
-            )
             logger.info("[VAVE] %s unreachable: %s", label, clean_err)
             return None, "retryable"
         except Exception as error:
             clean_err = _sanitize_error_text(str(error))
             elapsed = time.monotonic() - started
-            record_outcome(
-                provider, target_model, ok=False, latency_seconds=elapsed,
-                error_detail=clean_err,
+            settle_reservation(
+                provider, active_rid, target_model, ok=False, uncertain=True,
+                latency_seconds=elapsed, error_detail=clean_err,
             )
+            active_rid = None
             logger.info("[VAVE] %s failed: %s", label, clean_err)
             return None, "bad_response"
 
@@ -1577,11 +1704,13 @@ def _call_outcome(candidate, messages, offered, timeout, model=None, max_tokens=
                 if finish_reason == "length":
                     logger.info("[VAVE] %s response truncated (finish_reason=length).", label)
                 est_out = estimate_tokens([message])
-                record_outcome(
-                    provider, target_model, ok=True, latency_seconds=elapsed,
-                    usage_payload=usage_payload, estimated_in=est_in,
-                    estimated_out=est_out, reported_quota=quota_hdrs,
+                settle_reservation(
+                    provider, active_rid, target_model, ok=True,
+                    latency_seconds=elapsed, usage_payload=usage_payload,
+                    estimated_in=est_in, estimated_out=est_out,
+                    reported_quota=quota_hdrs,
                 )
+                active_rid = None
                 try:
                     from assistant import model_stats
                     model_stats.record(str(model or target_model), elapsed, ok=True)
@@ -1593,9 +1722,9 @@ def _call_outcome(candidate, messages, offered, timeout, model=None, max_tokens=
         logger.info("[VAVE] %s sent an unexpected body: %s", label, str(body)[:200])
         last_tag = "bad_response"
 
-    record_outcome(
-        provider, target_model, ok=False, latency_seconds=elapsed,
-        error_detail="empty or malformed completion body",
+    settle_reservation(
+        provider, active_rid, target_model, ok=False, uncertain=True,
+        latency_seconds=elapsed, error_detail="empty or malformed completion body",
         reported_quota=quota_hdrs,
     )
     try:
@@ -1657,6 +1786,30 @@ def complete(messages, tools=None, model=None, timeout=None, *,
                     status()["detail"])
         return None
 
+    # Defense-in-depth privacy check for direct cloud_brain.complete() callers.
+    try:
+        from assistant.model_selection import (
+            _extract_message_texts,
+            _text_has_privacy_context,
+            _text_is_local_only_sensitive,
+        )
+        texts, has_img = _extract_message_texts(messages)
+        allow_personal = bool(_setting("cloud_allow_personal_context", False))
+        if any(_text_is_local_only_sensitive(chunk) for chunk in texts):
+            logger.info("[VAVE] sensitive message context kept on local Ollama (cloud skipped).")
+            return None
+        if not allow_personal:
+            for chunk in texts:
+                ctx_reason = _text_has_privacy_context(chunk)
+                if ctx_reason and ctx_reason != "context:on my screen":
+                    logger.info("[VAVE] personal context (%s) kept local (cloud skipped).", ctx_reason)
+                    return None
+        if has_img or any(_text_has_privacy_context(chunk) for chunk in texts):
+            privacy_sensitive = True
+    except Exception:
+        logger.warning("[VAVE] privacy check failed inside cloud_brain.complete; failing closed to local.")
+        return None
+
     offered = _resolve_offered_tools(messages, tools)
     est_in = estimate_tokens(messages, offered)
     out_cap = int(max_tokens) if max_tokens else _default_max_output(tier, offered)
@@ -1681,7 +1834,8 @@ def complete(messages, tools=None, model=None, timeout=None, *,
 
     attempted = set()
     idx = 0
-    while idx < len(candidates):
+    attempts_left = attempt_budget_for(tier, workload=workload)
+    while idx < len(candidates) and len(attempted) < _MAX_FALLBACK_CANDIDATES and attempts_left > 0:
         candidate = candidates[idx]
         idx += 1
         key_pair = (candidate["provider"], candidate["model"])
@@ -1695,17 +1849,34 @@ def complete(messages, tools=None, model=None, timeout=None, *,
                         candidate["entry"]["label"])
             continue
         attempted.add(key_pair)
+        before_req = usage(provider)["requests"]
         try:
-            if not _reserve_one(candidate):
+            rid = reserve_call(
+                provider, candidate["model"],
+                est_input_tokens=est_in, max_output_tokens=out_cap,
+                workload=workload,
+            )
+            if not rid:
                 continue
             reply, tag = _call_outcome(
-                candidate, messages, offered, timeout, model=model, max_tokens=out_cap
+                candidate, messages, offered, timeout, model=model,
+                max_tokens=out_cap, reservation_id=rid, workload=workload,
+                max_attempts=attempts_left,
             )
         finally:
             _release_slot(provider)
+        spent = max(0, usage(provider)["requests"] - before_req)
+        if tag == "auth" and str(workload or "foreground").strip().lower() != "background":
+            # One-time permanent credential rejection skips the provider on all
+            # future turns; do not strand a healthy fallback provider on turn 1.
+            auth_failover_used = True
+        else:
+            auth_failover_used = False
+        if not auth_failover_used:
+            attempts_left = max(0, attempts_left - max(spent, 0))
         if reply is not None:
             return reply
-        if tag == "cancelled":
+        if tag in ("cancelled", "policy_rejected", "privacy_blocked"):
             return None
         if tag == "context_overflow":
             larger_min = int(_model_meta(provider, candidate["model"]).get("context_window") or 0) + 1
@@ -2233,8 +2404,13 @@ def _provider_state(candidate):
         "reasoning_tokens": metrics["reasoning_tokens"],
         "cached_tokens": metrics["cached_tokens"],
         "neurons_used": metrics["neurons_used"],
+        "reserved_neurons": metrics.get("reserved_neurons", 0.0),
+        "uncertain_neurons": metrics.get("uncertain_neurons", 0.0),
+        "pending_reservations": metrics.get("pending_reservations", 0),
         "local_neuron_budget": metrics["local_neuron_budget"],
         "local_neurons_remaining": metrics["local_neurons_remaining"],
+        "budget_authority": metrics.get("budget_authority", "local_estimate"),
+        "remote_quota_verified": metrics.get("remote_quota_verified", False),
         "usage_source": metrics["usage_source"],
         "reported_remaining": metrics["reported_remaining"],
         "avg_latency_ms": metrics["avg_latency_ms"],

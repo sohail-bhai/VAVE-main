@@ -24,18 +24,23 @@ class CircuitBreaker:
         self._clock = clock or time.monotonic
         self._failures = 0
         self._opened_at = None
+        self._half_open_in_flight = False
         self._state = CircuitState.CLOSED
         self._lock = threading.Lock()
+
+    def _maybe_transition_unlocked(self):
+        if (
+            self._state == CircuitState.OPEN
+            and self._opened_at is not None
+            and self._clock() - self._opened_at >= self.recovery_seconds
+        ):
+            self._state = CircuitState.HALF_OPEN
+            self._half_open_in_flight = False
 
     @property
     def state(self):
         with self._lock:
-            if (
-                self._state == CircuitState.OPEN
-                and self._opened_at is not None
-                and self._clock() - self._opened_at >= self.recovery_seconds
-            ):
-                self._state = CircuitState.HALF_OPEN
+            self._maybe_transition_unlocked()
             return self._state
 
     @property
@@ -44,21 +49,38 @@ class CircuitBreaker:
             return self._failures
 
     def allow(self):
-        state = self.state
-        return state in (CircuitState.CLOSED, CircuitState.HALF_OPEN)
+        with self._lock:
+            self._maybe_transition_unlocked()
+            if self._state == CircuitState.CLOSED:
+                return True
+            if self._state == CircuitState.HALF_OPEN:
+                # Single-flight recovery probe prevents concurrent stampedes.
+                if self._half_open_in_flight:
+                    return False
+                self._half_open_in_flight = True
+                return True
+            return False
+
+    def release_probe(self):
+        """Release an unused HALF_OPEN probe slot (e.g. cancelled before completion)."""
+        with self._lock:
+            if self._state == CircuitState.HALF_OPEN:
+                self._half_open_in_flight = False
 
     def record_success(self):
         with self._lock:
             self._failures = 0
             self._opened_at = None
+            self._half_open_in_flight = False
             self._state = CircuitState.CLOSED
 
     def record_failure(self):
         with self._lock:
             self._failures += 1
-            if self._failures >= self.failure_threshold:
+            if self._state == CircuitState.HALF_OPEN or self._failures >= self.failure_threshold:
                 self._state = CircuitState.OPEN
                 self._opened_at = self._clock()
+                self._half_open_in_flight = False
 
     def trip(self):
         """Open immediately for a known permanent or expensive failure."""
@@ -66,22 +88,40 @@ class CircuitBreaker:
             self._failures = max(self._failures, self.failure_threshold)
             self._state = CircuitState.OPEN
             self._opened_at = self._clock()
+            self._half_open_in_flight = False
 
     def call(self, function, *args, **kwargs):
-        if not self.allow():
-            raise CircuitOpen("circuit is open; retry suppressed")
+        with self._lock:
+            self._maybe_transition_unlocked()
+            if self._state == CircuitState.OPEN:
+                raise CircuitOpen("circuit is open; retry suppressed")
+            is_probe = False
+            if self._state == CircuitState.HALF_OPEN:
+                if self._half_open_in_flight:
+                    raise CircuitOpen("circuit recovery probe already in flight")
+                self._half_open_in_flight = True
+                is_probe = True
+        completed = False
         try:
             result = function(*args, **kwargs)
+            completed = True
         except Exception:
+            completed = True
             self.record_failure()
             raise
+        finally:
+            if is_probe and not completed:
+                self.release_probe()
         self.record_success()
         return result
 
     def snapshot(self):
-        return {
-            "state": self.state.value,
-            "failures": self.failures,
-            "failure_threshold": self.failure_threshold,
-            "recovery_seconds": self.recovery_seconds,
-        }
+        with self._lock:
+            self._maybe_transition_unlocked()
+            return {
+                "state": self._state.value,
+                "failures": self._failures,
+                "failure_threshold": self.failure_threshold,
+                "recovery_seconds": self.recovery_seconds,
+                "half_open_in_flight": self._half_open_in_flight,
+            }

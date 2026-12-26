@@ -16,15 +16,19 @@ from __future__ import annotations
 
 import email.utils
 import json
+import logging
 import os
 import threading
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from assistant import cloud_brain as _brain
 from assistant import store_recovery
 from assistant.filelock import locked
+
+logger = logging.getLogger(__name__)
 
 # Cloudflare published Neuron rates (live /ai/models/search USD prices mapped at $0.011 / 1,000 Neurons).
 _CLOUDFLARE_NEURONS_PER_M = {
@@ -41,6 +45,8 @@ _MAX_LATENCY_SAMPLES = 30
 _MAX_MINUTE_HITS = 200
 _MIN_PAUSE_SECONDS = 5
 _MAX_PAUSE_SECONDS = 3600
+STALE_RESERVATION_SECONDS = 900.0
+_MAX_SETTLED_IDS = 200
 
 # In-memory guard for re-entrant locking within the same thread isn't needed
 # because cloud_brain._lock is held by callers; use RLock? cloud_brain._lock
@@ -100,14 +106,23 @@ def _load_usage() -> dict:
 
 def _save_usage(data: dict) -> None:
     path = _path()
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        payload = json.dumps(data, indent=2)
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(tmp, path)
-    except OSError:
+    except OSError as error:
         # A budget that cannot be written is a log line, never a broken reply.
-        pass
+        logger.debug("Could not persist cloud usage store: %s", error)
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError as cleanup_err:
+            logger.debug("Could not remove temp cloud usage file: %s", cleanup_err)
 
 
 def _count(value) -> int:
@@ -184,6 +199,82 @@ def _clean_reported_quota(raw_map) -> dict:
     return cleaned
 
 
+def _clean_pending_reservations(raw_map) -> dict[str, dict]:
+    if not isinstance(raw_map, dict):
+        return {}
+    cleaned = {}
+    for res_id, item in raw_map.items():
+        if not isinstance(item, dict):
+            continue
+        rid = str(res_id or "").strip()
+        if not rid:
+            continue
+        cleaned[rid] = {
+            "at": _seconds(item.get("at")),
+            "model": str(item.get("model") or "")[:120],
+            "neurons": round(_float_nonneg(item.get("neurons")), 3),
+            "est_in": _count(item.get("est_in")),
+            "max_out": _count(item.get("max_out")),
+            "workload": str(item.get("workload") or "foreground")[:24],
+        }
+    return cleaned
+
+
+def _reserved_neurons_of(state: dict) -> float:
+    pending = _clean_pending_reservations(state.get("pending_reservations"))
+    return round(sum(float(item.get("neurons") or 0.0) for item in pending.values()), 3)
+
+
+def _clean_settled_ids(values) -> list[str]:
+    if not isinstance(values, list):
+        return []
+    out = []
+    for item in values:
+        sid = str(item or "").strip()
+        if sid and sid not in out:
+            out.append(sid[:64])
+    return out[-_MAX_SETTLED_IDS:]
+
+
+def _reap_stale_reservations(state: dict, now: float | None = None) -> int:
+    """Move abandoned in-flight reservations to ``uncertain_neurons`` (never refund).
+
+    Prevents ``pending_reservations`` from accumulating indefinitely after a
+    process crash while preserving conservative budget accounting.
+    """
+    ts = time.time() if now is None else float(now)
+    pending = _clean_pending_reservations(state.get("pending_reservations"))
+    if not pending:
+        return 0
+    reaped = 0
+    charged = 0.0
+    charged_tokens = 0
+    for rid, item in list(pending.items()):
+        at = float(item.get("at") or 0.0)
+        if at > 0.0 and (ts - at) >= STALE_RESERVATION_SECONDS:
+            pending.pop(rid, None)
+            charged += float(item.get("neurons") or 0.0)
+            charged_tokens += _count(item.get("est_in")) + _count(item.get("max_out"))
+            settled = _clean_settled_ids(state.get("settled_ids"))
+            if rid not in settled:
+                settled.append(rid)
+            state["settled_ids"] = settled[-_MAX_SETTLED_IDS:]
+            reaped += 1
+    if reaped:
+        state["pending_reservations"] = pending
+        state["reserved_neurons"] = _reserved_neurons_of(state)
+        if charged > 0.0:
+            state["neurons_used"] = round(_float_nonneg(state.get("neurons_used")) + charged, 3)
+            state["uncertain_neurons"] = round(_float_nonneg(state.get("uncertain_neurons")) + charged, 3)
+        if charged_tokens > 0:
+            state["estimated_tokens"] = _count(state.get("estimated_tokens")) + charged_tokens
+            if state.get("usage_source") == "none":
+                state["usage_source"] = "estimated"
+            elif state.get("usage_source") == "reported":
+                state["usage_source"] = "mixed"
+    return reaped
+
+
 def _empty_budget(provider=None) -> dict:
     rkey = _reset_key(provider)
     return {
@@ -202,6 +293,10 @@ def _empty_budget(provider=None) -> dict:
         "estimated_tokens": 0,
         "usage_source": "none",
         "neurons_used": 0.0,
+        "reserved_neurons": 0.0,
+        "uncertain_neurons": 0.0,
+        "pending_reservations": {},
+        "settled_ids": [],
         "estimated_cost_usd": 0.0,
         "latency_ms": [],
         "last_success_at": 0.0,
@@ -246,6 +341,10 @@ def _normalise_entry(entry: dict, name: str) -> dict:
     source = str(entry.get("usage_source") or "none")
     base["usage_source"] = source if source in ("none", "reported", "estimated", "mixed") else "none"
     base["neurons_used"] = round(_float_nonneg(entry.get("neurons_used")), 3)
+    base["uncertain_neurons"] = round(_float_nonneg(entry.get("uncertain_neurons")), 3)
+    base["pending_reservations"] = _clean_pending_reservations(entry.get("pending_reservations"))
+    base["settled_ids"] = _clean_settled_ids(entry.get("settled_ids"))
+    base["reserved_neurons"] = _reserved_neurons_of(base)
     base["estimated_cost_usd"] = round(_float_nonneg(entry.get("estimated_cost_usd")), 6)
     base["latency_ms"] = _clean_samples(entry.get("latency_ms"))
     base["last_success_at"] = _seconds(entry.get("last_success_at"))
@@ -301,6 +400,10 @@ def _serialise_state(name: str, state: dict) -> dict:
         "estimated_tokens": _count(state.get("estimated_tokens")),
         "usage_source": str(state.get("usage_source") or "none"),
         "neurons_used": round(_float_nonneg(state.get("neurons_used")), 3),
+        "reserved_neurons": _reserved_neurons_of(state),
+        "uncertain_neurons": round(_float_nonneg(state.get("uncertain_neurons")), 3),
+        "pending_reservations": _clean_pending_reservations(state.get("pending_reservations")),
+        "settled_ids": _clean_settled_ids(state.get("settled_ids")),
         "estimated_cost_usd": round(_float_nonneg(state.get("estimated_cost_usd")), 6),
         "latency_ms": _clean_samples(state.get("latency_ms")),
         "last_success_at": _seconds(state.get("last_success_at")),
@@ -417,11 +520,268 @@ def neuron_budget(provider=None) -> float:
 
 
 def neurons_remaining(provider=None):
+    """Conservative local remaining Neurons (subtracts used AND in-flight reservations)."""
     budget = neuron_budget(provider)
     if budget <= 0:
         return None
-    used = _float_nonneg(_budget(provider).get("neurons_used"))
-    return max(0.0, round(budget - used, 2))
+    b = _budget(provider)
+    used = _float_nonneg(b.get("neurons_used"))
+    reserved = _reserved_neurons_of(b)
+    return max(0.0, round(budget - used - reserved, 2))
+
+
+def reserve_call(
+    provider=None,
+    model: str = "",
+    *,
+    est_input_tokens: int = 0,
+    max_output_tokens: int = 0,
+    workload: str = "foreground",
+    reservation_id: str | None = None,
+) -> str | None:
+    """Atomically reserve one request + conservative Neuron hold before dispatch.
+
+    Persists ``pending_reservations`` in ``cloud_usage.json`` so concurrent
+    threads, parallel processes, and crashes/restarts never double-spend the
+    same conservative local budget. Returns reservation ID or ``None`` if refused.
+    """
+    name = str(provider or _brain.provider_name()).strip().lower()
+    rid = str(reservation_id or uuid.uuid4().hex)
+    est_in = max(0, int(est_input_tokens or 0))
+    max_out = max(0, int(max_output_tokens or 0))
+    req_neurons = (
+        estimate_cloudflare_neurons(model, est_in, max_out)
+        if name == "cloudflare" and (est_in > 0 or max_out > 0)
+        else 0.0
+    )
+    now = time.time()
+
+    def _try_reserve(state):
+        _reap_stale_reservations(state, now=now)
+        if state["paused_until"] > now:
+            return None
+        limit = daily_limit(name)
+        if limit > 0 and state["requests"] >= limit:
+            return None
+        rlimit = rpm_limit(name)
+        hits = _clean_hits(state.get("minute_hits"), now=now)
+        if rlimit > 0 and len(hits) >= rlimit:
+            return None
+        if workload == "background":
+            if not bool(_brain._setting("cloud_background_allowed", False)):
+                return None
+            ratio = _foreground_reserve_ratio()
+            if limit > 0 and (limit - state["requests"]) <= limit * ratio:
+                return None
+        nb = neuron_budget(name)
+        reserved_now = _reserved_neurons_of(state)
+        used_now = _float_nonneg(state.get("neurons_used"))
+        if nb > 0:
+            if (used_now + reserved_now) >= nb:
+                return None
+            if req_neurons > 0 and (used_now + reserved_now + req_neurons) > nb:
+                return None
+            if workload == "background":
+                ratio = _foreground_reserve_ratio()
+                if (nb - used_now - reserved_now - req_neurons) < nb * ratio:
+                    return None
+        state["requests"] += 1
+        hits.append(round(now, 3))
+        state["minute_hits"] = hits[-_MAX_MINUTE_HITS:]
+        pending = _clean_pending_reservations(state.get("pending_reservations"))
+        pending[rid] = {
+            "at": round(now, 3),
+            "model": str(model or "")[:120],
+            "neurons": round(req_neurons, 3),
+            "est_in": est_in,
+            "max_out": max_out,
+            "workload": str(workload or "foreground")[:24],
+        }
+        state["pending_reservations"] = pending
+        state["reserved_neurons"] = _reserved_neurons_of(state)
+        return rid
+
+    with _brain._lock:
+        return _mutate_budget(name, _try_reserve)
+
+
+def release_reservation(provider=None, reservation_id: str | None = None) -> None:
+    """Release a reservation that NEVER left the process (e.g. pre-send cancel)."""
+    name = str(provider or _brain.provider_name()).strip().lower()
+    rid = str(reservation_id or "").strip()
+
+    def _release(state):
+        _reap_stale_reservations(state)
+        settled = _clean_settled_ids(state.get("settled_ids"))
+        if rid and rid in settled:
+            # Already settled or released; never double-refund.
+            return
+        pending = _clean_pending_reservations(state.get("pending_reservations"))
+        if rid and rid in pending:
+            pending.pop(rid, None)
+            state["pending_reservations"] = pending
+            state["reserved_neurons"] = _reserved_neurons_of(state)
+            settled.append(rid)
+            state["settled_ids"] = settled[-_MAX_SETTLED_IDS:]
+        elif rid:
+            # Unknown or already released; do not double-refund.
+            return
+        if state["requests"] > 0:
+            state["requests"] -= 1
+        hits = _clean_hits(state.get("minute_hits"))
+        if hits:
+            hits.pop()
+        state["minute_hits"] = hits
+
+    with _brain._lock:
+        _mutate_budget(name, _release)
+
+
+def settle_reservation(
+    provider: str,
+    reservation_id: str | None,
+    model: str,
+    *,
+    ok: bool,
+    uncertain: bool = False,
+    latency_seconds: float = 0.0,
+    usage_payload: dict | None = None,
+    estimated_in: int = 0,
+    estimated_out: int = 0,
+    error_code: int | None = None,
+    internal_code: str = "",
+    health_state: str = "",
+    error_detail: str = "",
+    rate_limited: bool = False,
+    timeout: bool = False,
+    reported_quota: dict | None = None,
+) -> None:
+    """Reconcile a pre-dispatch reservation after an HTTP attempt finishes.
+
+    - ``ok`` or provider-reported usage: replaces the hold with actual/estimated usage.
+    - ``uncertain`` (timeout, connection drop after send, malformed body): keeps the
+      reserved Neurons conservatively charged under ``uncertain_neurons`` +
+      ``neurons_used`` instead of auto-refunding.
+    - explicit HTTP refusal without usage (400/401/403/404/410/429): releases the
+      Neuron hold while keeping the request count.
+    """
+    name = str(provider or _brain.provider_name()).strip().lower()
+    rid = str(reservation_id or "").strip()
+    now = time.time()
+    ms = round(max(0.0, float(latency_seconds or 0.0)) * 1000.0, 1)
+
+    rep = usage_payload if isinstance(usage_payload, dict) else {}
+    has_reported = any(
+        isinstance(rep.get(k), (int, float)) and not isinstance(rep.get(k), bool)
+        for k in ("prompt_tokens", "completion_tokens", "total_tokens")
+    )
+    if has_reported:
+        in_tok = _count(rep.get("prompt_tokens"))
+        out_tok = _count(rep.get("completion_tokens"))
+        p_details = rep.get("prompt_tokens_details") if isinstance(rep.get("prompt_tokens_details"), dict) else {}
+        c_details = rep.get("completion_tokens_details") if isinstance(rep.get("completion_tokens_details"), dict) else {}
+        cached_tok = _count(p_details.get("cached_tokens"))
+        reasoning_tok = _count(c_details.get("reasoning_tokens"))
+        est_tok = 0
+    else:
+        in_tok = max(0, int(estimated_in or 0))
+        out_tok = max(0, int(estimated_out or 0))
+        cached_tok = 0
+        reasoning_tok = 0
+        est_tok = in_tok + out_tok
+
+    def _apply(state):
+        settled = _clean_settled_ids(state.get("settled_ids"))
+        if rid and rid in settled:
+            # Idempotent: duplicate settlement never double-counts usage.
+            return
+        pending = _clean_pending_reservations(state.get("pending_reservations"))
+        held = pending.pop(rid, None) if rid else None
+        state["pending_reservations"] = pending
+        state["reserved_neurons"] = _reserved_neurons_of(state)
+        if rid:
+            settled.append(rid)
+            state["settled_ids"] = settled[-_MAX_SETTLED_IDS:]
+        held_neurons = float((held or {}).get("neurons") or 0.0)
+
+        if ok:
+            state["succeeded"] += 1
+            state["last_success_at"] = now
+            state["last_health_state"] = health_state or "HEALTHY"
+            state["last_health_at"] = now
+            if ms >= 1.0:
+                samples = list(state.get("latency_ms") or [])
+                samples.append(ms)
+                state["latency_ms"] = samples[-_MAX_LATENCY_SAMPLES:]
+        else:
+            state["failed"] += 1
+            if rate_limited:
+                state["rate_limits"] += 1
+            if timeout:
+                state["timeouts"] += 1
+            state["last_error"] = str(error_detail or "")[:240]
+            state["last_error_code"] = int(error_code) if error_code is not None else None
+            state["last_internal_code"] = str(internal_code or "")[:32]
+            state["last_error_at"] = now
+            if health_state:
+                state["last_health_state"] = str(health_state)[:32]
+                state["last_health_at"] = now
+
+        if ok or has_reported:
+            state["input_tokens"] += in_tok
+            state["output_tokens"] += out_tok
+            state["reasoning_tokens"] += reasoning_tok
+            state["cached_tokens"] += cached_tok
+            state["estimated_tokens"] += est_tok
+            if has_reported and state["usage_source"] in ("none", "reported"):
+                state["usage_source"] = "reported"
+            elif not has_reported and (in_tok + out_tok) > 0 and state["usage_source"] in ("none", "estimated"):
+                state["usage_source"] = "estimated"
+            elif (has_reported and state["usage_source"] == "estimated") or (
+                not has_reported and (in_tok + out_tok) > 0 and state["usage_source"] == "reported"
+            ):
+                state["usage_source"] = "mixed"
+            if name == "cloudflare" and (in_tok + out_tok) > 0:
+                state["neurons_used"] = round(
+                    state["neurons_used"] + estimate_cloudflare_neurons(model, in_tok, out_tok),
+                    3,
+                )
+        elif uncertain:
+            # Never auto-refund uncertain consumption after bytes may have left.
+            charge = held_neurons
+            if charge <= 0.0 and name == "cloudflare" and (in_tok + out_tok) > 0:
+                charge = estimate_cloudflare_neurons(model, in_tok, out_tok)
+            if charge > 0.0:
+                state["neurons_used"] = round(state["neurons_used"] + charge, 3)
+                state["uncertain_neurons"] = round(
+                    _float_nonneg(state.get("uncertain_neurons")) + charge, 3
+                )
+            if (in_tok + out_tok) > 0:
+                state["estimated_tokens"] += (in_tok + out_tok)
+                if state["usage_source"] == "none":
+                    state["usage_source"] = "estimated"
+                elif state["usage_source"] == "reported":
+                    state["usage_source"] = "mixed"
+
+        if isinstance(reported_quota, dict) and reported_quota:
+            merged = dict(state.get("reported_quota") or {})
+            for k, v in reported_quota.items():
+                if v is not None:
+                    merged[str(k)] = v
+            merged["updated_at"] = round(now, 3)
+            state["reported_quota"] = merged
+
+    with _brain._lock:
+        _mutate_budget(name, _apply)
+
+
+def _foreground_reserve_ratio() -> float:
+    raw_ratio = _brain._setting("cloud_foreground_reserve_ratio", 0.25)
+    try:
+        ratio = float(raw_ratio) if not isinstance(raw_ratio, bool) else 0.25
+    except (TypeError, ValueError):
+        ratio = 0.25
+    return max(0.0, min(0.9, ratio))
 
 
 def estimate_tokens(messages, offered=None) -> int:
@@ -682,12 +1042,7 @@ def background_budget_ok(provider=None) -> bool:
     """True if a background job may spend this provider without starving foreground."""
     if not bool(_brain._setting("cloud_background_allowed", False)):
         return False
-    raw_ratio = _brain._setting("cloud_foreground_reserve_ratio", 0.25)
-    try:
-        ratio = float(raw_ratio) if not isinstance(raw_ratio, bool) else 0.25
-    except (TypeError, ValueError):
-        ratio = 0.25
-    ratio = max(0.0, min(0.9, ratio))
+    ratio = _foreground_reserve_ratio()
     limit = daily_limit(provider)
     if limit > 0:
         rem = remaining(provider)
@@ -748,8 +1103,13 @@ def provider_metrics(provider=None) -> dict:
         "estimated_tokens": b["estimated_tokens"],
         "usage_source": b["usage_source"],
         "neurons_used": b["neurons_used"],
+        "reserved_neurons": _reserved_neurons_of(b),
+        "uncertain_neurons": b.get("uncertain_neurons", 0.0),
+        "pending_reservations": len(b.get("pending_reservations") or {}),
         "local_neuron_budget": nb or None,
         "local_neurons_remaining": neurons_remaining(name),
+        "budget_authority": "local_estimate",
+        "remote_quota_verified": bool(reported_q),
         "estimated_cost_usd": b["estimated_cost_usd"],
         "avg_latency_ms": avg_ms,
         "p50_latency_ms": p50_ms,
