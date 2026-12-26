@@ -107,7 +107,13 @@ class ProjectManager:
             return self._llm_caller([{"role": "system", "content": system_prompt}, {"role": "user", "content": prompt}], model)
 
         from assistant.ai_brain import query_local_llm_chat
-        chosen_model = model or get_setting("llm_model_smart", "qwen2.5:14b")
+        from assistant.model_selection import check_local_model_eligibility, select_model
+        chosen_model = model or select_model(prompt) or str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
+        if not chosen_model.startswith("cloud:"):
+            verdict = check_local_model_eligibility(chosen_model, purpose="text")
+            if not verdict["eligible"]:
+                logger.warning("[VAVE] Project manager rejected '%s': %s", chosen_model, verdict["reason"])
+                return ""
         messages = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})

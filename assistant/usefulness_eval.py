@@ -284,6 +284,19 @@ def run_eval(limit: int | None = None, model: str | None = None,
     # answered: the router used to supply its own model while the document
     # claimed the requested one.
     from assistant import model_selection
+    if model and not str(model).startswith("cloud:"):
+        verdict = model_selection.check_local_model_eligibility(model, purpose="text")
+        if not verdict["eligible"]:
+            raise ValueError(
+                f"Evaluation refused for '{model}': {verdict['reason']}. "
+                "Local evaluation is restricted to eligible <=3B models."
+            )
+    if not model and not str(chosen_model).startswith("cloud:"):
+        verdict = model_selection.check_local_model_eligibility(chosen_model, purpose="text")
+        if not verdict["eligible"]:
+            raise ValueError(
+                f"Evaluation refused for configured model '{chosen_model}': {verdict['reason']}."
+            )
     previous_pin = model_selection.force_model(model or "")
 
     results = []

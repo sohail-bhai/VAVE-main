@@ -153,10 +153,28 @@ def _request_json(url: str, payload=None, timeout: float = 300.0):
     return json.loads(body)
 
 
-def installed_models(url: str, timeout: float = 10.0):
+def installed_models_with_metadata(url: str, timeout: float = 10.0):
     payload = _request_json(url + "/api/tags", timeout=timeout)
-    return sorted(str(item.get("name") or "") for item in payload.get("models") or []
-                  if item.get("name"))
+    meta = {}
+    names = []
+    for item in payload.get("models") or []:
+        name = str(item.get("name") or "")
+        if not name:
+            continue
+        names.append(name)
+        det = item.get("details") if isinstance(item.get("details"), dict) else {}
+        meta[name] = {
+            "parameter_size": str(det.get("parameter_size") or ""),
+            "family": str(det.get("family") or ""),
+            "families": list(det.get("families") or ()),
+            "quantization_level": str(det.get("quantization_level") or ""),
+        }
+    return sorted(names), meta
+
+
+def installed_models(url: str, timeout: float = 10.0):
+    names, _meta = installed_models_with_metadata(url, timeout=timeout)
+    return names
 
 
 def parse_plan(text: str):
@@ -259,7 +277,8 @@ def _chosen_tool(response: dict) -> str:
 
 
 def run_model(url: str, model: str, timeout: float = 240.0,
-              plan_prompts=None, context_check: bool = False) -> dict:
+              plan_prompts=None, context_check: bool = False,
+              model_meta: dict | None = None) -> dict:
     """Measure one model. Errors are recorded, never raised."""
     plan_prompts = PLAN_PROMPTS if plan_prompts is None else list(plan_prompts)
     result = {
@@ -271,6 +290,14 @@ def run_model(url: str, model: str, timeout: float = 240.0,
         "tool_failures": [],
         "plan_failures": [],
     }
+    try:
+        from assistant.model_selection import check_local_model_eligibility
+        verdict = check_local_model_eligibility(model, purpose="text", metadata=model_meta)
+        if not verdict["eligible"]:
+            result["error"] = f"rejected by <=3B local policy: {verdict['reason']}"
+            return result
+    except ImportError:
+        pass
     try:
         # Cold load: unload first, then time the first reply.
         _unload(url, model)
@@ -480,7 +507,7 @@ def main(argv=None) -> int:
         config_models = models
 
     try:
-        installed = installed_models(url)
+        installed, installed_meta = installed_models_with_metadata(url)
     except Exception as error:
         print(f"Ollama is not reachable at {url}: {error}\n"
               "Start Ollama and run this script again.")
@@ -488,8 +515,8 @@ def main(argv=None) -> int:
     if not models:
         models = installed
     if not models:
-        print("Ollama reported no installed models. Pull a model first, for "
-              "example: ollama pull qwen2.5:7b")
+        print("Ollama reported no installed models. Pull an eligible <=3B model first, "
+              "for example: ollama pull qwen2.5:3b")
         return 2
 
     configured = {
@@ -507,12 +534,14 @@ def main(argv=None) -> int:
             results.append({"model": model, "error": "not installed in Ollama",
                             "tool_total": len(TOOL_CASES), "plan_total": 0})
             continue
+        meta_entry = installed_meta.get(model) or installed_meta.get(f"{model}:latest")
         print(f"[run] {model}: cold load, warm calls, {len(TOOL_CASES)} tool "
               f"prompts, {args.planning_prompts} planning prompts...", flush=True)
         results.append(run_model(
             url, model, timeout=args.timeout,
             plan_prompts=PLAN_PROMPTS[:max(0, args.planning_prompts)],
-            context_check=args.context_check))
+            context_check=args.context_check,
+            model_meta=meta_entry))
 
     recommendation = recommend([r for r in results if r.get("tool_total")])
     report = format_report(config, configured, installed, results,

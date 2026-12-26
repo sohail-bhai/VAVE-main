@@ -118,9 +118,15 @@ def coding_workflow_stats_text():
 
 
 def _model_for(tier):
-    """The configured model for a tier, or None to use the default."""
+    """The configured model for a tier, filtered by <=3B local eligibility."""
     if tier == "smart":
-        return str(get_setting("llm_model_smart", "") or "") or None
+        candidate = str(get_setting("llm_model_smart", "") or "").strip()
+        if not candidate:
+            return None
+        from assistant.model_selection import check_local_model_eligibility
+        if not candidate.startswith("cloud:") and not check_local_model_eligibility(candidate, purpose="text")["eligible"]:
+            return None
+        return candidate
     return None
 
 

@@ -137,8 +137,17 @@ def ask_document(question):
     # Answering a question about a document needs no tools, and offering
     # them is exactly how tool syntax ends up in an answer. Whatever comes
     # back is still words-or-a-clear-error before the user hears it.
+    from assistant.model_selection import check_local_model_eligibility
+    doc_model = str(get_setting("llm_model", "qwen2.5:3b") or "qwen2.5:3b")
+    if not cloud_brain.is_cloud_model(doc_model):
+        verdict = check_local_model_eligibility(doc_model, purpose="text")
+        if not verdict["eligible"]:
+            return (
+                f"Cannot answer document question with '{doc_model}': "
+                f"{verdict['reason']}. Owner config was not modified."
+            )
     response = query_local_llm_chat([{"role": "user", "content": prompt}],
-                                    model=get_setting("llm_model", "qwen2.5:3b"),
+                                    model=doc_model,
                                     tools=False)
     answer = response.get("content", "") if isinstance(response, dict) else str(response)
     answer = reply_text(answer)
@@ -227,6 +236,21 @@ def query_local_llm_chat(messages, model="qwen2.5:3b", tools=None, *,
         except Exception as error:
             logger.info("[VAVE] cloud brain failed: %s", cloud_brain._sanitize_error_text(str(error)))
             return None
+
+    # Final local inference dispatch boundary: enforce the owner's <=3B
+    # hardware constraint so no caller (direct, pinned, eval, fallback, or
+    # background) can silently load a larger or unverified local text LLM.
+    from assistant.model_selection import check_local_model_eligibility
+    if not model:
+        logger.warning("[VAVE] Local Ollama dispatch refused: no eligible model selected.")
+        return None
+    _local_verdict = check_local_model_eligibility(model, purpose="text")
+    if not _local_verdict["eligible"]:
+        logger.warning(
+            "[VAVE] Local Ollama dispatch refused for '%s': %s",
+            model, _local_verdict["reason"],
+        )
+        return None
 
     # Fallback to Local Ollama
     url = str(get_setting("ollama_url", "http://localhost:11434")).rstrip("/") + "/api/chat"
@@ -426,9 +450,27 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
 
     chosen = model or select_model(instruction)
     reason = "named" if model else "routed"
-    fast = str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
-    smart = str(get_setting("llm_model_smart", "") or "")
-    deep = str(get_setting("llm_model_deep", "") or "")
+    from assistant.model_selection import check_local_model_eligibility
+    if not chosen:
+        logger.warning(
+            "[VAVE] Brain call aborted: no eligible model available "
+            "(explicit pin may violate the local <=3B hardware policy)."
+        )
+        return None
+    if model and not cloud_brain.is_cloud_model(model):
+        explicit_verdict = check_local_model_eligibility(model, purpose="text")
+        if not explicit_verdict["eligible"]:
+            logger.warning(
+                "[VAVE] Explicit local model '%s' rejected by <=3B policy: %s",
+                model, explicit_verdict["reason"],
+            )
+            return None
+    raw_fast = str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
+    raw_smart = str(get_setting("llm_model_smart", "") or "")
+    raw_deep = str(get_setting("llm_model_deep", "") or "")
+    fast = raw_fast if (cloud_brain.is_cloud_model(raw_fast) or check_local_model_eligibility(raw_fast, purpose="text")["eligible"]) else ""
+    smart = raw_smart if (raw_smart and (cloud_brain.is_cloud_model(raw_smart) or check_local_model_eligibility(raw_smart, purpose="text")["eligible"])) else ""
+    deep = raw_deep if (raw_deep and (cloud_brain.is_cloud_model(raw_deep) or check_local_model_eligibility(raw_deep, purpose="text")["eligible"])) else ""
     # Sensitive text stays strictly on local Ollama (never primary/retry/fallback cloud).
     # Fail CLOSED if sensitivity classification raises for any reason (DEF-27).
     _sensitive_turn = False
@@ -472,9 +514,11 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
 
     # Already known not to load. Asking again costs a full timeout per step.
     if _is_unserviceable(chosen):
+        if not fast:
+            return None
         chosen, reason = fast, "fallback:unserviceable"
     # A model the user pinned by name is their call, however slow it measures.
-    elif chosen != fast and chosen != _pinned_model() and _unfit(chosen):
+    elif fast and chosen != fast and chosen != _pinned_model() and _unfit(chosen):
         logger.info(
             "[VAVE] %s measured unfit (slow or wrong tool choices); using %s",
             chosen, fast)

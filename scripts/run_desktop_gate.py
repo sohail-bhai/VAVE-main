@@ -182,7 +182,13 @@ def warm_model(model: str, timeout: float = 120.0) -> str | None:
     the disk's speed at loading it. None means the model answered.
     """
     try:
-        from assistant import ai_brain
+        from assistant import ai_brain, model_selection
+        if not str(model or "").startswith("cloud:"):
+            verdict = model_selection.check_local_model_eligibility(model, purpose="text")
+            if not verdict["eligible"]:
+                return (
+                    f"the model '{model}' was not warmed: {verdict['reason']}"
+                )
         reply = ai_brain.query_local_llm_chat(
             [{"role": "user", "content": "Reply with the word: ready"}],
             model=model, tools=False, timeout=timeout)

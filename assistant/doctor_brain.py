@@ -72,6 +72,14 @@ def check_ollama_inference(timeout: float = 20.0) -> Dict[str, str]:
     if not model:
         return _result("Brain inference", WARN, "no model configured",
                        "Set llm_model_fast in config.json or run the first-run wizard.")
+    from assistant import model_selection
+    verdict = model_selection.check_local_model_eligibility(model, purpose="text")
+    if not verdict["eligible"]:
+        return _result(
+            "Brain inference", WARN,
+            f"{model} was NOT probed: {verdict['reason']}",
+            "Set llm_model_fast to an eligible <=3B local model (e.g. qwen2.5:3b).",
+        )
     payload = json.dumps({
         "model": model, "prompt": "Say OK.", "stream": False,
         # keep_alive 0: the probe unloads the model right after, so a checkup

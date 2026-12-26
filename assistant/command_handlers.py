@@ -110,10 +110,22 @@ def handle_model_switch_command(command):
     def tier(key):
         return str(commands.get_setting(key, "") or "")
 
+    def _guard_switch(candidate):
+        from assistant import cloud_brain
+        from assistant.model_selection import check_local_model_eligibility
+        if cloud_brain.is_cloud_model(candidate):
+            return True, ""
+        verdict = check_local_model_eligibility(candidate, purpose="text")
+        return bool(verdict["eligible"]), str(verdict.get("reason") or "")
+
     if "switch to high performance" in command or "switch to deep" in command:
         model = tier("llm_model_deep")
         if not model:
             commands.speak("No deep model is configured yet, so I kept the current one.")
+            return True
+        ok, why = _guard_switch(model)
+        if not ok:
+            commands.speak(f"I cannot switch to {model}: {why}.")
             return True
         commands.update_setting("llm_model", model)
         commands.speak(f"Switched to deep reasoning model ({model}).")
@@ -124,6 +136,10 @@ def handle_model_switch_command(command):
         if not model:
             commands.speak("No smart model is configured yet, so I kept the current one.")
             return True
+        ok, why = _guard_switch(model)
+        if not ok:
+            commands.speak(f"I cannot switch to {model}: {why}.")
+            return True
         commands.update_setting("llm_model", model)
         commands.speak(f"Switched to smart model ({model}).")
         return True
@@ -132,6 +148,10 @@ def handle_model_switch_command(command):
         model = tier("llm_model_fast")
         if not model:
             commands.speak("No fast model is configured yet, so I kept the current one.")
+            return True
+        ok, why = _guard_switch(model)
+        if not ok:
+            commands.speak(f"I cannot switch to {model}: {why}.")
             return True
         commands.update_setting("llm_model", model)
         commands.speak(f"Switched to fast model ({model}).")
@@ -147,6 +167,10 @@ def handle_model_switch_command(command):
         if len(command_parts) > 1:
             new_model = command_parts[1].strip()
             if new_model:
+                ok, why = _guard_switch(new_model)
+                if not ok:
+                    commands.speak(f"I cannot switch to {new_model}: {why}.")
+                    return True
                 commands.update_setting("llm_model", new_model)
                 commands.speak(f"Switched to model: {new_model}")
                 return True

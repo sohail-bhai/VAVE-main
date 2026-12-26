@@ -173,13 +173,22 @@ def deep_test_project(start_command="npm run dev", url="http://localhost:3000"):
     The Autonomous QA Agent. Boots the project, opens chrome, takes vision screenshots, and generates a report.
     """
     from assistant.ai_brain import query_local_llm_chat
+    from assistant.model_selection import select_model, check_local_model_eligibility
     from assistant.vision import analyze_screen
-    
-    speak("Initiating deep test. Upgrading brain to qwen 3 point 5 9 B.")
-    
-    # 1. Hot swap model
-    original_model = get_setting("llm_model", "qwen2.5:3b")
-    update_setting("llm_model", "qwen3.5:9b")
+
+    target_model = select_model("Synthesize a QA deep test report")
+    if not target_model:
+        msg = "Deep test skipped: no eligible <=3B local model or cloud route is available."
+        speak(msg)
+        return msg
+    if not target_model.startswith("cloud:"):
+        verdict = check_local_model_eligibility(target_model, purpose="text")
+        if not verdict["eligible"]:
+            msg = f"Deep test refused: '{target_model}' violates local <=3B policy ({verdict['reason']})."
+            speak(msg)
+            return msg
+
+    speak(f"Initiating deep test using {target_model}.")
     process = None
     
     try:
@@ -229,7 +238,7 @@ def deep_test_project(start_command="npm run dev", url="http://localhost:3000"):
         # 6. Synthesize Report
         prompt = f"You are an autonomous QA agent. Synthesize this test data into a 'Deep Test Report'.\\n\\nVisual Audit:\\n{vision_report}\\n\\nTerminal Logs:\\n{logs[-2000:]}"
         
-        response = query_local_llm_chat([{"role": "user", "content": prompt}], model="qwen3.5:9b")
+        response = query_local_llm_chat([{"role": "user", "content": prompt}], model=target_model)
         final_report = response.get("content", "") if isinstance(response, dict) else str(response)
         
         with open("deep_test_report.md", "w", encoding="utf-8") as f:
@@ -250,4 +259,3 @@ def deep_test_project(start_command="npm run dev", url="http://localhost:3000"):
                     process.kill()
                 except Exception:
                     logger.debug("Best-effort step failed; continuing.", exc_info=True)
-        update_setting("llm_model", original_model)

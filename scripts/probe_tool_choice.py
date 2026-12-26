@@ -76,4 +76,13 @@ def probe(model):
 if __name__ == "__main__":
     model = sys.argv[1] if len(sys.argv) > 1 else "qwen2.5:3b"
     print(f"model: {model}   tools offered per task: narrowed by select_tools\n")
+    if model != "qwen2.5:3b":
+        try:
+            from assistant.model_selection import check_local_model_eligibility
+            verdict = check_local_model_eligibility(model, purpose="text")
+            if not verdict["eligible"]:
+                print(f"Refusing to probe '{model}': {verdict['reason']}")
+                raise SystemExit(2)
+        except ImportError:
+            pass
     probe(model)

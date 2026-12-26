@@ -854,8 +854,15 @@ def analyze_screen(prompt="Describe what is on the screen in detail.", image_pat
         except Exception as e:
             logger.info(f"[Vision Error] Cloud vision failed: {e}")
         
-        # 3. Query the same Ollama instance the brain uses. A second machine's
-        # Ollama is a setting away, and the timeout follows the model size.
+        # 3. Query the same Ollama instance the brain uses. Vision models
+        # (moondream:latest) remain separate from <=3B text LLM routing.
+        from assistant.model_selection import check_local_model_eligibility
+        vlm_verdict = check_local_model_eligibility(vlm_model, purpose="vision")
+        if not vlm_verdict["eligible"]:
+            return (
+                f"Error: Local vision model '{vlm_model}' rejected by hardware policy: "
+                f"{vlm_verdict['reason']}."
+            )
         url = f"{base_url}/api/generate"
         payload = {
             "model": vlm_model,

@@ -61,6 +61,75 @@ _DISABLE_AFTER_MISSES = 3
 # look like two, so an identical line is logged once per couple of seconds.
 _LAST_ROUTE_LOG = {"key": None, "ts": 0.0}
 
+# Owner hardware constraint: maximum local text LLM size is nominal 3B
+# (`qwen2.5:3b` is reported by Ollama as ~3.1B parameters / 1.80 GB Q4_K_M).
+# Vision models such as `moondream:latest` are kept strictly separate.
+LOCAL_MAX_LLM_BILLIONS = 3.0
+LOCAL_METADATA_MAX_BILLIONS = 3.25
+APPROVED_LOCAL_TEXT_MODELS = frozenset({"qwen2.5:3b"})
+APPROVED_LOCAL_VISION_MODELS = frozenset({"moondream:latest", "moondream"})
+_KNOWN_OVER_CAP_NAMES = frozenset({
+    "phi4", "phi4:latest", "qwen3:4b", "qwen3.5:9b", "mixtral", "codellama",
+    "llama3:8b", "llama3.1:8b", "llama3.2:11b", "llama3.3:70b",
+    "qwen2.5:7b", "qwen2.5:14b", "qwen2.5:32b", "qwen2.5:72b",
+    "gemma2:9b", "gemma2:27b", "deepseek-r1:7b", "deepseek-r1:8b",
+    "deepseek-r1:14b", "deepseek-r1:32b", "deepseek-r1:70b",
+})
+_SIZE_TAG_RE = re.compile(r"(?:^|[:\-_])(\d+(?:\.\d+)?)\s*([bm])(?:$|[:\-_])", re.IGNORECASE)
+_VISION_NAME_RE = re.compile(r"(?:^|[:\-_/])(moondream|llava|bakllava|minicpm-v|vision|vl)(?:$|[:\-_/])", re.IGNORECASE)
+
+
+def _normalize_model_name(name: str) -> str:
+    return str(name or "").strip().lower()
+
+
+def _parse_billions(value) -> float | None:
+    text = str(value or "").strip().upper()
+    if not text:
+        return None
+    if text.endswith("B"):
+        try:
+            return float(text[:-1].strip())
+        except ValueError:
+            return None
+    if text.endswith("M"):
+        try:
+            return float(text[:-1].strip()) / 1000.0
+        except ValueError:
+            return None
+    return None
+
+
+def _parse_billions_from_name(name: str) -> float | None:
+    norm = _normalize_model_name(name)
+    if not norm:
+        return None
+    matches = _SIZE_TAG_RE.findall(norm)
+    if not matches:
+        return None
+    # Prefer the largest explicit size token if multiple appear (e.g. a3b vs 30b).
+    values = []
+    for num_s, unit in matches:
+        try:
+            val = float(num_s)
+        except ValueError:
+            continue
+        values.append(val / 1000.0 if unit.lower() == "m" else val)
+    return max(values) if values else None
+
+
+def _is_vision_model_name_or_meta(name: str, metadata: dict | None = None) -> bool:
+    if _normalize_model_name(name) in APPROVED_LOCAL_VISION_MODELS:
+        return True
+    if _VISION_NAME_RE.search(_normalize_model_name(name)):
+        return True
+    if isinstance(metadata, dict):
+        families = metadata.get("families") or ()
+        if any(str(fam).strip().lower() in ("clip", "mllama", "vision") for fam in families):
+            return True
+    return False
+
+
 # The eval harness (and tests) force one model so a recorded model is the
 # model that actually answered. Empty means normal routing.
 _FORCED_MODEL = ""
@@ -68,24 +137,223 @@ _FORCED_MODEL = ""
 
 def force_model(name: str = "") -> str:
     """Make select_model answer ``name`` regardless of routing. Returns the
-    previous pin; pass "" to restore normal routing. Model fallback in the
-    call layer still applies."""
+    previous pin; pass "" to restore normal routing. Local text models over
+    the <=3B hardware cap or unverified models are rejected loudly."""
     global _FORCED_MODEL
+    cleaned = str(name or "").strip()
+    if cleaned and not cloud_brain.is_cloud_model(cleaned):
+        verdict = check_local_model_eligibility(cleaned, purpose="text")
+        if not verdict["eligible"]:
+            raise ValueError(
+                f"Local model '{cleaned}' rejected by hardware policy: {verdict['reason']}"
+            )
     previous = _FORCED_MODEL
-    _FORCED_MODEL = str(name or "")
+    _FORCED_MODEL = cleaned
     return previous
 
 # What Ollama actually has, asked for once. A model named in config that has
 # not been pulled yet otherwise costs a full generation timeout on the first
 # escalated request before the fallback notices.
 _installed_models = None
+_installed_model_meta: dict[str, dict] | None = None
 _inventory_retry_after = {}
 _INVENTORY_RETRY_SECONDS = 10
 
 
+def _store_installed_payload(payload: dict) -> set[str]:
+    global _installed_models, _installed_model_meta
+    names: set[str] = set()
+    meta: dict[str, dict] = {}
+    for item in payload.get("models", []) or ():
+        if not isinstance(item, dict):
+            continue
+        raw_name = str(item.get("name", "") or "").strip()
+        if not raw_name:
+            continue
+        names.add(raw_name)
+        det = item.get("details") if isinstance(item.get("details"), dict) else {}
+        entry = {
+            "name": raw_name,
+            "size": int(item.get("size") or 0),
+            "parameter_size": str(det.get("parameter_size") or ""),
+            "family": str(det.get("family") or ""),
+            "families": list(det.get("families") or ()),
+            "quantization_level": str(det.get("quantization_level") or ""),
+        }
+        meta[raw_name] = entry
+        meta[_normalize_model_name(raw_name)] = entry
+    _installed_models = names
+    _installed_model_meta = meta
+    return names
+
+
+def local_model_metadata(name: str, *, refresh: bool = False) -> dict | None:
+    """Return cached Ollama `/api/tags` metadata for ``name``, or None."""
+    if not name or cloud_brain.is_cloud_model(name):
+        return None
+    if refresh:
+        installed_models(refresh=True)
+    meta = _installed_model_meta
+    if not isinstance(meta, dict):
+        return None
+    norm = _normalize_model_name(name)
+    for key in (str(name).strip(), norm, f"{norm}:latest"):
+        if key in meta:
+            return dict(meta[key])
+    return None
+
+
+def check_local_model_eligibility(
+    model: str,
+    *,
+    purpose: str = "text",
+    metadata: dict | None = None,
+) -> dict:
+    """Centralized runtime eligibility gate enforcing the <=3B local LLM cap.
+
+    Metadata (from Ollama `/api/tags` `details.parameter_size`) always takes
+    precedence over model-name substrings so mislabeled models cannot bypass
+    the hardware constraint. Unknown local text models are rejected until
+    metadata establishes <=3B eligibility. Vision models (e.g. moondream)
+    remain separate from text LLM routing.
+    """
+    raw = str(model or "").strip()
+    norm = _normalize_model_name(raw)
+    role = str(purpose or "text").strip().lower()
+    if not raw:
+        return {
+            "eligible": False,
+            "model": raw,
+            "purpose": role,
+            "reason": "empty_model_name",
+            "parameter_billions": None,
+            "source": "validation",
+        }
+    if cloud_brain.is_cloud_model(raw):
+        return {
+            "eligible": True,
+            "model": raw,
+            "purpose": role,
+            "reason": "cloud_route",
+            "parameter_billions": None,
+            "source": "cloud",
+        }
+
+    meta = metadata if isinstance(metadata, dict) else local_model_metadata(raw)
+    meta_b = _parse_billions(meta.get("parameter_size")) if isinstance(meta, dict) else None
+    is_vision = _is_vision_model_name_or_meta(raw, meta)
+
+    if role == "vision":
+        if meta_b is not None and meta_b > LOCAL_METADATA_MAX_BILLIONS:
+            return {
+                "eligible": False,
+                "model": raw,
+                "purpose": role,
+                "reason": f"metadata parameter_size {meta_b:.2f}B exceeds local vision cap",
+                "parameter_billions": meta_b,
+                "source": "metadata",
+            }
+        if not is_vision:
+            return {
+                "eligible": False,
+                "model": raw,
+                "purpose": role,
+                "reason": "model is not an approved local vision model",
+                "parameter_billions": meta_b if meta_b is not None else _parse_billions_from_name(raw),
+                "source": "metadata" if meta is not None else "policy",
+            }
+        return {
+            "eligible": True,
+            "model": raw,
+            "purpose": role,
+            "reason": "approved_local_vision",
+            "parameter_billions": meta_b,
+            "source": "metadata" if meta_b is not None else "allowlist",
+        }
+
+    # Purpose == "text": keep vision models separate from text LLM routing.
+    if is_vision:
+        return {
+            "eligible": False,
+            "model": raw,
+            "purpose": role,
+            "reason": "vision model is kept separate from local text LLM routing",
+            "parameter_billions": meta_b,
+            "source": "metadata" if meta is not None else "allowlist",
+        }
+
+    # Reliable metadata always outranks model-name substring checks.
+    if meta_b is not None:
+        if meta_b > LOCAL_METADATA_MAX_BILLIONS:
+            return {
+                "eligible": False,
+                "model": raw,
+                "purpose": role,
+                "reason": (
+                    f"metadata parameter_size {meta_b:.2f}B exceeds "
+                    f"local <= {LOCAL_MAX_LLM_BILLIONS:.0f}B text LLM constraint"
+                ),
+                "parameter_billions": meta_b,
+                "source": "metadata",
+            }
+        return {
+            "eligible": True,
+            "model": raw,
+            "purpose": role,
+            "reason": "metadata_within_3b_cap",
+            "parameter_billions": meta_b,
+            "source": "metadata",
+        }
+
+    # No metadata available: check explicit size tag / known-large list / allowlist.
+    name_b = _parse_billions_from_name(raw)
+    if norm in _KNOWN_OVER_CAP_NAMES or norm.split(":", 1)[0] in {"phi4"}:
+        return {
+            "eligible": False,
+            "model": raw,
+            "purpose": role,
+            "reason": f"{raw} exceeds local <= {LOCAL_MAX_LLM_BILLIONS:.0f}B text LLM constraint",
+            "parameter_billions": name_b,
+            "source": "policy_denylist",
+        }
+    if name_b is not None and name_b > LOCAL_METADATA_MAX_BILLIONS:
+        return {
+            "eligible": False,
+            "model": raw,
+            "purpose": role,
+            "reason": (
+                f"model size tag {name_b:.2f}B exceeds "
+                f"local <= {LOCAL_MAX_LLM_BILLIONS:.0f}B text LLM constraint"
+            ),
+            "parameter_billions": name_b,
+            "source": "name_tag",
+        }
+    if norm in APPROVED_LOCAL_TEXT_MODELS or f"{norm}:latest" in APPROVED_LOCAL_TEXT_MODELS:
+        return {
+            "eligible": True,
+            "model": raw,
+            "purpose": role,
+            "reason": "approved_local_text_default",
+            "parameter_billions": name_b,
+            "source": "allowlist",
+        }
+    return {
+        "eligible": False,
+        "model": raw,
+        "purpose": role,
+        "reason": "unknown local text model size is unverified; refusing automatic use until metadata confirms <=3B",
+        "parameter_billions": name_b,
+        "source": "unverified",
+    }
+
+
+def is_local_model_eligible(model: str, *, purpose: str = "text", metadata: dict | None = None) -> bool:
+    return bool(check_local_model_eligibility(model, purpose=purpose, metadata=metadata)["eligible"])
+
+
 def installed_models(refresh=False):
     """The model names Ollama reports, or None when it cannot be asked."""
-    global _installed_models
+    global _installed_models, _installed_model_meta
     if _installed_models is not None and not refresh:
         return _installed_models
 
@@ -102,12 +370,12 @@ def installed_models(refresh=False):
             ctx = urllib.request.urlopen(url, timeout=3)
         with ctx as response:
             payload = json.loads(response.read().decode("utf-8"))
-        _installed_models = {str(item.get("name", "")) for item in
-                             payload.get("models", [])}
+        _store_installed_payload(payload)
         _inventory_retry_after.pop(url, None)
     except Exception:
         # No answer is not the same as "not installed", so nothing is ruled out.
         _installed_models = None
+        _installed_model_meta = None
         _inventory_retry_after[url] = time.monotonic() + _INVENTORY_RETRY_SECONDS
     return _installed_models
 
@@ -276,13 +544,8 @@ def _unfit(model):
     return _too_slow(model) or _quality_too_low(model)
 
 
-def _tier_models():
-    """The three models, with optional per-level overrides.
-
-    ``model_route_simple``/``standard``/``complex`` let a user map a level to
-    any installed model; blank means the existing fast/smart/deep settings,
-    so nobody has to configure routing to get it.
-    """
+def _raw_tier_models():
+    """Configured tier model names before <=3B hardware eligibility filtering."""
     fast = str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
     smart = str(get_setting("llm_model_smart", "") or "")
     deep = str(get_setting("llm_model_deep", "") or "")
@@ -290,6 +553,28 @@ def _tier_models():
     standard = str(get_setting("model_route_standard", "") or "").strip() or smart
     complex_model = str(get_setting("model_route_complex", "") or "").strip() or deep
     return simple, standard, complex_model
+
+
+def _tier_models():
+    """The three tier models, filtered by the <=3B local text LLM constraint.
+
+    Ineligible local models (>3B or unverified) are excluded here without
+    mutating owner configuration. Cloud routes pass through untouched.
+    """
+    raw = _raw_tier_models()
+    out = []
+    for name in raw:
+        if name and not cloud_brain.is_cloud_model(name):
+            verdict = check_local_model_eligibility(name, purpose="text")
+            if not verdict["eligible"]:
+                logger.info(
+                    "[VAVE] Tier model '%s' excluded by local <=3B policy (%s).",
+                    name, verdict["reason"],
+                )
+                out.append("")
+                continue
+        out.append(name)
+    return tuple(out)
 
 
 def classify_request(instruction, steps=None):
@@ -513,9 +798,17 @@ def select_cloud_options(instruction, messages=None, tools=None, workload="foreg
 
 
 def _can_use(candidate, complex_model):
-    """Whether this model may be selected: installed, not written off, fits."""
+    """Whether this model may be selected: eligible (<=3B local), installed, fits."""
     if not candidate:
         return False
+    if not cloud_brain.is_cloud_model(candidate):
+        verdict = check_local_model_eligibility(candidate, purpose="text")
+        if not verdict["eligible"]:
+            _write_off_model(
+                candidate,
+                f"{candidate} excluded by local <=3B policy ({verdict['reason']})",
+            )
+            return False
     if _is_unserviceable(candidate):
         return False
     if not _is_installed(candidate):
@@ -534,21 +827,37 @@ def _can_use(candidate, complex_model):
 def select_model(instruction="", messages=None):
     """The model to use for this request.
 
-    Three levels - simple (3B, GPU, instant), standard (4B, better at
-    reasoning) and complex (largest that fits) - picked from the evidence in
-    `model_router`. A model already known to be unloadable is never chosen, and
-    every level falls back towards the small model, so routing cannot strand a
-    task on a model this machine cannot run.
+    Enforces the owner's <=3B local text LLM hardware constraint at selection
+    time. Incompatible explicit pins are rejected clearly (returning ``""``)
+    without silently loading larger models or modifying owner preferences.
+    When cloud auto-routing is explicitly enabled and the request is eligible,
+    ``cloud:auto`` is preferred ahead of local tiers.
     """
     if _FORCED_MODEL:
-        # A pinned run (the eval harness) must answer on the model whose name
-        # it records; routing never overrides it.
+        if not cloud_brain.is_cloud_model(_FORCED_MODEL):
+            verdict = check_local_model_eligibility(_FORCED_MODEL, purpose="text")
+            if not verdict["eligible"]:
+                logger.warning(
+                    "[VAVE] Forced local model '%s' rejected by <=3B policy: %s",
+                    _FORCED_MODEL, verdict["reason"],
+                )
+                return ""
         return _FORCED_MODEL
 
     simple, standard, complex_model = _tier_models()
 
     pinned = _pinned_model()
     if pinned:
+        if not cloud_brain.is_cloud_model(pinned):
+            verdict = check_local_model_eligibility(pinned, purpose="text")
+            if not verdict["eligible"]:
+                logger.warning(
+                    "[VAVE] Pinned local model '%s' rejected by <=3B policy (%s). "
+                    "Owner preferences were NOT modified; pick an eligible <=3B "
+                    "model or switch to auto mode.",
+                    pinned, verdict["reason"],
+                )
+                return ""
         return simple if _is_unserviceable(pinned) else pinned
 
     # Routing is optional. Off means the old behaviour: the small model for
@@ -656,8 +965,35 @@ def explain_route(instruction="", messages=None, tools=None, workload="foregroun
     selected = select_model(raw, messages=messages)
     is_cloud = cloud_brain.is_cloud_model(selected)
     pinned = _pinned_model()
+    pin_verdict = (
+        check_local_model_eligibility(pinned, purpose="text")
+        if (pinned and not cloud_brain.is_cloud_model(pinned))
+        else None
+    )
+    pin_rejected = bool(pin_verdict and not pin_verdict["eligible"])
+    capability_limited = bool(
+        not selected
+        or (
+            decision.get("level") == "complex"
+            and not is_cloud
+            and not hints["local_only_sensitive"]
+        )
+    )
+    limitation_note = ""
+    if pin_rejected:
+        limitation_note = (
+            f"Pinned local model '{pinned}' rejected by <=3B hardware policy: "
+            f"{pin_verdict['reason']}. Owner config was not modified."
+        )
+    elif decision.get("level") == "complex" and not is_cloud:
+        limitation_note = (
+            "Complex task lacks a >3B eligible model locally (approved local cap "
+            "is qwen2.5:3b). Enable cloud routing for non-private tasks or simplify."
+        )
     if _FORCED_MODEL:
-        selection_reason = "forced_model"
+        selection_reason = "forced_model" if selected else "forced_model_rejected_policy"
+    elif pin_rejected:
+        selection_reason = "pin_rejected_local_3b_policy"
     elif pinned:
         selection_reason = "owner_pinned"
     elif hints["local_only_sensitive"]:
@@ -668,6 +1004,8 @@ def explain_route(instruction="", messages=None, tools=None, workload="foregroun
         selection_reason = f"cloud_auto:{hints['task_type']}:tier{hints['tier']}"
     elif int(hints.get("tier", 2)) == 0:
         selection_reason = "local_tier0_mechanical"
+    elif not selected:
+        selection_reason = "no_eligible_model"
     else:
         selection_reason = "local_default_or_cloud_disabled"
 
@@ -726,6 +1064,10 @@ def explain_route(instruction="", messages=None, tools=None, workload="foregroun
         "remaining_local_budget": budget_map,
         "provider_health": provider_health_map,
         "latency_ms": latency_ms,
+        "pin_rejected": pin_rejected,
+        "capability_limited": capability_limited,
+        "limitation_note": limitation_note,
+        "local_llm_cap_billions": LOCAL_MAX_LLM_BILLIONS,
     }
 
 
@@ -766,7 +1108,7 @@ def next_stronger_model(current):
 
 def available_model_inventory() -> dict:
     """Summarize configured tiers alongside the models actually pulled in Ollama."""
-    simple, standard, complex_model = _tier_models()
+    simple, standard, complex_model = _raw_tier_models()
     vision = str(get_setting("llm_model_vision", "") or "").strip()
     installed = installed_models()
     installed_list = sorted(name for name in (installed or ()) if name)
@@ -774,10 +1116,19 @@ def available_model_inventory() -> dict:
     tiers = {"simple": simple, "standard": standard, "complex": complex_model}
     assigned = {m for m in (*tiers.values(), vision) if m}
     missing_tiers = []
+    ineligible_tiers = {}
     if installed is not None:
         for tier_name, model_name in tiers.items():
             if model_name and not _is_installed(model_name):
                 missing_tiers.append(tier_name)
+    for tier_name, model_name in tiers.items():
+        if model_name and not cloud_brain.is_cloud_model(model_name):
+            verdict = check_local_model_eligibility(model_name, purpose="text")
+            if not verdict["eligible"]:
+                ineligible_tiers[tier_name] = {
+                    "model": model_name,
+                    "reason": verdict["reason"],
+                }
 
     unassigned = [name for name in installed_list if name not in assigned]
     return {
@@ -785,7 +1136,9 @@ def available_model_inventory() -> dict:
         "tiers": tiers,
         "installed": installed_list,
         "missing_tiers": missing_tiers,
+        "ineligible_tiers": ineligible_tiers,
         "unassigned_installed": unassigned,
+        "local_llm_cap_billions": LOCAL_MAX_LLM_BILLIONS,
     }
 
 

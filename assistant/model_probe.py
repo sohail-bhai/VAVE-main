@@ -49,8 +49,16 @@ def _chosen_tool(message):
 
 def run(model, cases=None):
     """Run the probe cases against one model. Never raises for one case."""
-    from assistant import ai_brain, model_stats
+    from assistant import ai_brain, model_selection, model_stats
 
+    if not str(model or "").startswith("cloud:"):
+        verdict = model_selection.check_local_model_eligibility(model, purpose="text")
+        if not verdict["eligible"]:
+            return {
+                "model": model, "passed": 0, "total": 0,
+                "rejected": True, "reason": verdict["reason"],
+                "failures": [],
+            }
     cases = tuple(cases or CASES)
     failures = []
     passed = 0
@@ -76,6 +84,8 @@ def run(model, cases=None):
 
 
 def report(result):
+    if result.get("rejected"):
+        return f"{result['model']}: SKIPPED ({result.get('reason', 'ineligible')})"
     lines = [f"{result['model']}: {result['passed']}/{result['total']} "
              f"tool choices correct"]
     for instruction, expected, got in result["failures"]:
