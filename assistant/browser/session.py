@@ -946,7 +946,10 @@ class BrowserSession:
         if ctx_has_events:
             try:
                 if not opened_pages and hasattr(page, "wait_for_timeout"):
-                    page.wait_for_timeout(120)
+                    for _ in range(12):
+                        if opened_pages:
+                            break
+                        page.wait_for_timeout(50)
             finally:
                 try:
                     self._context.remove_listener("page", _capture_page)

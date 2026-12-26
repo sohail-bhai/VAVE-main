@@ -674,7 +674,7 @@ def compress_to_zip(source_path: str, output_path: str = "", *, overwrite: bool 
             if os.path.samefile(src_path, dest):
                 return f"FAILED: Archive output path '{dest}' aliases source '{src_path}'."
         except OSError:
-            pass
+            logger.debug("samefile check failed for %s and %s", src_path, dest, exc_info=True)
     if src_path.is_dir() and src_resolved in dest_resolved.parents:
         return f"FAILED: Archive output path '{dest}' cannot be inside source folder '{src_path}'."
 

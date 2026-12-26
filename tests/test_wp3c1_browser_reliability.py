@@ -315,7 +315,9 @@ class ChromiumReliabilityTests(unittest.TestCase):
         cls.httpd.server_close()
 
     def setUp(self):
-        self.profile = self.enterContext(tempfile.TemporaryDirectory(prefix="alina-wp3c1-"))
+        self.profile = self.enterContext(
+            tempfile.TemporaryDirectory(prefix="alina-wp3c1-", ignore_cleanup_errors=True)
+        )
         self.session = BrowserSession(headless=True, profile_dir=self.profile, timeout_ms=4000)
         set_session(self.session)
         self.addCleanup(reset_session)
