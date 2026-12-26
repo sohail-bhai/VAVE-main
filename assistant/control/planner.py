@@ -124,10 +124,16 @@ class Planner:
         # assistant's heavier runtime dependencies.
         from assistant.ai_brain import query_local_llm_chat
         from assistant.config import get_setting
+        from assistant.model_selection import check_local_model_eligibility, select_model
 
+        chosen = str(get_setting("llm_model", "") or "").strip() or select_model(prompt) or str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
+        if not chosen.startswith("cloud:"):
+            verdict = check_local_model_eligibility(chosen, purpose="text")
+            if not verdict["eligible"]:
+                raise RuntimeError(f"Planner model '{chosen}' rejected by <=3B policy: {verdict['reason']}")
         message = query_local_llm_chat(
             [{"role": "user", "content": prompt}],
-            model=get_setting("llm_model", "qwen2.5:3b"), tools=False)
+            model=chosen, tools=False)
         if not message:
             raise RuntimeError("Could not reach the local model.")
         return message.get("content", "")
@@ -138,9 +144,10 @@ class Planner:
         if payload is None:
             return []
 
-        steps, count = [], 0
-        for index, entry in enumerate(payload):
-            if count >= self.max_steps:
+        steps = []
+        orig_to_new = {}
+        for orig_index, entry in enumerate(payload):
+            if len(steps) >= self.max_steps:
                 break
 
             label = (entry.get("label") if isinstance(entry, dict) else entry) or ""
@@ -148,17 +155,25 @@ class Planner:
             if not label:
                 continue
 
+            new_index = len(steps)
+            orig_to_new[orig_index] = new_index
             depends_on = entry.get("depends_on", []) if isinstance(entry, dict) else []
+            mapped_deps = []
+            for value in (depends_on or []):
+                if isinstance(value, bool):
+                    continue
+                if isinstance(value, int) and value in orig_to_new and orig_to_new[value] < new_index:
+                    mapped_deps.append(orig_to_new[value])
+                elif isinstance(value, float) and value.is_integer():
+                    iv = int(value)
+                    if iv in orig_to_new and orig_to_new[iv] < new_index:
+                        mapped_deps.append(orig_to_new[iv])
             steps.append({
                 "label": label,
-                # A dependency may only point backwards, so a bad plan can
-                # never produce a cycle or a step that waits on itself.
-                "depends_on": sorted({
-                    int(value) for value in depends_on or []
-                    if isinstance(value, (int, float)) and 0 <= int(value) < index
-                }),
+                # Only backwards references to kept steps survive, so cycles
+                # and skipped-entry index drift are impossible.
+                "depends_on": sorted(set(mapped_deps)),
             })
-            count += 1
 
         return steps
 
@@ -176,12 +191,23 @@ def _enforce_sequential_order(goal, steps):
 
 
 def _first_json_array(text):
-    """Models like to wrap JSON in prose or fences. Take the array out."""
-    match = re.search(r"\[.*\]", text, re.S)
-    if not match:
-        return None
-    try:
-        payload = json.loads(match.group(0))
-    except (ValueError, TypeError):
-        return None
-    return payload if isinstance(payload, list) else None
+    """Models like to wrap JSON in prose or fences. Parse the first step array."""
+    raw = str(text or "")
+    decoder = json.JSONDecoder()
+    pos = 0
+    fallback = None
+    while True:
+        start = raw.find("[", pos)
+        if start < 0:
+            return fallback
+        try:
+            payload, _end = decoder.raw_decode(raw, start)
+        except (ValueError, TypeError):
+            pos = start + 1
+            continue
+        if isinstance(payload, list):
+            if any(isinstance(item, dict) for item in payload):
+                return payload
+            if fallback is None and all(isinstance(item, str) for item in payload):
+                fallback = payload
+        pos = start + 1

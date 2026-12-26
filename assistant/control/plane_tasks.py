@@ -71,6 +71,10 @@ class TaskMethods:
                 raise ValueError(
                     f"Step {position} is not a step description.")
             for value in entry.get("depends_on", []) or []:
+                if isinstance(value, bool):
+                    raise ValueError(
+                        f"Step {position} depends on {value!r}, which is not "
+                        "a step number.")
                 try:
                     dependency = int(value)
                 except (TypeError, ValueError):
@@ -168,12 +172,33 @@ class TaskMethods:
         The new step joins the graph rather than starting a second task, so
         one goal keeps one timeline, one set of approvals and one summary.
         """
+        if self._stopped:
+            raise RuntimeError("ALINA is stopped. Reset before delegating work.")
         task = self.store.get_task(task_id)
         if task is None:
             return None
+        if task.status.is_terminal:
+            raise ValueError("Cannot delegate work onto a finished task.")
 
         steps = self.store.list_steps(task_id)
         position = max((step.position for step in steps), default=-1) + 1
+        existing_positions = {step.position for step in steps}
+
+        if after is not None:
+            validated_after = []
+            for value in after:
+                if isinstance(value, bool):
+                    raise ValueError(f"Delegated dependency {value!r} is not a step number.")
+                try:
+                    dep = int(value)
+                except (TypeError, ValueError):
+                    raise ValueError(f"Delegated dependency {value!r} is not a step number.")
+                if dep not in existing_positions or dep >= position:
+                    raise ValueError(
+                        f"Delegated step depends on unknown or non-earlier step {dep}."
+                    )
+                validated_after.append(dep)
+            after = sorted(set(validated_after))
 
         if agent_id and capability:
             explicit = self.store.get_helper(agent_id)

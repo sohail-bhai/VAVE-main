@@ -303,12 +303,31 @@ class StepResult:
         if isinstance(value, cls):
             return value
         if isinstance(value, dict):
-            outcome = str(value.get("outcome") or "completed")
-            ok = value.get("ok")
-            ok = (outcome == "completed") if ok is None else bool(ok)
+            raw_status = str(value.get("status") or "").strip().lower()
+            outcome = str(value.get("outcome") or "completed").strip().lower()
+            negative_statuses = ("failed", "failure", "error", "errored", "denied", "blocked", "cancelled", "canceled", "uncertain", "timeout")
+            raw_ok = value.get("ok")
+            if raw_status in negative_statuses or outcome != "completed":
+                ok = False
+            elif raw_ok is None:
+                ok = True
+            elif isinstance(raw_ok, bool):
+                ok = raw_ok
+            elif isinstance(raw_ok, str):
+                norm_ok = raw_ok.strip().lower()
+                if norm_ok in ("true", "1", "yes"):
+                    ok = True
+                elif norm_ok in ("false", "0", "no", ""):
+                    ok = False
+                else:
+                    ok = False
+            elif isinstance(raw_ok, (int, float)):
+                ok = bool(raw_ok)
+            else:
+                ok = False
             error = str(value.get("error") or "")
             if not ok and not error:
-                error = str(value.get("reason") or value.get("output") or "")
+                error = str(value.get("reason") or value.get("output") or raw_status or outcome)
             return cls(ok=ok,
                        output=str(value.get("output", "")),
                        artifacts=list(value.get("artifacts", []) or []),

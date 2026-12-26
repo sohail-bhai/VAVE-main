@@ -161,18 +161,24 @@ class HttpAdapter:
 
         if not isinstance(response, dict):
             raise AgentUnavailable("The agent replied with something unreadable.")
-        if response.get("error") and response.get("ok") is not False:
-            # An error with no `ok: false` means the call itself failed.
-            raise AgentUnavailable(str(response["error"]))
-
         # A remote agent may answer with artifacts, or say it could not do the
-        # work; both come back as a StepResult rather than bare text.
-        return StepResult.of({
-            "ok": response.get("ok", True),
+        # work; pass status/ok strictly through StepResult.of (never coerce "false" -> True).
+        payload = {
             "output": response.get("output", ""),
             "artifacts": response.get("artifacts", []),
             "error": response.get("error", ""),
-        })
+        }
+        if "ok" in response:
+            payload["ok"] = response["ok"]
+        if "status" in response:
+            payload["status"] = response["status"]
+        if "outcome" in response:
+            payload["outcome"] = response["outcome"]
+        parsed = StepResult.of(payload)
+        if response.get("error") and parsed.ok:
+            # An error message paired with ok=True (or missing ok) means the call itself failed.
+            raise AgentUnavailable(str(response["error"]))
+        return parsed
 
 
 def _request_headers(agent, meta, body, resolve_secrets):
