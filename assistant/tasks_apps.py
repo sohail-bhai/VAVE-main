@@ -325,8 +325,8 @@ def open_app(app_name):
 
     display_name = query.replace("_", " ").title()
     system_tasks._ensure_com()
-    _LAST_OPENED_APP = display_name
 
+    from assistant import call_context
     from assistant.desktop_execution import DesktopBlocked, active_execution
 
     try:
@@ -375,6 +375,7 @@ def open_app(app_name):
                 try:
                     existing = system_tasks._find_window(display_name) or system_tasks._find_window(query)
                     if existing and getattr(existing, "NativeWindowHandle", None):
+                        _LAST_OPENED_APP = display_name
                         system_tasks.speak(f"Opening {display_name}")
                         system_tasks.activate_window(existing.NativeWindowHandle)
                         return f"Opened {display_name} (switched to existing active window)."
@@ -417,6 +418,7 @@ def open_app(app_name):
                 # Wait for the launched window to be ready and activated
                 verified_win = None
                 for _ in range(wait_loops):
+                    call_context.check_cancelled()
                     time.sleep(0.1)
                     try:
                         new_win = system_tasks._find_window(display_name) or system_tasks._find_window(query)
@@ -430,6 +432,7 @@ def open_app(app_name):
                     except Exception:
                         logger.debug("ignored failure", exc_info=True)
                 if verified_win:
+                    _LAST_OPENED_APP = display_name
                     win_name = getattr(verified_win, "Name", display_name) or display_name
                     return f"Successfully opened {display_name} (Verified active window: '{win_name}')."
 

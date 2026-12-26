@@ -114,21 +114,44 @@ def type_text(text, window_title=None):
     if chords:
         return " ".join(system_tasks.press_key(chord) for chord in chords)
 
+    from assistant import call_context
+    call_context.check_cancelled()
+
     # If text contains non-ASCII characters, emojis, or symbols, use clipboard paste for 100% fidelity
     needs_clipboard = any(ord(c) > 127 for c in body) or any(c in body for c in "@#%&~`|<>^")
     if needs_clipboard:
+        prev_clip = None
+        copied = False
         try:
             import pyperclip
             check_input()
+            try:
+                prev_clip = pyperclip.paste()
+            except Exception:
+                prev_clip = None
             pyperclip.copy(body)
+            copied = True
+            call_context.check_cancelled()
             check_input()
-            pyautogui.hotkey("ctrl", "v")
+            _safe_hotkey(pyautogui, ("ctrl", "v"))
             return f"Typed {len(body)} characters."
         except DesktopBlocked:
             raise
         except Exception:
+            if type(sys.exc_info()[1]).__name__ == "Cancelled":
+                raise
             logger.debug("best-effort step failed (line 722)", exc_info=True)
+        finally:
+            if copied and prev_clip is not None:
+                try:
+                    # Only restore if the clipboard still holds what we wrote;
+                    # never clobber a newer copy the user made mid-paste.
+                    if pyperclip.paste() == body:
+                        pyperclip.copy(prev_clip)
+                except Exception:
+                    logger.debug("Clipboard restore skipped.", exc_info=True)
 
+    call_context.check_cancelled()
     check_input()
     pyautogui.write(body, interval=0.01)
     return f"Typed {len(body)} characters."
@@ -213,8 +236,24 @@ def _normalise_keys(raw):
     return keys
 
 
+def _safe_hotkey(pyautogui, keys):
+    """Run pyautogui.hotkey and release modifier keys if interrupted or raised."""
+    try:
+        pyautogui.hotkey(*keys)
+    except BaseException:
+        for mod in reversed(keys):
+            if mod in _MODIFIER_KEYS:
+                try:
+                    pyautogui.keyUp(mod)
+                except Exception:
+                    logger.debug("Modifier cleanup failed for %s.", mod, exc_info=True)
+        raise
+
+
 def press_key(key):
     """Presses a key, or a combination like 'ctrl+s' / 'alt+f4' / 'win+r'."""
+    from assistant import call_context
+    call_context.check_cancelled()
     pyautogui = system_tasks._get_pyautogui()
     keys = system_tasks._normalise_keys(key)
 
@@ -227,7 +266,7 @@ def press_key(key):
     else:
         # hotkey holds the modifiers down for the final key, which is what
         # shortcuts such as ctrl+shift+esc actually require.
-        pyautogui.hotkey(*keys)
+        _safe_hotkey(pyautogui, keys)
 
     return f"Pressed {'+'.join(keys)}."
 
@@ -240,13 +279,20 @@ def press_hotkey(keys):
 def wait(seconds=1.0):
     """Pauses briefly so the interface can catch up before the next step."""
     import time
+    from assistant import call_context
     try:
         duration = float(seconds)
     except (TypeError, ValueError):
         duration = 1.0
     # A tool call should never be able to stall the assistant for minutes.
     duration = max(0.0, min(30.0, duration))
-    time.sleep(duration)
+    deadline = time.monotonic() + duration
+    while True:
+        call_context.check_cancelled()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(0.1, remaining))
     return f"Waited {duration:g} seconds."
 
 def _foreground_window_bounds():
@@ -277,26 +323,42 @@ def _foreground_window_bounds():
 def scroll(clicks):
     """Scrolls the mouse wheel up (positive) or down (negative)."""
     import pyautogui
+    from assistant import call_context
     try:
+        call_context.check_cancelled()
         check_input(*pyautogui.position())
         pyautogui.scroll(clicks)
         return f"Scrolled {clicks} units."
+    except (DesktopBlocked, call_context.Cancelled):
+        raise
     except Exception as e:
-        return f"Scroll failed: {e}"
+        return f"Failed: Scroll failed: {e}"
 
 def drag_and_drop(start_x, start_y, end_x, end_y):
     """Drags the mouse from a start coordinate to an end coordinate."""
     import pyautogui
+    from assistant import call_context
     try:
+        call_context.check_cancelled()
         check_input(start_x, start_y)
         check_input(end_x, end_y)
         pyautogui.moveTo(start_x, start_y)
+        call_context.check_cancelled()
         check_input(start_x, start_y)
         check_input(end_x, end_y)
-        pyautogui.dragTo(end_x, end_y, duration=0.5)
+        try:
+            pyautogui.dragTo(end_x, end_y, duration=0.5)
+        except BaseException:
+            try:
+                pyautogui.mouseUp()
+            except Exception:
+                logger.debug("Mouse button cleanup failed after drag error.", exc_info=True)
+            raise
         return f"Dragged from ({start_x},{start_y}) to ({end_x},{end_y})."
+    except (DesktopBlocked, call_context.Cancelled):
+        raise
     except Exception as e:
-        return f"Drag and drop failed: {e}"
+        return f"Failed: Drag and drop failed: {e}"
 
 
 
@@ -780,15 +842,21 @@ def focus_window(title):
         except Exception:
             logger.debug("ignored failure", exc_info=True)
 
-        if getattr(win, "NativeWindowHandle", None):
-            system_tasks.activate_window(win.NativeWindowHandle)
+        handle = getattr(win, "NativeWindowHandle", None)
+        activated = True
+        if handle:
+            activated = system_tasks.activate_window(handle)
         win.SetActive()
         try:
             win.SetTopmost(False)
         except Exception:
             logger.debug("ignored failure", exc_info=True)
         time.sleep(0.4)
-        record_activation(getattr(win, "NativeWindowHandle", None))
+        from assistant import call_context
+        call_context.check_cancelled()
+        record_activation(handle)
+        if handle and activated is False:
+            return f"Failed to verify focus moved to '{win.Name}'."
         return f"Focused the window '{win.Name}'."
     except AmbiguousWindow as e:
         # Two windows answered to the name; the question is the answer.

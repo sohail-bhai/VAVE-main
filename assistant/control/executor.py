@@ -572,6 +572,8 @@ class TaskExecutor:
             if fb_ok is not None:
                 if fb_ok:
                     return True, fb_out
+                if "may already have changed something" in str(fb_out):
+                    return False, fb_out
                 last_error = fb_out
 
             self.plane.finish_step(task_id, step.position,
@@ -628,10 +630,14 @@ class TaskExecutor:
             return False, stopped
         except Exception as err:
             self._report_health(fb_agent, started, ok=False)
+            if fb_effects:
+                return self._ambiguous_failure(task_id, step, fb_effects)
             return False, err
 
         if not res.ok:
             self._report_health(fb_agent, started, ok=False)
+            if fb_effects:
+                return self._ambiguous_failure(task_id, step, fb_effects)
             return False, RuntimeError(res.error or "Fallback step failed.")
 
         self._report_health(fb_agent, started, ok=True)

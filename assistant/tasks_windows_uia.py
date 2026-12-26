@@ -219,9 +219,16 @@ def write_to_screen_line(line_number: int, text: str):
     """
     import uiautomation as auto
     import time
-    
+    from assistant import call_context
+    call_context.check_cancelled()
+
     clean_text = str(text).strip()
-    idx = int(line_number)
+    try:
+        idx = int(line_number)
+    except (TypeError, ValueError):
+        return f"Failed: line number must be a positive integer (got {line_number!r})."
+    if idx < 1:
+        return f"Failed: line number must be >= 1 (got {idx})."
     current_pid = os.getpid()
     
     # 1. Search candidate windows specifically for document/editor controls (EXCLUDING VAVE GUI)
@@ -274,7 +281,11 @@ def write_to_screen_line(line_number: int, text: str):
                     lines[idx - 1] = clean_text
                     
                 new_content = "\r\n".join(lines)
+                call_context.check_cancelled()
                 vp.SetValue(new_content)
+                actual = (vp.Value or "").replace("\r\n", "\n").replace("\r", "\n")
+                if clean_text and clean_text not in actual:
+                    return f"Failed to verify '{clean_text}' on line {idx}."
                 system_tasks.speak(f"Added '{clean_text}' on line {idx}.")
                 return f"Added '{clean_text}' on line {idx}."
         except Exception as e:
@@ -295,15 +306,28 @@ def write_to_screen_line(line_number: int, text: str):
             except Exception:
                 logger.debug("ignored failure", exc_info=True)
 
+            call_context.check_cancelled()
+            check_input()
             pyautogui = system_tasks._get_pyautogui()
-            pyautogui.hotkey('ctrl', 'home')
+            try:
+                pyautogui.hotkey('ctrl', 'home')
+            except BaseException:
+                try:
+                    pyautogui.keyUp('ctrl')
+                except Exception:
+                    logger.debug("ctrl cleanup failed.", exc_info=True)
+                raise
             time.sleep(0.1)
             for _ in range(idx - 1):
+                call_context.check_cancelled()
                 pyautogui.press('down')
             pyautogui.press('end')
+            check_input()
             pyautogui.write(f" {clean_text}", interval=0.01)
             system_tasks.speak(f"Added '{clean_text}' on line {idx}.")
             return f"Added '{clean_text}' on line {idx}."
+        except (DesktopBlocked, call_context.Cancelled):
+            raise
         except Exception as e:
             logger.warning(f"Keyboard fallback write failed: {e}")
             system_tasks.speak(f"Could not add text to line {idx}.")
