@@ -12,6 +12,8 @@ from typing import Optional
 
 from assistant.config import get_float_setting, get_setting
 
+_STDLIB_URLOPEN = urllib.request.urlopen
+
 logger = logging.getLogger(__name__)
 
 
@@ -70,7 +72,14 @@ class IdleModelUnloader:
         req = urllib.request.Request(
             url, data=body, headers={"Content-Type": "application/json"}, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=timeout):
+            parsed_url = urllib.parse.urlparse(url)
+            host = (parsed_url.hostname or "").lower()
+            if urllib.request.urlopen is _STDLIB_URLOPEN and host in ("localhost", "127.0.0.1", "::1"):
+                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                ctx = opener.open(req, timeout=timeout)
+            else:
+                ctx = urllib.request.urlopen(req, timeout=timeout)
+            with ctx:
                 return True
         except Exception as err:
             logger.debug("Idle model unload skipped (%s): %s", name, err)

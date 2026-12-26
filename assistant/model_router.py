@@ -172,11 +172,17 @@ _NEGATED_ACTION_RE = re.compile(
     r"(?!let\s+me\s+forget\b|forget\b)",
     re.IGNORECASE,
 )
+_DISMISSAL_CLAUSE = (
+    r"(?:never\s*mind|leave\s+it|forget\s+(?:it|that|about\s+it)|skip\s+(?:it|that)|"
+    r"drop\s+it|ignore\s+that|scratch\s+that|rehne\s+do|chhod\s+do|"
+    r"kuch\s+nahi|bas\s+karo|no\s+thanks?)"
+)
 _DISMISSAL_RE = re.compile(
     r"^(?:(?:actually|wait|no|nope|nah|ok(?:ay)?|thanks?|thx|acha|accha|nahi|bas|sorry|oh)[,\s]+)*"
-    r"(?:never\s*mind|leave\s+it|forget\s+(?:it|that|about\s+it)|skip\s+it|"
-    r"drop\s+it|ignore\s+that|scratch\s+that|rehne\s+do|chhod\s+do|"
-    r"kuch\s+nahi|bas\s+karo|no\s+thanks?)$",
+    + _DISMISSAL_CLAUSE
+    + r"(?:\s*(?:,|;|\band\b)\s*"
+    + _DISMISSAL_CLAUSE
+    + r")*$",
     re.IGNORECASE,
 )
 _POLITE_QUESTION_PREFIX_RE = re.compile(
@@ -235,7 +241,7 @@ _LIVE_OR_PERSONAL_TARGET_RE = re.compile(
     r"files?|folder|folders|downloads?|desktop|clipboard|memory|windows?|tabs?|"
     r"lights?|volume|brightness|wifi|bluetooth|cpu|ram|disk|system\s+status|"
     r"schedule|tasks?|reminders?|repos?|issues?|prs?)\b"
-    r"|\b(?:weather|forecast|temperature|right\s+now|today|tonight|tomorrow|"
+    r"|\b(?:weather|forecast|temperature|right\s+now|(?<!doing\s)(?<!going\s)(?<!are\syou\s)today|tonight|tomorrow|"
     r"this\s+week|current\s+time|time\s+is\s+it|date\s+is\s+it|remember\s+about|"
     r"in\s+your\s+memory|in\s+my\s+notes|on\s+screen|on\s+my\s+screen|screenshot|"
     r"gitlab|github|gmail|google\s+docs?|google\s+drive|calendar|home\s+assistant|"
@@ -247,15 +253,17 @@ _PURE_CHAT_TOKEN_RE = re.compile(
     r"^(?:hi+|hey+|hello+|helo+|hii+|yo|greetings?|good\s+(?:morning|afternoon|evening|night)|"
     r"bye+|goodbye|see\s+ya|farewell|thanks?|thank\s+you|thx|ty|tysm|np|ok(?:ay)?|cool|nice|"
     r"great|awesome|sorry|please|plz|pls|alina|vave|jarvis|buddy|mate|friend|there|"
-    r"how|are|is|you|doing|going|it|your|day|what'?s|up|who|can|do|tell|me|a|an|"
-    r"joke|riddle|fun|fact|say|greet|back|briefly|quickly|short|shortly|politely|"
+    r"how|how'?s|are|is|you|doing|going|it|your|day|what'?s|up|who|can|do|tell|me|a|an|"
+    r"joke|riddle|fun|fact|say|greet|back|briefly|quick|quickly|short|shortly|politely|"
+    r"funny|clean|simple|another|new|little|"
     r"warmly|friendly|nicely|kindly|calmly|softly|cheerfully|simply|plainly|casually|"
     r"offline|locally|in|one|two|few|word|words|line|sentence|again|just|for|the|"
-    r"help|so|much|lot|sm|very|talking|to|chatting|glad|good|gud|evening|morning|mrng|"
+    r"help|helped|helpful|worked|works|appreciate|lovely|sweet|that|this|was|"
+    r"so|much|lot|sm|very|talking|to|chatting|glad|good|gud|evening|morning|mrng|"
     r"afternoon|night|gm|gn|welcome|sup|well|umm*|uhh*|r|u|ur|hw|hru|wbu|yep|ya|nope|"
     r"yaar|bhai|dost|kya|haal|hai|kaise|ho|sab|theek|thik|accha|acha|haan|ji|"
     r"shukriya|dhanyavaad|dhanyavad|namaste|salam|salaam|bahut|badiya|badhiya|mast|nahi|"
-    r"\d+|plus|minus|times|divided|by|"
+    r"today|\d+|plus|minus|times|divided|by|"
     r"and|\+|\-|\*|\/|what|my|name|am|i|about|yourself)$",
     re.IGNORECASE,
 )
@@ -263,10 +271,10 @@ _PURE_CHAT_ANCHOR_RE = re.compile(
     r"\b(?:hi+|hey+|hello+|helo+|hii+|yo|greetings?|good\s+(?:morning|afternoon|evening|night)|"
     r"gud\s+mrng|gm|gn|bye+|goodbye|see\s+ya|farewell|thanks?|thank\s+you|thx|ty|tysm|"
     r"ok(?:ay)?|cool|nice|great|awesome|sorry|alina|vave|jarvis|how(?:'s|\s+is|\s+are)|"
-    r"(?:how|hw)\s+r\s+u|hru|what'?s\s+up|who\s+are\s+you|"
+    r"(?:how|hw)\s+r\s+u|hru|sup|what'?s\s+up|who\s+are\s+you|"
     r"kya\s+haal|kaise\s+ho|sab\s+(?:theek|thik)|(?:theek|thik)\s+hai|"
     r"shukriya|dhanyavaad|dhanyavad|namaste|salaa?m|"
-    r"what\s+can\s+you\s+do|tell\s+me\s+(?:a\s+)?(?:joke|riddle|fun\s+fact)|"
+    r"what\s+can\s+you\s+do|tell\s+me\s+(?:a\s+|an\s+|another\s+)?(?:(?:short|quick|good|funny|clean|simple|new|little)\s+)*(?:joke|riddle|fun\s+fact)|"
     r"say\s+(?:hi+|hello+|hey+|welcome|good\s+(?:morning|evening|afternoon|night))|"
     r"greet\s+me|what\s+is\s+\d+\s*(?:plus|minus|times|divided|\+|\-|\*|\/)\s*\d+)\b",
     re.IGNORECASE,

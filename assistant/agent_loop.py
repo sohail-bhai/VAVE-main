@@ -369,11 +369,13 @@ def _agent_loop_body(conversation, extra_messages=None, auto_confirm=False, max_
         # Inject dynamic context into the payload without mutating history, pruning older inspection outputs
         current_messages = _prune_conversation_context(conversation)
         step_offered = _offered_tool_names(tools)
-        if tools is not None and not step_offered and current_messages and current_messages[0].get("role") == "system":
+        if (tools is not None and current_messages
+                and current_messages[0].get("role") == "system"
+                and str(current_messages[0].get("content") or "").startswith(f"You are {PRODUCT},")):
             from assistant.brain_prompts import get_system_prompt_for_tools
             current_messages[0] = {
                 "role": "system",
-                "content": get_system_prompt_for_tools([]),
+                "content": get_system_prompt_for_tools(step_offered or []),
             }
         if current_messages and current_messages[0].get("role") == "system":
             system = current_messages[0].get("content") or ""
