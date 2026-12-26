@@ -172,7 +172,7 @@ class BargeInMonitor:
                                       DEFAULT_CONFIRM_CHUNKS, int)))
         loud = 0
         while (self._speaking.is_set() and not self._stop.is_set()
-               and not self._suspended.is_set()):
+               and not self._suspended.is_set() and _enabled()):
             level = compute_pcm_rms(read_chunk(), 2)
             if level >= self._trigger_level(threshold):
                 loud += 1

@@ -16,6 +16,7 @@ from assistant.config import (get_float_setting, get_int_setting,
                              get_setting)
 
 MIC_CALIBRATED = False
+_CALIBRATED_INDEX = None
 _whisper_model = None
 _whisper_device = "cuda"
 _whisper_lock = threading.Lock()
@@ -804,18 +805,30 @@ def _local_stt_available():
     return active_engine() == "whisper"
 
 
+def _online_stt_allowed() -> bool:
+    """Explicit owner consent for sending microphone audio to online STT.
+
+    Independent of `online_speech_allowed` (TTS) and always overridden by
+    `cloud_routing_mode == "local_only"`.
+    """
+    local_only = str(get_setting("cloud_routing_mode", "auto") or "auto").lower() == "local_only"
+    if local_only:
+        return False
+    return get_setting("online_stt_allowed", False) is True
+
+
 def active_engine():
     """The recogniser `listen()` will really use: "whisper", "google" or
     "unavailable".
 
-    `stt_engine = auto` is not an engine, it is a preference: faster-whisper
-    when installed, Google when not. Runtime, the doctor and the settings card
-    all read this one function, so they cannot disagree about where the audio
-    goes.
+    `stt_engine = auto` prefers faster-whisper offline and only falls back to
+    Google Web STT when `online_stt_allowed` is explicitly True and routing is
+    not `local_only`. Never infers STT consent from `online_speech_allowed`.
     """
     engine = _stt_engine()
-    if _stt_engine() == "google":
-        return "google"
+    allow_online = _online_stt_allowed()
+    if engine == "google":
+        return "google" if allow_online else "unavailable"
     try:
         from assistant import voice_pack
         voice_pack.ensure_on_path()
@@ -824,7 +837,9 @@ def active_engine():
     import importlib.util
     if importlib.util.find_spec("faster_whisper") is not None:
         return "whisper"
-    return "google" if engine == "auto" else "unavailable"
+    if engine == "auto" and allow_online:
+        return "google"
+    return "unavailable"
 
 
 def _load_whisper(*, force_cpu=False):
@@ -909,7 +924,7 @@ def listen(
     - Stops only after you pause for pause_seconds.
     """
 
-    global MIC_CALIBRATED, _google_notice_shown
+    global MIC_CALIBRATED, _CALIBRATED_INDEX, _google_notice_shown
     if get_setting("microphone_muted", False) is True:
         _emit_listen_status("Microphone muted", status_callback)
         return ""
@@ -939,12 +954,13 @@ def listen(
     try:
         index = get_int_setting("microphone_index", -1)
         with (sr.Microphone(device_index=index) if index >= 0 else sr.Microphone()) as source:
-            if not MIC_CALIBRATED:
+            if not MIC_CALIBRATED or _CALIBRATED_INDEX != index:
                 message = "Calibrating microphone"
                 logger.info(f"{message}. Stay silent for 1 second...")
                 _emit_listen_status(message, status_callback)
                 recognizer.adjust_for_ambient_noise(source, duration=1)
                 MIC_CALIBRATED = True
+                _CALIBRATED_INDEX = index
                 logger.info("Microphone ready.")
 
             logger.info("\nListening...")
@@ -984,17 +1000,19 @@ def listen(
         # the first time that happens the log says so instead of staying quiet.
         command = transcribe_local(audio) if engine == "whisper" else ""
         if not command and engine == "google":
+            if not _online_stt_allowed():
+                _emit_listen_status("Online speech recognition disabled", status_callback)
+                return ""
             if _stt_engine() == "auto" and not _google_notice_shown:
                 _google_notice_shown = True
                 logger.warning(
                     "[VAVE] speech is going to Google's recogniser because "
-                    "faster-whisper is not installed, so audio leaves this "
-                    "machine. `pip install faster-whisper` keeps it local.")
+                    "online_stt_allowed is enabled and faster-whisper is not "
+                    "installed, so audio leaves this machine.")
             command = recognizer.recognize_google(audio)
         if not command and engine == "unavailable":
-            _emit_listen_status("Local recognition unavailable", status_callback)
-            speak("Local speech recognition is not ready. Install faster-whisper "
-                  "or set stt_engine to auto.")
+            _emit_listen_status("Speech recognition unavailable (nothing sent)", status_callback)
+            speak("Speech recognition is not available offline, and online recognition is disabled.")
             return ""
         if not command:
             # A phrase was captured but nothing came back: either the audio

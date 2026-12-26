@@ -181,13 +181,13 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 ## 5. Phase 3D — Voice, text and conversational functionality
 
 ### WP-3D.1 — Voice Input & Wake Word
-- [ ] 3D.1-01 Fake-stream STT provider fallback tests (`I-07/08`).
-- [ ] 3D.1-02 Wake word worker start/stop lifecycle (`B-10`, `I-09`, `S-16`).
-- [ ] 3D.1-03 Barge-in gating tests (`B-11`).
-- [ ] 3D.1-04 Emergency shortcut mapping (`C-18`).
-- [ ] 3D.1-05 Voice loop (`C-04`) tests with fake audio; explicit missing-mic result.
+- [x] 3D.1-01 Fake-stream STT provider fallback tests (`I-07/08`).
+- [x] 3D.1-02 Wake word worker start/stop lifecycle (`B-10`, `I-09`, `S-16`).
+- [x] 3D.1-03 Barge-in gating tests (`B-11`).
+- [x] 3D.1-04 Emergency shortcut mapping (`C-18`).
+- [x] 3D.1-05 Voice loop (`C-04`) tests with fake audio; explicit missing-mic result.
 - [ ] 3D.1-06 Owner live mic/wake transcript evidence (3H.3).
-- [ ] 3D.1-07 Gate green; commit; matrix/todo updated.
+- [ ] 3D.1-07 Gate green; commit; matrix/todo updated. *(Gate green `3,576/3,576`, `OK (skipped=3)` — awaiting owner commit authorization; see `docs/phase3/WP3D1_VOICE_INPUT_ACCEPTANCE.md`.)*
 
 ### WP-3D.2 — Speech Output & Voice Pack
 - [ ] 3D.2-01 TTS provider fallback chain tests (`I-04/05/06`).

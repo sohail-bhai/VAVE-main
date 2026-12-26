@@ -11,6 +11,8 @@ import time
 # real". The engine pauses itself for one listen, so a command that arrives
 # later than this belongs to something else.
 OUTCOME_WINDOW_SECONDS = 20.0
+# Minimum spacing between back-to-back wake-word triggers to suppress echoes.
+_WAKEWORD_COOLDOWN_SECONDS = 2.0
 
 # The one model every openwakeword build ships. Used when a configured
 # bundled name is missing from this build.
@@ -96,6 +98,7 @@ def _wakeword_worker():
         owwModel = None
         threshold = 0.6
         audio = None
+        last_detection_at = 0.0
 
         from assistant.config import get_setting
         from assistant.reliability.circuit_breaker import CircuitBreaker
@@ -122,6 +125,7 @@ def _wakeword_worker():
                     return
                 from assistant.config import get_setting
                 threshold = float(get_setting("wakeword_threshold", 0.6))
+            if audio is None:
                 audio = pyaudio.PyAudio()
 
             mic_stream = None
@@ -134,16 +138,28 @@ def _wakeword_worker():
                 breaker.record_success()
                 logger.info("[VAVE] Wake word listening started.")
 
-                while _wakeword_active and not _wakeword_stop.is_set():
+                while (_wakeword_active and not _wakeword_stop.is_set()
+                       and get_setting("microphone_muted", False) is not True):
                     data = np.frombuffer(mic_stream.read(CHUNK, exception_on_overflow=False), dtype=np.int16)
                     from assistant.speech import output_pending
                     if output_pending():
+                        reset_fn = getattr(owwModel, "reset", None)
+                        if callable(reset_fn):
+                            try:
+                                reset_fn()
+                            except Exception:
+                                logger.debug("wakeword model reset skipped", exc_info=True)
                         continue
                     prediction = owwModel.predict(data)
 
                     # Only one model is loaded, so the top score is that model's.
                     score = max(prediction.values()) if prediction else 0.0
-                    if score > threshold:
+                    now = time.monotonic()
+                    if score > threshold and (now - last_detection_at) >= _WAKEWORD_COOLDOWN_SECONDS:
+                        if (not _wakeword_active or _wakeword_stop.is_set()
+                                or get_setting("microphone_muted", False) is True):
+                            break
+                        last_detection_at = now
                         logger.info(f"\n[VAVE] Wake word detected! (Score: {score})")
                         record_detection(score, get_setting("wakeword_model", ""))
                         if _wakeword_callback:
@@ -154,13 +170,20 @@ def _wakeword_worker():
 
                             _wakeword_callback()
 
-                        # Wait a bit after callback completes
-                        time.sleep(1)
+                        # Interruptible pause so shutdown is immediate.
+                        _wakeword_stop.wait(1.0)
                         break
 
-                # If _wakeword_active became false during the inner loop
+                # If _wakeword_active became false or muted during the inner loop
             except Exception as e:
                 breaker.record_failure()
+                # Reset PortAudio on stream failure so reconnected / changed devices are visible on retry.
+                if audio is not None:
+                    try:
+                        audio.terminate()
+                    except Exception:
+                        logger.debug("PyAudio terminate after stream error failed", exc_info=True)
+                    audio = None
                 snapshot = breaker.snapshot()
                 if snapshot["failures"] == 1 or snapshot["state"] == "open":
                     logger.warning(
