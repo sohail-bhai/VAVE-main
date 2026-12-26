@@ -206,14 +206,14 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 ## 6. Phase 3E — AI agents, memory and orchestration
 
 ### WP-3E.1 — AI Model Providers, Routing, Cloud & Evaluation
-- [ ] 3E.1-01 Provider tier routing matrix tests (`P-22`, `V-08`).
-- [ ] 3E.1-02 Circuit breaker state tests (`B-06`).
-- [ ] 3E.1-03 Cloud Brain key masking/redirect tests (`C-16`, `I-03`).
-- [ ] 3E.1-04 Idle model unload tests (`B-27`); Ollama directory mgmt tests (`I-31`).
-- [ ] 3E.1-05 Eval/bench/probe script smoke (`C-09`, `S-05..S-07`, `S-10`, `S-11`, `S-13`, `P-17`).
-- [ ] 3E.1-06 Fix P-17 doc count drift ("~20" vs 33) (`DEF-18`).
+- [x] 3E.1-01 Provider tier routing matrix tests (`P-22`, `V-08`). *(Covered by `tests/test_cloud_acceptance.py`, `tests/test_model_routing.py`, and `tests/test_wp3e1_intelligence.py`; privacy-safe `explain_route()` added; raw prompt prefix logging removed.)*
+- [x] 3E.1-02 Circuit breaker state tests (`B-06`). *(Single-flight `HALF_OPEN` probe gating + `BaseException` release added in `assistant/reliability/circuit_breaker.py`; tested in `tests/test_wp3e1_intelligence.py`.)*
+- [x] 3E.1-03 Cloud Brain key masking/redirect tests (`C-16`, `I-03`). *(Plus `DEF-26` cloud plan integrity, `DEF-27` fail-closed privacy/defense-in-depth, `DEF-28` atomic Neuron reservation/settlement, Z.AI `1301` content-policy handling, bounded fallback cap `6`.)*
+- [x] 3E.1-04 Idle model unload tests (`B-27`); Ollama directory mgmt tests (`I-31`). *(Loopback proxy bypass added to `model_selection.installed_models()` and `idle_unload.py`; tests in `tests/test_wp3e1_intelligence.py`.)*
+- [x] 3E.1-05 Eval/bench/probe script smoke (`C-09`, `S-05..S-07`, `S-10`, `S-11`, `S-13`, `P-17`). *(Added `assistant/intelligence_eval.py` 100-case dataset separating routing / mocked / dry-run modes, plus AST parse smoke across all 8 scripts.)*
+- [x] 3E.1-06 Fix P-17 doc count drift ("~20" vs 40; prior TODO stated 33) (`DEF-18`). *(Updated `FEATURE_HEALTH_MATRIX.md` + `ROOT_CAUSE_REGISTER.md`; added `--dry-run` plans to `usefulness_eval.py` and `cloud_setup.py --benchmark`.)*
 - [ ] 3E.1-07 Live Ollama/cloud completion evidence (3H.2).
-- [ ] 3E.1-08 Gate green; commit; matrix/todo updated.
+- [ ] 3E.1-08 Gate green; commit; matrix/todo updated. *(Committed on `feature/alina-intelligence-routing-wp3e1`; clean-worktree gate verified — see `docs/phase3/WP3E1_INTELLIGENCE_ACCEPTANCE.md`.)*
 
 ### WP-3E.2 — Memory, Documents & Folder Knowledge
 - [ ] 3E.2-01 Memory/fact/notes tests (`T-095/098`, `T-001/091`).

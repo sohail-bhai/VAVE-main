@@ -4486,10 +4486,10 @@
       "id": "P-17",
       "type": "Internal platform",
       "status": "BLOCKED BY ENVIRONMENT",
-      "evidence_level": "E1",
-      "scope": "static implementation only",
-      "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "DEF-18",
+      "evidence_level": "E2",
+      "scope": "isolated unit/command test (live eval on demand)",
+      "remaining_verification": "Live model eval run remains owner/3H.2 gated.",
+      "defects": "\u2014",
       "work_package": "WP-3E.1"
     },
     {
