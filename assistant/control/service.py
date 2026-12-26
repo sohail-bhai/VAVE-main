@@ -235,9 +235,9 @@ def get_control_plane(event_bus=None):
 
 
 def reset_control_plane():
-    """Drop the shared instance. Used by tests."""
+    """Drop the shared instance cleanly (drains cleanups, then closes SQLite)."""
     global _control_plane
     with _singleton_lock:
         if _control_plane is not None:
-            _control_plane.store.close()
+            _control_plane.close()
         _control_plane = None

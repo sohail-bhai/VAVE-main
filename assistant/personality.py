@@ -76,4 +76,5 @@ def guidance(request):
     tone = ("Occasional wit only in relaxed chat."
             if playful else "Calm, direct, no jokes or sarcasm.")
     return ("Final reply: " + STYLES[mode] + " " + tone +
-            " Disagree kindly with reasons. Admit uncertainty. Never invent memories, experiences or results.")
+            " Skip corporate filler, forced praise and repeating the user's name. "
+            "Disagree kindly with reasons. Admit uncertainty. Never invent memories, experiences or results.")

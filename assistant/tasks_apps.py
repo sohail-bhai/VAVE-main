@@ -18,6 +18,7 @@ import os
 import re
 import shlex
 import subprocess
+import threading
 import time
 import urllib.parse
 
@@ -98,17 +99,64 @@ def get_active_window_title():
 
 _STARTAPPS_CACHE = None
 _STARTAPPS_CACHE_TIME = 0
+_STARTAPPS_LOCK = threading.Lock()
+_SHORTCUTS_CACHE = None
+_SHORTCUTS_CACHE_TIME = 0
+_SHORTCUTS_LOCK = threading.Lock()
+_APP_CACHE_TTL = 300
+
+
+def invalidate_app_cache():
+    """Drop cached Start-menu app and shortcut indices."""
+    global _STARTAPPS_CACHE, _STARTAPPS_CACHE_TIME, _SHORTCUTS_CACHE, _SHORTCUTS_CACHE_TIME
+    with _STARTAPPS_LOCK:
+        _STARTAPPS_CACHE = None
+        _STARTAPPS_CACHE_TIME = 0
+    with _SHORTCUTS_LOCK:
+        _SHORTCUTS_CACHE = None
+        _SHORTCUTS_CACHE_TIME = 0
+
+
+def _get_windows_start_shortcuts():
+    """Pure-Python Start-menu .lnk name index (no subprocess, single-flight cached)."""
+    global _SHORTCUTS_CACHE, _SHORTCUTS_CACHE_TIME
+    now = time.time()
+    cached = _SHORTCUTS_CACHE
+    if cached is not None and (now - _SHORTCUTS_CACHE_TIME) < _APP_CACHE_TTL:
+        return cached
+    with _SHORTCUTS_LOCK:
+        now = time.time()
+        if _SHORTCUTS_CACHE is not None and (now - _SHORTCUTS_CACHE_TIME) < _APP_CACHE_TTL:
+            return _SHORTCUTS_CACHE
+        found = set()
+        for base in (
+            os.path.expandvars(r"%ProgramData%\Microsoft\Windows\Start Menu\Programs"),
+            os.path.expandvars(r"%APPDATA%\Microsoft\Windows\Start Menu\Programs"),
+        ):
+            if not base or not os.path.isdir(base):
+                continue
+            try:
+                for _root, _dirs, files in os.walk(base):
+                    for fname in files:
+                        if fname.lower().endswith(".lnk"):
+                            norm = "".join(ch for ch in fname[:-4].lower() if ch.isalnum())
+                            if norm:
+                                found.add(norm)
+            except OSError:
+                logger.debug("Start-menu shortcut scan skipped for %s", base, exc_info=True)
+        _SHORTCUTS_CACHE = frozenset(found)
+        _SHORTCUTS_CACHE_TIME = now
+        return _SHORTCUTS_CACHE
+
 
 def warm_app_index():
     """List Start-menu apps once, off the main thread.
 
-    The first `Get-StartApps` call costs about 1.7s in a fresh process, and
+    The first `Get-StartApps` call costs about 1.7-2.7s in a fresh process, and
     that cost used to land on the first request that needed to know whether an
     app was installed. Warming it at startup makes that request instant. Never
     raises and never blocks: a warm-up that fails is just a cold cache.
     """
-    import threading
-
     def _warm():
         try:
             system_tasks._get_windows_start_apps()
@@ -124,27 +172,32 @@ def warm_app_index():
 
 
 def _get_windows_start_apps():
-    """Cache and return all registered Windows Store & desktop applications."""
+    """Cache and return all registered Windows Store & desktop applications (single-flight)."""
     global _STARTAPPS_CACHE, _STARTAPPS_CACHE_TIME
     now = time.time()
-    if _STARTAPPS_CACHE is not None and (now - _STARTAPPS_CACHE_TIME) < 300:
-        return _STARTAPPS_CACHE
+    cached = _STARTAPPS_CACHE
+    if cached is not None and (now - _STARTAPPS_CACHE_TIME) < _APP_CACHE_TTL:
+        return cached
 
-    apps = []
-    try:
-        out = subprocess.check_output(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-StartApps | ConvertTo-Json"],
-            timeout=5,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        ).decode("utf-8", errors="ignore")
-        data = json.loads(out)
-        apps = data if isinstance(data, list) else [data]
-    except Exception as e:
-        logger.debug(f"Get-StartApps lookup note: {e}")
+    with _STARTAPPS_LOCK:
+        now = time.time()
+        if _STARTAPPS_CACHE is not None and (now - _STARTAPPS_CACHE_TIME) < _APP_CACHE_TTL:
+            return _STARTAPPS_CACHE
+        apps = []
+        try:
+            out = subprocess.check_output(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-StartApps | ConvertTo-Json"],
+                timeout=5,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            ).decode("utf-8", errors="ignore")
+            data = json.loads(out)
+            apps = data if isinstance(data, list) else [data]
+        except Exception as e:
+            logger.debug(f"Get-StartApps lookup note: {e}")
 
-    _STARTAPPS_CACHE = apps
-    _STARTAPPS_CACHE_TIME = now
-    return apps
+        _STARTAPPS_CACHE = apps
+        _STARTAPPS_CACHE_TIME = now
+        return apps
 
 
 def _launch_store_app(aumid):

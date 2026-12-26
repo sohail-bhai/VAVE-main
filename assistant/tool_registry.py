@@ -353,15 +353,26 @@ _WINDOWS_STORE_APPS = {
 # minutes. Failures are NOT cached: lru_cache used to keep a single PowerShell
 # timeout forever, which sent Netflix to the browser for the rest of the
 # session after one bad lookup.
+# Pure web services that should never trigger a synchronous PowerShell Start-menu
+# scan during tool selection. Native apps with desktop/Store builds (Netflix,
+# Spotify, WhatsApp, Discord, YouTube PWA, Prime Video) remain checked.
+_WEB_ONLY_NO_DESKTOP = frozenset({
+    "google", "gmail", "google drive", "wikipedia", "reddit",
+    "amazon", "flipkart", "linkedin", "twitter", "instagram",
+    "github", "gitlab", "perplexity", "chatgpt",
+})
+
 _STORE_APP_CACHE = {}
 _STORE_APP_CACHE_TTL = 600
+_STORE_APP_LOCK = __import__("threading").Lock()
 
 
 def _store_app_installed(fragment):
     """True when a Microsoft Store package matching `fragment` is installed.
 
     Any failure answers False, which routes to the browser - a wrong guess
-    there is recoverable, a wrong "installed" is not.
+    there is recoverable, a wrong "installed" is not. Single-flight locked so
+    concurrent requests never spawn duplicate PowerShell lookups.
     """
     import subprocess
 
@@ -370,19 +381,24 @@ def _store_app_installed(fragment):
     if cached and now - cached[0] < _STORE_APP_CACHE_TTL:
         return cached[1]
 
-    try:
-        completed = subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
-             "Get-AppxPackage -Name *%s*" % fragment],
-            capture_output=True, text=True, timeout=8)
-    except Exception:
-        return False
+    with _STORE_APP_LOCK:
+        now = time.time()
+        cached = _STORE_APP_CACHE.get(fragment)
+        if cached and now - cached[0] < _STORE_APP_CACHE_TTL:
+            return cached[1]
+        try:
+            completed = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 "Get-AppxPackage -Name *%s*" % fragment],
+                capture_output=True, text=True, timeout=8)
+        except Exception:
+            return False
 
-    if completed.returncode not in (0, None):
-        return False
-    answer = bool((completed.stdout or "").strip())
-    _STORE_APP_CACHE[fragment] = (now, answer)
-    return answer
+        if completed.returncode not in (0, None):
+            return False
+        answer = bool((completed.stdout or "").strip())
+        _STORE_APP_CACHE[fragment] = (now, answer)
+        return answer
 
 def _normalized_name(value):
     """Letters and digits only, so "Prime Video" and "primevideo" agree."""
@@ -423,6 +439,30 @@ def _has_installed_desktop_app(name):
         return False
 
 
+def _has_installed_desktop_app_fast(name):
+    """Non-blocking routing check that avoids cold PowerShell Get-StartApps scans."""
+    clean = _APP_NAME_ALIASES.get(str(name or "").lower().strip(), str(name or "").lower().strip())
+    if not clean or clean in COMMON_APP_STOPWORDS or len(clean) <= 1:
+        return False
+    if clean in _WEB_ONLY_NO_DESKTOP:
+        return False
+    if clean in _WINDOWS_STORE_APPS:
+        return _store_app_installed(_WINDOWS_STORE_APPS[clean])
+    if clean in _WIN32_KNOWN_APPS:
+        return True
+    try:
+        from assistant import tasks_apps
+        from assistant.system_tasks import get_os
+        if get_os() == "windows":
+            if tasks_apps._STARTAPPS_CACHE is not None:
+                wanted = _normalized_name(clean)
+                return any(_normalized_name(item.get("Name")) == wanted for item in tasks_apps._STARTAPPS_CACHE)
+            return _normalized_name(clean) in tasks_apps._get_windows_start_shortcuts()
+    except Exception:
+        logger.debug("Fast desktop app lookup skipped for %s", clean, exc_info=True)
+    return _has_installed_desktop_app(clean)
+
+
 def _site_for(text):
     """The address behind a site the request names, or None if a native app is installed.
 
@@ -455,7 +495,7 @@ def _site_for(text):
     if candidates:
         candidates.sort(key=lambda item: (item[0], item[1], item[2]))
         _position, _specificity, name, url, owner = candidates[0]
-        if not explicit_web and _has_installed_desktop_app(owner):
+        if not explicit_web and _has_installed_desktop_app_fast(owner):
             return None
         return name, url
 
@@ -720,7 +760,7 @@ def select_tools(instruction, tools=None):
     # one app, and splitting it meant a multi-word service could not count as
     # installed at all. It also stops a per-word Start-menu scan on every turn.
     has_installed_app_named = (not explicit_web
-                               and any(_has_installed_desktop_app(name)
+                               and any(_has_installed_desktop_app_fast(name)
                                        for name in _named_web_services(text)))
     is_web = (not uses_existing_browser_window) and (
         bool(_site_for(text)) or (not has_installed_app_named and any(g[1] == "web" for g in scored if g[0] > 0))

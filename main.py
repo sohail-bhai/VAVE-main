@@ -427,6 +427,23 @@ def main(argv=None):
                 shutdown_runtime()
             except Exception:
                 pass
+        else:
+            # One-shot CLI runs may lazily open the control-plane or secrets
+            # SQLite store (e.g. shortcut lookup). Close only already-imported
+            # singletons so nothing leaks at exit without opening new DBs.
+            for _mod_name, _reset_fn in (
+                ("assistant.control.executor", "reset_executor"),
+                ("assistant.control.service", "reset_control_plane"),
+                ("assistant.control.secrets", "reset_shared_store"),
+            ):
+                _mod = sys.modules.get(_mod_name)
+                if _mod is not None:
+                    try:
+                        getattr(_mod, _reset_fn)()
+                    except Exception:
+                        import logging
+                        logging.getLogger(__name__).debug(
+                            "One-shot cleanup skipped for %s.%s", _mod_name, _reset_fn, exc_info=True)
         if instance_lock is not None:
             instance_lock.release()
         call_context.set_process_dry_run(previous_dry_run)
