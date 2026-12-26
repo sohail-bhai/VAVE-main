@@ -9,7 +9,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -19,7 +19,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -29,7 +29,7 @@
       "evidence_level": "E2",
       "scope": "synthetic image & mocked transport tests (Ollama VLM still live-gated)",
       "remaining_verification": "Live Ollama VLM + desktop verification (WP-3H.3).",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.3"
     },
     {
@@ -49,7 +49,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.2"
     },
     {
@@ -59,7 +59,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.2"
     },
     {
@@ -229,7 +229,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -259,7 +259,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -269,7 +269,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -279,7 +279,7 @@
       "evidence_level": "E1",
       "scope": "static implementation only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.3"
     },
     {
@@ -289,7 +289,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -309,7 +309,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -349,7 +349,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -359,7 +359,7 @@
       "evidence_level": "E1",
       "scope": "static implementation only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.3"
     },
     {
@@ -369,7 +369,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.3"
     },
     {
@@ -469,7 +469,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -479,7 +479,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -489,7 +489,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -499,7 +499,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -539,7 +539,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.2"
     },
     {
@@ -549,7 +549,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.3"
     },
     {
@@ -665,11 +665,11 @@
     {
       "id": "T-067",
       "type": "Model tool",
-      "status": "UNVERIFIED",
-      "evidence_level": "E1",
-      "scope": "static implementation only",
-      "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "DEF-10",
+      "status": "PARTIALLY WORKING",
+      "evidence_level": "E2",
+      "scope": "isolated unit test (calls the handler, persistent fake collection)",
+      "remaining_verification": "Live ChromaDB embedding + PDF proof (WP-3H.3).",
+      "defects": "—",
       "work_package": "WP-3E.2"
     },
     {
@@ -689,7 +689,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.3"
     },
     {
@@ -699,7 +699,7 @@
       "evidence_level": "E2",
       "scope": "isolated temp-dir behavioural test",
       "remaining_verification": "None for local unit path.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -719,7 +719,7 @@
       "evidence_level": "E1",
       "scope": "static implementation only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.2"
     },
     {
@@ -729,7 +729,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -739,7 +739,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -749,7 +749,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -759,7 +759,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.3"
     },
     {
@@ -769,7 +769,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -789,7 +789,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (direct mute_volume assertions)",
       "remaining_verification": "Live hardware audio verification (WP-3H.3).",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -799,7 +799,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.3"
     },
     {
@@ -829,7 +829,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -879,7 +879,7 @@
       "evidence_level": "E2",
       "scope": "isolated behavioural test (text/empty/non-text/unavailable)",
       "remaining_verification": "Live OS clipboard format verification (WP-3H.3).",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -889,7 +889,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -909,7 +909,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -919,7 +919,7 @@
       "evidence_level": "E2",
       "scope": "isolated scoped OCR/UIA/line-validation tests",
       "remaining_verification": "Live window OCR verification (WP-3H.3).",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.3"
     },
     {
@@ -939,7 +939,7 @@
       "evidence_level": "E2",
       "scope": "isolated behavioural test (history recall + secret exclusion)",
       "remaining_verification": "None for local ring-buffer path.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -949,7 +949,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.2"
     },
     {
@@ -979,7 +979,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.2"
     },
     {
@@ -989,7 +989,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (DESTRUCTIVE_TOOLS + command formatting)",
       "remaining_verification": "Never execute automatically; owner-gated live verification only.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -1009,7 +1009,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.3"
     },
     {
@@ -1019,7 +1019,7 @@
       "evidence_level": "E1",
       "scope": "static implementation only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.3"
     },
     {
@@ -1029,7 +1029,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.3"
     },
     {
@@ -1049,7 +1049,7 @@
       "evidence_level": "E1",
       "scope": "static implementation / registration only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.2"
     },
     {
@@ -1059,7 +1059,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.3"
     },
     {
@@ -1079,7 +1079,7 @@
       "evidence_level": "E1",
       "scope": "static implementation / registration only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.3"
     },
     {
@@ -1119,7 +1119,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (search_google + open-failure honesty)",
       "remaining_verification": "Live browser open verification (WP-3H.2).",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.1"
     },
     {
@@ -1139,7 +1139,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (search_web parsing + empty handling)",
       "remaining_verification": "Live network search verification (WP-3H.2).",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.1"
     },
     {
@@ -1179,7 +1179,7 @@
       "evidence_level": "E0",
       "scope": "none",
       "remaining_verification": "Decommissioned; retained for traceability.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.3"
     },
     {
@@ -1189,7 +1189,7 @@
       "evidence_level": "E0",
       "scope": "none",
       "remaining_verification": "Decommissioned; retained for traceability.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.3"
     },
     {
@@ -1199,7 +1199,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -1209,7 +1209,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -1219,7 +1219,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (DESTRUCTIVE_TOOLS + command formatting)",
       "remaining_verification": "Never execute automatically; owner-gated live verification only.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -1229,7 +1229,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -1239,7 +1239,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.3"
     },
     {
@@ -1249,7 +1249,7 @@
       "evidence_level": "E2",
       "scope": "isolated temp-dir behavioural test (incl. NaN/inf refusal)",
       "remaining_verification": "None for local state path.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.5"
     },
     {
@@ -1269,7 +1269,7 @@
       "evidence_level": "E2",
       "scope": "isolated temp-dir behavioural test (repeated stop + corrupt JSON)",
       "remaining_verification": "None for local state path.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.5"
     },
     {
@@ -1309,7 +1309,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (registration + guard tier)",
       "remaining_verification": "Live desktop capture verification (WP-3H.3).",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -1319,7 +1319,7 @@
       "evidence_level": "E1",
       "scope": "static implementation / registration only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -1339,7 +1339,7 @@
       "evidence_level": "E1",
       "scope": "static implementation / registration only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -1379,7 +1379,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient / app boot)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -1399,7 +1399,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient / app boot)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.2"
     },
     {
@@ -1409,7 +1409,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient / app boot)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.2"
     },
     {
@@ -1429,7 +1429,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (calls the handler, mocked dependencies)",
       "remaining_verification": "Live proof where the dependency is external; integration test for the full workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -1449,7 +1449,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit test (mocked dependencies)",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.5"
     },
     {
@@ -1479,7 +1479,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3D.3"
     },
     {
@@ -1489,7 +1489,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -1499,7 +1499,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -1509,7 +1509,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -1519,7 +1519,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -1529,7 +1529,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.3"
     },
     {
@@ -1539,7 +1539,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3D.3"
     },
     {
@@ -1549,7 +1549,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -1559,7 +1559,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -1569,7 +1569,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -1579,7 +1579,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.3"
     },
     {
@@ -1589,7 +1589,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -1599,7 +1599,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -1619,7 +1619,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -1629,7 +1629,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.3"
     },
     {
@@ -1639,7 +1639,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.5"
     },
     {
@@ -1649,7 +1649,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -1659,7 +1659,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.5"
     },
     {
@@ -1669,7 +1669,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -1679,17 +1679,17 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.3"
     },
     {
       "id": "V-22",
       "type": "Command route",
-      "status": "UNVERIFIED",
+      "status": "PARTIALLY WORKING",
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
-      "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "remaining_verification": "Live index + LLM proof (WP-3H.3).",
+      "defects": "—",
       "work_package": "WP-3E.2"
     },
     {
@@ -1699,7 +1699,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -1709,7 +1709,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.5"
     },
     {
@@ -1719,7 +1719,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -1729,7 +1729,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -1739,7 +1739,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -1759,7 +1759,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient / app boot)",
       "remaining_verification": "Isolated integration only; no live end-to-end proof.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -1769,7 +1769,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.3"
     },
     {
@@ -1779,7 +1779,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -1789,7 +1789,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -1809,7 +1809,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3D.3"
     },
     {
@@ -1819,7 +1819,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -1829,7 +1829,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.3"
     },
     {
@@ -1839,7 +1839,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -1849,7 +1849,7 @@
       "evidence_level": "E2",
       "scope": "mode, tone and profile tests",
       "remaining_verification": "Verify longer dialogue and remote mode controls.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3D.3"
     },
     {
@@ -1859,7 +1859,7 @@
       "evidence_level": "E2",
       "scope": "transcript gate and synthetic phrases",
       "remaining_verification": "Measure owner speech, room echo and false activations.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3D.1"
     },
     {
@@ -1919,7 +1919,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -1929,7 +1929,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -1969,7 +1969,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2039,7 +2039,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2049,7 +2049,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2059,7 +2059,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2069,7 +2069,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2079,7 +2079,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2089,7 +2089,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -2099,7 +2099,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2109,7 +2109,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2119,7 +2119,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2129,7 +2129,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2139,7 +2139,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2149,7 +2149,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2159,7 +2159,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2169,7 +2169,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2179,7 +2179,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2189,7 +2189,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2199,7 +2199,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2209,7 +2209,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2219,7 +2219,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2229,7 +2229,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2239,7 +2239,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2249,7 +2249,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2259,7 +2259,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2269,7 +2269,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2279,7 +2279,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2289,7 +2289,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2299,7 +2299,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2309,7 +2309,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2319,7 +2319,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2329,7 +2329,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2339,7 +2339,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2349,7 +2349,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2359,7 +2359,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2369,7 +2369,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2379,7 +2379,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2389,7 +2389,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2399,7 +2399,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2409,7 +2409,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2419,7 +2419,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2429,7 +2429,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2439,7 +2439,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2449,7 +2449,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2459,7 +2459,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2469,7 +2469,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2479,7 +2479,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2499,7 +2499,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -2509,7 +2509,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -2519,7 +2519,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -2529,7 +2529,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -2539,7 +2539,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -2549,7 +2549,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -2559,7 +2559,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -2569,7 +2569,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -2579,7 +2579,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -2589,7 +2589,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -2599,7 +2599,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -2609,7 +2609,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -2619,7 +2619,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -2629,7 +2629,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -2669,7 +2669,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2679,7 +2679,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -2749,7 +2749,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -2759,7 +2759,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -2769,7 +2769,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -2779,7 +2779,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -2789,7 +2789,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -2799,7 +2799,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -2809,7 +2809,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -2819,7 +2819,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -2829,7 +2829,7 @@
       "evidence_level": "E1",
       "scope": "route registration + auth gate only",
       "remaining_verification": "Add a route-level behavioural test that asserts the response payload and side effect.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -2839,7 +2839,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -2849,7 +2849,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient, real app)",
       "remaining_verification": "Live provider/host proof still required for external routes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -3039,7 +3039,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3049,7 +3049,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3059,7 +3059,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3069,7 +3069,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3079,7 +3079,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3089,7 +3089,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3109,7 +3109,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3119,7 +3119,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Test voice settings across restart with an owner-selected device.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3129,7 +3129,7 @@
       "evidence_level": "E3",
       "scope": "real broker, Tk modal and synthetic deadline",
       "remaining_verification": "Manual desktop accessibility and notification review.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3139,7 +3139,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3149,7 +3149,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3159,7 +3159,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3169,7 +3169,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3179,7 +3179,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3189,7 +3189,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3199,7 +3199,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3209,7 +3209,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.3"
     },
     {
@@ -3219,7 +3219,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.3"
     },
     {
@@ -3239,7 +3239,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3249,7 +3249,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3259,7 +3259,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient / app boot)",
       "remaining_verification": "Isolated integration only; no live end-to-end proof.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -3269,7 +3269,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient / app boot)",
       "remaining_verification": "Isolated integration only; no live end-to-end proof.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -3289,7 +3289,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3D.3"
     },
     {
@@ -3299,7 +3299,7 @@
       "evidence_level": "E1",
       "scope": "static implementation only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3H.1"
     },
     {
@@ -3309,7 +3309,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.4"
     },
     {
@@ -3319,7 +3319,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.4"
     },
     {
@@ -3329,7 +3329,7 @@
       "evidence_level": "E1",
       "scope": "static implementation only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -3339,7 +3339,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -3349,7 +3349,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -3359,7 +3359,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -3369,7 +3369,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -3379,7 +3379,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient / app boot)",
       "remaining_verification": "Isolated integration only; no live end-to-end proof.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -3389,7 +3389,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -3399,7 +3399,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -3409,7 +3409,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.4"
     },
     {
@@ -3429,7 +3429,7 @@
       "evidence_level": "E1",
       "scope": "static implementation / registration only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3H.1"
     },
     {
@@ -3449,7 +3449,7 @@
       "evidence_level": "E1",
       "scope": "static implementation / registration only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3H.1"
     },
     {
@@ -3459,7 +3459,7 @@
       "evidence_level": "E1",
       "scope": "static implementation / registration only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3H.1"
     },
     {
@@ -3469,7 +3469,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -3479,7 +3479,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -3489,7 +3489,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -3499,7 +3499,7 @@
       "evidence_level": "E0",
       "scope": "none",
       "remaining_verification": "No evidence exists; add a behavioural test.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3H.1"
     },
     {
@@ -3509,7 +3509,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3D.2"
     },
     {
@@ -3519,7 +3519,7 @@
       "evidence_level": "E0",
       "scope": "none",
       "remaining_verification": "No evidence exists; add a behavioural test.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -3529,7 +3529,7 @@
       "evidence_level": "E0",
       "scope": "none",
       "remaining_verification": "No evidence exists; add a behavioural test.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -3539,7 +3539,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.3"
     },
     {
@@ -3549,7 +3549,7 @@
       "evidence_level": "E0",
       "scope": "none",
       "remaining_verification": "No evidence exists; add a behavioural test.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -3559,7 +3559,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3H.1"
     },
     {
@@ -3579,7 +3579,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3D.1"
     },
     {
@@ -3589,7 +3589,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.4"
     },
     {
@@ -3599,7 +3599,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3609,7 +3609,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.4"
     },
     {
@@ -3619,7 +3619,7 @@
       "evidence_level": "E0",
       "scope": "none",
       "remaining_verification": "No evidence exists; add a behavioural test.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.4"
     },
     {
@@ -3629,7 +3629,7 @@
       "evidence_level": "E0",
       "scope": "none",
       "remaining_verification": "No evidence exists; add a behavioural test.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3H.4"
     },
     {
@@ -3639,7 +3639,7 @@
       "evidence_level": "E2",
       "scope": "audit consistency and environment restoration",
       "remaining_verification": "Reconcile when registry or configuration changes.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3H.1"
     },
     {
@@ -3649,7 +3649,7 @@
       "evidence_level": "E3",
       "scope": "30 local WAVs decoded and checked",
       "remaining_verification": "Owner listening test before selecting a voice.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3D.2"
     },
     {
@@ -3659,7 +3659,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -3669,7 +3669,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -3679,7 +3679,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -3689,7 +3689,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.4"
     },
     {
@@ -3699,7 +3699,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.4"
     },
     {
@@ -3709,7 +3709,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -3739,7 +3739,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3D.3"
     },
     {
@@ -3769,7 +3769,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -3799,7 +3799,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.3"
     },
     {
@@ -3809,7 +3809,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -3819,17 +3819,17 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.2"
     },
     {
       "id": "B-18",
       "type": "Background service",
-      "status": "UNVERIFIED",
+      "status": "PARTIALLY WORKING",
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
-      "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "remaining_verification": "Live ChromaDB embedding proof (WP-3H.3).",
+      "defects": "—",
       "work_package": "WP-3E.2"
     },
     {
@@ -3839,7 +3839,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.2"
     },
     {
@@ -3849,7 +3849,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.3"
     },
     {
@@ -3859,7 +3859,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.2"
     },
     {
@@ -3879,7 +3879,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient / app boot)",
       "remaining_verification": "Isolated integration only; no live end-to-end proof.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.2"
     },
     {
@@ -3889,7 +3889,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -3899,7 +3899,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -3919,7 +3919,7 @@
       "evidence_level": "E3",
       "scope": "integration (TestClient / app boot)",
       "remaining_verification": "Isolated integration only; no live end-to-end proof.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -3939,7 +3939,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -3959,7 +3959,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -3979,7 +3979,7 @@
       "evidence_level": "E2",
       "scope": "chat routing, scheduling and cancellation",
       "remaining_verification": "Verify delivery after restart on a real paired channel.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.3"
     },
     {
@@ -4039,7 +4039,7 @@
       "evidence_level": "E2",
       "scope": "mocked stop and separate file synthesis",
       "remaining_verification": "Verify real callback timing, playback and device loss.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3D.2"
     },
     {
@@ -4099,7 +4099,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.3"
     },
     {
@@ -4109,7 +4109,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.2"
     },
     {
@@ -4189,7 +4189,7 @@
       "evidence_level": "E0",
       "scope": "none",
       "remaining_verification": "Decommissioned; retained for traceability.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.3"
     },
     {
@@ -4249,7 +4249,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.4"
     },
     {
@@ -4289,7 +4289,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -4299,7 +4299,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.3"
     },
     {
@@ -4309,7 +4309,7 @@
       "evidence_level": "E0",
       "scope": "none",
       "remaining_verification": "No evidence exists; add a behavioural test.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.4"
     },
     {
@@ -4319,7 +4319,7 @@
       "evidence_level": "E3",
       "scope": "real synthesis, mocked fallback",
       "remaining_verification": "Check playback, interruption and simultaneous Ollama use.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3D.2"
     },
     {
@@ -4329,7 +4329,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -4339,7 +4339,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full approval workflow.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -4349,7 +4349,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -4369,7 +4369,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -4389,7 +4389,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -4399,7 +4399,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -4429,7 +4429,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3C.4"
     },
     {
@@ -4449,7 +4449,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.4"
     },
     {
@@ -4469,7 +4469,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -4479,7 +4479,7 @@
       "evidence_level": "E1",
       "scope": "static implementation only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3H.1"
     },
     {
@@ -4489,7 +4489,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test (live eval on demand)",
       "remaining_verification": "Live model eval run remains owner/3H.2 gated.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -4499,7 +4499,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.4"
     },
     {
@@ -4509,7 +4509,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.4"
     },
     {
@@ -4519,7 +4519,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3F.4"
     },
     {
@@ -4529,7 +4529,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -4539,7 +4539,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.1"
     },
     {
@@ -4549,7 +4549,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3E.4"
     },
     {
@@ -4559,7 +4559,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {
@@ -4569,7 +4569,7 @@
       "evidence_level": "E1",
       "scope": "static implementation only",
       "remaining_verification": "Add a behavioural test that asserts the user-visible result.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3H.1"
     },
     {
@@ -4589,7 +4589,7 @@
       "evidence_level": "E2",
       "scope": "isolated unit/command test",
       "remaining_verification": "Add an integration test for the full user workflow; live proof where external.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3B.4"
     },
     {
@@ -4609,7 +4609,7 @@
       "evidence_level": "E2",
       "scope": "legacy alias reads and display expectations",
       "remaining_verification": "Inspect packaged and mobile builds.",
-      "defects": "\u2014",
+      "defects": "—",
       "work_package": "WP-3G.1"
     },
     {

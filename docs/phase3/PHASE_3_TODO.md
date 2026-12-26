@@ -216,13 +216,13 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [ ] 3E.1-08 Gate green; commit; matrix/todo updated. *(Committed on `feature/alina-intelligence-routing-wp3e1`; clean-worktree gate verified — see `docs/phase3/WP3E1_INTELLIGENCE_ACCEPTANCE.md`.)*
 
 ### WP-3E.2 — Memory, Documents & Folder Knowledge
-- [ ] 3E.2-01 Memory/fact/notes tests (`T-095/098`, `T-001/091`).
-- [ ] 3E.2-02 Document ingest → retrieve round-trip on temp dir (`T-067/005`).
-- [ ] 3E.2-03 Folder knowledge incremental refresh tests (`T-006`, `B-18`, `V-22`).
-- [ ] 3E.2-04 Knowledge auto-refresh loop (`B-17`).
-- [ ] 3E.2-05 QA unavailable-without-LLM contract; retrieval vs generation separated.
+- [x] 3E.2-01 Memory/fact/notes tests (`T-095/098`, `T-001/091`). *(Hardened secret/guess rejection, dedupe, superseding, provenance, session isolation, cache invalidation on delete; `tests/test_wp3e2_memory_knowledge.py` + existing suites green.)*
+- [x] 3E.2-02 Document ingest → retrieve round-trip on temp dir (`T-067/005`). *(Collision-free `doc_id`, chunk shrink pruning, format/size/NUL checks, secret redaction, `list_documents`/`delete_document`, source attribution, untrusted framing, deterministic fallback without LLM.)*
+- [x] 3E.2-03 Folder knowledge incremental refresh tests (`T-006`, `B-18`, `V-22`). *(Canonical `.resolve()` keys, NUL-byte skip, `status` ok/partial/failed, deleted-file chunk skip, `delete_indexed_file`/`delete_indexed_folder`, untrusted framing.)*
+- [x] 3E.2-04 Knowledge auto-refresh loop (`B-17`). *(Signature uncommitted on `errors`/`failed` reports so partial/failed passes retry next tick.)*
+- [x] 3E.2-05 QA unavailable-without-LLM contract; retrieval vs generation separated. *(Zero-match `_memory_message()` omits prompt injection; `ask_document()` degrades honestly with deterministic excerpts.)*
 - [ ] 3E.2-06 Live doc QA with local LLM (3H.3).
-- [ ] 3E.2-07 Gate green; commit; matrix/todo updated.
+- [ ] 3E.2-07 Gate green; commit; matrix/todo updated. *(Uncommitted per owner instruction; see `docs/phase3/WP3E2_MEMORY_KNOWLEDGE_ACCEPTANCE.md`.)*
 
 ### WP-3E.3 — Coding Workflow, Swarm, Project Manager & Self-Evolution
 - [ ] 3E.3-01 Workflow/swarm state-machine tests with fake agents (`T-101/102/103/106`, `T-028`, `T-037`).
