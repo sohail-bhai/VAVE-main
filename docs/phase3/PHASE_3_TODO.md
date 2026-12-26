@@ -197,11 +197,11 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [ ] 3D.2-05 Gate green; commit; matrix/todo updated.
 
 ### WP-3D.3 — Conversation Core & Fast Path
-- [ ] 3D.3-01 Controller loop + cancel/continue tests (`V-01/07`, `B-09`).
-- [ ] 3D.3-02 `--text --no-speech` fast path tests (`C-05`, `V-34`).
-- [ ] 3D.3-03 Result honesty assertions (no claimed effect without execution).
+- [x] 3D.3-01 Controller loop + cancel/continue tests (`V-01/07`, `B-09`).
+- [x] 3D.3-02 `--text --no-speech` fast path tests (`C-05`, `V-34`).
+- [x] 3D.3-03 Result honesty assertions (no claimed effect without execution).
 - [ ] 3D.3-04 Live model fallback evidence (3H.2/3H.3).
-- [ ] 3D.3-05 Gate green; commit; matrix/todo updated.
+- [ ] 3D.3-05 Gate green; commit; matrix/todo updated. *(Gate green `3,553/3,553`, `OK (skipped=3)` — awaiting owner commit authorization; see `docs/phase3/WP3D3_CONVERSATION_ACCEPTANCE.md`.)*
 
 ## 6. Phase 3E — AI agents, memory and orchestration
 
