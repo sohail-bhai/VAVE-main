@@ -311,13 +311,15 @@ class TestWave3RemainingHighAndMedium(unittest.TestCase):
 
     @mock.patch("assistant.dev_tools.speak")
     @mock.patch("assistant.dev_tools.update_setting")
-    @mock.patch("assistant.dev_tools.get_setting", return_value="original-qwen")
+    @mock.patch("assistant.dev_tools.get_setting", return_value="qwen2.5:3b")
     def test_deep_test_project_restores_model_on_failure(self, mock_get, mock_update, mock_speak):
         from assistant import dev_tools
-        with mock.patch("subprocess.Popen", side_effect=RuntimeError("Process boot crash")):
+        with mock.patch("assistant.model_selection.select_model", return_value="qwen2.5:3b"), \
+                mock.patch("subprocess.Popen", side_effect=RuntimeError("Process boot crash")):
             with self.assertRaises(RuntimeError):
                 dev_tools.deep_test_project()
-        mock_update.assert_any_call("llm_model", "original-qwen")
+        # Hardware policy: deep_test_project must never mutate llm_model (no qwen3.5:9b swap).
+        mock_update.assert_not_called()
 
     def test_audit_recursive_and_pattern_redaction(self):
         from assistant import audit

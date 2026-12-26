@@ -24,6 +24,9 @@ class OllamaInferenceBudgetTests(unittest.TestCase):
             ai_brain, "get_int_setting", side_effect=self.int_setting))
         self.enterContext(mock.patch.object(ai_brain, "_is_installed", return_value=True))
         self.enterContext(mock.patch.object(ai_brain, "_unfit", return_value=False))
+        self.enterContext(mock.patch(
+            "assistant.model_selection.check_local_model_eligibility",
+            return_value={"eligible": True, "reason": "synthetic_test"}))
         self.enterContext(mock.patch.object(ai_brain, "_note_latency"))
         self.enterContext(mock.patch.object(ai_brain, "_unavailable_models", {}))
         self.enterContext(mock.patch.object(ai_brain, "_server_fault", {}))

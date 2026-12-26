@@ -86,6 +86,8 @@ class LedgerRoutingTests(unittest.TestCase):
 
         with mock.patch.object(ai_brain, "query_local_llm_chat",
                                return_value="done"), \
+                mock.patch("assistant.model_selection.check_local_model_eligibility",
+                           return_value={"eligible": True, "reason": "synthetic_test"}), \
                 mock.patch.object(ai_brain, "_note_latency"):
             ai_brain.chat_with_fallback([{"role": "user", "content": "hi"}],
                                         model="pinned:model")
@@ -105,6 +107,8 @@ class LedgerRoutingTests(unittest.TestCase):
 
         with mock.patch.object(ai_brain, "query_local_llm_chat",
                                side_effect=fake_chat), \
+                mock.patch("assistant.model_selection.check_local_model_eligibility",
+                           return_value={"eligible": True, "reason": "synthetic_test"}), \
                 mock.patch.object(ai_brain, "_note_latency"), \
                 mock.patch.object(ai_brain, "select_model",
                                   return_value="chosen:model"), \

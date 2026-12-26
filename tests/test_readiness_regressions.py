@@ -243,12 +243,14 @@ class EvalHarnessHonestyTests(unittest.TestCase):
 
     def test_forced_model_beats_routing(self):
         from assistant import model_selection
-        previous = model_selection.force_model("test-forced-model")
-        try:
-            self.assertEqual("test-forced-model",
-                             model_selection.select_model("write a poem"))
-        finally:
-            model_selection.force_model(previous)
+        with mock.patch.object(model_selection, "local_model_metadata",
+                               return_value={"parameter_size": "2.0B"}):
+            previous = model_selection.force_model("test-forced-model")
+            try:
+                self.assertEqual("test-forced-model",
+                                 model_selection.select_model("write a poem"))
+            finally:
+                model_selection.force_model(previous)
 
 
 class VersionAndPackagingTests(unittest.TestCase):

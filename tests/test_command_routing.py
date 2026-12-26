@@ -522,6 +522,8 @@ class ModelEscalationTests(unittest.TestCase):
                               return_value=False),
             mock.patch.object(model_selection, "installed_models",
                               return_value={self.fast, self.smart, self.deep}),
+            mock.patch.object(model_selection, "check_local_model_eligibility",
+                              return_value={"eligible": True, "reason": "synthetic_test"}),
         ]
         for patch in self._patches:
             patch.start()
