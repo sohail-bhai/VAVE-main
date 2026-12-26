@@ -195,17 +195,18 @@ def plan(instruction, max_steps=MAX_STEPS, *, messages=None):
     prompt = (f"Tools: {', '.join(scoped)}\n"
               f"Goal: {instruction}\n"
               f"At most {max_steps} steps.")
-    reply = cloud_brain.complete(
-        [{"role": "system", "content": SYSTEM},
-         {"role": "user", "content": prompt}],
-        tools=False,
-        tier=max(2, int(hints.get("tier", 2))),
-        task_type="planning",
-        privacy_sensitive=bool(hints.get("privacy_sensitive")),
-        local_only_sensitive=bool(hints.get("local_only_sensitive")),
-        workload=workload,
-        max_tokens=1024,
-    )
+    with call_context.orchestration_scope("cloud_plan"):
+        reply = cloud_brain.complete(
+            [{"role": "system", "content": SYSTEM},
+             {"role": "user", "content": prompt}],
+            tools=False,
+            tier=max(2, int(hints.get("tier", 2))),
+            task_type="planning",
+            privacy_sensitive=bool(hints.get("privacy_sensitive")),
+            local_only_sensitive=bool(hints.get("local_only_sensitive")),
+            workload=workload,
+            max_tokens=1024,
+        )
     allowed = set(scoped) if scoped else None
     return parse((reply or {}).get("content", ""), allowed=allowed, max_steps=max_steps)
 

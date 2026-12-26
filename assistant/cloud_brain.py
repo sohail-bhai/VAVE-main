@@ -1515,6 +1515,25 @@ def _call_outcome(candidate, messages, offered, timeout, model=None, max_tokens=
                 refund_request(provider)
             return None, "privacy_blocked"
 
+        # Enforce the root request's aggregate hosted request & retry budgets
+        # before every outbound attempt (reusing OrchestrationBudget).
+        # Planned agent steps consume only `hosted_requests`; retries of the
+        # same failed operation consume both `hosted_requests` and `hosted_retries`.
+        if attempt > 0 and not call_context.consume("hosted_retries"):
+            logger.info("[VAVE] root request hosted-retry budget exhausted for %s.", provider)
+            if active_rid:
+                release_reservation(provider, active_rid)
+                active_rid = None
+            return None, "root_retry_budget_exhausted"
+        if not call_context.consume("hosted_requests"):
+            logger.info("[VAVE] root request hosted-request budget exhausted for %s.", provider)
+            if active_rid:
+                release_reservation(provider, active_rid)
+                active_rid = None
+            elif attempt == 0:
+                refund_request(provider)
+            return None, "root_budget_exhausted"
+
         if attempt > 0:
             active_rid = reserve_call(
                 provider, target_model,
@@ -1781,6 +1800,7 @@ def complete(messages, tools=None, model=None, timeout=None, *,
     if local_only_sensitive:
         logger.info("[VAVE] sensitive request kept on local Ollama (cloud skipped).")
         return None
+    from assistant import call_context
     if not enabled() or routing_mode() == "local_only":
         logger.info("[VAVE] free cloud brain not used this turn: %s",
                     status()["detail"])
@@ -1835,6 +1855,7 @@ def complete(messages, tools=None, model=None, timeout=None, *,
     attempted = set()
     idx = 0
     attempts_left = attempt_budget_for(tier, workload=workload)
+    had_retryable_failure = False
     while idx < len(candidates) and len(attempted) < _MAX_FALLBACK_CANDIDATES and attempts_left > 0:
         candidate = candidates[idx]
         idx += 1
@@ -1844,6 +1865,9 @@ def complete(messages, tools=None, model=None, timeout=None, *,
         provider = candidate["provider"]
         if not _ready(candidate) or model_paused(candidate["model"], provider):
             continue
+        if had_retryable_failure and not call_context.consume("hosted_retries"):
+            logger.info("[VAVE] root request hosted-retry budget exhausted before failover to %s.", provider)
+            return None
         if not _acquire_slot(provider):
             logger.info("[VAVE] %s at max concurrency; trying next provider.",
                         candidate["entry"]["label"])
@@ -1876,8 +1900,11 @@ def complete(messages, tools=None, model=None, timeout=None, *,
             attempts_left = max(0, attempts_left - max(spent, 0))
         if reply is not None:
             return reply
-        if tag in ("cancelled", "policy_rejected", "privacy_blocked"):
+        if tag in ("cancelled", "policy_rejected", "privacy_blocked",
+                   "root_budget_exhausted", "root_retry_budget_exhausted"):
             return None
+        if tag != "auth":
+            had_retryable_failure = True
         if tag == "context_overflow":
             larger_min = int(_model_meta(provider, candidate["model"]).get("context_window") or 0) + 1
             wider = select_candidates(

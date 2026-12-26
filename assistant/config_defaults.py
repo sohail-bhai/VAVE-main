@@ -397,6 +397,8 @@ DEFAULT_CONFIG = {
     "orchestration_max_child_tasks": 64,
     "orchestration_max_concurrent": 8,
     "orchestration_max_model_calls": 400,
+    "orchestration_max_hosted_requests": 24,
+    "orchestration_max_hosted_retries": 6,
     "orchestration_max_tool_calls": 600,
     "orchestration_max_retries": 12,
     "orchestration_max_subprocesses": 32,

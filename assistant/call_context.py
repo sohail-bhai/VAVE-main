@@ -218,13 +218,15 @@ class OrchestrationBudget:
         "children": "orchestration_max_child_tasks",
         "concurrent": "orchestration_max_concurrent",
         "model_calls": "orchestration_max_model_calls",
+        "hosted_requests": "orchestration_max_hosted_requests",
+        "hosted_retries": "orchestration_max_hosted_retries",
         "tool_calls": "orchestration_max_tool_calls",
         "retries": "orchestration_max_retries",
         "subprocesses": "orchestration_max_subprocesses",
         "side_effects": "orchestration_max_side_effects",
     }
-    _COUNTERS = ("children", "model_calls", "tool_calls", "retries",
-                 "subprocesses", "side_effects")
+    _COUNTERS = ("children", "model_calls", "hosted_requests", "hosted_retries",
+                 "tool_calls", "retries", "subprocesses", "side_effects")
 
     def __init__(self, limits=None, deadline_seconds=0):
         self.limits = {str(k): int(v or 0)
