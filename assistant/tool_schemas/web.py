@@ -15,9 +15,12 @@ WEB_TOOLS = [
     _tool("browser_read", "Read the page that is currently open again, without "
           "clicking anything. Use `full` when you need the whole page.",
           {"full": {"type": "boolean", "description": "Read the long version."}}),
-    _tool("browser_elements", "List everything on the current page that can be "
-          "clicked or typed into, numbered. Use this when you are not sure what to "
-          "click next.", {}),
+    _tool("browser_elements", "List interactive elements on the current page, "
+          "numbered. Supports optional text filtering and pagination when a page "
+          "has more elements than fit in one window.",
+          {"query": {"type": "string", "description": "Optional text filter for labels or roles."},
+           "offset": {"type": "integer", "description": "Zero-based start offset for pagination."},
+           "limit": {"type": "integer", "description": "Maximum elements to return (default 60)."}}),
     _tool("browser_click", "Click something on the page, by its number from "
           "browser_elements or by the words shown on it.",
           {"target": {"type": "string", "description": "A number, or the visible text."}},

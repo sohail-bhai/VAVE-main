@@ -105,13 +105,23 @@ def open_website(url: str):
 
 def search_google(query: str):
     url = f"https://www.google.com/search?q={urllib.parse.quote_plus(query)}"
-    webbrowser.open(url)
+    try:
+        opened = webbrowser.open(url)
+    except Exception as error:
+        return f"Failed to open Google search: {error}"
+    if opened is False:
+        return "Failed to open Google search in browser."
     return f"Google search opened. Now call browse('{url}') to read the results and browser_click(index) to open a result."
 
 
 def search_youtube(query: str):
     url = f"https://www.youtube.com/results?search_query={urllib.parse.quote_plus(query)}"
-    webbrowser.open(url)
+    try:
+        opened = webbrowser.open(url)
+    except Exception as error:
+        return f"Failed to open YouTube search: {error}"
+    if opened is False:
+        return "Failed to open YouTube search in browser."
     return f"YouTube search opened. Now call browse('{url}') to read the page, browser_elements() to list videos, then browser_click(index) to play one."
 
 # Mapping of tool names to actual Python functions

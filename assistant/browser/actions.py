@@ -8,10 +8,48 @@ actually on screen rather than from what was expected.
 
 import logging
 
-from assistant.browser.session import BrowserUnavailable, get_session
+from assistant import call_context
+from assistant.browser.session import (
+    AmbiguousElementError,
+    BlockedBrowserUrlError,
+    BrowserUnavailable,
+    PartialFormError,
+    StaleElementError,
+    TargetNotActionableError,
+    get_session,
+)
+from assistant.execution_result import ActionResult, ActionStatus, Verification
 from assistant.site_memory import get_site_memory
 
 logger = logging.getLogger(__name__)
+
+
+class BrowserToolText(str):
+    """String return carrying canonical ``ActionResult`` metadata.
+
+    Preserves 100% ``str`` compatibility for prompts and legacy callers while
+    letting ``execution_result.from_legacy()`` and ``guard.call()`` consume
+    exact execution status without fragile error-prefix heuristics.
+    """
+
+    def __new__(cls, text: str, action_result: ActionResult):
+        obj = super().__new__(cls, text)
+        obj.action_result = action_result
+        return obj
+
+
+def _wrap(text: str, status: ActionStatus, tool: str = "browser",
+          detail: str = "", verification: Verification = Verification.REPORTED) -> BrowserToolText:
+    return BrowserToolText(
+        text,
+        ActionResult(
+            status,
+            tool=tool,
+            summary=str(text)[:300],
+            detail=str(detail)[:300],
+            verification=verification,
+        ),
+    )
 
 # How much of a page to hand back after an action. Enough to decide with,
 # small enough to leave room for the rest of the conversation.
@@ -30,31 +68,124 @@ def _page_summary(chars=GLANCE_CHARS):
             f"{session.read_text(limit=chars)}")
 
 
-def _element_list():
-    elements = _session().elements()
+def _element_list(query=None, offset=0, limit=None):
+    session = _session()
+    if query is None and not offset and limit is None:
+        elements = session.elements()
+    else:
+        elements = session.elements(refresh=False, query=query, offset=offset, limit=limit)
     if not elements:
+        if query:
+            return f"No interactive elements matched '{query}'."
         return "No clickable elements found on this page."
-    lines = [f"[{item['index']}] {item['role']}: {item['label']}" for item in elements]
-    return "Things you can click or type into:\n" + "\n".join(lines)
+    lines = []
+    for item in elements:
+        ctx = f" ({item['context']})" if item.get("context") else ""
+        lines.append(f"[{item['index']}] {item['role']}: {item['label']}{ctx}")
+    header = "Things you can click or type into:\n" + "\n".join(lines)
+    info_fn = getattr(session, "discovery_info", None)
+    if callable(info_fn):
+        info = info_fn()
+        if info.get("total", 0) > info.get("returned", 0) or info.get("truncated"):
+            start = info["offset"] + 1
+            end = info["offset"] + info["returned"]
+            total = info["total"]
+            rem = info.get("remaining", 0)
+            note = f"\n\nShowing {start}-{end} of {total} interactive elements"
+            if rem > 0:
+                note += f" ({rem} more; call browser_elements(offset={end}) or browser_elements(query='...'))"
+            if info.get("scan_capped"):
+                note += " [scan cap reached]"
+            header += note
+    return header
 
 
-def _guarded(action, *args, **kwargs):
-    """Turn browser failures into something the model can react to."""
+def _guarded(action, *args, tool_name="browser", **kwargs):
+    """Turn browser failures into truthful text carrying canonical ActionResult."""
     try:
-        return action(*args, **kwargs)
+        out = action(*args, **kwargs)
+        if isinstance(out, BrowserToolText):
+            return out
+        return _wrap(str(out), ActionStatus.SUCCEEDED, tool=tool_name)
+    except call_context.Cancelled as error:
+        return _wrap(f"Browser action cancelled: {error}", ActionStatus.CANCELLED, tool=tool_name)
     except BrowserUnavailable as error:
         # Without this the model treats a missing browser as a reason to hunt
         # for the website on the desktop - win+r, the Run dialog, clicking at
         # nothing - instead of saying what is wrong.
-        return (f"The browser is not available: {error}\n"
-                "Do not try to reach this website by clicking the desktop or "
-                "using the Run dialog. Tell the user to run that command "
-                "first.")
+        return _wrap(
+            f"The browser is not available: {error}\n"
+            "Do not try to reach this website by clicking the desktop or "
+            "using the Run dialog. Tell the user to run that command first.",
+            ActionStatus.UNSUPPORTED,
+            tool=tool_name,
+            verification=Verification.NONE,
+        )
+    except AmbiguousElementError as error:
+        return _wrap(
+            f"{error}\nAsk the user to clarify or pick one exact index.",
+            ActionStatus.FAILED,
+            tool=tool_name,
+            detail="ambiguous_target",
+        )
+    except StaleElementError as error:
+        return _wrap(
+            f"{error}\n\n{_element_list()}",
+            ActionStatus.FAILED,
+            tool=tool_name,
+            detail="stale_element",
+        )
+    except TargetNotActionableError as error:
+        return _wrap(
+            f"{error}\nNo action was performed.",
+            ActionStatus.BLOCKED,
+            tool=tool_name,
+            detail="not_actionable",
+        )
+    except PartialFormError as error:
+        return _wrap(
+            f"{error}\nNo automatic submission was attempted.",
+            ActionStatus.UNCERTAIN,
+            tool=tool_name,
+            detail="partial_form",
+        )
+    except PermissionError as error:
+        return _wrap(
+            f"Refused by security policy: {error}",
+            ActionStatus.BLOCKED,
+            tool=tool_name,
+            verification=Verification.NONE,
+        )
+    except BlockedBrowserUrlError as error:
+        return _wrap(
+            f"Refused by validation/security policy: {error}",
+            ActionStatus.BLOCKED,
+            tool=tool_name,
+            verification=Verification.NONE,
+        )
+    except ValueError as error:
+        return _wrap(
+            f"Refused by validation/security policy: {error}",
+            ActionStatus.FAILED,
+            tool=tool_name,
+        )
+    except TimeoutError as error:
+        return _wrap(
+            f"{error}\nCheck the page state before retrying.",
+            ActionStatus.UNCERTAIN,
+            tool=tool_name,
+            detail="timeout_uncertain",
+        )
     except LookupError as error:
-        return f"{error}\n\n{_element_list()}"
+        return _wrap(
+            f"{error}\n\n{_element_list()}",
+            ActionStatus.FAILED,
+            tool=tool_name,
+            detail="not_found",
+        )
     except Exception as error:
         logger.exception("Browser action failed")
-        return f"That didn't work: {error}"
+        return _wrap(f"That didn't work: {error}", ActionStatus.FAILED, tool=tool_name)
 
 
 # -- the tools --------------------------------------------------------------
@@ -87,7 +218,15 @@ def browser_fill_form(fields):
         if not parsed:
             return ("Send the fields as an object, like "
                     '{"Ticket": "QA-42", "Subject": "Release check"}.')
-        filled = _session().fill_form(parsed)
+        session = _session()
+        filled = session.fill_form(parsed)
+        report_fn = getattr(session, "last_form_report", None)
+        report = report_fn() if callable(report_fn) else None
+        if report and report.get("results"):
+            details = ", ".join(
+                f"{r['field']}: {r['status']}" for r in report["results"]
+            )
+            return f"Filled: {', '.join(filled)}. ({details}) Form was not submitted.\n\n{_page_summary()}"
         return f"Filled: {', '.join(filled)}.\n\n{_page_summary()}"
     return _guarded(run)
 
@@ -130,8 +269,13 @@ def browser_wait_for_login(seconds=60):
 
         signed_in = session.wait_until_signed_in(timeout_ms=int(seconds) * 1000)
         if not signed_in:
-            return ("Still on the sign-in page. Tell the user to sign in in the "
-                    "browser window, then ask me to continue.")
+            return _wrap(
+                "Still on the sign-in page. Tell the user to sign in in the "
+                "browser window, then ask me to continue.",
+                ActionStatus.APPROVAL_REQUIRED,
+                tool="browser_wait_for_login",
+                verification=Verification.NONE,
+            )
         return f"Signed in.\n\n{_page_summary()}\n\n{_element_list()}"
     return _guarded(run)
 
@@ -150,16 +294,17 @@ def browser_read(full=False):
     return _guarded(lambda: _page_summary(READ_CHARS if full else GLANCE_CHARS))
 
 
-def browser_elements():
-    """List what can be clicked or typed into, numbered."""
-    return _guarded(_element_list)
+def browser_elements(query=None, offset=0, limit=None):
+    """List what can be clicked or typed into, numbered (with optional filter/pagination)."""
+    return _guarded(_element_list, query=query, offset=offset, limit=limit)
 
 
 def browser_click(target):
     """Click something by its number or its visible text."""
     def run():
         result = _session().click(target)
-        return (f"Clicked '{result['clicked']}'. Now on: {result['title']}\n\n"
+        tab_note = " (switched to newly opened tab)" if result.get("new_tab") else ""
+        return (f"Clicked '{result['clicked']}'{tab_note}. Now on: {result['title']}\n\n"
                 f"{_page_summary()}\n\n{_element_list()}")
     return _guarded(run)
 
@@ -169,7 +314,12 @@ def browser_type(target, text, submit=False):
     def run():
         result = _session().type_text(target, text, submit=_as_bool(submit))
         if result.get("warning"):
-            return result["warning"]
+            return _wrap(
+                result["warning"],
+                ActionStatus.BLOCKED,
+                tool="browser_type",
+                verification=Verification.NONE,
+            )
         note = "and pressed Enter" if result["submitted"] else "without submitting"
         return (f"Typed into '{result['typed_into']}' {note}.\n\n"
                 f"{_page_summary()}")
@@ -211,11 +361,31 @@ def browser_ask_site(url, prompt, answer_appears_within=90):
 
         box = _find_input(session)
         if box is None:
-            return (f"Opened {url} but could not find a box to type into. "
-                    f"{_element_list()}")
+            return _wrap(
+                f"Opened {url} but could not find a box to type into. "
+                f"{_element_list()}",
+                ActionStatus.FAILED,
+                tool="browser_ask_site",
+                detail="no_input_box",
+            )
 
         before = session.read_text(limit=READ_CHARS)
-        session.type_text(box["index"], prompt, submit=True)
+        typed = session.type_text(box["index"], prompt, submit=True)
+        if isinstance(typed, dict) and typed.get("warning"):
+            return _wrap(
+                typed["warning"],
+                ActionStatus.BLOCKED,
+                tool="browser_ask_site",
+                verification=Verification.NONE,
+            )
+        if isinstance(typed, dict) and not typed.get("submitted", True):
+            return _wrap(
+                f"Typed into '{typed.get('typed_into', box['label'])}' on {url}, "
+                "but submission was not confirmed.",
+                ActionStatus.UNCERTAIN,
+                tool="browser_ask_site",
+                detail="submit_unconfirmed",
+            )
 
         # The answer arrives after the page does - a chat writes it a word at
         # a time, a search engine fills the results in afterwards. So wait for
@@ -228,8 +398,15 @@ def browser_ask_site(url, prompt, answer_appears_within=90):
 
         after = session.read_text(limit=READ_CHARS)
         answer = _new_text(before, after)
+        if not answer:
+            return _wrap(
+                f"Submitted on {session.describe()['url']}, but page content did not change yet.",
+                ActionStatus.UNCERTAIN,
+                tool="browser_ask_site",
+                detail="no_page_change",
+            )
         return (f"Asked on {session.describe()['url']}:\n{prompt}\n\n"
-                f"The page now says:\n{answer or after}")
+                f"The page now says:\n{answer}")
     return _guarded(run)
 
 
@@ -257,15 +434,26 @@ def _as_bool(value):
 
 
 def _find_input(session):
-    """The box a person would type a question into."""
+    """The box a person would type a question into (never password fields)."""
     elements = session.elements()
-    typeable = [item for item in elements
-                if item["role"] in ("textbox", "input", "true", "textarea")]
-    if not typeable:
-        typeable = [item for item in elements
-                    if any(word in item["label"].lower()
-                           for word in ("ask", "message", "search", "prompt", "type"))]
-    return typeable[0] if typeable else None
+    def _is_pw(item):
+        return "password" in item.get("label", "").lower()
+
+    for preferred_roles in (("searchbox", "textbox", "combobox"), ("input", "textarea")):
+        typeable = [
+            item for item in elements
+            if item.get("role") in preferred_roles and not _is_pw(item)
+        ]
+        if typeable:
+            return typeable[0]
+    named = [
+        item for item in elements
+        if not _is_pw(item) and any(
+            word in item.get("label", "").lower()
+            for word in ("ask", "message", "search", "prompt", "type")
+        )
+    ]
+    return named[0] if named else None
 
 
 def _wait_for_change(session, before, seconds):
