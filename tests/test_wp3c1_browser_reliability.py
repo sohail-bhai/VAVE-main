@@ -546,7 +546,7 @@ class StructuredPropagationTests(unittest.TestCase):
             second_step_calls.append(1)
             return "ran"
 
-        guard.register_name("safe", "browser_click")
+        guard.register_name("safe", "fake_browser_fail")
         guard.register_name("safe", "fake_second_step")
         tok = call_context.set_origin("desktop")
         try:
@@ -556,7 +556,7 @@ class StructuredPropagationTests(unittest.TestCase):
                         commands,
                         "execute_single_command",
                         side_effect=lambda cmd, auto_confirm=False, as_said=None: (
-                            bool(guard.call(fake_browser_fail, "browser_click", target="Save"))
+                            bool(guard.call(fake_browser_fail, "fake_browser_fail", target="Save"))
                             if cmd == "browser step"
                             else bool(guard.call(fake_second_step, "fake_second_step"))
                         ),
