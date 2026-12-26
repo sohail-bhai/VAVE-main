@@ -1,6 +1,6 @@
 # ALINA engineering handoff
 
-Work from `feature/alina-browser-stabilization-wp3c1` (branched from `deepai-code/stabilization-baseline` at RC3 `6d48344`, which builds on RC2 `5dbce90` and Cloud Intelligence RC1 `1de1563`). Read [WP3C1_BROWSER_ACCEPTANCE.md](phase3/WP3C1_BROWSER_ACCEPTANCE.md), [PHASE_3B_ACCEPTANCE_REPORT.md](phase3/PHASE_3B_ACCEPTANCE_REPORT.md), and [ALINA_REPORT.md](ALINA_REPORT.md) first. Do not overwrite personal configuration (`config.json` / `config.local.json`). **F-07 credential rotation remains open.** Cloud routing remains opt-in.
+Work from `feature/alina-desktop-stabilization-wp3c2` (built on `feature/alina-browser-stabilization-wp3c1` @ `ee71deb`, `RC3` @ `6d48344`, `RC2` @ `5dbce90`, `RC1` @ `1de1563`). Read [WP3C2_DESKTOP_ACCEPTANCE.md](phase3/WP3C2_DESKTOP_ACCEPTANCE.md), [WP3C1_BROWSER_ACCEPTANCE.md](phase3/WP3C1_BROWSER_ACCEPTANCE.md), and [ALINA_REPORT.md](ALINA_REPORT.md). Do not overwrite personal configuration (`config.json` / `config.local.json`). **F-07 credential rotation remains open.** Cloud routing remains opt-in.
 
 ## Historical RC1 handoff
 

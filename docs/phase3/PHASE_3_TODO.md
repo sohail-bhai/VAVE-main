@@ -140,15 +140,15 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [x] 3C.1-10 Checkpointed in dedicated branch `feature/alina-browser-stabilization-wp3c1` (explicit logical commits, clean-worktree strict gate).
 
 ### WP-3C.2 — Desktop App, Window & Input Automation (42 rows)
-- [ ] 3C.2-01 Build deterministic UIA/pyautogui mock harness.
-- [ ] 3C.2-02 Direct tests for click/type/drag/scroll/focus/window tools (`T-022/024/040/042/046/049/050/051/084/085/111/123/131`).
-- [ ] 3C.2-03 Direct tests for app open/close/watch (`T-026/027/081/139`).
-- [ ] 3C.2-04 Direct tests for media/volume/volume set (`T-077/079/120`).
-- [ ] 3C.2-05 Direct tests for `move_mouse` (`T-078`), `write_to_screen_line` (`T-144`), `wait` (`T-138`), `watch_app_until_done`.
-- [ ] 3C.2-06 Destructive power actions remain confirmation-gated (`T-075/099/122`).
-- [ ] 3C.2-07 Convert 3 skipped tests to opt-in isolated desktop gate (`scripts/run_desktop_gate.py`).
-- [ ] 3C.2-08 Run isolated desktop gate; record evidence (never owner desktop).
-- [ ] 3C.2-09 Gate green; commit; matrix/todo updated.
+- [x] 3C.2-01 Reused existing deterministic UIA/pyautogui fixture harness + `scripts/run_desktop_gate.py --skip-live` (`5/5` targets, `37/37` tests PASS).
+- [x] 3C.2-02 Direct tests for click/double/right/type/drag/scroll/press/hotkey/focus/window tools (`tests/test_wp3c2_desktop_reliability.py`, `12/12 OK`), modifier & `mouseUp` cleanup, clipboard restore, cancellable `wait()`, and focus verification.
+- [x] 3C.2-03 Direct tests for `open_app`/`close_app` (existing window reuse, launch failure reporting, short-name refusal, cancellation inside wait loop, `_LAST_OPENED_APP` set only on confirmation) and `test_app_watcher`.
+- [x] 3C.2-04 Direct tests for `mute_volume` (`T-079`) + existing `media_control`/volume suites (`test_media_and_window`).
+- [x] 3C.2-05 Direct tests for `move_mouse` (`T-078`), `write_to_screen_line` (`T-144`, `G-20`: line>=1 validation, `ValuePattern` read-back, `check_input()` on fallback), `wait` (`T-138`), and `watch_app_until_done`.
+- [x] 3C.2-06 Destructive power actions (`shutdown_laptop`, `restart_laptop`) pinned in `DESTRUCTIVE_TOOLS` and confirmation-gated.
+- [x] 3C.2-07 Existing opt-in isolated desktop gate verified (`scripts/run_desktop_gate.py --skip-live` exit `0`).
+- [ ] 3C.2-08 Owner-authorized live interactive desktop gate (`python scripts/run_desktop_gate.py` without `--skip-live`) remains pending Phase 3H.3 (never run on owner desktop unapproved).
+- [ ] 3C.2-09 Full WP-3C.2 gate & explicit commit pending owner review (do NOT commit/push WP-3C.2 yet).
 
 ### WP-3C.3 — Screen Vision, OCR, Point-and-Ask & Walkthrough
 - [ ] 3C.3-01 Separate OCR success from VLM generation in results (`T-003`, `T-092`).
