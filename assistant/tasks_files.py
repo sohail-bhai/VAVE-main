@@ -11,11 +11,80 @@ from __future__ import annotations
 import logging
 logger = logging.getLogger(__name__)
 
+def _atomic_write_bytes(target_path, data: bytes, *, overwrite: bool = True,
+                        expected_mtime_ns: int | None = None,
+                        expected_size: int | None = None) -> None:
+    """Atomically write `data` to `target_path` via sibling temp file + os.replace.
+
+    Preserves existing file permissions, optionally refuses overwriting an
+    existing file (`overwrite=False`), and rejects concurrent modification when
+    `expected_mtime_ns` / `expected_size` no longer match the live target.
+    """
+    import os
+    import stat
+    import tempfile
+    from pathlib import Path
+
+    target = Path(target_path)
+    existing_mode = None
+    if target.exists():
+        if not overwrite:
+            raise FileExistsError(f"Refusing to overwrite existing file '{target}'.")
+        st = target.stat()
+        if expected_mtime_ns is not None and st.st_mtime_ns != expected_mtime_ns:
+            raise RuntimeError(f"Concurrent modification detected on '{target}' (mtime changed).")
+        if expected_size is not None and st.st_size != expected_size:
+            raise RuntimeError(f"Concurrent modification detected on '{target}' (size changed).")
+        if not (st.st_mode & stat.S_IWUSR):
+            raise PermissionError(f"Destination '{target}' is read-only.")
+        existing_mode = stat.S_IMODE(st.st_mode)
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+        dir=str(target.parent),
+    )
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                logger.debug("fsync unavailable on %s", tmp_name, exc_info=True)
+        if existing_mode is not None:
+            try:
+                os.chmod(tmp_name, existing_mode)
+            except OSError:
+                logger.debug("chmod preserve skipped for %s", tmp_name, exc_info=True)
+        # Re-check concurrency immediately before swap.
+        if target.exists() and (expected_mtime_ns is not None or expected_size is not None):
+            st_now = target.stat()
+            if expected_mtime_ns is not None and st_now.st_mtime_ns != expected_mtime_ns:
+                raise RuntimeError(f"Concurrent modification detected on '{target}' before replace.")
+            if expected_size is not None and st_now.st_size != expected_size:
+                raise RuntimeError(f"Concurrent modification detected on '{target}' before replace.")
+        os.replace(tmp_name, target)
+    except BaseException:
+        try:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+        except OSError:
+            logger.debug("Temp cleanup failed for %s", tmp_name, exc_info=True)
+        raise
+
+
 def list_directory(path="."):
     """Lists files and folders in a given directory."""
     import os
     try:
-        items = os.listdir(path)
+        raw = str(path or "").strip() or "."
+        if not os.path.exists(raw):
+            return f"Failed to list directory: path not found ({raw})."
+        if not os.path.isdir(raw):
+            return f"Failed to list directory: '{raw}' is a file, not a folder."
+        items = os.listdir(raw)
         return "\n".join(items) if items else "Directory is empty."
     except Exception as e:
         return f"Failed to list directory: {e}"
@@ -33,8 +102,16 @@ def read_file(path):
     try:
         if not os.path.exists(path):
             return "File not found."
-        with open(path, "r", encoding="utf-8") as f:
-            return f.read()
+        if os.path.isdir(path):
+            return f"Failed to read file: '{path}' is a folder, not a file."
+        with open(path, "rb") as f:
+            blob = f.read()
+        if b"\x00" in blob[:4096]:
+            return f"Failed to read file: '{path}' appears to be binary data, not text."
+        try:
+            return blob.decode("utf-8-sig") if blob.startswith(b"\xef\xbb\xbf") else blob.decode("utf-8")
+        except UnicodeDecodeError as enc_err:
+            return f"Failed to read file: '{path}' is not valid UTF-8 text ({enc_err})."
     except Exception as e:
         return f"Failed to read file: {e}"
 
@@ -65,7 +142,7 @@ def analyse_file(path, top=5):
     if b"\x00" in blob[:4096]:
         return (f"FAILED: {raw} looks binary, not text. "
                 f"Open it in its own app instead of analysing it as text.")
-    text = blob.decode("utf-8", errors="replace")
+    text = blob.decode("utf-8-sig", errors="replace")
 
     try:
         wanted = max(1, min(50, int(top)))
@@ -146,15 +223,35 @@ def analyse_file(path, top=5):
     return "\n".join(report)
 
 
-def write_file(path, content):
-    """Writes text content to a local file (overwrites if exists)."""
+def write_file(path, content, *, overwrite=True, expected_mtime_ns=None, expected_size=None):
+    """Writes text content atomically to a local file (overwrites if exists)."""
+    from assistant import call_context
     try:
         from pathlib import Path
-        target_path = Path(path)
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(target_path, "w", encoding="utf-8") as f:
-            f.write(content)
+        call_context.check_cancelled()
+        raw = str(path or "").strip()
+        if not raw:
+            return "Failed to write file: no file path was given."
+        if content is None:
+            return "Failed to write file: content cannot be None."
+        body = str(content)
+        encoded = body.encode("utf-8")
+        target_path = Path(raw)
+        if target_path.exists() and target_path.is_dir():
+            return f"Failed to write file: '{target_path}' is a folder, not a file."
+        call_context.check_cancelled()
+        _atomic_write_bytes(
+            target_path,
+            encoded,
+            overwrite=overwrite,
+            expected_mtime_ns=expected_mtime_ns,
+            expected_size=expected_size,
+        )
+        if not target_path.exists() or target_path.stat().st_size != len(encoded):
+            return f"Failed to verify written file at {target_path}."
         return f"Successfully wrote to {target_path}"
+    except call_context.Cancelled:
+        raise
     except Exception as e:
         return f"Failed to write file: {e}"
 
@@ -210,22 +307,32 @@ def create_spreadsheet(path, rows, headers=None):
                 logger.info("openpyxl is missing; writing CSV instead of XLSX.")
                 target = target.with_suffix(".csv")
             else:
+                import io
                 workbook = Workbook()
                 sheet = workbook.active
                 if headers:
                     sheet.append(list(headers))
                 for row in clean_rows:
                     sheet.append(row)
-                workbook.save(target)
+                buf = io.BytesIO()
+                workbook.save(buf)
+                _atomic_write_bytes(target, buf.getvalue())
+                if not target.exists() or target.stat().st_size <= 0:
+                    return f"FAILED: spreadsheet verification failed at {target}."
                 return (f"Saved {len(clean_rows)} rows x {width} columns to "
                         f"{target.resolve()}.")
 
+        import io
         delimiter = "\t" if target.suffix.lower() == ".tsv" else ","
-        with open(target, "w", encoding="utf-8", newline="") as handle:
-            writer = csv.writer(handle, delimiter=delimiter)
-            if headers:
-                writer.writerow(list(headers))
-            writer.writerows(clean_rows)
+        text_buf = io.StringIO(newline="")
+        writer = csv.writer(text_buf, delimiter=delimiter)
+        if headers:
+            writer.writerow(list(headers))
+        writer.writerows(clean_rows)
+        encoded = text_buf.getvalue().encode("utf-8")
+        _atomic_write_bytes(target, encoded)
+        if not target.exists() or target.stat().st_size != len(encoded):
+            return f"FAILED: spreadsheet verification failed at {target}."
 
         return (f"Saved {len(clean_rows)} rows x {width} columns to "
                 f"{target.resolve()}.")
@@ -432,11 +539,12 @@ def _format_bytes(size: int) -> str:
 
 
 def compress_to_zip(source_path: str, output_path: str = "") -> str:
-    """Compress a file or folder into a .zip archive."""
+    """Compress a file or folder into a verified .zip archive atomically."""
     import os
+    import tempfile
     import zipfile
     from pathlib import Path
-    from assistant import guard
+    from assistant import call_context, guard
 
     raw_src = str(source_path or "").strip().strip('"').strip("'")
     if not raw_src:
@@ -448,9 +556,12 @@ def compress_to_zip(source_path: str, output_path: str = "") -> str:
         candidates = _find_matching_paths(raw_src, max_results=5)
         if not candidates:
             return f"FAILED: Could not find '{raw_src}' to compress."
-        if len(candidates) > 1 and Path(candidates[0]).name.lower() != raw_src.lower():
+        exact_matches = [c for c in candidates if Path(c).name.lower() == raw_src.lower()]
+        if len(exact_matches) > 1:
+            return "FAILED: Multiple exact matches found; pass the full path:\n" + "\n".join(exact_matches)
+        if len(candidates) > 1 and not exact_matches:
             return "FAILED: Multiple matches found; pass the full path:\n" + "\n".join(candidates)
-        resolved_src = candidates[0]
+        resolved_src = exact_matches[0] if exact_matches else candidates[0]
 
     protected_src = guard.is_protected_read_path(resolved_src)
     if protected_src:
@@ -470,24 +581,31 @@ def compress_to_zip(source_path: str, output_path: str = "") -> str:
     if denied:
         return f"FAILED: {reason}"
 
+    tmp_name = None
     try:
+        call_context.check_cancelled()
         dest_resolved = dest.resolve()
         dest.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
+        os.close(fd)
         archived_files = 0
-        with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        with zipfile.ZipFile(tmp_name, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             if src_path.is_file():
+                call_context.check_cancelled()
                 zf.write(src_path, arcname=src_path.name)
                 archived_files = 1
             else:
                 src_resolved = src_path.resolve()
                 has_entries = False
                 for root, dirs, files in os.walk(src_resolved):
+                    call_context.check_cancelled()
                     root_path = Path(root)
                     if not dirs and not files:
                         rel_dir = root_path.relative_to(src_resolved.parent)
                         zf.writestr(str(rel_dir).replace("\\", "/") + "/", "")
                         has_entries = True
                     for filename in files:
+                        call_context.check_cancelled()
                         file_p = root_path / filename
                         if file_p.resolve() == dest_resolved:
                             continue
@@ -500,14 +618,29 @@ def compress_to_zip(source_path: str, output_path: str = "") -> str:
                 if not has_entries:
                     zf.writestr(f"{src_path.name}/", "")
 
+        with zipfile.ZipFile(tmp_name, "r") as check_zf:
+            bad_member = check_zf.testzip()
+            if bad_member is not None:
+                return f"FAILED: Zip integrity check failed on member '{bad_member}'."
+        os.replace(tmp_name, dest)
+        tmp_name = None
+
         if not dest.exists() or dest.stat().st_size <= 0:
             return f"FAILED: Zip archive was not created at {dest}."
         return (
             f"Compressed '{src_path}' into '{dest}' "
             f"({archived_files} file(s), {_format_bytes(dest.stat().st_size)})."
         )
+    except call_context.Cancelled:
+        raise
     except Exception as error:
         return f"FAILED: Could not compress '{src_path}': {error}"
+    finally:
+        if tmp_name and os.path.exists(tmp_name):
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                logger.debug("Temp zip cleanup failed for %s", tmp_name, exc_info=True)
 
 
 def copy_file_to_clipboard(file_path: str) -> str:
@@ -524,10 +657,15 @@ def copy_file_to_clipboard(file_path: str) -> str:
     if os.path.exists(raw):
         target = Path(raw).resolve()
     else:
-        matches = _find_matching_paths(raw, max_results=3)
+        matches = _find_matching_paths(raw, max_results=5)
         if not matches:
             return f"FAILED: File not found: {raw}"
-        target = Path(matches[0]).resolve()
+        exact_matches = [m for m in matches if Path(m).name.lower() == raw.lower()]
+        if len(exact_matches) > 1:
+            return "FAILED: Multiple exact matches found; pass the full path:\n" + "\n".join(exact_matches)
+        if len(matches) > 1 and not exact_matches:
+            return "FAILED: Multiple matches found; pass the full path:\n" + "\n".join(matches)
+        target = Path(exact_matches[0] if exact_matches else matches[0]).resolve()
 
     if not target.exists():
         return f"FAILED: File not found: {target}"

@@ -554,31 +554,49 @@ Keep it strictly under 4 sentences. Speak naturally, throw in a quick joke, and 
         return "Briefing compilation failed."
 
 def read_clipboard():
-    """Reads text from the system clipboard."""
+    """Reads text from the system clipboard without misreporting non-text data as empty."""
     import pyperclip
+    from assistant import clipboard_guard
     try:
-        content = pyperclip.paste()
+        snapshot = clipboard_guard.snapshot_clipboard()
+        if snapshot.kind == "non_text":
+            fmts = ", ".join(snapshot.formats[:4]) or "binary/rich format"
+            return f"Clipboard contains non-text data ({fmts}) and cannot be read as plain text."
+        if snapshot.kind == "unavailable":
+            return f"Failed to read clipboard: {snapshot.error or 'clipboard unavailable'}"
+        if snapshot.kind == "empty":
+            return "Clipboard is empty."
+        content = snapshot.text if snapshot.text is not None else pyperclip.paste()
         if content:
             try:
                 from assistant import clipboard_history
                 clipboard_history.record_clipboard_entry(content, source="read")
             except Exception:
-                pass
+                logger.debug("Clipboard history record skipped on read.", exc_info=True)
         return content if content else "Clipboard is empty."
     except Exception as e:
         return f"Failed to read clipboard: {e}"
 
 def write_clipboard(text):
-    """Writes text to the system clipboard."""
+    """Writes text to the system clipboard and verifies the write."""
     import pyperclip
+    if text is None:
+        return "Failed to write to clipboard: text cannot be None."
+    body = str(text)
     try:
-        pyperclip.copy(text)
-        if text:
+        pyperclip.copy(body)
+        try:
+            readback = pyperclip.paste()
+        except Exception as verify_err:
+            return f"Failed to verify clipboard write: {verify_err}"
+        if readback != body:
+            return "Failed to verify clipboard write: contents did not match."
+        if body:
             try:
                 from assistant import clipboard_history
-                clipboard_history.record_clipboard_entry(str(text), source="write")
+                clipboard_history.record_clipboard_entry(body, source="write")
             except Exception:
-                pass
+                logger.debug("Clipboard history record skipped on write.", exc_info=True)
         return "Successfully copied to clipboard."
     except Exception as e:
         return f"Failed to write to clipboard: {e}"

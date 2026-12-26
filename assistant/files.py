@@ -14,6 +14,7 @@ import logging
 import mimetypes
 import os
 import shutil
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -265,8 +266,27 @@ def save_upload(folder, filename, stream, overwrite=False):
         stem, suffix = destination.stem, destination.suffix
         destination = target_dir / f"{stem}-{uuid.uuid4().hex[:8]}{suffix}"
 
-    with open(destination, "wb") as handle:
-        shutil.copyfileobj(stream, handle)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{destination.name}.",
+        suffix=".tmp",
+        dir=str(target_dir),
+    )
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            shutil.copyfileobj(stream, handle)
+            handle.flush()
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                logger.debug("fsync unavailable on %s", tmp_name, exc_info=True)
+        os.replace(tmp_name, destination)
+    except BaseException:
+        try:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+        except OSError:
+            logger.debug("Temp upload cleanup failed for %s", tmp_name, exc_info=True)
+        raise
 
     logger.info("Received %s into %s", destination.name, target_dir)
     return _entry(destination, root=target_dir)
@@ -275,8 +295,15 @@ def save_upload(folder, filename, stream, overwrite=False):
 def make_folder(path):
     target = resolve(Path(path).parent if Path(path).name else path)
     name = Path(str(path)).name
-    if not name:
+    if not name or name in (".", ".."):
         raise FileAccessError("That folder needs a name.")
+    if ":" in name:
+        raise FileAccessError("That folder needs a name without a colon.")
+    if Path(name).stem.upper() in WINDOWS_RESERVED_STEMS:
+        raise FileAccessError(
+            f"'{name}' is a reserved device name on Windows.")
+    if _is_hidden(Path(name)):
+        raise FileAccessError("That one is not shared.")
 
     created = target / name
     created.mkdir(parents=True, exist_ok=True)
@@ -289,17 +316,61 @@ def move(source, destination):
     leaf = Path(str(destination)).name
     if not leaf or leaf in (".", ".."):
         raise FileAccessError("That destination needs a real name.")
+    if ":" in leaf:
+        raise FileAccessError("That destination needs a name without a colon.")
+    if Path(leaf).stem.upper() in WINDOWS_RESERVED_STEMS:
+        raise FileAccessError(
+            f"'{leaf}' is a reserved device name on Windows.")
     to_parent = resolve(str(Path(destination).parent))
     to_path = (to_parent / leaf).resolve()
     roots = shares()
     if not any(to_path == root or root in to_path.parents
                for root in roots):
         raise FileAccessError("That path is outside the folders you shared.")
+    if from_path == to_path:
+        raise FileAccessError("Source and destination are the same path.")
+    if from_path.is_dir() and from_path in to_path.parents:
+        raise FileAccessError("Cannot move a folder into itself.")
 
     if to_path.exists():
         raise FileAccessError("Something is already called that.")
 
-    shutil.move(str(from_path), str(to_path))
+    # Cross-volume move safety: stage copy inside destination parent, verify,
+    # then remove source so interrupted cross-drive transfers never lose data.
+    cross_device = False
+    try:
+        cross_device = (os.stat(from_path).st_dev != os.stat(to_parent).st_dev)
+    except OSError:
+        cross_device = False
+
+    if cross_device:
+        tmp_stage = to_parent / f".{leaf}.{uuid.uuid4().hex[:8]}.moving"
+        try:
+            if from_path.is_dir():
+                shutil.copytree(str(from_path), str(tmp_stage))
+                os.replace(str(tmp_stage), str(to_path))
+                shutil.rmtree(str(from_path))
+            else:
+                shutil.copy2(str(from_path), str(tmp_stage))
+                if tmp_stage.stat().st_size != from_path.stat().st_size:
+                    raise FileAccessError("Cross-volume move size verification failed.")
+                os.replace(str(tmp_stage), str(to_path))
+                from_path.unlink()
+        except BaseException:
+            if tmp_stage.exists():
+                if tmp_stage.is_dir():
+                    shutil.rmtree(str(tmp_stage), ignore_errors=True)
+                else:
+                    try:
+                        tmp_stage.unlink()
+                    except OSError:
+                        logger.debug("Temp move cleanup skipped for %s", tmp_stage, exc_info=True)
+            raise
+    else:
+        shutil.move(str(from_path), str(to_path))
+
+    if from_path.exists() or not to_path.exists():
+        raise FileAccessError("Move could not be verified on disk.")
     return _entry(to_path, root=to_parent)
 
 
