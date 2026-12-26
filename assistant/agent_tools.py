@@ -255,6 +255,14 @@ def _result_ok(result):
         return False
     if result is None:
         return True
+    from assistant.execution_result import ActionResult, from_legacy
+    if isinstance(result, ActionResult):
+        return result.ok
+    attached = getattr(result, "action_result", None)
+    if isinstance(attached, ActionResult):
+        return attached.ok
+    if isinstance(result, dict):
+        return from_legacy("", result).ok
     if isinstance(result, (int, float)):
         return bool(result)
     text = str(result).strip()

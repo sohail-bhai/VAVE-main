@@ -25,11 +25,12 @@ _denial_kind = contextvars.ContextVar("guard_denial_kind", default=None)
 
 
 def _record_action(tool_name: str, value=None, exc=None,
-                   denied_kind=None, dry_run: bool = False) -> None:
+                   denied_kind=None, dry_run: bool = False):
     """Mirror one tool outcome into the call-context action sink (WP2).
 
     Accounting must never break execution: any failure here is logged
-    and swallowed. Legacy ``call`` callers see no change.
+    and swallowed. Legacy ``call`` callers see no change. Returns the
+    adapted ActionResult (or None) so audit events stay truthful.
     """
     try:
         from assistant.execution_result import from_exception, from_legacy
@@ -38,8 +39,10 @@ def _record_action(tool_name: str, value=None, exc=None,
         else:
             result = from_legacy(tool_name, value, dry_run=dry_run)
         call_context.record_action(result)
+        return result
     except Exception:
         logger.debug("Action-result recording failed", exc_info=True)
+        return None
 
 def configure(event_bus: events.EventBus) -> None:
     global _bus
@@ -675,12 +678,35 @@ def call(func: Callable, _tool_name: str = None, **kwargs) -> Any:
                     "orchestration side-effect budget exhausted "
                     "for this request")
         result = func(**kwargs)
-        audit.append({
-            "event": "tool_call_success",
-            "audit_id": audit_id,
-            "tool": tool_name
-        })
-        _record_action(tool_name, result)
+        action_res = _record_action(tool_name, result)
+        if action_res is not None and action_res.status.value != "succeeded":
+            status_val = action_res.status.value
+            event_map = {
+                "dry_run": "tool_call_simulated",
+                "blocked": "tool_call_denied",
+                "approval_required": "tool_call_pending_approval",
+                "cancelled": "tool_call_cancelled",
+                "uncertain": "tool_call_uncertain",
+            }
+            audit_rec = {
+                "event": event_map.get(status_val, "tool_call_error"),
+                "audit_id": audit_id,
+                "tool": tool_name,
+                "status": status_val,
+                "verification": action_res.verification.value,
+            }
+            if audit_rec["event"] in ("tool_call_error", "tool_call_uncertain"):
+                audit_rec["error"] = audit.redact(action_res.summary or status_val)
+            audit.append(audit_rec)
+        else:
+            audit_rec = {
+                "event": "tool_call_success",
+                "audit_id": audit_id,
+                "tool": tool_name,
+            }
+            if action_res is not None:
+                audit_rec["verification"] = action_res.verification.value
+            audit.append(audit_rec)
         return result
     except Exception as e:
         _record_action(tool_name, exc=e)

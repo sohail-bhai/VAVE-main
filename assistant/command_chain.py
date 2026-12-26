@@ -1,15 +1,16 @@
 """Split "do X then Y" requests into separate commands.
 
 The model misses chains that name two clear actions. The parser is small on
-purpose: it only splits on "then", "and then" and semicolons, and leaves a
-sentence whole when a piece looks like ordinary prose ("then and now").
+purpose: it only splits on unquoted "then", "and then" and semicolons, and
+leaves a sentence whole when a piece looks like ordinary prose ("then and now"),
+a conditional, a correction, or quoted literal content.
 """
 
 from __future__ import annotations
 
 import re
 
-_SPLIT = re.compile(r"\s*(?:;|,?\s*\band\s+then\b|\bthen\b)\s*", re.IGNORECASE)
+_SPLIT_AT = re.compile(r"(?:;|,?\s*\band\s+then\b|\bthen\b)", re.IGNORECASE)
 
 # A piece that starts with "and" is usually the second half of a phrase, not
 # a command ("search for then and now").
@@ -31,12 +32,61 @@ _NEGATED_LEAD = re.compile(r"^(?:don['’]?t|do\s+not|never)\b", re.IGNORECASE)
 _PRONOUN_REF = re.compile(r"\b(?:it|that|them|those|this)\b", re.IGNORECASE)
 
 
+def _split_unquoted(text: str) -> list[str]:
+    """Split on chain delimiters only when outside quotes, escapes, and paths."""
+    in_quote = None
+    escaped = False
+    parts: list[str] = []
+    start = 0
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if escaped:
+            escaped = False
+            i += 1
+            continue
+        if in_quote is not None:
+            if ch == "\\" and in_quote == '"':
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+            i += 1
+            continue
+        # Do not split a Windows/file path containing ';' when surrounded by non-space chars.
+        if ch == ";" and i > 0 and i + 1 < n and not text[i - 1].isspace() and not text[i + 1].isspace():
+            i += 1
+            continue
+        match = _SPLIT_AT.match(text, i)
+        if match:
+            delim = match.group(0)
+            end = match.end()
+            # Word delimiters must have whitespace/boundary on both sides.
+            if delim != ";":
+                left_ok = i == 0 or text[i - 1].isspace() or text[i - 1] in ",;:"
+                right_ok = end == n or text[end].isspace()
+                if not (left_ok and right_ok):
+                    i += 1
+                    continue
+            parts.append(text[start:i])
+            start = end
+            i = end
+            continue
+        i += 1
+    parts.append(text[start:])
+    return parts
+
+
 def split_chain(text):
     """The steps in a spoken chain, or ``[text]`` when there is no chain."""
     raw = " ".join(str(text or "").split()).strip().rstrip(".!?")
     if not raw:
         return []
-    parts = [part.strip(" ,;:") for part in _SPLIT.split(raw)]
+    parts = [part.strip(" ,;:") for part in _split_unquoted(raw)]
     parts = [part for part in parts if part]
     if len(parts) < 2 or _CONDITIONAL.match(raw):
         return [raw]

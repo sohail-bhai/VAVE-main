@@ -91,7 +91,7 @@ def _redact_text(text: Any) -> str:
             cleaned,
         )
     except Exception:
-        return raw
+        return "[redacted: redaction failed]"
 
 
 @dataclass(frozen=True)
@@ -150,6 +150,8 @@ def from_legacy(tool: str, value: Any, *, dry_run: bool = False,
 
     if isinstance(value, ActionResult):
         result = value
+    elif isinstance(getattr(value, "action_result", None), ActionResult):
+        result = value.action_result
     elif isinstance(value, dict):
         result = _from_dict(tool, value, verification)
     elif isinstance(value, bool):  # before int: bool is an int subclass
@@ -211,6 +213,10 @@ def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResu
                             summary=_summary_of(value),
                             detail=_redact_text(value.get("detail") or value.get("reason") or "")[:300],
                             verification=verification)
+    if raw_status in ("failed", "failure", "error", "errored"):
+        return ActionResult(ActionStatus.FAILED, tool=tool,
+                            summary=_summary_of(value) or _redact_text(value.get("error") or raw_status)[:300],
+                            verification=verification)
     if "outcome" in value:  # agent_loop dialect
         return from_agent_outcome(tool, value)
     if value.get("error"):
@@ -218,7 +224,31 @@ def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResu
                             summary=_summary_of(value) or _redact_text(value["error"])[:300],
                             verification=verification)
     if "ok" in value:
-        ok = bool(value.get("ok"))
+        raw_ok = value.get("ok")
+        if isinstance(raw_ok, bool):
+            ok = raw_ok
+        elif isinstance(raw_ok, int):
+            ok = raw_ok == 1
+        elif isinstance(raw_ok, str):
+            norm_ok = raw_ok.strip().lower()
+            if norm_ok in ("true", "1", "yes", "ok"):
+                ok = True
+            elif norm_ok in ("false", "0", "no"):
+                ok = False
+            else:
+                return ActionResult(
+                    ActionStatus.UNCERTAIN, tool=tool,
+                    summary=_summary_of(value),
+                    detail=f"malformed boolean ok={norm_ok!r}",
+                    verification=Verification.NONE,
+                )
+        else:
+            return ActionResult(
+                ActionStatus.UNCERTAIN, tool=tool,
+                summary=_summary_of(value),
+                detail=f"malformed ok value of type {type(raw_ok).__name__}",
+                verification=Verification.NONE,
+            )
         return ActionResult(
             ActionStatus.SUCCEEDED if ok else ActionStatus.FAILED,
             tool=tool, summary=_summary_of(value), verification=verification)
