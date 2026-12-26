@@ -158,13 +158,29 @@ def register_task_routes(app, plane, runner):
         return plane.task_detail(task_id)
 
     @app.post("/api/tasks/{task_id}/delegate", status_code=201, tags=["tasks"])
-    def delegate_step(task_id: str, request: DelegateRequest):
+    def delegate_step(task_id: str, request: DelegateRequest, http_request: Request):
         """Hand part of this task to another agent, under the same task."""
         if plane.get_task(task_id) is None:
             raise HTTPException(status_code=404, detail="No such task.")
 
-        step = plane.delegate(task_id, request.label, capability=request.capability,
-                              agent_id=request.agent_id, after=request.after)
+        authenticated_agent = getattr(getattr(http_request, "state", None), "agent", None)
+        if authenticated_agent is not None and request.capability.strip():
+            from assistant.control.models import matches_pattern
+            agent_caps = list(authenticated_agent.get("capabilities") or [])
+            cap = request.capability.strip()
+            if not any(matches_pattern(pat, cap) for pat in agent_caps):
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Agent credential does not authorize capability '{cap}'.",
+                )
+
+        try:
+            step = plane.delegate(task_id, request.label, capability=request.capability,
+                                  agent_id=request.agent_id, after=request.after)
+        except RuntimeError as error:
+            raise HTTPException(status_code=409, detail=str(error))
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error))
         if step is None:
             raise HTTPException(
                 status_code=409,

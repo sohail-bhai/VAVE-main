@@ -554,6 +554,18 @@ class TaskExecutor:
                     last_error = error
                     if effects:
                         return self._ambiguous_failure(task_id, step, effects)
+                    # Remote/HTTP timeouts may have mutated external state even
+                    # though no local tool ran in this process: do not replay
+                    # consequential capabilities blindly on timeout.
+                    err_low = str(error or "").lower()
+                    is_remote_timeout = (
+                        agent is not None
+                        and str(getattr(agent, "framework", "") or "").lower() == "http"
+                        and (isinstance(error, TimeoutError) or "timed out" in err_low or "timeout" in err_low)
+                        and self._changes_things(step.capability)
+                    )
+                    if is_remote_timeout:
+                        return self._ambiguous_failure(task_id, step, (f"remote:{agent.id}",))
                     if attempt < self.max_attempts and not token.cancelled:
                         if not call_context.consume("retries"):
                             break

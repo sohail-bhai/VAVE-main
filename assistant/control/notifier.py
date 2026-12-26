@@ -139,10 +139,13 @@ class Notifier:
         self.channels = list(channels or [])
         self._history = []
         self._history_limit = history
+        self._seen_event_ids = set()
+        self._seen_event_order = []
         self._lock = threading.RLock()
         self._queue = queue.Queue(maxsize=256)
         self._closing = threading.Event()
         self.delivery_overflow = 0
+        self.delivery_stats = {"delivered": 0, "failed": 0, "deduped": 0, "overflow": 0}
         self._worker = threading.Thread(target=self._deliver_loop,
                                         daemon=True, name="vave-notifier")
         from assistant.reliability import lifecycle
@@ -229,6 +232,19 @@ class Notifier:
         if urgency is None:
             return          # on the timeline, not worth a buzz
 
+        ev_id = str(getattr(event, "id", "") or "")
+        with self._lock:
+            if ev_id and ev_id in self._seen_event_ids:
+                self.delivery_stats["deduped"] += 1
+                return
+            if ev_id:
+                self._seen_event_ids.add(ev_id)
+                self._seen_event_order.append(ev_id)
+                cap = max(64, self._history_limit * 4)
+                while len(self._seen_event_order) > cap:
+                    old = self._seen_event_order.pop(0)
+                    self._seen_event_ids.discard(old)
+
         notification = Notification(event, urgency)
         if hasattr(self.plane, "store") and self.plane.store:
             try:
@@ -252,6 +268,7 @@ class Notifier:
                     self._queue.put_nowait((channel, notification))
                 except queue.Full:
                     self.delivery_overflow += 1
+                    self.delivery_stats["overflow"] += 1
                     if self.delivery_overflow == 1:
                         logger.warning("Push queue saturated; consult notification history")
 
@@ -269,7 +286,11 @@ class Notifier:
             channel, notification = item
             try:
                 channel.deliver(notification)
+                with self._lock:
+                    self.delivery_stats["delivered"] += 1
             except Exception:
-                # A channel that is down must never stop the work.
+                # A channel that is down must never stop the work or claim delivered.
+                with self._lock:
+                    self.delivery_stats["failed"] += 1
                 logger.exception("Notification channel %s failed",
                                  getattr(channel, "name", channel))
