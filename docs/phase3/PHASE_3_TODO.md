@@ -160,13 +160,13 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [x] 3C.3-07 Checkpoint WP-3C.3 committed & verified for `feature/alina-vision-stabilization-wp3c3`.
 
 ### WP-3C.4 — Local/Shared Files, Clipboard & Data Transforms (28 rows)
-- [ ] 3C.4-01 Sandbox allow/deny matrix (`P-11`, `T-029/047/048/070/073/088/089/121/142/143`).
-- [ ] 3C.4-02 Direct tests for `write_clipboard` (`T-142`), clipboard history (`T-094`, `V-20`, `B-16`).
-- [ ] 3C.4-03 Analyse file, zip/spreadsheet round-trip tests (`T-002/035`).
-- [ ] 3C.4-04 API file routes A-064..A-072 incl. refusal paths.
-- [ ] 3C.4-05 Downloads/personal shortcuts handlers (`V-23`, `V-18`).
-- [ ] 3C.4-06 JSON store schema check if ownership applies (`DEF-19`).
-- [ ] 3C.4-07 Gate green; commit; matrix/todo updated.
+- [x] 3C.4-01 Sandbox allow/deny matrix and atomic writes (`P-11`, `T-029/047/048/070/073/088/089/121/142/143`): atomic temp+fsync+replace, ambiguity refusal, reserved device names, self-move prevention.
+- [x] 3C.4-02 Direct tests for `write_clipboard` (`T-142`, closes `DEF-10` gap), `read_clipboard` (`T-088`), clipboard history (`T-094`, `V-20`, `B-16`) with non-text format detection and secret filtering.
+- [x] 3C.4-03 Analyse file, atomic verified zip (`testzip()`) and spreadsheet round-trip tests (`T-002/029/035`).
+- [x] 3C.4-04 API file routes A-064..A-072 verified via `tests.test_api` + `tests.test_api_route_surface`.
+- [x] 3C.4-05 Downloads inbox handler (`V-23`) verified via `tests.test_downloads_inbox`.
+- [x] 3C.4-06 WP-3C.4 JSON store schema check not applicable (`DEF-19` remains scoped to `WP-3F.4`).
+- [x] 3C.4-07 Checkpoint WP-3C.4 committed & verified for `feature/alina-files-stabilization-wp3c4` (descending from `7dc254b`).
 
 ### WP-3C.5 — Overwatch, Netflix/Focus & Workspaces (11 rows)
 - [ ] 3C.5-01 Selector reachability for `start_overwatch`/`stop_overwatch` (`T-126/128`).

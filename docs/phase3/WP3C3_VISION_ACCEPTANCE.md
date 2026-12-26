@@ -32,9 +32,16 @@
 | `unicode_latin` | 520x120 | 1488.0 ms | 0.000 | 0.000 | 87.81 MB | 5.1 KB | `'Cafe Resume 2026'` *(ASCII-only fixture)* |
 | `scaled_720p` | 1280x720 | 1101.3 ms | 0.000 | 0.000 | 38.58 MB | 18.5 KB | `'High Resolution Screen Text'` |
 | `blank_black` | 320x200 | 0.3 ms | 0.000 | 0.000 | 0.00 MB | 2.2 KB | `''` *(short-circuited by `_is_blank_image`)* |
+| `accented_unicode` | 560x120 | 1813.6 ms | 0.091 | 0.500 | — | — | `'Café Résumé naive uber'` *(kept `é`, dropped `ï`/`ü`)* |
+| `code_traceback` | 700x140 | 2167.7 ms | 0.000 | 0.000 | — | — | `'TypeError: cannot unpack non-iterable File main.py, line 42'` |
+| `windows_dialog` | 520x160 | 1864.6 ms | 0.000 | 0.000 | — | — | `'Do you want to save changes? Save Cancel'` |
+| `unsupported_devanagari` | 480x120 | 1377.5 ms | 0.923 | 1.000 | — | — | `'000000 000000'` *(unsupported by default model)* |
+| `unsupported_arabic` | 480x120 | 1308.3 ms | 1.000 | 1.000 | — | — | `''` *(unsupported by default model)* |
 
 **Observed notes:**
-- 8/10 fixtures achieve `CER=0.000, WER=0.000`; `code_snippet` clipped trailing ` b`, and `low_contrast` shifted case (`Low` → `LOW`).
+- 10/13 Latin/code/dialog/UI/blank fixtures achieve `CER=0.000, WER=0.000`; `code_snippet` clipped trailing ` b`, `low_contrast` shifted case (`Low` → `LOW`), and `accented_unicode` preserved `é` but dropped diaeresis/umlaut (`naive uber`).
+- **Multilingual limitation:** Default RapidOCR ONNX weights do **not** support Devanagari or Arabic scripts (`CER >= 0.92`); do not claim multilingual OCR support without dedicated language models.
+- **Follow-up hardening (`DEF-35`..`DEF-37`):** `_verify_target_foreground()` fails closed across Windows/macOS/Linux; `read_screen_text()` strictly preserves `region`/`active_window`/`all_monitors` boundaries across UIA, RapidOCR, and VLM fallbacks; `ocr_screen()` translates `SM_XVIRTUALSCREEN`/`SM_YVIRTUALSCREEN` negative origins and DPI scale ratios.
 - JPEG `thumbnail((1024, 1024), q=80)` keeps VLM payloads compact (`3.4–18.5 KB` base64).
 - Traced peak memory during RapidOCR inference sits between `38.6–108.0 MB`; warm calls run ~`0.9–2.0 s` on CPU.
 
