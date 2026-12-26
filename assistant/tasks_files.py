@@ -11,14 +11,92 @@ from __future__ import annotations
 import logging
 logger = logging.getLogger(__name__)
 
+def _fsync_file(handle) -> bool:
+    """Flush OS buffers to storage.
+
+    Returns True when fsync succeeded, False when the underlying filesystem
+    explicitly reports fsync unsupported (EINVAL/ENOSYS/ENOTSUP/EOPNOTSUPP).
+    Genuine storage failures (EIO, ENOSPC, EDQUOT, EROFS, EACCES, EPERM, etc.)
+    are re-raised so callers preserve original data instead of swapping in an
+    unpersisted or corrupted file.
+    """
+    import errno
+    import os
+
+    unsupported = {
+        code for code in (
+            getattr(errno, "EINVAL", None),
+            getattr(errno, "ENOSYS", None),
+            getattr(errno, "ENOTSUP", None),
+            getattr(errno, "EOPNOTSUPP", None),
+        ) if code is not None
+    }
+    handle.flush()
+    try:
+        os.fsync(handle.fileno())
+        return True
+    except OSError as err:
+        if err.errno in unsupported:
+            logger.debug("fsync unsupported on fd (errno=%s); continuing without durability claim.", err.errno)
+            return False
+        raise
+
+
+def _publish_create_only(tmp_name: str, target_path, data: bytes | None = None) -> None:
+    """Atomically publish `tmp_name` to `target_path` without overwriting.
+
+    Uses os.link() (atomic create-only on NTFS and POSIX) so a concurrent
+    destination creator causes FileExistsError instead of being overwritten.
+    """
+    import errno
+    import os
+
+    unsupported = {
+        code for code in (
+            getattr(errno, "ENOSYS", None),
+            getattr(errno, "ENOTSUP", None),
+            getattr(errno, "EOPNOTSUPP", None),
+            getattr(errno, "EXDEV", None),
+        ) if code is not None
+    }
+    try:
+        os.link(tmp_name, target_path)
+    except FileExistsError:
+        raise FileExistsError(f"Refusing to overwrite existing file '{target_path}'.")
+    except (AttributeError, NotImplementedError) as link_err:
+        if data is None:
+            raise FileExistsError(f"Cannot safely create '{target_path}' without overwrite support: {link_err}") from link_err
+        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+        fd = os.open(str(target_path), flags)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            _fsync_file(handle)
+        return
+    except OSError as err:
+        if err.errno in unsupported and data is not None:
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+            fd = os.open(str(target_path), flags)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+                _fsync_file(handle)
+            return
+        raise
+    else:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            logger.debug("Temp cleanup after link failed for %s", tmp_name, exc_info=True)
+
+
 def _atomic_write_bytes(target_path, data: bytes, *, overwrite: bool = True,
                         expected_mtime_ns: int | None = None,
                         expected_size: int | None = None) -> None:
-    """Atomically write `data` to `target_path` via sibling temp file + os.replace.
+    """Atomically write `data` to `target_path` via sibling temp file.
 
-    Preserves existing file permissions, optionally refuses overwriting an
-    existing file (`overwrite=False`), and rejects concurrent modification when
-    `expected_mtime_ns` / `expected_size` no longer match the live target.
+    Uses atomic create-only publication (`os.link`) when `overwrite=False` so a
+    concurrent destination creator can never be clobbered. On `overwrite=True`,
+    preserves existing file mode, enforces optional concurrency guards, and
+    propagates genuine `os.fsync()` storage errors.
     """
     import os
     import stat
@@ -27,7 +105,8 @@ def _atomic_write_bytes(target_path, data: bytes, *, overwrite: bool = True,
 
     target = Path(target_path)
     existing_mode = None
-    if target.exists():
+    had_target = target.exists()
+    if had_target:
         if not overwrite:
             raise FileExistsError(f"Refusing to overwrite existing file '{target}'.")
         st = target.stat()
@@ -48,31 +127,35 @@ def _atomic_write_bytes(target_path, data: bytes, *, overwrite: bool = True,
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
-            handle.flush()
-            try:
-                os.fsync(handle.fileno())
-            except OSError:
-                logger.debug("fsync unavailable on %s", tmp_name, exc_info=True)
+            _fsync_file(handle)
         if existing_mode is not None:
             try:
                 os.chmod(tmp_name, existing_mode)
             except OSError:
                 logger.debug("chmod preserve skipped for %s", tmp_name, exc_info=True)
-        # Re-check concurrency immediately before swap.
-        if target.exists() and (expected_mtime_ns is not None or expected_size is not None):
-            st_now = target.stat()
-            if expected_mtime_ns is not None and st_now.st_mtime_ns != expected_mtime_ns:
-                raise RuntimeError(f"Concurrent modification detected on '{target}' before replace.")
-            if expected_size is not None and st_now.st_size != expected_size:
-                raise RuntimeError(f"Concurrent modification detected on '{target}' before replace.")
+        if not overwrite:
+            _publish_create_only(tmp_name, target, data=data)
+            tmp_name = None
+            return
+        if expected_mtime_ns is not None or expected_size is not None:
+            if not target.exists():
+                if had_target:
+                    raise RuntimeError(f"Destination '{target}' was removed during guarded update.")
+            else:
+                st_now = target.stat()
+                if expected_mtime_ns is not None and st_now.st_mtime_ns != expected_mtime_ns:
+                    raise RuntimeError(f"Concurrent modification detected on '{target}' before replace.")
+                if expected_size is not None and st_now.st_size != expected_size:
+                    raise RuntimeError(f"Concurrent modification detected on '{target}' before replace.")
         os.replace(tmp_name, target)
-    except BaseException:
-        try:
-            if os.path.exists(tmp_name):
-                os.unlink(tmp_name)
-        except OSError:
-            logger.debug("Temp cleanup failed for %s", tmp_name, exc_info=True)
-        raise
+        tmp_name = None
+    finally:
+        if tmp_name is not None:
+            try:
+                if os.path.exists(tmp_name):
+                    os.unlink(tmp_name)
+            except OSError:
+                logger.debug("Temp cleanup failed for %s", tmp_name, exc_info=True)
 
 
 def list_directory(path="."):
@@ -538,7 +621,7 @@ def _format_bytes(size: int) -> str:
     return f"{value:.1f} GB"
 
 
-def compress_to_zip(source_path: str, output_path: str = "") -> str:
+def compress_to_zip(source_path: str, output_path: str = "", *, overwrite: bool = True) -> str:
     """Compress a file or folder into a verified .zip archive atomically."""
     import os
     import tempfile
@@ -568,68 +651,125 @@ def compress_to_zip(source_path: str, output_path: str = "") -> str:
         return f"FAILED: Refusing to compress {protected_src}."
 
     src_path = Path(resolved_src)
+    src_resolved = src_path.resolve()
     if output_path and str(output_path).strip():
         dest = Path(str(output_path).strip().strip('"').strip("'")).expanduser()
         if dest.suffix.lower() != ".zip":
             dest = dest.with_suffix(".zip")
     elif src_path.is_dir():
         dest = src_path.parent / f"{src_path.name}.zip"
+    elif src_path.suffix.lower() == ".zip":
+        return (
+            f"FAILED: Source '{src_path}' is already a .zip file; "
+            "specify a distinct output_path so the archive is not replaced by itself."
+        )
     else:
         dest = src_path.with_suffix(".zip")
+
+    dest_resolved = dest.resolve()
+    if src_resolved == dest_resolved:
+        return f"FAILED: Archive output path '{dest}' cannot be the same as source '{src_path}'."
+    if src_path.exists() and dest.exists():
+        try:
+            if os.path.samefile(src_path, dest):
+                return f"FAILED: Archive output path '{dest}' aliases source '{src_path}'."
+        except OSError:
+            pass
+    if src_path.is_dir() and src_resolved in dest_resolved.parents:
+        return f"FAILED: Archive output path '{dest}' cannot be inside source folder '{src_path}'."
+
+    if not overwrite and dest.exists():
+        return f"FAILED: Refusing to overwrite existing archive '{dest}'."
 
     denied, reason = guard._is_hard_denied("compress_to_zip", {"output_path": str(dest), "source_path": str(src_path)})
     if denied:
         return f"FAILED: {reason}"
 
+    def _write_member_streaming(zf: zipfile.ZipFile, file_p: Path, arcname: str) -> None:
+        info = zipfile.ZipInfo.from_file(file_p, arcname=arcname)
+        info.compress_type = zipfile.ZIP_DEFLATED
+        with open(file_p, "rb") as src_f, zf.open(info, "w") as dst_f:
+            while True:
+                call_context.check_cancelled()
+                chunk = src_f.read(65536)
+                if not chunk:
+                    break
+                dst_f.write(chunk)
+
     tmp_name = None
     try:
         call_context.check_cancelled()
-        dest_resolved = dest.resolve()
         dest.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent))
         os.close(fd)
+        tmp_resolved = Path(tmp_name).resolve()
         archived_files = 0
+        expected_entries: set[str] = set()
+        skipped_protected: list[str] = []
+
         with zipfile.ZipFile(tmp_name, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             if src_path.is_file():
                 call_context.check_cancelled()
-                zf.write(src_path, arcname=src_path.name)
+                _write_member_streaming(zf, src_path, src_path.name)
+                expected_entries.add(src_path.name.replace("\\", "/"))
                 archived_files = 1
             else:
-                src_resolved = src_path.resolve()
                 has_entries = False
                 for root, dirs, files in os.walk(src_resolved):
                     call_context.check_cancelled()
                     root_path = Path(root)
                     if not dirs and not files:
-                        rel_dir = root_path.relative_to(src_resolved.parent)
-                        zf.writestr(str(rel_dir).replace("\\", "/") + "/", "")
+                        rel_dir = str(root_path.relative_to(src_resolved.parent)).replace("\\", "/") + "/"
+                        zf.writestr(rel_dir, "")
+                        expected_entries.add(rel_dir)
                         has_entries = True
                     for filename in files:
                         call_context.check_cancelled()
                         file_p = root_path / filename
-                        if file_p.resolve() == dest_resolved:
+                        file_res = file_p.resolve()
+                        if file_res == dest_resolved or file_res == tmp_resolved:
                             continue
                         if guard.is_protected_read_path(str(file_p)):
+                            skipped_protected.append(str(file_p.relative_to(src_resolved)))
                             continue
-                        rel = file_p.relative_to(src_resolved.parent)
-                        zf.write(file_p, arcname=str(rel))
+                        rel = str(file_p.relative_to(src_resolved.parent)).replace("\\", "/")
+                        _write_member_streaming(zf, file_p, rel)
+                        expected_entries.add(rel)
                         archived_files += 1
                         has_entries = True
                 if not has_entries:
-                    zf.writestr(f"{src_path.name}/", "")
+                    empty_name = f"{src_path.name}/"
+                    zf.writestr(empty_name, "")
+                    expected_entries.add(empty_name)
+
+        with open(tmp_name, "r+b") as sync_fh:
+            _fsync_file(sync_fh)
 
         with zipfile.ZipFile(tmp_name, "r") as check_zf:
             bad_member = check_zf.testzip()
             if bad_member is not None:
                 return f"FAILED: Zip integrity check failed on member '{bad_member}'."
-        os.replace(tmp_name, dest)
-        tmp_name = None
+            actual_entries = {name.replace("\\", "/") for name in check_zf.namelist()}
+            missing = expected_entries - actual_entries
+            if missing:
+                return f"FAILED: Zip archive is missing expected entries: {sorted(missing)[:5]}"
+
+        if overwrite:
+            os.replace(tmp_name, dest)
+            tmp_name = None
+        else:
+            _publish_create_only(tmp_name, dest, data=None)
+            tmp_name = None
 
         if not dest.exists() or dest.stat().st_size <= 0:
             return f"FAILED: Zip archive was not created at {dest}."
+        note = (
+            f" (skipped {len(skipped_protected)} protected file(s))"
+            if skipped_protected else ""
+        )
         return (
             f"Compressed '{src_path}' into '{dest}' "
-            f"({archived_files} file(s), {_format_bytes(dest.stat().st_size)})."
+            f"({archived_files} file(s), {_format_bytes(dest.stat().st_size)}){note}."
         )
     except call_context.Cancelled:
         raise

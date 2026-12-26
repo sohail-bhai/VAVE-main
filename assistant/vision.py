@@ -556,40 +556,15 @@ def read_screen_text(*, region=None, all_monitors=False, active_window=False):
         except Exception as e:
             logger.info(f"[Vision Error] Tesseract read failed: {e}")
 
-    # When an explicit region is requested, never fall back to scanning
-    # unrelated background windows via UIA; use pixel-scoped RapidOCR + VLM.
-    if scoped_region is not None:
-        if active_window:
-            try:
-                from assistant.tasks_common import _ensure_com
-                _ensure_com()
-                import uiautomation as auto
-                fg = auto.GetForegroundControl()
-                if fg is not None and not assistant_window(fg.Name):
-                    for ctrl, _depth in auto.WalkControl(fg, maxDepth=6):
-                        if ctrl.ControlType in (auto.ControlType.DocumentControl, auto.ControlType.EditControl) or ctrl.ClassName in ("RichEditD2DPT", "Edit"):
-                            tp = None
-                            try:
-                                tp = ctrl.GetTextPattern()
-                            except Exception:
-                                tp = None
-                            doc_text = tp.DocumentRange.GetText(-1) if tp else None
-                            if doc_text is None:
-                                try:
-                                    vp = ctrl.GetValuePattern()
-                                    doc_text = vp.Value if vp else None
-                                except Exception:
-                                    doc_text = None
-                            if doc_text is not None:
-                                return doc_text.replace("\r\n", "\n").replace("\r", "\n").strip()
-            except Exception as e:
-                logger.info(f"[Vision Error] Scoped UIA read failed: {e}")
+    # When an explicit region is supplied, never use full-window UIA document
+    # extraction (even when active_window=True); stay strictly pixel-scoped.
+    if region is not None:
         try:
             ocr_lines = [label for label, _box, _score in ocr_screen(within=scoped_region, all_monitors=all_monitors)]
             if ocr_lines:
                 return "\n".join(ocr_lines)
         except Exception as e:
-            logger.info(f"[Vision Error] Scoped RapidOCR read failed: {e}")
+            logger.info("[Vision Error] Scoped RapidOCR read failed: %s", type(e).__name__)
         try:
             vlm_res = analyze_screen(
                 prompt="Transcribe all readable text visible in this region. Return only the visible text.",
@@ -599,8 +574,77 @@ def read_screen_text(*, region=None, all_monitors=False, active_window=False):
             if vlm_res and not vlm_res.startswith("Error"):
                 return vlm_res
         except Exception as e:
-            logger.info(f"[Vision Error] Scoped VLM transcription failed: {e}")
+            logger.info("[Vision Error] Scoped VLM transcription failed: %s", type(e).__name__)
         return "No readable text found in the requested region."
+
+    # active_window=True without a smaller region: inspect ONLY the current
+    # foreground window and discard results if focus changed mid-read.
+    if active_window:
+        from assistant import desktop_execution
+        fg_before = None
+        try:
+            fg_before = desktop_execution.foreground_handle()
+        except Exception:
+            fg_before = None
+        try:
+            from assistant.tasks_common import _ensure_com
+            _ensure_com()
+            import uiautomation as auto
+            fg = auto.GetForegroundControl()
+            if fg is not None and not assistant_window(fg.Name):
+                for ctrl, _depth in auto.WalkControl(fg, maxDepth=6):
+                    if ctrl.ControlType in (auto.ControlType.DocumentControl, auto.ControlType.EditControl) or ctrl.ClassName in ("RichEditD2DPT", "Edit"):
+                        tp = None
+                        try:
+                            tp = ctrl.GetTextPattern()
+                        except Exception:
+                            tp = None
+                        doc_text = tp.DocumentRange.GetText(-1) if tp else None
+                        if doc_text is None:
+                            try:
+                                vp = ctrl.GetValuePattern()
+                                doc_text = vp.Value if vp else None
+                            except Exception:
+                                doc_text = None
+                        if doc_text is not None:
+                            try:
+                                fg_after = desktop_execution.foreground_handle()
+                            except Exception:
+                                fg_after = fg_before
+                            if fg_before and fg_after and int(fg_before) != int(fg_after):
+                                return ""
+                            return doc_text.replace("\r\n", "\n").replace("\r", "\n").strip()
+        except Exception as e:
+            logger.info("[Vision Error] Scoped UIA read failed: %s", type(e).__name__)
+        try:
+            ocr_lines = [label for label, _box, _score in ocr_screen(within=scoped_region, all_monitors=all_monitors)]
+            if ocr_lines:
+                try:
+                    fg_after = desktop_execution.foreground_handle()
+                except Exception:
+                    fg_after = fg_before
+                if fg_before and fg_after and int(fg_before) != int(fg_after):
+                    return ""
+                return "\n".join(ocr_lines)
+        except Exception as e:
+            logger.info("[Vision Error] Scoped RapidOCR read failed: %s", type(e).__name__)
+        try:
+            vlm_res = analyze_screen(
+                prompt="Transcribe all readable text visible in this window. Return only the visible text.",
+                region=scoped_region,
+                all_monitors=all_monitors,
+            )
+            if vlm_res and not vlm_res.startswith("Error"):
+                try:
+                    fg_after = desktop_execution.foreground_handle()
+                except Exception:
+                    fg_after = fg_before
+                if fg_before and fg_after and int(fg_before) != int(fg_after):
+                    return ""
+                return vlm_res
+        except Exception as e:
+            logger.info("[Vision Error] Scoped VLM transcription failed: %s", type(e).__name__)
+        return "No readable text found in the active window."
 
     # Tier 2 (unscoped): UIAutomation structural text extraction from active and candidate windows
     try:

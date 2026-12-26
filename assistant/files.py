@@ -10,6 +10,7 @@ Sharing is opt-in. With no shares configured, the answer to every request is
 "nothing is shared yet".
 """
 
+import hashlib
 import logging
 import mimetypes
 import os
@@ -19,6 +20,7 @@ import uuid
 from pathlib import Path
 
 from assistant.config import get_setting
+from assistant.tasks_files import _fsync_file, _publish_create_only
 
 logger = logging.getLogger(__name__)
 
@@ -244,6 +246,39 @@ def search(query, path="", limit=SEARCH_LIMIT, *, exact=False):
     return found
 
 
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while True:
+            chunk = handle.read(65536)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _dir_manifest(root: Path, *, include_identity: bool = True) -> dict[str, tuple]:
+    manifest: dict[str, tuple] = {}
+    base = root.resolve()
+    for folder, dirs, files in os.walk(base):
+        dirs.sort()
+        files.sort()
+        fp = Path(folder)
+        for d in dirs:
+            rel = str((fp / d).relative_to(base)).replace("\\", "/") + "/"
+            manifest[rel] = ("dir",)
+        for f in files:
+            item = fp / f
+            rel = str(item.relative_to(base)).replace("\\", "/")
+            st = os.stat(item)
+            sha = _sha256_file(item)
+            if include_identity:
+                manifest[rel] = ("file", st.st_ino, st.st_size, st.st_mtime_ns, sha)
+            else:
+                manifest[rel] = ("file", st.st_size, sha)
+    return manifest
+
+
 def save_upload(folder, filename, stream, overwrite=False):
     """Put a file from the phone onto the computer, inside a shared folder."""
     target_dir = resolve(folder)
@@ -262,8 +297,8 @@ def save_upload(folder, filename, stream, overwrite=False):
         raise FileAccessError("That one is not shared.")
 
     destination = target_dir / safe_name
+    stem, suffix = destination.stem, destination.suffix
     if destination.exists() and not overwrite:
-        stem, suffix = destination.stem, destination.suffix
         destination = target_dir / f"{stem}-{uuid.uuid4().hex[:8]}{suffix}"
 
     fd, tmp_name = tempfile.mkstemp(
@@ -274,19 +309,29 @@ def save_upload(folder, filename, stream, overwrite=False):
     try:
         with os.fdopen(fd, "wb") as handle:
             shutil.copyfileobj(stream, handle)
-            handle.flush()
+            _fsync_file(handle)
+        if overwrite:
+            os.replace(tmp_name, destination)
+            tmp_name = None
+        else:
+            # Collision-safe create-only publication: retry with fresh suffix
+            # if another writer created the chosen name during upload staging.
+            for attempt in range(5):
+                try:
+                    _publish_create_only(tmp_name, destination, data=None)
+                    tmp_name = None
+                    break
+                except FileExistsError:
+                    if attempt == 4:
+                        raise FileAccessError("Could not allocate a unique upload filename.")
+                    destination = target_dir / f"{stem}-{uuid.uuid4().hex[:8]}{suffix}"
+    finally:
+        if tmp_name is not None:
             try:
-                os.fsync(handle.fileno())
+                if os.path.exists(tmp_name):
+                    os.unlink(tmp_name)
             except OSError:
-                logger.debug("fsync unavailable on %s", tmp_name, exc_info=True)
-        os.replace(tmp_name, destination)
-    except BaseException:
-        try:
-            if os.path.exists(tmp_name):
-                os.unlink(tmp_name)
-        except OSError:
-            logger.debug("Temp upload cleanup failed for %s", tmp_name, exc_info=True)
-        raise
+                logger.debug("Temp upload cleanup failed for %s", tmp_name, exc_info=True)
 
     logger.info("Received %s into %s", destination.name, target_dir)
     return _entry(destination, root=target_dir)
@@ -345,19 +390,68 @@ def move(source, destination):
 
     if cross_device:
         tmp_stage = to_parent / f".{leaf}.{uuid.uuid4().hex[:8]}.moving"
+        published = False
         try:
             if from_path.is_dir():
+                src_manifest = _dir_manifest(from_path, include_identity=True)
+                src_content_manifest = _dir_manifest(from_path, include_identity=False)
                 shutil.copytree(str(from_path), str(tmp_stage))
-                os.replace(str(tmp_stage), str(to_path))
+                if _dir_manifest(tmp_stage, include_identity=False) != src_content_manifest:
+                    raise FileAccessError("Cross-volume directory copy verification failed.")
+                if _dir_manifest(from_path, include_identity=True) != src_manifest:
+                    raise FileAccessError("Source directory changed during cross-volume move; original preserved.")
+                if to_path.exists():
+                    raise FileAccessError("Something is already called that.")
+                os.rename(str(tmp_stage), str(to_path))
+                published = True
+                if _dir_manifest(from_path, include_identity=True) != src_manifest:
+                    raise FileAccessError(
+                        "Source directory changed before cleanup; destination holds the snapshot copy and source was preserved."
+                    )
                 shutil.rmtree(str(from_path))
             else:
-                shutil.copy2(str(from_path), str(tmp_stage))
-                if tmp_stage.stat().st_size != from_path.stat().st_size:
-                    raise FileAccessError("Cross-volume move size verification failed.")
-                os.replace(str(tmp_stage), str(to_path))
+                st_before = os.stat(from_path)
+                digest_before = _sha256_file(from_path)
+                with open(from_path, "rb") as src_f, open(tmp_stage, "wb") as dst_f:
+                    shutil.copyfileobj(src_f, dst_f)
+                    _fsync_file(dst_f)
+                try:
+                    shutil.copystat(str(from_path), str(tmp_stage))
+                except OSError:
+                    logger.debug("copystat skipped for %s", tmp_stage, exc_info=True)
+                if _sha256_file(tmp_stage) != digest_before:
+                    raise FileAccessError("Cross-volume move checksum verification failed.")
+                # Verify source identity & contents before publishing destination.
+                st_mid = os.stat(from_path)
+                if (
+                    st_mid.st_ino != st_before.st_ino
+                    or st_mid.st_size != st_before.st_size
+                    or st_mid.st_mtime_ns != st_before.st_mtime_ns
+                    or _sha256_file(from_path) != digest_before
+                ):
+                    raise FileAccessError("Source file changed during cross-volume move; original preserved.")
+                _publish_create_only(str(tmp_stage), to_path, data=None)
+                published = True
+                # Verify source identity & contents once more immediately before deletion.
+                try:
+                    st_post = os.stat(from_path)
+                    still_identical = (
+                        st_post.st_ino == st_before.st_ino
+                        and st_post.st_size == st_before.st_size
+                        and st_post.st_mtime_ns == st_before.st_mtime_ns
+                        and _sha256_file(from_path) == digest_before
+                    )
+                except OSError:
+                    still_identical = False
+                if not still_identical:
+                    raise FileAccessError(
+                        "Source file changed before deletion; destination holds the snapshot copy and source was preserved."
+                    )
                 from_path.unlink()
-        except BaseException:
-            if tmp_stage.exists():
+        except FileExistsError as exists_err:
+            raise FileAccessError("Something is already called that.") from exists_err
+        finally:
+            if not published and tmp_stage.exists():
                 if tmp_stage.is_dir():
                     shutil.rmtree(str(tmp_stage), ignore_errors=True)
                 else:
@@ -365,9 +459,14 @@ def move(source, destination):
                         tmp_stage.unlink()
                     except OSError:
                         logger.debug("Temp move cleanup skipped for %s", tmp_stage, exc_info=True)
-            raise
     else:
-        shutil.move(str(from_path), str(to_path))
+        try:
+            if from_path.is_file():
+                _publish_create_only(str(from_path), to_path, data=None)
+            else:
+                os.rename(str(from_path), str(to_path))
+        except FileExistsError as exists_err:
+            raise FileAccessError("Something is already called that.") from exists_err
 
     if from_path.exists() or not to_path.exists():
         raise FileAccessError("Move could not be verified on disk.")
