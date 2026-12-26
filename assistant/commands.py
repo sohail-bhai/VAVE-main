@@ -670,15 +670,18 @@ def execute_command_detailed(command, auto_confirm=False):
             return CommandOutcome(handled=True)
 
     if is_quit_command(command):
-        # "stop" is also how a running walkthrough is ended. The bare word
-        # used to quit the assistant out from under a walkthrough, which is
-        # a surprise in the middle of a guided procedure.
+        # "stop" / "cancel" can end a walkthrough or cancel a live paused task.
+        # Ending the entire assistant session while one is waiting surprises the user.
         text = str(command or "").strip().lower()
         if text in ("stop", "cancel"):
             from assistant.guidance import stop_active
             if stop_active():
                 speak("Walkthrough stopped.")
                 return CommandOutcome(handled=True)
+            from assistant.netflix_task import handle_cancel, paused_tasks
+            if any(not row.get("expired") for row in paused_tasks()):
+                if handle_cancel("cancel the paused task", speak):
+                    return CommandOutcome(handled=True)
         speak(f"Goodbye {get_setting('user_name', 'Sir')}.")
         return CommandOutcome(
             handled=True, should_continue=False,

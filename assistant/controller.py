@@ -356,7 +356,16 @@ class AssistantController:
             self.set_state(AssistantState.IDLE)
             return True
 
-        if command.rstrip(".!?") in {"stop this task", "stop current task", "cancel current task"}:
+        if command.rstrip(".!?") in {
+            "stop this task",
+            "stop current task",
+            "cancel current task",
+            "emergency stop",
+            "abort task",
+            "abort current task",
+            "stop what you're doing",
+            "stop what you are doing",
+        }:
             self.stop_current_task()
             return True
 

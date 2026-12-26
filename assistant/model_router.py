@@ -167,8 +167,36 @@ _OPTIONAL_ADDRESS_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 _NEGATED_ACTION_RE = re.compile(
-    r"^(?:don['\u2019]?t|do\s+not|dont|never|no\s+need\s+to)\s+"
+    r"^(?:(?:wait|no|nope|nah|actually|sorry|hold\s+on)[,\s]+)*"
+    r"(?:don['\u2019]?t|do\s+not|dont|never|no\s+need\s+to)\s+"
     r"(?!let\s+me\s+forget\b|forget\b)",
+    re.IGNORECASE,
+)
+_DISMISSAL_RE = re.compile(
+    r"^(?:(?:actually|wait|no|nope|nah|ok(?:ay)?|thanks?|thx|acha|accha|nahi|bas|sorry|oh)[,\s]+)*"
+    r"(?:never\s*mind|leave\s+it|forget\s+(?:it|that|about\s+it)|skip\s+it|"
+    r"drop\s+it|ignore\s+that|scratch\s+that|rehne\s+do|chhod\s+do|"
+    r"kuch\s+nahi|bas\s+karo|no\s+thanks?)$",
+    re.IGNORECASE,
+)
+_POLITE_QUESTION_PREFIX_RE = re.compile(
+    r"^(?:(?:wait|actually|hold\s+on|also|btw|by\s+the\s+way|hmm|oh)[,\s]+)*"
+    r"(?:(?:can|could|would|will)\s+you\s+(?:please\s+)?|do\s+you\s+know\s+)?",
+    re.IGNORECASE,
+)
+_UNCONDITIONAL_HYPOTHETICAL_RE = re.compile(
+    r"^(?:imagine\b|suppose\b|how\s+(?:do|can|would)\s+i\s+delete\b|what\s+if\s+i\s+delete\b)",
+    re.IGNORECASE,
+)
+_ADVISORY_OR_HYPOTHETICAL_RE = re.compile(
+    r"^(?:should\s+i\b|"
+    r"is\s+it\s+(?:safe|okay|ok|good|bad|wise|better)\s+to\b|"
+    r"what\s+(?:would\s+happen|happens)\s+if\s+i\b|"
+    r"what\s+if\s+i\b)",
+    re.IGNORECASE,
+)
+_IMPERATIVE_FOLLOWUP_RE = re.compile(
+    r"\b(?:and\s+then|then|and\s+(?:open|run|check|create|delete|save|send|close|restart|shutdown))\b",
     re.IGNORECASE,
 )
 _AFFIRMATIVE_PIVOT_RE = re.compile(
@@ -217,21 +245,27 @@ _LIVE_OR_PERSONAL_TARGET_RE = re.compile(
 )
 _PURE_CHAT_TOKEN_RE = re.compile(
     r"^(?:hi+|hey+|hello+|helo+|hii+|yo|greetings?|good\s+(?:morning|afternoon|evening|night)|"
-    r"bye+|goodbye|see\s+ya|farewell|thanks?|thank\s+you|thx|ty|ok(?:ay)?|cool|nice|"
+    r"bye+|goodbye|see\s+ya|farewell|thanks?|thank\s+you|thx|ty|tysm|np|ok(?:ay)?|cool|nice|"
     r"great|awesome|sorry|please|plz|pls|alina|vave|jarvis|buddy|mate|friend|there|"
     r"how|are|is|you|doing|going|it|your|day|what'?s|up|who|can|do|tell|me|a|an|"
     r"joke|riddle|fun|fact|say|greet|back|briefly|quickly|short|shortly|politely|"
     r"warmly|friendly|nicely|kindly|calmly|softly|cheerfully|simply|plainly|casually|"
     r"offline|locally|in|one|two|few|word|words|line|sentence|again|just|for|the|"
-    r"help|so|much|lot|very|talking|to|chatting|nice|glad|good|evening|morning|"
-    r"afternoon|night|welcome|sup|well|umm*|uhh*|\d+|plus|minus|times|divided|by|"
+    r"help|so|much|lot|sm|very|talking|to|chatting|glad|good|gud|evening|morning|mrng|"
+    r"afternoon|night|gm|gn|welcome|sup|well|umm*|uhh*|r|u|ur|hw|hru|wbu|yep|ya|nope|"
+    r"yaar|bhai|dost|kya|haal|hai|kaise|ho|sab|theek|thik|accha|acha|haan|ji|"
+    r"shukriya|dhanyavaad|dhanyavad|namaste|salam|salaam|bahut|badiya|badhiya|mast|nahi|"
+    r"\d+|plus|minus|times|divided|by|"
     r"and|\+|\-|\*|\/|what|my|name|am|i|about|yourself)$",
     re.IGNORECASE,
 )
 _PURE_CHAT_ANCHOR_RE = re.compile(
     r"\b(?:hi+|hey+|hello+|helo+|hii+|yo|greetings?|good\s+(?:morning|afternoon|evening|night)|"
-    r"bye+|goodbye|see\s+ya|farewell|thanks?|thank\s+you|thx|ty|ok(?:ay)?|cool|nice|"
-    r"great|awesome|sorry|alina|vave|jarvis|how(?:'s|\s+is|\s+are)|what'?s\s+up|who\s+are\s+you|"
+    r"gud\s+mrng|gm|gn|bye+|goodbye|see\s+ya|farewell|thanks?|thank\s+you|thx|ty|tysm|"
+    r"ok(?:ay)?|cool|nice|great|awesome|sorry|alina|vave|jarvis|how(?:'s|\s+is|\s+are)|"
+    r"(?:how|hw)\s+r\s+u|hru|what'?s\s+up|who\s+are\s+you|"
+    r"kya\s+haal|kaise\s+ho|sab\s+(?:theek|thik)|(?:theek|thik)\s+hai|"
+    r"shukriya|dhanyavaad|dhanyavad|namaste|salaa?m|"
     r"what\s+can\s+you\s+do|tell\s+me\s+(?:a\s+)?(?:joke|riddle|fun\s+fact)|"
     r"say\s+(?:hi+|hello+|hey+|welcome|good\s+(?:morning|evening|afternoon|night))|"
     r"greet\s+me|what\s+is\s+\d+\s*(?:plus|minus|times|divided|\+|\-|\*|\/)\s*\d+)\b",
@@ -245,6 +279,8 @@ _NON_CHAT_ACTION_RE = re.compile(
     r"email|search|find|browse|play|pause|stop|note|jot|remember|recall|"
     r"read|list|check|run|execute|install|build|implement|refactor|fix|debug|"
     r"edit|update|commit|merge|deploy|turn|set|put|add|clear|sync|export|"
+    r"kholo|khol|band|karo|kar|likho|likh|bhejo|bhej|chalao|chala|dhundho|dhundh|"
+    r"batao|bata|lo|dekho|dekh|suno|sun|"
     r"notepad|chrome|brave|edge|firefox|explorer|vscode|terminal|powershell|cmd)\b",
     re.IGNORECASE,
 )
@@ -272,8 +308,14 @@ def classify_conversation_mode(instruction: str) -> str:
     # Strip optional conversational address prefix ("Hey VAVE, ...").
     body = _OPTIONAL_ADDRESS_PREFIX_RE.sub("", cleaned).strip() or cleaned
 
-    if re.match(r"^(?:imagine\b|suppose\b|how (?:do|can|would) I delete\b|what if I delete\b)", body, re.I):
+    if _UNCONDITIONAL_HYPOTHETICAL_RE.search(body):
         return "meta_explanation"
+
+    if _ADVISORY_OR_HYPOTHETICAL_RE.search(body) and not _IMPERATIVE_FOLLOWUP_RE.search(body):
+        return "meta_explanation"
+
+    if _DISMISSAL_RE.match(body):
+        return "negated_action"
 
     if _NEGATED_ACTION_RE.search(body) and not _AFFIRMATIVE_PIVOT_RE.search(body):
         return "negated_action"
@@ -281,14 +323,11 @@ def classify_conversation_mode(instruction: str) -> str:
     if _SESSION_RECALL_RE.search(body):
         return "session_recall"
 
+    question_body = _POLITE_QUESTION_PREFIX_RE.sub("", body).strip() or body
     if (
-        _META_EXPLANATION_RE.search(body)
-        and not _LIVE_OR_PERSONAL_TARGET_RE.search(body)
-        and not re.search(
-            r"\b(?:and\s+then|then|and\s+(?:open|run|check|create|delete|save|send|close|restart|shutdown))\b",
-            body,
-            re.IGNORECASE,
-        )
+        _META_EXPLANATION_RE.search(question_body)
+        and not _LIVE_OR_PERSONAL_TARGET_RE.search(question_body)
+        and not _IMPERATIVE_FOLLOWUP_RE.search(question_body)
     ):
         return "meta_explanation"
 

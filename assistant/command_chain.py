@@ -16,16 +16,22 @@ _SPLIT_AT = re.compile(r"(?:;|,?\s*\band\s+then\b|\bthen\b)", re.IGNORECASE)
 # a command ("search for then and now").
 _NOT_A_STEP = re.compile(r"^(?:and|but|or)\b", re.IGNORECASE)
 
-# "If it rains then close the window" is one conditional request, not two commands.
+# "If it rains then close the window" and hypotheticals ("Imagine deleting a
+# file then mute microphone") are single non-executable requests, not chains.
 _CONDITIONAL = re.compile(
-    r"^(?:if|when|whenever|unless|while|after|before|as\s+soon\s+as)\b",
+    r"^(?:if|when|whenever|unless|while|after|before|as\s+soon\s+as|imagine|suppose)\b",
     re.IGNORECASE,
 )
 
 # Self-corrections supersede the previous clause ("open Chrome then actually use
-# Brave instead"): splitting them would execute the discarded step first.
+# Brave instead", "open Chrome then no, open Brave", "open Notepad then stop"):
+# splitting them would execute the discarded step first. Bare "stop"/"cancel"
+# are matched without blocking legitimate steps like "stop overwatch".
 _CORRECTION = re.compile(
-    r"^(?:actually|instead|wait\s+no|no\s+wait|never\s*mind|i\s+meant|sorry\s+i\s+meant)\b",
+    r"^(?:(?:actually|instead|wait\s+no|no\s+wait|never\s*mind|i\s+meant|sorry\s+i\s+meant|"
+    r"scratch\s+that|forget\s+that|ignore\s+that|drop\s+that|leave\s+it)\b|"
+    r"(?:no|nope|nah|wait)\s*,|"
+    r"(?:cancel|stop)(?:\s*(?:,|$|\b(?:that|it)\b)))",
     re.IGNORECASE,
 )
 _NEGATED_LEAD = re.compile(r"^(?:don['’]?t|do\s+not|never)\b", re.IGNORECASE)

@@ -169,13 +169,13 @@ def get_system_prompt_for_tools(tool_names=None):
 
 
 def skip_memory_for(query) -> bool:
-    """True when a turn is pure chat, negation, or meta-explanation needing no RAG lookup."""
+    """True when a turn is pure chat, negation, session recall, or meta-explanation needing no RAG lookup."""
     text = str(query or "").strip()
     if not text or len(text) <= 3:
         return True
     from assistant.model_router import classify_conversation_mode
     mode = classify_conversation_mode(text)
-    return mode in ("pure_chat", "meta_explanation", "negated_action")
+    return mode in ("pure_chat", "meta_explanation", "negated_action", "session_recall")
 
 
 def _memory_message(query):

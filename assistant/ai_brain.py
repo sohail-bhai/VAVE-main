@@ -680,18 +680,32 @@ def ask_ai(command, auto_confirm=False):
         conversation_history = trim_history(conversation_history)
 
     # 3. Retrieve relevant permanent memories based on current query (RAG),
-    # skipping pure greetings/simple arithmetic to save latency and tokens.
+    # skipping pure greetings/simple arithmetic/session recall to save latency
+    # and tokens. Degrade honestly if the memory store fails instead of crashing.
     from assistant.brain_prompts import skip_memory_for
-    extras = [] if skip_memory_for(clean_command) else [_memory_message(clean_command)]
+    extras = []
+    if not skip_memory_for(clean_command):
+        try:
+            extras = [_memory_message(clean_command)]
+        except Exception:
+            logger.warning("Memory retrieval failed during context build; continuing without RAG memory.", exc_info=True)
     chat_context = call_context.get_chat_context()
     if chat_context:
         extras.insert(0, {"role": "system", "content": chat_context})
     _brain_started = time.time()
-    reply = _agent_loop(conversation_history,
-                        extra_messages=extras,
-                        tools=select_tools(clean_command),
-                        auto_confirm=auto_confirm,
-                        return_details=True)
+    try:
+        reply = _agent_loop(conversation_history,
+                            extra_messages=extras,
+                            tools=select_tools(clean_command),
+                            auto_confirm=auto_confirm,
+                            return_details=True)
+    except call_context.Cancelled:
+        with _history_lock:
+            if (conversation_history
+                    and conversation_history[-1].get("role") == "user"
+                    and conversation_history[-1].get("content") == clean_command):
+                conversation_history.pop()
+        raise
 
     # One brain-stage sample: the model loop only, so fast-path answers
     # (which skip the model entirely) do not dilute it.
@@ -795,7 +809,12 @@ def run_task_step(instruction, context="", auto_confirm=True,
         conversation.append({"role": "user", "content": instruction})
 
         from assistant.brain_prompts import skip_memory_for
-        task_extras = [] if skip_memory_for(instruction) else [_memory_message(instruction)]
+        task_extras = []
+        if not skip_memory_for(instruction):
+            try:
+                task_extras = [_memory_message(instruction)]
+            except Exception:
+                logger.warning("Memory retrieval failed during task context build; continuing without RAG memory.", exc_info=True)
         # Limit the schema the local model has to re-read on every turn.
         reply = _agent_loop(conversation,
                             tools=selected_tools,
