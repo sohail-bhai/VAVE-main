@@ -519,16 +519,25 @@ class FinalHardeningWP3E1Tests(_WP3E1Base):
                         return_value={"qwen2.5:3b", "qwen3:4b", "phi4:latest"}):
             self.assertEqual(model_selection.select_model("Compare SSD vs HDD"), "cloud:auto")
             self.assertEqual(model_selection.select_model("Implement a database schema and test suite"), "cloud:auto")
-            # Tier 0 deterministic stays local; explicit pin wins; local_only wins; cloud off wins.
+            # Tier 0 deterministic stays local; eligible <=3B pin wins; >3B pin is rejected;
+            # local_only and cloud-off MUST enforce <=3B (never qwen3:4b or phi4:latest).
             self.assertEqual(model_selection.select_model("open notepad"), "qwen2.5:3b")
-            self.settings["llm_model"] = "pinned:3b"
-            self.assertEqual(model_selection.select_model("Compare SSD vs HDD"), "pinned:3b")
+            with mock.patch("assistant.model_selection.local_model_metadata",
+                            side_effect=lambda n: {"parameter_size": "3.0B"} if n == "pinned:3b" else None):
+                self.settings["llm_model"] = "pinned:3b"
+                self.assertEqual(model_selection.select_model("Compare SSD vs HDD"), "pinned:3b")
+            self.settings["llm_model"] = "qwen3:4b"
+            self.assertEqual(model_selection.select_model("Compare SSD vs HDD"), "")
             self.settings["llm_model"] = ""
             self.settings["cloud_routing_mode"] = "local_only"
-            self.assertEqual(model_selection.select_model("Compare SSD vs HDD"), "qwen3:4b")
+            self.assertEqual(model_selection.select_model("Compare SSD vs HDD"), "qwen2.5:3b")
             self.settings["cloud_routing_mode"] = "auto"
             self.settings["cloud_brain_enabled"] = False
-            self.assertEqual(model_selection.select_model("Compare SSD vs HDD"), "qwen3:4b")
+            self.assertEqual(model_selection.select_model("Compare SSD vs HDD"), "qwen2.5:3b")
+            self.assertEqual(model_selection.select_model("Implement a database schema and test suite"), "qwen2.5:3b")
+            info = model_selection.explain_route("Implement a database schema and test suite")
+            self.assertTrue(info["capability_limited"])
+            self.assertIn("qwen2.5:3b", info["limitation_note"])
 
     def test_workload_attempt_budget_prevents_retry_multiplication(self):
         self.assertEqual(cloud_brain.attempt_budget_for(1, "background"), 1)

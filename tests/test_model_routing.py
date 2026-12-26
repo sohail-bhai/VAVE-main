@@ -108,7 +108,11 @@ class SelectModelTests(unittest.TestCase):
                 return escalation
             return default
 
+        # Provide synthetic <=3B metadata so tier-ordering tests stay isolated
+        # from the runtime <=3B hardware eligibility check (tested separately).
         with mock.patch.object(model_selection, "_tier_models", return_value=tiers), \
+                mock.patch.object(model_selection, "check_local_model_eligibility",
+                                  return_value={"eligible": True, "reason": "synthetic_test"}), \
                 mock.patch.object(model_selection, "_is_installed",
                                   side_effect=lambda name: bool(name) and installed), \
                 mock.patch.object(model_selection, "_can_run_deep", return_value=ram), \
@@ -152,6 +156,8 @@ class SelectModelTests(unittest.TestCase):
                  ("read data/notes.txt", "read_file"))
         with mock.patch.object(ai_brain, "query_local_llm_chat",
                                side_effect=lambda *a, **k: next(replies)), \
+                mock.patch.object(model_selection, "local_model_metadata",
+                                  return_value={"parameter_size": "1.0B"}), \
                 mock.patch.object(model_stats, "record_probe") as recorded:
             result = model_probe.run("m:1b", cases)
         self.assertEqual((result["passed"], result["total"]), (1, 2))
@@ -237,6 +243,8 @@ class EscalationTests(unittest.TestCase):
             return default
 
         with mock.patch.object(model_selection, "_tier_models", return_value=tiers), \
+                mock.patch.object(model_selection, "check_local_model_eligibility",
+                                  return_value={"eligible": True, "reason": "synthetic_test"}), \
                 mock.patch.object(model_selection, "_is_installed",
                                   side_effect=lambda name: bool(name) and installed), \
                 mock.patch.object(model_selection, "_can_run_deep", return_value=True), \
@@ -284,7 +292,7 @@ class ThinkModeTests(unittest.TestCase):
                 mock.patch("assistant.ai_brain.installed_models",
                            return_value=None):
             ai_brain.query_local_llm_chat(
-                [{"role": "user", "content": "hi"}], model="qwen3:4b")
+                [{"role": "user", "content": "hi"}], model="qwen2.5:3b")
         request = urlopen.call_args[0][0]
         return json.loads(request.data.decode())
 
