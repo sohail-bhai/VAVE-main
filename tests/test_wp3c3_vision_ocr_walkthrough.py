@@ -227,6 +227,87 @@ class PointAndAskAndOcrTests(unittest.TestCase):
             self.assertEqual("", vision.read_screen_text())
         ocr.assert_not_called()
 
+    def test_scoped_read_screen_text_never_leaks_background_sentinels(self):
+        """DEF-36: region and active_window reads must preserve observation boundary."""
+        # Background Notepad sentinel must never appear when Tesseract is missing and region is set.
+        fake_bg_win = types.SimpleNamespace(
+            ControlType=1, Name="Notepad", ProcessId=999,
+            Exists=lambda *a: True,
+        )
+        fake_auto = types.SimpleNamespace(
+            ControlType=types.SimpleNamespace(WindowControl=1, DocumentControl=2, EditControl=3, TextControl=4,
+                                              ButtonControl=5, MenuItemControl=6, ListItemControl=7, HeaderItemControl=8),
+            WindowControl=lambda **kw: fake_bg_win,
+            GetForegroundControl=lambda: types.SimpleNamespace(Name="Foreground", ControlType=1, ProcessId=888),
+            GetRootControl=lambda: types.SimpleNamespace(GetChildren=lambda: [fake_bg_win]),
+            WalkControl=lambda win, maxDepth=6: [(types.SimpleNamespace(
+                ControlType=2, ClassName="Edit",
+                GetTextPattern=lambda: types.SimpleNamespace(DocumentRange=types.SimpleNamespace(GetText=lambda n: "BG_SECRET_SENTINEL")),
+            ), 1)],
+        )
+        with mock.patch.object(vision, "_find_tesseract", return_value=None), \
+                mock.patch.dict("sys.modules", {"uiautomation": fake_auto}), \
+                mock.patch.object(vision, "ocr_screen", return_value=[("FG_REGION_TEXT", [(0, 0), (10, 0), (10, 10), (0, 10)], 0.99)]) as ocr:
+            out = vision.read_screen_text(region=(100, 100, 400, 300))
+        self.assertEqual("FG_REGION_TEXT", out)
+        self.assertNotIn("BG_SECRET_SENTINEL", out)
+        self.assertEqual((100, 100, 400, 300), ocr.call_args.kwargs["within"])
+
+        # Region VLM fallback also forwards exact region + all_monitors scope.
+        with mock.patch.object(vision, "_find_tesseract", return_value=None), \
+                mock.patch.object(vision, "ocr_screen", return_value=[]), \
+                mock.patch.object(vision, "analyze_screen", return_value="VLM_SCOPED_OK") as analyze:
+            out_vlm = vision.read_screen_text(region=(10, 20, 200, 150), all_monitors=True)
+        self.assertEqual("VLM_SCOPED_OK", out_vlm)
+        self.assertEqual((10, 20, 200, 150), analyze.call_args.kwargs["region"])
+        self.assertTrue(analyze.call_args.kwargs["all_monitors"])
+
+        # active_window=True with unreadable bounds returns "" without scanning background windows.
+        with mock.patch("assistant.system_tasks._foreground_window_bounds", return_value=None), \
+                mock.patch.object(vision, "_find_tesseract", return_value=None), \
+                mock.patch.object(vision, "analyze_screen") as analyze:
+            self.assertEqual("", vision.read_screen_text(active_window=True))
+        analyze.assert_not_called()
+
+    def test_multimonitor_negative_origins_dpi_scaling_and_invalid_bbox(self):
+        """DEF-37: virtual origins and DPI scaling translate OCR boxes accurately."""
+        vision._drop_ocr_cache()
+        raw_box = [[10, 20], [50, 20], [50, 40], [10, 40]]
+        fake_engine = mock.MagicMock(return_value=([(raw_box, "Btn", 0.99)], 0.01))
+
+        # 1. Secondary monitor left of primary (-1920, 0) + all_monitors=True
+        full_shot = Image.new("RGB", (3840, 1080), (255, 255, 255))
+        with mock.patch.object(vision, "_virtual_screen_bounds", return_value=(-1920, 0, 1920, 1080)), \
+                mock.patch.object(vision, "_rapid_engine", return_value=fake_engine), \
+                mock.patch.object(vision, "_grab", return_value=full_shot):
+            lines_left = vision.ocr_screen(within=None, all_monitors=True, cache_key="topo")
+        self.assertEqual((-1890.0, 30.0), vision._box_center(lines_left[0][1]))
+
+        # 2. Secondary monitor above primary (0, -1080) invalidates cached coords on topology change
+        tall_shot = Image.new("RGB", (1920, 2160), (255, 255, 255))
+        with mock.patch.object(vision, "_virtual_screen_bounds", return_value=(0, -1080, 1920, 1080)), \
+                mock.patch.object(vision, "_rapid_engine", return_value=fake_engine), \
+                mock.patch.object(vision, "_grab", return_value=tall_shot):
+            lines_above = vision.ocr_screen(within=None, all_monitors=True, cache_key="topo")
+        self.assertEqual((30.0, -1050.0), vision._box_center(lines_above[0][1]))
+
+        # 3. Negative X/Y region with 2x DPI scaling (logic 200x100 -> captured 400x200 px)
+        hidpi_shot = Image.new("RGB", (400, 200), (255, 255, 255))
+        with mock.patch.object(vision, "_rapid_engine", return_value=fake_engine), \
+                mock.patch.object(vision, "_grab", return_value=hidpi_shot):
+            lines_dpi = vision.ocr_screen(within=(-500, -300, -300, -200))
+        # pixel (30, 30) * 0.5 + (-500, -300) = (-485.0, -285.0)
+        self.assertEqual((-485.0, -285.0), vision._box_center(lines_dpi[0][1]))
+
+        # 4. Invalid/collapsed region rejected without invoking OCR
+        fake_engine.reset_mock()
+        with mock.patch.object(vision, "_rapid_engine", return_value=fake_engine):
+            self.assertEqual([], vision.ocr_screen(within=(100, 100, 100, 200)))
+            self.assertEqual([], vision.ocr_screen(within=(200, 100, 50, 200)))
+            self.assertEqual([], vision.ocr_screen(within=("bad", 0, 10, 10)))
+        fake_engine.assert_not_called()
+        vision._drop_ocr_cache()
+
 
 if __name__ == "__main__":
     unittest.main()

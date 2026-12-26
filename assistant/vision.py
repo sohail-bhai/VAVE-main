@@ -59,8 +59,56 @@ def _inside(center, within):
     return left <= x <= right and top <= y <= bottom
 
 
+def _virtual_screen_bounds():
+    """Return (left, top, right, bottom) of the full virtual desktop, or None."""
+    import sys
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        left = int(user32.GetSystemMetrics(76))    # SM_XVIRTUALSCREEN
+        top = int(user32.GetSystemMetrics(77))     # SM_YVIRTUALSCREEN
+        width = int(user32.GetSystemMetrics(78))   # SM_CXVIRTUALSCREEN
+        height = int(user32.GetSystemMetrics(79))  # SM_CYVIRTUALSCREEN
+        if width <= 0 or height <= 0:
+            return None
+        return (left, top, left + width, top + height)
+    except Exception:
+        logger.debug("Virtual screen metrics unavailable.", exc_info=True)
+        return None
+
+
+def _virtual_screen_origin():
+    bounds = _virtual_screen_bounds()
+    if bounds is None:
+        return (0.0, 0.0)
+    return (float(bounds[0]), float(bounds[1]))
+
+
+def _translate_box(box, origin_x=0.0, origin_y=0.0, scale_x=1.0, scale_y=1.0):
+    """Map screenshot pixel coordinates into physical desktop coordinates."""
+    if hasattr(box, "tolist"):
+        box = box.tolist()
+    pts = list(box)
+    if len(pts) == 4 and all(isinstance(p, (list, tuple)) for p in pts):
+        return [(float(p[0]) * scale_x + origin_x, float(p[1]) * scale_y + origin_y) for p in pts]
+    if len(pts) == 4:
+        x0, y0, x1, y1 = (float(v) for v in pts)
+        return [
+            x0 * scale_x + origin_x,
+            y0 * scale_y + origin_y,
+            x1 * scale_x + origin_x,
+            y1 * scale_y + origin_y,
+        ]
+    return box
+
+
 def _grab(within, *, all_monitors=False):
     if within:
+        left, top, right, bottom = within
+        if right <= left or bottom <= top:
+            raise ValueError(f"Invalid capture region {within!r}")
         try:
             return ImageGrab.grab(bbox=within, all_screens=True)
         except TypeError:
@@ -108,8 +156,22 @@ def ocr_screen(*, within=None, cache_key=None, all_monitors=False):
     """
     from assistant import call_context
     call_context.check_cancelled()
+    if within is not None:
+        try:
+            left, top, right, bottom = (float(v) for v in within)
+        except (TypeError, ValueError):
+            return []
+        if right <= left or bottom <= top:
+            return []
+        within = (int(round(left)), int(round(top)), int(round(right)), int(round(bottom)))
+    vbounds = _virtual_screen_bounds() if (within is None and all_monitors) else None
+    origin_x, origin_y = (
+        (float(within[0]), float(within[1]))
+        if within is not None
+        else ((float(vbounds[0]), float(vbounds[1])) if vbounds is not None else (0.0, 0.0))
+    )
     key = (
-        (cache_key, tuple(within) if within else None, bool(all_monitors))
+        (cache_key, tuple(within) if within else None, bool(all_monitors), (origin_x, origin_y))
         if cache_key is not None else None
     )
     now = time.monotonic()
@@ -123,7 +185,22 @@ def ocr_screen(*, within=None, cache_key=None, all_monitors=False):
         return []
     try:
         import numpy as np
-        shot = np.asarray(_grab(within, all_monitors=all_monitors))
+        pil_shot = _grab(within, all_monitors=all_monitors)
+        if pil_shot is None or getattr(pil_shot, "width", 0) <= 0 or getattr(pil_shot, "height", 0) <= 0:
+            return []
+        scale_x, scale_y = 1.0, 1.0
+        if within is not None:
+            logic_w = float(within[2] - within[0])
+            logic_h = float(within[3] - within[1])
+            scale_x = logic_w / float(pil_shot.width)
+            scale_y = logic_h / float(pil_shot.height)
+        elif vbounds is not None:
+            logic_w = float(vbounds[2] - vbounds[0])
+            logic_h = float(vbounds[3] - vbounds[1])
+            if logic_w > 0 and logic_h > 0:
+                scale_x = logic_w / float(pil_shot.width)
+                scale_y = logic_h / float(pil_shot.height)
+        shot = np.asarray(pil_shot)
         call_context.check_cancelled()
         result, _elapse = engine(shot)
     except call_context.Cancelled:
@@ -138,9 +215,7 @@ def ocr_screen(*, within=None, cache_key=None, all_monitors=False):
         except Exception:
             continue
         if text.strip():
-            if within:
-                left, top = within[:2]
-                box = [(x + left, y + top) for x, y in box]
+            box = _translate_box(box, origin_x, origin_y, scale_x=scale_x, scale_y=scale_y)
             lines.append((text, box, score))
     if key is not None:
         with _ocr_cache_lock:
@@ -301,6 +376,8 @@ def find_text_on_screen(target_text, within=None, *, exact=False,
                     continue
                 matches.append(((r, -conf), (x, y)))
             if matches:
+                if execution:
+                    execution.require_foreground()
                 return select(matches)
         except Exception as e:
             logger.info(f"[Vision Error] Tesseract OCR search failed: {e}")
@@ -318,6 +395,8 @@ def find_text_on_screen(target_text, within=None, *, exact=False,
                 continue
             matches.append(((r, -float(score or 0.0)), center))
         if matches or strict:
+            if execution and matches:
+                execution.require_foreground()
             return select(matches)
     except Exception as e:
         logger.info(f"[Vision Error] RapidOCR search failed: {e}")
@@ -330,7 +409,11 @@ def find_text_on_screen(target_text, within=None, *, exact=False,
         from assistant.tasks_common import _ensure_com
         _ensure_com()
         import uiautomation as auto
-        active = auto.GetForegroundControl() or auto.GetRootControl()
+        active = auto.GetForegroundControl()
+        if active is None and within is None:
+            active = auto.GetRootControl()
+        if active is None:
+            return None
         for ctrl, depth in auto.WalkControl(active, maxDepth=6):
             if rank(ctrl.Name) is not None:
                 rect = ctrl.BoundingRectangle
@@ -423,10 +506,12 @@ def control_at(x, y):
     return {"name": name, "kind": kind}
 
 
-def read_screen_text(*, region=None, all_monitors=False):
+def read_screen_text(*, region=None, all_monitors=False, active_window=False):
     """
-    Takes a screenshot, runs OCR, and returns all text found on the screen.
-    Falls back to UIAutomation control inspection and local VLM when Tesseract is absent.
+    Takes a screenshot, runs OCR, and returns all text found within the
+    authorized scope (`region`, `active_window`, primary monitor by default, or
+    explicit `all_monitors=True`). Every fallback preserves the exact scope so
+    unrelated background windows never leak into a scoped read.
     """
     from assistant.desktop_execution import active_execution
 
@@ -447,12 +532,19 @@ def read_screen_text(*, region=None, all_monitors=False):
                 lines.append(label)
         return "\n".join(lines)
 
-    # Tier 1: Tesseract OCR
+    scoped_region = region
+    if scoped_region is None and active_window:
+        from assistant.system_tasks import _foreground_window_bounds
+        scoped_region = _foreground_window_bounds()
+        if not scoped_region:
+            return ""
+
+    # Tier 1: Tesseract OCR (scoped to scoped_region / all_monitors)
     tess = _find_tesseract()
     if tess:
         try:
             pytesseract.pytesseract.tesseract_cmd = tess
-            screenshot = _grab(region, all_monitors=all_monitors)
+            screenshot = _grab(scoped_region, all_monitors=all_monitors)
             if _is_blank_image(screenshot):
                 return "No readable text found on the screen (capture was blank or black)."
             text = pytesseract.image_to_string(screenshot)
@@ -461,7 +553,53 @@ def read_screen_text(*, region=None, all_monitors=False):
         except Exception as e:
             logger.info(f"[Vision Error] Tesseract read failed: {e}")
 
-    # Tier 2: UIAutomation structural text extraction from active and candidate windows
+    # When an explicit region is requested, never fall back to scanning
+    # unrelated background windows via UIA; use pixel-scoped RapidOCR + VLM.
+    if scoped_region is not None:
+        if active_window:
+            try:
+                from assistant.tasks_common import _ensure_com
+                _ensure_com()
+                import uiautomation as auto
+                fg = auto.GetForegroundControl()
+                if fg is not None and not assistant_window(fg.Name):
+                    for ctrl, _depth in auto.WalkControl(fg, maxDepth=6):
+                        if ctrl.ControlType in (auto.ControlType.DocumentControl, auto.ControlType.EditControl) or ctrl.ClassName in ("RichEditD2DPT", "Edit"):
+                            tp = None
+                            try:
+                                tp = ctrl.GetTextPattern()
+                            except Exception:
+                                tp = None
+                            doc_text = tp.DocumentRange.GetText(-1) if tp else None
+                            if doc_text is None:
+                                try:
+                                    vp = ctrl.GetValuePattern()
+                                    doc_text = vp.Value if vp else None
+                                except Exception:
+                                    doc_text = None
+                            if doc_text is not None:
+                                return doc_text.replace("\r\n", "\n").replace("\r", "\n").strip()
+            except Exception as e:
+                logger.info(f"[Vision Error] Scoped UIA read failed: {e}")
+        try:
+            ocr_lines = [label for label, _box, _score in ocr_screen(within=scoped_region, all_monitors=all_monitors)]
+            if ocr_lines:
+                return "\n".join(ocr_lines)
+        except Exception as e:
+            logger.info(f"[Vision Error] Scoped RapidOCR read failed: {e}")
+        try:
+            vlm_res = analyze_screen(
+                prompt="Transcribe all readable text visible in this region. Return only the visible text.",
+                region=scoped_region,
+                all_monitors=all_monitors,
+            )
+            if vlm_res and not vlm_res.startswith("Error"):
+                return vlm_res
+        except Exception as e:
+            logger.info(f"[Vision Error] Scoped VLM transcription failed: {e}")
+        return "No readable text found in the requested region."
+
+    # Tier 2 (unscoped): UIAutomation structural text extraction from active and candidate windows
     try:
         from assistant.tasks_common import _ensure_com
         _ensure_com()
@@ -553,9 +691,13 @@ def read_screen_text(*, region=None, all_monitors=False):
     except Exception as e:
         logger.info(f"[Vision Error] UIAutomation text extraction failed: {e}")
 
-    # Tier 3: Multimodal VLM (moondream)
+    # Tier 3: Multimodal VLM (moondream) — preserve requested scope
     try:
-        vlm_res = analyze_screen(prompt="Transcribe all readable text visible on this screen. Return only the visible text.")
+        vlm_res = analyze_screen(
+            prompt="Transcribe all readable text visible on this screen. Return only the visible text.",
+            region=region,
+            all_monitors=all_monitors,
+        )
         if vlm_res and not vlm_res.startswith("Error"):
             return vlm_res
     except Exception as e:

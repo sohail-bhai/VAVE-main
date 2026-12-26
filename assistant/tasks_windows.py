@@ -61,28 +61,97 @@ def _desktop_result(text: str, status: ActionStatus, tool: str,
     )
 
 
-def _verify_target_foreground(target_win, expected_handle=None):
-    """Verify the intended standalone target window still holds focus."""
+def _verify_target_foreground(target_win, expected_handle=None, expected_process=None):
+    """Verify the intended standalone target window still holds focus.
+
+    Fails closed: any unreadable foreground state, missing/invalid window
+    handle, ambiguous match, process mismatch (handle reuse), or lookup error
+    returns False so explicitly targeted input never lands in the wrong app.
+    """
+    os_name = system_tasks.get_os()
+    if os_name == "darwin":
+        wanted = str(target_win or "").strip().lower()
+        if not wanted:
+            return False
+        try:
+            rc, front = system_tasks._osascript(
+                'tell application "System Events" to get name of first window of '
+                "(first process whose frontmost is true)")
+            return rc == 0 and bool(front) and wanted in str(front).lower()
+        except Exception:
+            logger.debug("macOS foreground verification failed.", exc_info=True)
+            return False
+    if os_name == "linux":
+        wanted = str(target_win or "").strip().lower()
+        if not wanted or not system_tasks._have_tool("xdotool"):
+            return False
+        try:
+            rc, front = system_tasks._run_capture(["xdotool", "getactivewindow", "getwindowname"])
+            return rc == 0 and bool(front) and wanted in str(front).lower()
+        except Exception:
+            logger.debug("Linux foreground verification failed.", exc_info=True)
+            return False
+
     from assistant import desktop_execution
     try:
         fg_handle = desktop_execution.foreground_handle()
     except Exception:
-        return True
-    if not fg_handle:
+        logger.debug("Foreground handle check failed; blocking targeted input.", exc_info=True)
         return False
-    if expected_handle:
-        return int(fg_handle) == int(expected_handle)
+    try:
+        fg_int = int(fg_handle)
+    except (TypeError, ValueError):
+        return False
+    if fg_int <= 0:
+        return False
+
+    if expected_handle is not None:
+        try:
+            exp_int = int(expected_handle)
+        except (TypeError, ValueError):
+            return False
+        if exp_int <= 0 or fg_int != exp_int:
+            return False
+        if expected_process is not None:
+            try:
+                fg_id = desktop_execution.window_identity(fg_int)
+            except Exception:
+                logger.debug("Window identity check failed; blocking targeted input.", exc_info=True)
+                return False
+            if fg_id is None:
+                return False
+            try:
+                if int(fg_id.process) != int(expected_process):
+                    return False
+            except (TypeError, ValueError):
+                return False
+        return True
+
     try:
         win = system_tasks._find_window(target_win)
     except AmbiguousWindow:
         return False
     except Exception:
-        return True
+        logger.debug("Target window lookup failed; blocking targeted input.", exc_info=True)
+        return False
     if not win:
         return False
     handle = getattr(win, "NativeWindowHandle", None)
-    if handle:
-        return int(fg_handle) == int(handle)
+    try:
+        win_int = int(handle)
+    except (TypeError, ValueError):
+        return False
+    if win_int <= 0 or fg_int != win_int:
+        return False
+    win_pid = getattr(win, "ProcessId", None)
+    if win_pid:
+        try:
+            fg_id = desktop_execution.window_identity(fg_int)
+            if fg_id is not None and int(fg_id.process) != int(win_pid):
+                return False
+        except Exception:
+            logger.debug("Process identity check failed; blocking targeted input.", exc_info=True)
+            return False
     return True
 
 # assistant.system_tasks re-exports from this module at the bottom, so the
@@ -165,6 +234,8 @@ def type_text(text, window_title=None):
 
     target_win = window_title or _LAST_OPENED_APP
     execution = active_execution()
+    expected_handle = None
+    expected_process = None
     if target_win and execution and execution.window and not execution.accepts(target_win):
         return _desktop_result(
             f"Blocked: window '{target_win}' is outside the current task.",
@@ -193,12 +264,26 @@ def type_text(text, window_title=None):
         time.sleep(0.2)
         call_context.check_cancelled()
         expected_handle = getattr(focus_res, "target_handle", None)
-        if not _verify_target_foreground(target_win, expected_handle=expected_handle):
+        expected_process = getattr(focus_res, "target_process", None)
+        if not _verify_target_foreground(
+            target_win,
+            expected_handle=expected_handle,
+            expected_process=expected_process,
+        ):
             return _desktop_result(
-                f"Blocked typing into '{target_win}': foreground window changed before input.",
+                f"Blocked typing into '{target_win}': foreground window changed or could not be verified before input.",
                 ActionStatus.BLOCKED,
                 tool="type_text",
             )
+
+    def _still_on_target():
+        if not target_win or execution:
+            return True
+        return _verify_target_foreground(
+            target_win,
+            expected_handle=expected_handle,
+            expected_process=expected_process,
+        )
 
     pyautogui = system_tasks._get_pyautogui()
     body = str(text)
@@ -221,6 +306,12 @@ def type_text(text, window_title=None):
                 # to direct ASCII typing without mutating the clipboard.
                 call_context.check_cancelled()
                 check_input()
+                if not _still_on_target():
+                    return _desktop_result(
+                        f"Blocked typing into '{target_win}': foreground window changed before input.",
+                        ActionStatus.BLOCKED,
+                        tool="type_text",
+                    )
                 pyautogui.write(body, interval=0.01)
                 return _desktop_result(
                     f"Typed {len(body)} characters.",
@@ -246,12 +337,18 @@ def type_text(text, window_title=None):
             import pyperclip
             call_context.check_cancelled()
             check_input()
+            if not _still_on_target():
+                return _desktop_result(
+                    f"Blocked typing into '{target_win}': foreground window changed before clipboard copy.",
+                    ActionStatus.BLOCKED,
+                    tool="type_text",
+                )
             pyperclip.copy(body)
             copied = True
             copied_seq = clipboard_guard.current_sequence()
             call_context.check_cancelled()
             check_input()
-            if target_win and not execution and not _verify_target_foreground(target_win):
+            if not _still_on_target():
                 return _desktop_result(
                     f"Blocked typing into '{target_win}': foreground window changed before paste.",
                     ActionStatus.BLOCKED,
@@ -295,6 +392,12 @@ def type_text(text, window_title=None):
 
     call_context.check_cancelled()
     check_input()
+    if not _still_on_target():
+        return _desktop_result(
+            f"Blocked typing into '{target_win}': foreground window changed before input.",
+            ActionStatus.BLOCKED,
+            tool="type_text",
+        )
     pyautogui.write(body, interval=0.01)
     return _desktop_result(f"Typed {len(body)} characters.", ActionStatus.SUCCEEDED, tool="type_text")
 
@@ -1018,6 +1121,7 @@ def focus_window(title):
             verification=Verification.VERIFIED if (handle and activated is True) else Verification.REPORTED,
         )
         wrapped.target_handle = handle
+        wrapped.target_process = getattr(win, "ProcessId", None) or None
         return wrapped
     except call_context.Cancelled:
         raise

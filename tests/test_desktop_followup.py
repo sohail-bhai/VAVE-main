@@ -82,6 +82,75 @@ class FocusVerificationBeforeTypingTests(unittest.TestCase):
         self.assertEqual([], gui.calls)
         self.assertEqual(ActionStatus.BLOCKED, execution_result.from_legacy("type_text", out).status)
 
+    def test_verify_target_foreground_fails_closed_on_errors_missing_handle_and_reuse(self):
+        # Exception reading foreground handle
+        with mock.patch("assistant.desktop_execution.foreground_handle", side_effect=OSError("no desktop")):
+            self.assertFalse(tasks_windows._verify_target_foreground("Docs", expected_handle=123))
+        # Generic exception in _find_window when no expected handle
+        with mock.patch("assistant.desktop_execution.foreground_handle", return_value=500), \
+                mock.patch.object(system_tasks, "_find_window", side_effect=RuntimeError("uia down")):
+            self.assertFalse(tasks_windows._verify_target_foreground("Docs"))
+        # Target lacks usable NativeWindowHandle
+        with mock.patch("assistant.desktop_execution.foreground_handle", return_value=500), \
+                mock.patch.object(system_tasks, "_find_window", return_value=types.SimpleNamespace(NativeWindowHandle=0, Name="Docs")):
+            self.assertFalse(tasks_windows._verify_target_foreground("Docs"))
+        # Reused handle belonging to a different process
+        with mock.patch("assistant.desktop_execution.foreground_handle", return_value=123), \
+                mock.patch("assistant.desktop_execution.window_identity", return_value=types.SimpleNamespace(handle=123, process=999, title="Other")):
+            self.assertFalse(tasks_windows._verify_target_foreground("Docs", expected_handle=123, expected_process=42))
+        # Matching handle + matching process succeeds
+        with mock.patch("assistant.desktop_execution.foreground_handle", return_value=123), \
+                mock.patch("assistant.desktop_execution.window_identity", return_value=types.SimpleNamespace(handle=123, process=42, title="Docs")):
+            self.assertTrue(tasks_windows._verify_target_foreground("Docs", expected_handle=123, expected_process=42))
+
+    def test_focus_lost_before_clipboard_copy_or_ascii_write_emits_zero_keystrokes(self):
+        gui = _FakePyAutoGUI()
+        focus_ok = tasks_windows._desktop_result("Focused the window 'Docs'.", ActionStatus.SUCCEEDED, tool="focus_window")
+        focus_ok.target_handle = 100
+        focus_ok.target_process = 42
+        clip_copy = mock.Mock()
+        fake_clip = types.SimpleNamespace(paste=lambda: "orig", copy=clip_copy)
+        snap = clipboard_guard.ClipboardSnapshot(kind="text", text="orig", seq=1)
+
+        # First check (post-focus) passes, second check (pre-clipboard-copy) fails.
+        with mock.patch.object(system_tasks, "_ensure_com"), \
+                mock.patch.object(system_tasks, "_get_pyautogui", return_value=gui), \
+                mock.patch.object(system_tasks, "focus_window", return_value=focus_ok), \
+                mock.patch.object(tasks_windows, "active_execution", return_value=None), \
+                mock.patch.object(tasks_windows, "check_input"), \
+                mock.patch.object(tasks_windows, "_verify_target_foreground", side_effect=[True, False]), \
+                mock.patch.object(clipboard_guard, "snapshot_clipboard", return_value=snap), \
+                mock.patch.dict(sys.modules, {"pyperclip": fake_clip}), \
+                mock.patch("assistant.tasks_windows.time.sleep"):
+            out = tasks_windows.type_text("Café Ω", window_title="Docs")
+        self.assertEqual([], gui.calls)
+        clip_copy.assert_not_called()
+        self.assertEqual(ActionStatus.BLOCKED, execution_result.from_legacy("type_text", out).status)
+
+        # ASCII direct write path also blocks when focus drops before write().
+        gui.calls.clear()
+        with mock.patch.object(system_tasks, "_ensure_com"), \
+                mock.patch.object(system_tasks, "_get_pyautogui", return_value=gui), \
+                mock.patch.object(system_tasks, "focus_window", return_value=focus_ok), \
+                mock.patch.object(tasks_windows, "active_execution", return_value=None), \
+                mock.patch.object(tasks_windows, "check_input"), \
+                mock.patch.object(tasks_windows, "_verify_target_foreground", side_effect=[True, False]), \
+                mock.patch("assistant.tasks_windows.time.sleep"):
+            out2 = tasks_windows.type_text("plain ascii", window_title="Docs")
+        self.assertEqual([], gui.calls)
+        self.assertEqual(ActionStatus.BLOCKED, execution_result.from_legacy("type_text", out2).status)
+
+    def test_verify_target_foreground_non_windows_fails_closed(self):
+        with mock.patch.object(system_tasks, "get_os", return_value="darwin"), \
+                mock.patch.object(system_tasks, "_osascript", return_value=(1, "")):
+            self.assertFalse(tasks_windows._verify_target_foreground("Notes"))
+        with mock.patch.object(system_tasks, "get_os", return_value="darwin"), \
+                mock.patch.object(system_tasks, "_osascript", return_value=(0, "Untitled - Notes")):
+            self.assertTrue(tasks_windows._verify_target_foreground("Notes"))
+        with mock.patch.object(system_tasks, "get_os", return_value="linux"), \
+                mock.patch.object(system_tasks, "_have_tool", return_value=False):
+            self.assertFalse(tasks_windows._verify_target_foreground("Notes"))
+
 
 class LiteralTextVsShortcutTests(unittest.TestCase):
     """DEF-31: type_text must type literal text, never execute shortcuts."""
