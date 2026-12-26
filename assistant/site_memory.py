@@ -23,11 +23,14 @@ from assistant import store_recovery
 
 logger = logging.getLogger(__name__)
 
+SCHEMA_VERSION = 1
+
 _SECRET_NOTE_RE = re.compile(
     r"(?i)(?:\b(?:password|passwd|pwd|api[_-]?key|access[_-]?token|auth[_-]?token|"
     r"refresh[_-]?token|session[_-]?id|secret|cookie|set-cookie|bearer|private[_-]?token|"
-    r"cvv|cvc|pin)\b\s*[:=]\s*\S+|\b(?:sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{16,}|"
-    r"nvapi-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16})\b)"
+    r"cvv|cvc|pin|otp|verification\s+code)\b\s*[:=]\s*\S+|\b(?:sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{16,}|"
+    r"nvapi-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|"
+    r"github_pat_[A-Za-z0-9_]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b)"
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -78,7 +81,13 @@ class SiteMemory:
         self._lock = threading.RLock()
 
     def _load(self):
-        return store_recovery.read_json(self.path, {})
+        raw = store_recovery.read_json(self.path, {})
+        if not isinstance(raw, dict):
+            return {}
+        if isinstance(raw.get("sites"), dict) and "schema_version" in raw:
+            return {str(k): list(v) for k, v in raw["sites"].items() if isinstance(v, list)}
+        # Transparently read legacy flat {domain: [...]} format (DEF-19).
+        return {str(k): list(v) for k, v in raw.items() if isinstance(v, list)}
 
     def _save(self, data):
         try:
@@ -87,8 +96,14 @@ class SiteMemory:
                                             prefix=".site_notes.",
                                             suffix=".tmp")
             try:
+                payload = {"schema_version": SCHEMA_VERSION, "sites": data}
                 with os.fdopen(fd, "w", encoding="utf-8") as file:
-                    file.write(json.dumps(data, indent=2))
+                    file.write(json.dumps(payload, indent=2))
+                    file.flush()
+                    try:
+                        os.fsync(file.fileno())
+                    except OSError:
+                        logger.debug("fsync unsupported for site notes temp file", exc_info=True)
                 os.replace(tmp_name, self.path)
             except Exception:
                 try:

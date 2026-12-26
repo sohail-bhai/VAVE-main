@@ -125,8 +125,15 @@ def check_once(say=None) -> bool:
     finally:
         _indexing.clear()
 
-    # Only now is the folder state known to be on disk.
-    _state["signature"] = signature
+    # Only commit the signature when every folder succeeded cleanly without
+    # errors or failed files, so partial/failed passes are retried next tick.
+    had_failures = any(
+        bool(r.get("errors") or r.get("failed"))
+        for r in reports
+        if isinstance(r, dict)
+    )
+    if not had_failures:
+        _state["signature"] = signature
 
     try:
         message = _summarise(reports)
