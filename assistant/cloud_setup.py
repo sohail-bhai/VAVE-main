@@ -321,6 +321,36 @@ def _valid_plan_array(text: str) -> bool:
         return False
 
 
+def describe_benchmark_plan(providers: list[str]) -> dict:
+    """Dry-run summary of benchmark request counts and estimated usage."""
+    cases = _eval_case_cases()
+    est_in = sum(cloud_brain.estimate_tokens(c["messages"], c.get("tools")) for c in cases)
+    est_out = sum(int(c.get("max_tokens") or 64) for c in cases)
+    rows = []
+    for name in providers:
+        entry = cloud_brain.PRESETS.get(name) or {}
+        model = str(entry.get("model") or "")
+        row = {
+            "provider": name,
+            "model": model,
+            "expected_requests": len(cases),
+            "estimated_input_tokens": est_in,
+            "estimated_max_output_tokens": est_out,
+        }
+        if name == "cloudflare":
+            row["estimated_neurons_max"] = cloud_brain.estimate_cloudflare_neurons(
+                model, est_in, est_out,
+            )
+        rows.append(row)
+    return {
+        "dry_run": True,
+        "cases": len(cases),
+        "case_ids": [c["id"] for c in cases],
+        "total_expected_requests": len(cases) * len(providers),
+        "providers": rows,
+    }
+
+
 def run_benchmark(providers: list[str]) -> dict:
     """Execute synthetic, non-sensitive prompts only. Zero side-effecting tools."""
     report = {}
@@ -406,7 +436,7 @@ def main(argv=None) -> int:
         print("Run `python -m assistant.cloud_setup` to enter credentials via hidden prompts.", file=sys.stderr)
         return 2
 
-    known_flags = {"--status", "--only", "--provider", "--test", "--remove", "--discover-models", "--benchmark", "--help", "-h"}
+    known_flags = {"--status", "--only", "--provider", "--test", "--remove", "--discover-models", "--benchmark", "--dry-run", "--help", "-h"}
     for idx, item in enumerate(args):
         if item in ("--help", "-h"):
             print(__doc__)
@@ -445,6 +475,16 @@ def main(argv=None) -> int:
         if not targets:
             print("Unknown provider for --benchmark.", file=sys.stderr)
             return 2
+        plan = describe_benchmark_plan(targets)
+        if "--dry-run" in args:
+            print(json.dumps(plan, indent=2))
+            return 0
+        print(
+            f"Benchmark plan: {plan['cases']} synthetic cases x {len(targets)} provider(s) "
+            f"= {plan['total_expected_requests']} requests "
+            f"(est. {plan['providers'][0]['estimated_input_tokens']} in / "
+            f"{plan['providers'][0]['estimated_max_output_tokens']} max out tokens per provider)."
+        )
         run_benchmark(targets)
         return 0
 

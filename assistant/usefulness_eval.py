@@ -449,6 +449,43 @@ def latest_ab_summary() -> dict:
         return {}
 
 
+def describe_plan(limit: int | None = None, model: str | None = None,
+                  models: list[str] | None = None) -> dict:
+    """Dry-run summary of exact request counts and estimated usage (zero calls)."""
+    from collections import Counter
+    from assistant import cloud_brain  # noqa: F401 — ensure cloud_brain initializes before cloud_usage
+    from assistant import cloud_usage
+    from assistant.config import get_int_setting, get_setting
+
+    cases = CASES if limit is None else CASES[:max(0, int(limit))]
+    per_class = dict(sorted(Counter(case.get("class", "uncategorised") for case in cases).items()))
+    target_models = list(models) if models else [model or str(get_setting("llm_model", "qwen2.5:3b"))]
+    max_steps = max(1, get_int_setting("agent_max_steps", 15))
+    num_cases = len(cases)
+    num_models = len(target_models)
+    # Estimate conservative prompt/output footprint per model run.
+    est_prompt_tokens = sum(cloud_usage.estimate_tokens([{"role": "user", "content": c["request"]}]) + 320 for c in cases)
+    est_output_tokens = num_cases * 256
+    return {
+        "dry_run": True,
+        "total_defined_cases": len(CASES),
+        "selected_cases": num_cases,
+        "by_class": per_class,
+        "models": target_models,
+        "expected_min_model_requests": num_cases * num_models,
+        "expected_max_model_requests": num_cases * num_models * max_steps,
+        "estimated_input_tokens_per_model": est_prompt_tokens,
+        "estimated_output_tokens_per_model": est_output_tokens,
+        "estimated_cloudflare_neurons_per_model": round(
+            cloud_usage.estimate_cloudflare_neurons(
+                "@cf/openai/gpt-oss-120b", est_prompt_tokens, est_output_tokens
+            ),
+            2,
+        ),
+        "includes_desktop_outcome_eval": limit is None,
+    }
+
+
 def main() -> int:
     import argparse
     from assistant import logging_setup
@@ -461,7 +498,13 @@ def main() -> int:
                         help="test desktop outcomes with a simulated Netflix window")
     parser.add_argument("--compare", nargs="+", metavar="MODEL",
                         help="run the eval once per model and rank them")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print exact case count and estimated usage without calling any model")
     args = parser.parse_args()
+    if args.dry_run:
+        plan = describe_plan(limit=args.limit, model=args.model, models=args.compare)
+        print(json.dumps(plan, indent=2))
+        return 0
     if args.desktop_only:
         from assistant.desktop_outcome_eval import SCENARIOS, run_profile_case
 
