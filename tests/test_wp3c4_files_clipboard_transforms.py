@@ -384,8 +384,9 @@ class SharedFilesSandboxAndWorkflowTests(unittest.TestCase):
             st = real_stat(p, *args, **kwargs)
             fake_dev = 1 if str(p).endswith("xvol.bin") else 2
             return types.SimpleNamespace(
-                st_dev=fake_dev, st_size=st.st_size, st_mode=st.st_mode, st_mtime=st.st_mtime,
-                st_mtime_ns=st.st_mtime_ns,
+                st_dev=fake_dev, st_ino=st.st_ino, st_size=st.st_size,
+                st_mode=st.st_mode, st_mtime=st.st_mtime, st_mtime_ns=st.st_mtime_ns,
+                st_atime=st.st_atime, st_atime_ns=st.st_atime_ns,
             )
 
         with mock.patch.object(shared_files, "shares", return_value=[self.share.resolve()]), \
@@ -402,12 +403,13 @@ class SharedFilesSandboxAndWorkflowTests(unittest.TestCase):
             st = real_stat(p, *args, **kwargs)
             fake_dev = 1 if str(p).endswith("keep.bin") else 2
             return types.SimpleNamespace(
-                st_dev=fake_dev, st_size=st.st_size, st_mode=st.st_mode, st_mtime=st.st_mtime,
-                st_mtime_ns=st.st_mtime_ns,
+                st_dev=fake_dev, st_ino=st.st_ino, st_size=st.st_size,
+                st_mode=st.st_mode, st_mtime=st.st_mtime, st_mtime_ns=st.st_mtime_ns,
+                st_atime=st.st_atime, st_atime_ns=st.st_atime_ns,
             )
         with mock.patch.object(shared_files, "shares", return_value=[self.share.resolve()]), \
                 mock.patch("assistant.files.os.stat", side_effect=_fake_stat2), \
-                mock.patch("assistant.files.shutil.copy2", side_effect=OSError("disk full")):
+                mock.patch("assistant.files.shutil.copyfileobj", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 shared_files.move("Shared/keep.bin", "Shared/keep_moved.bin")
         self.assertTrue(src2.exists())

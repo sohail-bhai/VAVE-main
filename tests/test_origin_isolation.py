@@ -150,6 +150,7 @@ class OverwatchScopeTests(VaveTestCase):
         from assistant.overwatch.engine import OverwatchEngine
         from assistant.overwatch.rules import OverwatchRule
         engine = OverwatchEngine()
+        engine._active = True
         rule = OverwatchRule(target_text="submit", auto_click=auto_click,
                              require_focus=False, pattern="exact")
         control = _FakeControl()
