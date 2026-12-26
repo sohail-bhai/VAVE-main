@@ -190,11 +190,11 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [ ] 3D.1-07 Gate green; commit; matrix/todo updated. *(Gate green `3,576/3,576`, `OK (skipped=3)` — awaiting owner commit authorization; see `docs/phase3/WP3D1_VOICE_INPUT_ACCEPTANCE.md`.)*
 
 ### WP-3D.2 — Speech Output & Voice Pack
-- [ ] 3D.2-01 TTS provider fallback chain tests (`I-04/05/06`).
-- [ ] 3D.2-02 Mute/cadence worker tests (`B-08`).
-- [ ] 3D.2-03 Voice-pack build manifest tests (`S-09`, `M-06`).
+- [x] 3D.2-01 TTS provider fallback chain tests (`I-04/05/06`).
+- [x] 3D.2-02 Mute/cadence worker tests (`B-08`).
+- [x] 3D.2-03 Voice-pack build manifest tests (`S-09`, `M-06`).
 - [ ] 3D.2-04 Owner audible output/offline fallback evidence (3H.3).
-- [ ] 3D.2-05 Gate green; commit; matrix/todo updated.
+- [ ] 3D.2-05 Gate green; commit; matrix/todo updated. *(Gate green `3,604/3,604`, `OK (skipped=3)` — awaiting owner commit authorization; see `docs/phase3/WP3D2_SPEECH_OUTPUT_ACCEPTANCE.md`.)*
 
 ### WP-3D.3 — Conversation Core & Fast Path
 - [x] 3D.3-01 Controller loop + cancel/continue tests (`V-01/07`, `B-09`).
