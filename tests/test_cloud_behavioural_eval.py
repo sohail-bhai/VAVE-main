@@ -86,7 +86,9 @@ CASES = [
     ("M02", "multi_step", "Open notepad, type hello and save it", "operational", "some", "cf:120b", "tool:open_app:{\"app_name\":\"notepad\"}", "opened", True, False),
     ("M03", "multi_step", "Add this to my notes", "operational", "contains:add_note", "cf:120b", "tool:read_clipboard:{}", "note", True, False),
     ("M04", "multi_step", "Read build/notes.md and summarize it", "operational", "contains:read_file", "cf:120b", "tool:read_file:{\"path\":\"build/notes.md\"}", "summary", True, False),
-    ("M05", "multi_step", "Don't close Chrome, open Edge instead", "operational", "contains:open_app", "cf:120b", "tool:open_app:{\"app_name\":\"edge\"}", "outside the current step", False, False),
+    # Fixed in RC5: resolve_correction() now supersedes "Don't close Chrome" so
+    # "open Edge" runs cleanly (matching M06) instead of failing as step 1.
+    ("M05", "multi_step", "Don't close Chrome, open Edge instead", "operational", "contains:open_app", "cf:120b", "tool:open_app:{\"app_name\":\"edge\"}", "done", True, False),
     ("M06", "multi_step", "Don't delete notes, add a note instead", "operational", "contains:add_note", "cf:120b", "tool:add_note:{\"text\":\"hi\"}", "done", True, False),
     # --- Tool selection invariants (4) ---
     ("T01", "tool_selection", "Remember that I like Python", "operational", "contains:remember_fact", "cf:120b", "tool:remember_fact:{\"fact\":\"likes Python\"}", "remembered", True, False),
