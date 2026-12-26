@@ -208,7 +208,7 @@ def read_screen(line_number=None, **kwargs):
             else:
                 return f"The document has {len(lines)} lines. Cannot read line {idx}."
         except (ValueError, TypeError):
-            logger.debug("ignored failure", exc_info=True)
+            return f"Failed: line number must be a positive integer (got {line_number!r})."
             
     return f"Visible text on screen:\n{text}"
 
