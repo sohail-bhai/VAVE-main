@@ -764,12 +764,19 @@ class BrowserSession:
         except Exception as error:
             raise StaleElementError(target, str(error)) from error
 
-    def _dom_match_count(self, page, wanted: str, exact: bool) -> int:
+    def _dom_match_count(self, page, wanted: str, mode: str = "exact") -> int:
         """Count visible enabled matches across the full DOM when scan was capped."""
         try:
             return int(page.evaluate(
-                """({sel, wanted, exact}) => {
+                """({sel, wanted, mode}) => {
+                    const roleMap = {a: 'link', button: 'button', input: 'input', textarea: 'textbox', select: 'dropdown'};
                     const norm = s => String(s || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+                    const contextFor = (node) => {
+                        const owner = node.closest('form, section, article, dialog, [role=dialog], li, tr, fieldset');
+                        if (!owner) return '';
+                        const lbl = owner.getAttribute('aria-label') || (owner.querySelector('legend, h1, h2, h3, h4')?.textContent || '');
+                        return norm(lbl).slice(0, 40);
+                    };
                     let count = 0;
                     for (const node of document.querySelectorAll(sel)) {
                         const style = window.getComputedStyle(node);
@@ -777,15 +784,25 @@ class BrowserSession:
                         const rect = node.getBoundingClientRect();
                         if (rect.width <= 0 || rect.height <= 0) continue;
                         if (node.hasAttribute('disabled') || (node.getAttribute('aria-disabled') || '').toLowerCase() === 'true') continue;
-                        const lbl = norm(node.getAttribute('aria-label') || (node.labels && node.labels.length ? Array.from(node.labels, l => l.innerText || l.textContent || '').join(' ') : '') || node.getAttribute('placeholder') || node.getAttribute('value') || node.getAttribute('title') || node.getAttribute('name') || node.innerText || node.textContent || '');
-                        const vis = norm(node.innerText || '');
+                        const lbl = norm(node.getAttribute('aria-label') || (node.labels && node.labels.length ? Array.from(node.labels, l => l.innerText || l.textContent || '').join(' ') : '') || node.getAttribute('placeholder') || node.getAttribute('value') || node.getAttribute('title') || node.getAttribute('name') || node.innerText || node.textContent || '').slice(0, 80);
+                        const vis = norm(node.innerText || '').slice(0, 80);
                         if (!lbl && !vis) continue;
-                        const hit = exact ? (lbl === wanted || vis === wanted) : (lbl.includes(wanted) || vis.includes(wanted));
+                        const tag = (node.tagName || '').toLowerCase();
+                        const role = norm(node.getAttribute('role') || roleMap[tag] || tag || 'element');
+                        const ctx = contextFor(node);
+                        let hit = false;
+                        if (mode === 'exact') {
+                            hit = (lbl === wanted || vis === wanted);
+                        } else if (mode === 'context') {
+                            hit = (wanted === `${role}: ${lbl}` || (ctx && (wanted === `${lbl} ${ctx}` || wanted === `${ctx} ${lbl}`)));
+                        } else {
+                            hit = (lbl.includes(wanted) || vis.includes(wanted) || (ctx && `${lbl} ${ctx}`.includes(wanted)));
+                        }
                         if (hit) count++;
                     }
                     return count;
                 }""",
-                {"sel": INTERACTIVE_SELECTOR, "wanted": wanted, "exact": exact},
+                {"sel": INTERACTIVE_SELECTOR, "wanted": wanted, "mode": mode},
             ))
         except Exception:
             logger.debug("Full-DOM duplicate check failed on capped scan.", exc_info=True)
@@ -798,7 +815,9 @@ class BrowserSession:
         Never silently chooses among ambiguous targets or accepts empty strings.
         """
         page = self._ensure_active_page()
-        if target is None or (isinstance(target, str) and not target.strip()):
+        if target is None or isinstance(target, bool) or not isinstance(target, (str, int)):
+            raise LookupError("Target must be a non-empty string or element index.")
+        if isinstance(target, str) and not target.strip():
             raise LookupError("Target cannot be empty.")
 
         scope = self._current_scope(page)
@@ -824,7 +843,7 @@ class BrowserSession:
         ]
         if len(exact) == 1:
             if getattr(self, "_scan_capped", False):
-                total_exact = self._dom_match_count(page, wanted, exact=True)
+                total_exact = self._dom_match_count(page, wanted, mode="exact")
                 if total_exact != 1:
                     raise AmbiguousElementError(
                         target, exact,
@@ -845,6 +864,13 @@ class BrowserSession:
             ))
         ]
         if len(ctx_exact) == 1:
+            if getattr(self, "_scan_capped", False):
+                total_ctx = self._dom_match_count(page, wanted, mode="context")
+                if total_ctx != 1:
+                    raise AmbiguousElementError(
+                        target, ctx_exact,
+                        match_kind="potentially duplicate (scan capped)" if total_ctx < 0 else f"context ({total_ctx} across full DOM)",
+                    )
             self._verify_handle_live(ctx_exact[0], target)
             return ctx_exact[0]
         if len(ctx_exact) > 1:
@@ -858,7 +884,7 @@ class BrowserSession:
         ]
         if len(partial) == 1:
             if getattr(self, "_scan_capped", False):
-                total_partial = self._dom_match_count(page, wanted, exact=False)
+                total_partial = self._dom_match_count(page, wanted, mode="partial")
                 if total_partial != 1:
                     raise AmbiguousElementError(
                         target, partial,

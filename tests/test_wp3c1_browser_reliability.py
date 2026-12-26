@@ -477,6 +477,25 @@ class ChromiumReliabilityTests(unittest.TestCase):
         with self.assertRaises(AmbiguousElementError):
             self.session.find("Save Order")
 
+    def test_scan_cap_checks_context_and_role_qualified_duplicates_beyond_400(self):
+        parts = ['<section aria-label="Invoice"><h3>Invoice</h3><button>Save</button></section>']
+        parts.extend(f'<button>Filler {i}</button>' for i in range(1, 412))
+        parts.append('<section aria-label="Invoice"><h3>Invoice</h3><button>Save</button></section>')
+        html = "<!doctype html><html><body>" + "\n".join(parts) + "</body></html>"
+        self.session._worker.call(lambda: self.session._page.set_content(html))
+        self.session._invalidate_elements()
+        self.session.elements(refresh=True)
+        self.assertTrue(self.session.discovery_info()["scan_capped"])
+        for target in ("Save", "button: Save", "Save Invoice"):
+            with self.subTest(target=target):
+                with self.assertRaises(AmbiguousElementError):
+                    self.session.find(target)
+        # Invalid target types rejected cleanly
+        for bad in (True, False, None, [], {}):
+            with self.subTest(bad_target=bad):
+                with self.assertRaises(LookupError):
+                    self.session.find(bad)
+
     def test_in_place_label_mutation_invalidates_cached_element(self):
         self.session._worker.call(
             lambda: self.session._page.set_content('<button id="act">Save Draft</button>')
@@ -505,6 +524,48 @@ class StructuredPropagationTests(unittest.TestCase):
         self.assertTrue(agent_tools._result_ok(BrowserToolText("Clicked OK", ActionResult(ActionStatus.SUCCEEDED, tool="browser_click"))))
         self.assertFalse(agent_tools._result_ok({"ok": False}))
         self.assertFalse(agent_tools._result_ok({"status": "failed"}))
+        # Consistent DRY_RUN semantics across dict, direct ActionResult, and attached BrowserToolText
+        dry_ar = ActionResult(ActionStatus.DRY_RUN, tool="t", summary="simulated")
+        self.assertTrue(agent_tools._result_ok({"dry_run": True, "summary": "simulated"}))
+        self.assertTrue(agent_tools._result_ok(dry_ar))
+        self.assertTrue(agent_tools._result_ok(BrowserToolText("simulated", dry_ar)))
+        self.assertFalse(dry_ar.ok)
+
+        # End-to-end integration: real execute_single_command_detailed + guard.call + browser tool
+        # failure must stop dependent routine steps (invocation count == 1, second step never runs).
+        from assistant.browser import session as bsession
+        second_step_calls = []
+
+        def fake_browser_fail(target):
+            return BrowserToolText(
+                f"Ambiguous target '{target}'",
+                ActionResult(ActionStatus.FAILED, tool="browser_click", summary="ambiguous"),
+            )
+
+        def fake_second_step():
+            second_step_calls.append(1)
+            return "ran"
+
+        guard.register_name("safe", "browser_click")
+        guard.register_name("safe", "fake_second_step")
+        tok = call_context.set_origin("desktop")
+        try:
+            with mock.patch.object(commands, "get_setting", side_effect=lambda k, d=None: {"flow": ["browser step", "second step"]} if k == "routines" else d), \
+                    mock.patch.object(commands, "speak"), \
+                    mock.patch.object(
+                        commands,
+                        "execute_single_command",
+                        side_effect=lambda cmd, auto_confirm=False, as_said=None: (
+                            bool(guard.call(fake_browser_fail, "browser_click", target="Save"))
+                            if cmd == "browser step"
+                            else bool(guard.call(fake_second_step, "fake_second_step"))
+                        ),
+                    ):
+                self.assertTrue(commands.check_routines("run flow"))
+            self.assertEqual([], second_step_calls)
+        finally:
+            call_context.reset_origin(tok)
+            bsession.set_session(None)
 
         # Downstream step inside a routine must NOT execute after failed browser outcome
         ran = []
