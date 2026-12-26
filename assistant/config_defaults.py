@@ -77,6 +77,10 @@ DEFAULT_CONFIG = {
     # prompts to improve models (NVIDIA NIM free trial) never receive private
     # context, memory, or screenshots unless explicitly allowed.
     "cloud_allow_private_to_trial_providers": False,
+    # Stored personal memories, file excerpts, clipboard, OCR, and transcripts
+    # stay local-only unless the owner explicitly opts in (provider retention
+    # policies alone do not grant consent). Credentials remain local-only always.
+    "cloud_allow_personal_context": False,
     "cloud_zero_cost_only": True,
     "cloud_max_retries": 2,
     # Provider-specific local guards (stored in config.local.json for account id).

@@ -8,10 +8,15 @@ skips unfit models when a call fails mid-task.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import re
 import time
+import urllib.parse
 import urllib.request
+
+_STDLIB_URLOPEN = urllib.request.urlopen
 
 from assistant import cloud_brain
 from assistant import model_router
@@ -88,7 +93,14 @@ def installed_models(refresh=False):
     if not refresh and _inventory_retry_after.get(url, 0) > time.monotonic():
         return None
     try:
-        with urllib.request.urlopen(url, timeout=3) as response:
+        parsed_url = urllib.parse.urlparse(url)
+        host = (parsed_url.hostname or "").lower()
+        if urllib.request.urlopen is _STDLIB_URLOPEN and host in ("localhost", "127.0.0.1", "::1"):
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            ctx = opener.open(url, timeout=3)
+        else:
+            ctx = urllib.request.urlopen(url, timeout=3)
+        with ctx as response:
             payload = json.loads(response.read().decode("utf-8"))
         _installed_models = {str(item.get("name", "")) for item in
                              payload.get("models", [])}
@@ -286,23 +298,98 @@ def classify_request(instruction, steps=None):
 
 
 _SENSITIVE_TEXT_MARKERS = (
-    "secret://", "api_key", "api key", "apikey", "access token",
-    "password", "passcode", "private key", "bank account", "credit card",
-    "aadhaar", "social security", "ssn", "tax return", "medical",
-    "diagnosis", "prescription", "salary", "payroll", "confidential",
-    "private note", "diary",
+    "secret://", "api_key", "api key", "apikey", "access token", "auth token",
+    "refresh token", "session token", "client secret", "password", "passcode",
+    "private key", "id_rsa", "bank account", "credit card", "aadhaar",
+    "social security", "ssn", "tax return", "medical", "diagnosis",
+    "prescription", "salary", "payroll", "confidential", "private note",
+    "diary", "journal", "verification code",
+)
+
+_PRIVACY_CONTEXT_MARKERS = (
+    "permanent memories", "here are relevant permanent memories",
+    "--- content from", "clipboard", "ocr text", "screen text",
+    "on my screen", "screenshot", "voice transcript", "background task",
+)
+
+_CREDENTIAL_PATTERNS = (
+    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"),
+    re.compile(r"\b(?:sk|nvapi|gsk|ghp|gho|ghs|cfut|cfat|xox[baprs])[-_][A-Za-z0-9._\-]{12,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
+    re.compile(r"\bAIza[0-9A-Za-z\-_]{20,}\b"),
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-+/=]{16,}\b"),
+    re.compile(r"\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\b"),
+    re.compile(r"\b(?:\d{4}[ -]){3}\d{4}\b"),
+    re.compile(r"\b\d{3}-\d{2}-\d{4}\b"),
 )
 
 
-def _contains_sensitive_text(messages) -> bool:
+def _request_ref(text) -> str:
+    """Short non-reversible fingerprint so logs never store raw user prompts."""
+    raw = str(text or "")
+    if not raw:
+        return "empty"
+    return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:8]
+
+
+def _extract_message_texts(messages) -> tuple[list[str], bool]:
+    """Return all textual fragments (including tool calls/outputs) and whether images exist."""
+    texts: list[str] = []
+    has_image = False
     for msg in messages or ():
         if not isinstance(msg, dict):
+            texts.append(str(msg or ""))
             continue
         content = msg.get("content")
-        low = str(content or "").lower()
-        if any(marker in low for marker in _SENSITIVE_TEXT_MARKERS):
-            return True
-    return False
+        if isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict):
+                    if part.get("type") == "image_url":
+                        has_image = True
+                    else:
+                        t = part.get("text")
+                        if t:
+                            texts.append(str(t))
+                elif part:
+                    texts.append(str(part))
+        elif content:
+            texts.append(str(content))
+        tcalls = msg.get("tool_calls")
+        if tcalls:
+            try:
+                texts.append(json.dumps(tcalls, default=str))
+            except (TypeError, ValueError):
+                texts.append(str(tcalls))
+    return texts, has_image
+
+
+def _text_is_local_only_sensitive(text: str) -> str:
+    """Return reason tag if ``text`` contains credentials/private-record data, else ''."""
+    if not text:
+        return ""
+    low = text.lower()
+    for marker in _SENSITIVE_TEXT_MARKERS:
+        if marker in low:
+            return f"marker:{marker}"
+    for idx, pat in enumerate(_CREDENTIAL_PATTERNS):
+        if pat.search(text):
+            return f"pattern:{idx}"
+    return ""
+
+
+def _text_has_privacy_context(text: str) -> str:
+    if not text:
+        return ""
+    low = text.lower()
+    for marker in _PRIVACY_CONTEXT_MARKERS:
+        if marker in low:
+            return f"context:{marker}"
+    return ""
+
+
+def _contains_sensitive_text(messages) -> bool:
+    texts, _has_image = _extract_message_texts(messages)
+    return any(_text_is_local_only_sensitive(chunk) for chunk in texts)
 
 
 _MIXED_FLOOR_TOOLS = frozenset({
@@ -348,25 +435,58 @@ def select_cloud_options(instruction, messages=None, tools=None, workload="foreg
     """Build capability/privacy/tier routing hints for ``cloud_brain.complete``.
 
     Sensitive text (credentials, financial/medical/personal records, sensitive
-    memories) sets ``local_only_sensitive=True`` so VAVE keeps the request on
-    local Ollama instead of sending it to any cloud provider.
+    memories, tool outputs, OCR/clipboard/file/history content) sets
+    ``local_only_sensitive=True`` so ALINA keeps the request strictly on local
+    Ollama across primary, retry, and fallback paths. Non-secret personal
+    context (memories, screenshots, file excerpts, clipboard, voice transcripts)
+    sets ``privacy_sensitive=True`` to exclude trial-logging providers.
     """
-    context_chars = 0
-    for msg in messages or ():
-        if isinstance(msg, dict):
-            context_chars += len(str(msg.get("content") or ""))
+    msg_texts, has_image = _extract_message_texts(messages)
+    context_chars = sum(len(chunk) for chunk in msg_texts)
     decision = model_router.classify(instruction, context_chars=context_chars)
-    inst_low = str(instruction or "").lower()
-    sensitive_text = (
-        any(marker in inst_low for marker in _SENSITIVE_TEXT_MARKERS)
-        or _contains_sensitive_text(messages)
-    )
-    privacy = bool(decision.get("privacy_sensitive")) or sensitive_text
-    if not privacy:
-        for msg in messages or ():
-            if isinstance(msg, dict) and "permanent memories" in str(msg.get("content") or "").lower():
-                privacy = True
+    inst_text = str(instruction or "")
+
+    local_reason = _text_is_local_only_sensitive(inst_text)
+    if not local_reason:
+        for chunk in msg_texts:
+            local_reason = _text_is_local_only_sensitive(chunk)
+            if local_reason:
                 break
+    # Stored personal context (memories, file excerpts, clipboard, OCR,
+    # transcripts) defaults to local-only unless the owner explicitly opts in.
+    # Provider ZDR policy alone is NOT owner consent.
+    allow_personal = bool(get_setting("cloud_allow_personal_context", False))
+    if not local_reason and not allow_personal:
+        ctx_reason = _text_has_privacy_context(inst_text)
+        if not ctx_reason:
+            for chunk in msg_texts:
+                ctx_reason = _text_has_privacy_context(chunk)
+                if ctx_reason:
+                    break
+        # Note: explicit "on my screen" query with no injected OCR/memory text
+        # stays privacy_sensitive (blocks trial providers) unless personal
+        # context markers are present in messages/history/tool output.
+        if ctx_reason and ctx_reason != "context:on my screen":
+            local_reason = ctx_reason
+    sensitive_text = bool(local_reason)
+
+    privacy_reason = local_reason
+    privacy = bool(decision.get("privacy_sensitive")) or sensitive_text or has_image
+    if has_image and not privacy_reason:
+        privacy_reason = "image_input"
+    if decision.get("privacy_sensitive") and not privacy_reason:
+        privacy_reason = "router_privacy_hint"
+    if not privacy_reason:
+        ctx_reason = _text_has_privacy_context(inst_text)
+        if not ctx_reason:
+            for chunk in msg_texts:
+                ctx_reason = _text_has_privacy_context(chunk)
+                if ctx_reason:
+                    break
+        if ctx_reason:
+            privacy = True
+            privacy_reason = ctx_reason
+
     has_tools = bool(tools and tools is not False)
     task_type = str(decision.get("task_type") or "chat")
     prefer_tools_model = bool(
@@ -384,9 +504,10 @@ def select_cloud_options(instruction, messages=None, tools=None, workload="foreg
         "task_type": task_type,
         "privacy_sensitive": privacy,
         "local_only_sensitive": sensitive_text,
+        "privacy_reason": privacy_reason or "none",
         "workload": workload,
         "max_tokens": int(decision.get("expected_output_tokens") or 1024),
-        "requires_vision": bool(decision.get("requires_vision")),
+        "requires_vision": bool(decision.get("requires_vision")) or has_image,
         "prefer_tools_model": prefer_tools_model,
     }
 
@@ -410,7 +531,7 @@ def _can_use(candidate, complex_model):
     return True
 
 
-def select_model(instruction=""):
+def select_model(instruction="", messages=None):
     """The model to use for this request.
 
     Three levels - simple (3B, GPU, instant), standard (4B, better at
@@ -455,37 +576,157 @@ def select_model(instruction=""):
     }[level]
 
     # When multi-provider cloud auto-routing is explicitly enabled by the user
-    # and the request is neither sensitive text nor a single mechanical desktop
-    # action, include `cloud:auto` automatically if no stronger local model is
-    # configured for that tier.
+    # and neither the request nor its conversation context is sensitive/personal
+    # (and it is not a single mechanical desktop action), prefer `cloud:auto`
+    # ahead of local tiers so configuring a local smart/deep model cannot
+    # unintentionally suppress hybrid cloud routing. Explicit `llm_model` pins
+    # already returned above.
+    try:
+        allow_personal = bool(get_setting("cloud_allow_personal_context", False))
+        history_sensitive = (
+            bool(_contains_sensitive_text(messages))
+            or (not allow_personal and any(
+                _text_has_privacy_context(chunk)
+                for chunk in _extract_message_texts(messages)[0]
+            ))
+        ) if messages else False
+        request_sensitive = bool(_text_is_local_only_sensitive(str(instruction or "")))
+        if not request_sensitive and not allow_personal:
+            req_ctx = _text_has_privacy_context(str(instruction or ""))
+            if req_ctx and req_ctx != "context:on my screen":
+                request_sensitive = True
+        sensitivity_failed = False
+    except Exception:
+        logger.warning("[VAVE] sensitivity check failed in select_model; keeping local.")
+        history_sensitive = True
+        request_sensitive = True
+        sensitivity_failed = True
     if (cloud_brain.enabled()
             and cloud_brain.routing_mode() == "auto"
+            and not sensitivity_failed
             and not decision.get("privacy_sensitive")
-            and not _contains_sensitive_text([{"content": instruction}])
+            and not request_sensitive
+            and not history_sensitive
             and decision.get("tier", 2) != 0):
-        has_local_tier = (
-            (level == "standard" and bool(standard))
-            or (level == "complex" and bool(complex_model))
-        )
-        if not has_local_tier and "cloud:auto" not in tiers:
+        if "cloud:auto" not in tiers:
             tiers = ["cloud:auto"] + tiers
 
     for candidate in tiers:
         if _can_use(candidate, complex_model) and not _unfit(candidate):
             import time as _time
-            key = (str(instruction)[:120], level, candidate)
+            ref = _request_ref(instruction)
+            mode = str(decision.get("conversation_mode") or "operational")
+            tier = int(decision.get("tier", 2))
+            key = (ref, len(str(instruction or "")), mode, tier, level, candidate)
             now = _time.monotonic()
             if (_LAST_ROUTE_LOG["key"] != key
                     or now - _LAST_ROUTE_LOG["ts"] > 2.0):
                 logger.info(
-                    "[VAVE] routing '%s' as %s (%s) -> %s",
-                    str(instruction)[:60], level,
+                    "[VAVE] routing ref=%s len=%d mode=%s tier=%d as %s (%s) -> %s",
+                    ref, len(str(instruction or "")), mode, tier, level,
                     ", ".join(decision["reasons"]) or "no strong signal",
                     candidate)
                 _LAST_ROUTE_LOG.update(key=key, ts=now)
             return candidate
 
     return simple
+
+
+def explain_route(instruction="", messages=None, tools=None, workload="foreground") -> dict:
+    """Privacy-safe structured diagnostic explaining the routing decision.
+
+    Never returns raw prompt text, credentials, file contents, or memories.
+    """
+    raw = str(instruction or "")
+    ref = _request_ref(raw)
+    try:
+        hints = select_cloud_options(raw, messages=messages, tools=tools, workload=workload)
+        decision = classify_request(raw)
+        sensitivity_error = ""
+    except Exception as error:
+        hints = {
+            "tier": 0, "task_type": "chat", "privacy_sensitive": True,
+            "local_only_sensitive": True, "privacy_reason": "classifier_error_fail_closed",
+            "workload": workload, "max_tokens": 512, "requires_vision": False,
+            "prefer_tools_model": False,
+        }
+        decision = {"level": "simple", "reasons": ["classifier error"], "conversation_mode": "operational"}
+        sensitivity_error = type(error).__name__
+
+    selected = select_model(raw, messages=messages)
+    is_cloud = cloud_brain.is_cloud_model(selected)
+    pinned = _pinned_model()
+    if _FORCED_MODEL:
+        selection_reason = "forced_model"
+    elif pinned:
+        selection_reason = "owner_pinned"
+    elif hints["local_only_sensitive"]:
+        selection_reason = f"privacy_local_only:{hints['privacy_reason']}"
+    elif sensitivity_error:
+        selection_reason = "classifier_error_fail_closed"
+    elif is_cloud:
+        selection_reason = f"cloud_auto:{hints['task_type']}:tier{hints['tier']}"
+    elif int(hints.get("tier", 2)) == 0:
+        selection_reason = "local_tier0_mechanical"
+    else:
+        selection_reason = "local_default_or_cloud_disabled"
+
+    cloud_candidates = []
+    provider_health_map = {}
+    budget_map = {}
+    if not hints["local_only_sensitive"] and cloud_brain.enabled() and cloud_brain.routing_mode() != "local_only":
+        try:
+            cands = cloud_brain.select_candidates(
+                tier=hints["tier"],
+                task_type=hints["task_type"],
+                requires_tools=bool(tools and tools is not False),
+                requires_vision=bool(hints["requires_vision"]),
+                privacy_sensitive=bool(hints["privacy_sensitive"]),
+                workload=workload,
+                prefer_tools_model=hints.get("prefer_tools_model"),
+            )
+            cloud_candidates = [f"{c['provider']}:{c['model']}" for c in cands[:6]]
+            for pname in dict.fromkeys(c["provider"] for c in cands[:6]):
+                provider_health_map[pname] = cloud_brain.provider_health(pname).get("health")
+                pm = cloud_brain.provider_metrics(pname)
+                budget_map[pname] = {
+                    "local_remaining": pm.get("local_remaining"),
+                    "local_neurons_remaining": pm.get("local_neurons_remaining"),
+                    "reserved_neurons": pm.get("reserved_neurons"),
+                    "budget_authority": pm.get("budget_authority", "local_estimate"),
+                }
+        except Exception:
+            logger.debug("Diagnostic cloud candidate inspection failed.", exc_info=True)
+
+    latency_ms = None
+    try:
+        from assistant import model_stats
+        avg_s = model_stats.recent_average(selected, 10)
+        if avg_s is not None:
+            latency_ms = round(avg_s * 1000.0, 1)
+    except Exception:
+        logger.debug("Diagnostic latency lookup failed.", exc_info=True)
+
+    provider = cloud_candidates[0].split(":", 1)[0] if (is_cloud and cloud_candidates) else ("cloud" if is_cloud else "ollama")
+    return {
+        "request_ref": ref,
+        "instruction_chars": len(raw),
+        "selected_model": selected,
+        "provider": provider,
+        "selection_reason": selection_reason,
+        "level": decision.get("level", "simple"),
+        "tier": hints["tier"],
+        "task_type": hints["task_type"],
+        "conversation_mode": decision.get("conversation_mode", "operational"),
+        "privacy_sensitive": bool(hints["privacy_sensitive"]),
+        "local_only_sensitive": bool(hints["local_only_sensitive"]),
+        "privacy_reason": hints["privacy_reason"],
+        "cloud_eligible": bool(not hints["local_only_sensitive"] and cloud_brain.enabled() and cloud_brain.routing_mode() != "local_only"),
+        "fallback_order": cloud_candidates + [m for m in escalation_chain() if not cloud_brain.is_cloud_model(m)],
+        "remaining_local_budget": budget_map,
+        "provider_health": provider_health_map,
+        "latency_ms": latency_ms,
+    }
 
 
 def escalation_chain():

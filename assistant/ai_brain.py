@@ -430,21 +430,29 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
     smart = str(get_setting("llm_model_smart", "") or "")
     deep = str(get_setting("llm_model_deep", "") or "")
     # Sensitive text stays strictly on local Ollama (never primary/retry/fallback cloud).
+    # Fail CLOSED if sensitivity classification raises for any reason (DEF-27).
     _sensitive_turn = False
+    _pre_hints = None
+    _effective_instruction = instruction or next(
+        (str(m.get("content") or "") for m in reversed(messages or ())
+         if isinstance(m, dict) and m.get("role") == "user"),
+        "",
+    )
     try:
         from assistant.model_selection import select_cloud_options
+        _origin = call_context.get_origin()
+        _workload = "background" if _origin in ("routine", "overwatch") else "foreground"
         _pre_hints = select_cloud_options(
-            instruction or next(
-                (str(m.get("content") or "") for m in reversed(messages or ())
-                 if isinstance(m, dict) and m.get("role") == "user"),
-                "",
-            ),
+            _effective_instruction,
             messages=messages,
             tools=tools,
+            workload=_workload,
         )
         _sensitive_turn = bool(_pre_hints.get("local_only_sensitive"))
     except Exception:
-        logger.debug("Pre-routing sensitivity check failed.", exc_info=True)
+        logger.warning("[VAVE] Pre-routing sensitivity check failed; failing closed to local.")
+        _sensitive_turn = True
+        _pre_hints = None
     rehearsing = guard.dry_run_active()
     local_only = rehearsing or _sensitive_turn or cloud_brain.routing_mode() == "local_only"
     if local_only and cloud_brain.is_cloud_model(chosen):
@@ -498,22 +506,13 @@ def chat_with_fallback(messages, model=None, tools=None, instruction=""):
         try:
             extra_kw = {}
             if cloud:
-                try:
-                    from assistant.model_selection import select_cloud_options
-                    origin = call_context.get_origin()
-                    workload = "background" if origin in ("routine", "overwatch") else "foreground"
-                    extra_kw["routing_hints"] = select_cloud_options(
-                        instruction or next(
-                            (str(m.get("content") or "") for m in reversed(messages or ())
-                             if isinstance(m, dict) and m.get("role") == "user"),
-                            "",
-                        ),
-                        messages=messages,
-                        tools=tools,
-                        workload=workload,
-                    )
-                except Exception:
-                    logger.debug("Could not build cloud routing hints.", exc_info=True)
+                if _pre_hints is None:
+                    # Never dispatch to cloud without verified sensitivity hints.
+                    logger.warning("[VAVE] skipping cloud call because sensitivity hints are unavailable.")
+                    return None
+                if _pre_hints.get("local_only_sensitive"):
+                    return None
+                extra_kw["routing_hints"] = _pre_hints
             if cloud and deadline is not None:
                 remaining = deadline - time.monotonic()
                 if remaining > 0:
