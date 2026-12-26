@@ -87,9 +87,52 @@ def _split_unquoted(text: str) -> list[str]:
     return parts
 
 
+def _normalize_unquoted(text: str) -> str:
+    """Collapse whitespace only outside quotes; preserve literal payloads verbatim."""
+    raw = str(text or "")
+    out: list[str] = []
+    in_quote = None
+    escaped = False
+    pending_space = False
+    for ch in raw:
+        if escaped:
+            out.append(ch)
+            escaped = False
+            continue
+        if in_quote is not None:
+            out.append(ch)
+            if ch == "\\" and in_quote == '"':
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            continue
+        if ch in ('"', "'"):
+            if pending_space and out:
+                out.append(" ")
+            pending_space = False
+            in_quote = ch
+            out.append(ch)
+            continue
+        if ch.isspace():
+            pending_space = bool(out)
+            continue
+        if pending_space:
+            out.append(" ")
+            pending_space = False
+        out.append(ch)
+    result = "".join(out).strip()
+    # Strip trailing sentence punctuation only when it is outside any quote.
+    if result and result[-1] in ".!?":
+        end = len(result)
+        while end > 0 and result[end - 1] in ".!?":
+            end -= 1
+        result = result[:end].rstrip()
+    return result
+
+
 def split_chain(text):
     """The steps in a spoken chain, or ``[text]`` when there is no chain."""
-    raw = " ".join(str(text or "").split()).strip().rstrip(".!?")
+    raw = _normalize_unquoted(text)
     if not raw:
         return []
     parts = [part.strip(" ,;:") for part in _split_unquoted(raw)]

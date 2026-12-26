@@ -135,13 +135,28 @@ def split_steps(instruction):
     if not text:
         return []
 
+    from assistant.command_chain import _CORRECTION
     parts = [part.strip(" .,;:") for part in _STEP_SPLIT.split(text)]
-    steps = [part for part in parts
+    # A self-correction clause ("then actually open Brave", "no, open Edge")
+    # supersedes the immediately preceding step so managed execution never
+    # forces the discarded action first or blocks the corrected one.
+    resolved_parts: list[str] = []
+    for part in parts:
+        if not part:
+            continue
+        if resolved_parts and _CORRECTION.match(part):
+            cleaned_part = _CORRECTION.sub("", part, count=1).strip(" .,;:")
+            resolved_parts.pop()
+            if cleaned_part:
+                resolved_parts.append(cleaned_part)
+            continue
+        resolved_parts.append(part)
+    steps = [part for part in resolved_parts
              if part and any(word in part.lower() for word in _ACTION_WORDS)]
 
     # One action, or none we recognise: the request is a single step.
     if len(steps) < 2:
-        return [text] if text else []
+        return [steps[0]] if steps else ([text] if text else [])
     return steps
 
 

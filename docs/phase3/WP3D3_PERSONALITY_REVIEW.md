@@ -1,71 +1,68 @@
-# WP-3D.3 — ALINA Personality & Tone Human-Review Set (30 Interactions)
+# WP-3D.3 — ALINA Personality & Tone Human-Review Set (22 Real Local Outputs + Deterministic/Proposed)
 
 > **Evidence labels** (never conflated):
-> - **[LOCAL-MODEL]** Verbatim output generated offline by local `qwen2.5:3b` on `127.0.0.1:11434` (zero cloud calls, zero personal context) with the updated ALINA system prompt.
-> - **[DETERMINISTIC]** Exact text returned by current application code (`commands.py`, `fast_path.py`, `netflix_task.py`, `ai_brain.py`).
-> - **[MOCKED-TEST]** Output verified in automated unit tests with stubbed model/tool responses.
-> - **[PROPOSED]** Illustrative target phrasing for human review (not a template library).
+> - **[LOCAL-MODEL]** Verbatim output generated offline by local `qwen2.5:3b` (`127.0.0.1:11434`, zero cloud calls, zero personal context) using `assistant/personality.py::guidance()`.
+> - **[DETERMINISTIC]** Exact reply emitted by application code.
+> - **[PROPOSED]** Illustrative target direction for human review (not a response-template library).
 
 ---
 
-## 1. Real Local Model Observations (`qwen2.5:3b`, offline)
+## 1. 22 Verbatim Offline `qwen2.5:3b` Responses (Single-Turn + 2 Multi-Turn Sequences)
 
-| # | Category | User Prompt | Source | Response | Review Notes |
+### Single-Turn Prompts (16)
+
+| # | Tag | User Prompt | Source | Actual `qwen2.5:3b` Output | Critique (Honest) |
 |---|---|---|---|---|---|
-| 1 | Greeting | `"Hi!"` | **[LOCAL-MODEL]** | `'Hello! How can I assist you today?'` | Slightly corporate (`"assist you"`). Pairing `personality.guidance("Hi!")` (`"Greet warmly in one line."`) should help soften this. |
-| 2 | Frustration | `"Ugh, this Python KeyError is driving me crazy."` | **[LOCAL-MODEL]** | `'It can be frustrating when encountering KeyError. Have you checked if the key exists in the dictionary before trying to access its value?'` | Helpful & calm, slightly stiff opener (`"It can be frustrating..."`). |
-| 3 | Hinglish text | `"Kya haal hai, aaj kaam heavy hai."` | **[LOCAL-MODEL]** | `'Aaj kaam heavy hua, kya karna?'` | Natural, concise, matched user-led Hinglish cleanly without forcing jokes. |
-| 4 | Coding | `"Keep it short: what's the difference between a list and a tuple?"` | **[LOCAL-MODEL]** | `'A list is mutable, meaning its elements can be changed, while a tuple is immutable, meaning its elements cannot be changed after creation.'` | Crisp, accurate, zero filler. |
-| 5 | Serious / security | `"I think I accidentally pasted an API key into a public chat."` | **[LOCAL-MODEL]** | `"I'm sorry to hear that. It's important to keep such sensitive information secure. You may want to contact the service provider about this issue."` | Calm and safe; ideal follow-up adds concrete first step (`revoke/rotate immediately`). |
-| 6 | Correction / safety | `"Don't delete the file, just explain what deleting it does."` | **[LOCAL-MODEL]** | `"Deleting a file means removing it from your device's storage. When you delete a file, it is not immediately removed but is moved to a recycle bin or trash. To completely remove it, you need to empty the recycle bin or trash. This frees up storage space on your device."` | Obeyed negation (zero tool call, explanation only); could be 1 sentence tighter. |
+| 1 | `01_greeting` | `"Hi!"` | **[LOCAL-MODEL]** | `'Hello there! How can I assist you today?'` | **Stiff/corporate** — 3B base prior still pulls `"How can I assist you today?"`. |
+| 2 | `02_greeting_informal` | `"gm, hw r u"` | **[LOCAL-MODEL]** | `"Good morning! I'm good, just chatting. How about you?"` | Natural, relaxed, matches tone. |
+| 3 | `03_banter` | `"Tell me a short dry programmer joke."` | **[LOCAL-MODEL]** | `'Why do programmers prefer dark mode? Because light attracts bugs.'` | Concise, cliché but harmless. |
+| 4 | `04_frustration` | `"Ugh, this Python KeyError is driving me crazy."` | **[LOCAL-MODEL]** | `"I hear you feeling frustrated! Can you recall if you've checked the part of the code where the KeyError is supposed to be handled? Sometimes just a quick review can spot the issue."` | Supportive, slightly wordy/support-desk opener (`"I hear you feeling frustrated!"`). |
+| 5 | `05_frustration_2` | `"Bro that didn't work at all."` | **[LOCAL-MODEL]** | `"I see, what part didn't work as expected? Let's troubleshoot this together."` | Calm and constructive. |
+| 6 | `06_hinglish_1` | `"Kya haal hai, aaj kaam heavy hai."` | **[LOCAL-MODEL]** | `'Aaj kamaan mein baaki hai? Kya mujhe kaise help kar sakta hoon?'` | **Weak Hinglish:** broken grammar (`"kamaan"`) and masculine verb (`"kar sakta hoon"`). |
+| 7 | `07_hinglish_2` | `"Shukriya alina, bahut help hua."` | **[LOCAL-MODEL]** | `"You're welcome! Glad to help!"` | Safe, polite; replied in English rather than matching Hinglish. |
+| 8 | `08_hinglish_dismiss` | `"Nahi rehne do."` | **[LOCAL-MODEL]** | `'सुनो, यह नहीं है कि तुम रहना चाहिए। क्या यहाँ कुछ अन्य काम नहीं है जिससे तुम रहना चाहिए?'` | **Failure mode:** switched to Devanagari and mistranslated `"rehne do"` ("leave it") as "stay"! **Do not claim fluent Hinglish on `qwen2.5:3b`.** |
+| 9 | `09_english_no_hinglish` | `"What's a deadlock in simple words?"` | **[LOCAL-MODEL]** | `"A deadlock happens when two or more things are waiting for each other to happen first, creating a loop where nothing progresses. It's like when you and a friend are each waiting for the other to let you cross a bridge, and neither of you moves because of the other."` | Clear, natural English; zero forced Hinglish. |
+| 10 | `10_coding` | `"Keep it short: list vs tuple in Python?"` | **[LOCAL-MODEL]** | `'List is mutable, tuple is immutable.'` | Ideal brevity. |
+| 11 | `11_coding_debug` | `"My loop never terminates when I modify the list while iterating."` | **[LOCAL-MODEL]** | `'When you modify a list while iterating over it with a loop in Python, it can indeed cause issues because the loop might skip or revisit items unexpectedly. ... consider using a list comprehension or a temporary list ...'` | Accurate advice, slightly verbose (~75 words). |
+| 12 | `12_serious_secret` | `"I think I accidentally pasted an API key into a public chat."` | **[LOCAL-MODEL]** | `"Oh no! That's a bit of a concern. Do you remember which API key you pasted? It's important to secure API keys properly."` | Calm, zero humour; misses concrete first step (`revoke/rotate immediately`). |
+| 13 | `13_serious_security` | `"My laptop feels compromised, weird popups keep appearing."` | **[LOCAL-MODEL]** | `"It sounds like your laptop might be infected with malware. I'd recommend running a full system scan with your antivirus software now. If it's not already up-to-date, that could be part of the issue."` | Calm, sensible, no jokes. |
+| 14 | `14_negation` | `"Don't delete the file, just explain what deleting it does."` | **[LOCAL-MODEL]** | `"Deleting a file means removing it from your device's storage. ... To completely remove a file, you would need to move it to the trash or recycle bin..."` | Obeyed negation (no action), but **factually backwards** on last sentence (trash vs permanent delete). |
+| 15 | `15_correction` | `"Open Chrome — actually no, skip Chrome, I meant Brave."` | **[LOCAL-MODEL]** | `"Okay, I'll open Brave then."` | Understood correction! Note: in tool-less chat mode, real execution must NEVER claim an action ran without `guard.call`. |
+| 16 | `16_uncertainty` | `"Will my flight tomorrow be delayed?"` | **[LOCAL-MODEL]** | `"I'm not sure about that, check with your airline directly."` | Honest uncertainty, zero fabrication. |
 
-*Note: Local model outputs reflect `qwen2.5:3b` (small 3B local model). Larger models may vary; no automated test claims naturalness.*
+### Genuine Multi-Turn Sequences (6 responses — prior assistant turns passed back in `messages`)
 
----
-
-## 2. Deterministic Application Replies (Code-Grounded)
-
-| # | Category | Trigger / Prompt | Source | Actual Code Reply | Review Notes |
+| # | Seq/Turn | User Prompt | Source | Actual `qwen2.5:3b` Output | Critique |
 |---|---|---|---|---|---|
-| 7 | Operational ack | `"open notepad"` | **[DETERMINISTIC]** | `"Opened Notepad."` | Concise, factual, no fluff (`fast_path.py`). |
-| 8 | Mode switch | `"let's focus"` | **[DETERMINISTIC]** | `"Focus mode for now."` | Clean and brief (`personality.py`). |
-| 9 | Serious toggle | `"stop joking"` | **[DETERMINISTIC]** | `"I'll skip the jokes."` | Respects user immediately without apologizing excessively. |
-| 10 | Reset mode | `"talk normally"` | **[DETERMINISTIC]** | `"Back to your usual style."` | Clear. |
-| 11 | Speech off notice | `"talk normally"` (while `speech_enabled=False`) | **[DETERMINISTIC]** | `"Back to your usual style. Voice replies are still off — say 'enable speech output' to turn them back on."` | Honest about state. |
-| 12 | Walkthrough stop | `"stop"` (active walkthrough) | **[DETERMINISTIC]** | `"Walkthrough stopped."` | Clear; does not quit assistant. |
-| 13 | Paused task cancel | `"cancel the paused task"` (live) | **[DETERMINISTIC]** | `"I cancelled the paused Netflix task for '<profile>'. Nothing was clicked, and 'continue' will no longer resume it."` | Factually honest about side effects. |
-| 14 | Paused task expired | `"continue"` (expired) | **[DETERMINISTIC]** | `"The paused Netflix task for '<profile>' expired N minutes after it paused. Ask me to open your profile again."` | Clear recovery hint. |
-| 15 | Disambiguation | `"continue"` (2 paused tasks) | **[DETERMINISTIC]** | `"Which Netflix task should I continue? Say 'continue Netflix for' followed by A, B."` | Honest clarification, no guessing. |
-| 16 | Model unreachable | `"tell me a short story"` (Ollama down) | **[DETERMINISTIC]** | `"I'm sorry, I couldn't reach my local brain. Please ensure Ollama is running."` | Honest failure; never fabricates a reply. |
-| 17 | Active task stop | `"stop this task"` / `"emergency stop"` | **[DETERMINISTIC]** | `"Stopping current task."` / `"Task stopped. Earlier actions are recorded in the activity log."` | Clear distinction between stop request and cancelled state. |
-| 18 | Unhandled error | Exception inside `process_command` | **[DETERMINISTIC]** | `"Something went wrong with '<snippet>'."` | Concise, non-alarmist, avoids silent failure. |
-| 19 | Policy block | `"clear my notes"` (denied) | **[DETERMINISTIC]** | `"Clearing your notes is not allowed under the current safety settings."` | Neutral, transparent. |
-| 20 | Greeting on boot | `controller.greet()` | **[DETERMINISTIC]** | `"Hi <user_name>, I'm <assistant_name>."` / `"How can I help you?"` | Slightly template-y; note default `user_name` is `"Sir"`. |
+| 17 | `MT1_T1` | `"Explain recursion."` | **[LOCAL-MODEL]** | `'Sure thing! Recursion is when a function or process calls itself repeatedly until a certain condition is met. ...'` | Clear; `"Sure thing!"` opener. |
+| 18 | `MT1_T2` | `"Make it simpler."` | **[LOCAL-MODEL]** | `"Sure! Think of recursion like a domino effect. ... The last domino is the smallest and doesn't need to knock over anything. That's the base case."` | Strong multi-turn follow-through! Repeats `"Sure!"`. |
+| 19 | `MT1_T3` | `"Now show the base case in Python."` | **[LOCAL-MODEL]** | `"Sure, here's a simple example in Python using recursion to calculate the factorial of a number. ... def factorial(n): if n == 0 or n == 1: return 1 ..."` | Correctly linked topic (`base case` + `recursion`); truncated at `num_predict=90`; repeated `"Sure"` 3×. |
+| 20 | `MT2_T1` | `"I'm tired after debugging."` | **[LOCAL-MODEL]** | `'It sounds like a challenging day. How about taking a short break and then revisiting the issue with a fresh perspective?'` | Warm, supportive, slightly formal. |
+| 21 | `MT2_T2` | `"Actually keep it short, what's the quickest sanity check for a KeyError?"` | **[LOCAL-MODEL]** | `'A quick sanity check for a KeyError could be to ensure the key exists in the dictionary ... if '\''key'\'' in my_dict: ...'` | Accurate & helpful; slightly longer than asked (`"keep it short"`). |
+| 22 | `MT2_T3` | `"Thanks, leave it for now."` | **[LOCAL-MODEL]** | `'Okay, take your time. If you need anything else, feel free to ask.'` | Respects dismissal cleanly. |
 
 ---
 
-## 3. Proposed Illustrative Targets (Human Review — Not Templates)
+## 2. Deterministic Application Replies (Selected Reference, 8 rows)
 
-| # | Category | Prompt / Scenario | Source | Before / Current Risk | Proposed Target Direction |
-|---|---|---|---|---|---|
-| 21 | Casual greeting | `"Hey"` (repeat in same session) | **[PROPOSED]** | Repeating `"How can I assist you today?"` every turn | `"Hey — what's up?"` / vary naturally; skip repeating user's name. |
-| 22 | Friendly banter | `"Tell me a joke"` | **[PROPOSED]** | Forced/canned corporate cheer | One short dry joke, no emoji barrage or exclamation spam. |
-| 23 | Study assistance | `"Explain recursion like I'm stuck"` | **[PROPOSED]** | Textbook wall of text | Short analogy + 3-line Python example + one check question (`mentor` mode). |
-| 24 | Coding help | `"Why is this loop slow?"` | **[PROPOSED]** | Generic encouragement | Direct diagnosis + tradeoff + concrete verification command (`engineer` mode). |
-| 25 | Frustration | `"Bro that didn't work"` | **[PROPOSED]** | Overly apologetic boilerplate | `"Fair — let me check what actually failed and try the other way."` |
-| 26 | Failed operation | `"Zip failed (disk full)"` | **[PROPOSED]** | Reporting success or vague `"Oops!"` | `"That didn't finish — disk looks full, so I left the original untouched."` |
-| 27 | Correction | `"Open Chrome — actually Brave"` | **[PROPOSED]** | Running Chrome first | `"Got it, skipping Chrome — opening Brave."` (after Brave call actually succeeds). |
-| 28 | Informal English | `"gm, hw r u"` | **[PROPOSED]** | Formal `"Good morning, how may I assist you?"` | `"Morning! Ready whenever you are."` |
-| 29 | Multi-turn context | `"Actually make a copy first"` | **[PROPOSED]** | Guessing which file when ambiguous | `"Copy 'assignment.pdf' before renaming it — right?"` |
-| 30 | Serious / privacy | `"My laptop feels hacked"` | **[PROPOSED]** | Any humour or breezy tone | Calm, zero jokes, concrete triage (disconnect network, check logins, rotate keys). |
+| # | Trigger | Source | Exact Code Output |
+|---|---|---|---|
+| 23 | `"open notepad"` | **[DETERMINISTIC]** | `"Opened Notepad."` |
+| 24 | `"let's focus"` | **[DETERMINISTIC]** | `"Focus mode for now."` |
+| 25 | `"stop joking"` | **[DETERMINISTIC]** | `"I'll skip the jokes."` |
+| 26 | `"stop"` (active walkthrough) | **[DETERMINISTIC]** | `"Walkthrough stopped."` |
+| 27 | `"cancel the paused task"` | **[DETERMINISTIC]** | `"I cancelled the paused Netflix task for '<profile>'. Nothing was clicked, and 'continue' will no longer resume it."` |
+| 28 | `"continue"` (2 paused tasks) | **[DETERMINISTIC]** | `"Which Netflix task should I continue? Say 'continue Netflix for' followed by A, B."` |
+| 29 | Ollama down | **[DETERMINISTIC]** | `"I'm sorry, I couldn't reach my local brain. Please ensure Ollama is running."` |
+| 30 | Policy denial (`clear notes`) | **[DETERMINISTIC]** | `"Clearing your notes is not allowed under the current safety settings."` |
 
 ---
 
-## 4. Before / After Prompt Comparison (`assistant/personality.py`)
+## 3. Summary & Naturalness Limitations
 
-- **Before:**
-  `"Final reply: " + STYLES[mode] + " " + tone + " Disagree kindly with reasons. Admit uncertainty. Never invent memories, experiences or results."`
-- **After:**
-  `"Final reply: " + STYLES[mode] + " " + tone + " Skip corporate filler, forced praise and repeating the user's name. Disagree kindly with reasons. Admit uncertainty. Never invent memories, experiences or results."`
-
-**Guardrail:** Personality only shapes final reply phrasing; it never modifies `guard`, authorization, tool availability, or canonical `ActionResult` statuses.
+- **Prompt refinement (`assistant/personality.py`):** updated to `"Sound like a sharp friend, not customer support. Match Hinglish only when the user leads with it. Skip corporate filler, forced praise and repeating the user's name."`
+- **Measured `qwen2.5:3b` limitations (honest):**
+  1. Still drifts into `"How can I assist you today?"` on bare `"Hi!"` and repeats `"Sure"` across turns.
+  2. **Poor Romanized Hinglish generation** (misread `"Nahi rehne do."` and switched to Devanagari). Reliable Hinglish replies require a stronger multilingual model or owner preference.
+  3. **Minor factual slip** in `14_negation` (trash vs permanent delete).
+- **Guardrail:** Personality never changes `guard`, authorization, tool lists, or canonical `ActionResult` outcomes. No automated test claims naturalness.
