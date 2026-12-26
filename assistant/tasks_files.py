@@ -47,9 +47,78 @@ def _publish_create_only(tmp_name: str, target_path, data: bytes | None = None) 
 
     Uses os.link() (atomic create-only on NTFS and POSIX) so a concurrent
     destination creator causes FileExistsError instead of being overwritten.
+    When os.link() is unsupported and `data` is supplied, falls back to
+    O_CREAT|O_EXCL direct write with ownership-safe rollback on write/fsync
+    failure and always removes `tmp_name` once published.
     """
     import errno
     import os
+
+    def _cleanup_tmp() -> None:
+        try:
+            if tmp_name and os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+        except OSError:
+            logger.debug("Temp cleanup after create-only publish failed for %s", tmp_name, exc_info=True)
+
+    def _write_excl_fallback() -> None:
+        # Note: When os.link() is unavailable, O_CREAT|O_EXCL prevents overwriting
+        # an existing destination, though write+fsync happens directly at the target
+        # path (non-atomic window). On failure, rollback unlinks ONLY when
+        # (st_ino, st_dev) proves this fd still owns the destination path.
+        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+        fd = os.open(str(target_path), flags)
+        fd_owned = True
+        created_ino = None
+        created_dev = None
+        published = False
+        try:
+            try:
+                st = os.fstat(fd)
+                if st.st_ino:
+                    created_ino = st.st_ino
+                    created_dev = st.st_dev
+            except OSError:
+                logger.debug("fstat failed on O_EXCL fd for %s", target_path, exc_info=True)
+            handle = os.fdopen(fd, "wb")
+            fd_owned = False
+            with handle:
+                handle.write(data)
+                _fsync_file(handle)
+            published = True
+        except BaseException as exc:
+            if fd_owned:
+                try:
+                    os.close(fd)
+                except OSError:
+                    logger.debug("fd close failed on O_EXCL fallback for %s", target_path, exc_info=True)
+            if not published:
+                if created_ino is None:
+                    raise RuntimeError(
+                        f"Uncertain publication: write failed and ownership of '{target_path}' "
+                        f"could not be verified for rollback ({exc})."
+                    ) from exc
+                try:
+                    cur = os.stat(str(target_path))
+                    if cur.st_ino == created_ino and cur.st_dev == created_dev:
+                        os.unlink(str(target_path))
+                    else:
+                        logger.warning(
+                            "Destination %s changed identity during failed O_EXCL rollback; leaving file untouched.",
+                            target_path,
+                        )
+                        raise RuntimeError(
+                            f"Uncertain publication: write failed and '{target_path}' was modified concurrently ({exc})."
+                        ) from exc
+                except FileNotFoundError:
+                    logger.debug("Destination %s already absent during O_EXCL rollback.", target_path)
+                except OSError as rm_err:
+                    raise RuntimeError(
+                        f"Uncertain publication: write failed and partial '{target_path}' could not be removed ({rm_err})."
+                    ) from exc
+            raise
+        if published:
+            _cleanup_tmp()
 
     unsupported = {
         code for code in (
@@ -66,26 +135,15 @@ def _publish_create_only(tmp_name: str, target_path, data: bytes | None = None) 
     except (AttributeError, NotImplementedError) as link_err:
         if data is None:
             raise FileExistsError(f"Cannot safely create '{target_path}' without overwrite support: {link_err}") from link_err
-        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
-        fd = os.open(str(target_path), flags)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-            _fsync_file(handle)
+        _write_excl_fallback()
         return
     except OSError as err:
         if err.errno in unsupported and data is not None:
-            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
-            fd = os.open(str(target_path), flags)
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(data)
-                _fsync_file(handle)
+            _write_excl_fallback()
             return
         raise
     else:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            logger.debug("Temp cleanup after link failed for %s", tmp_name, exc_info=True)
+        _cleanup_tmp()
 
 
 def _atomic_write_bytes(target_path, data: bytes, *, overwrite: bool = True,
