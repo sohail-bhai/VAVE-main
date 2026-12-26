@@ -405,6 +405,9 @@ def _normalized_name(value):
     return "".join(ch for ch in str(value or "").lower() if ch.isalnum())
 
 
+_PREFER_FAST_APP_LOOKUP = __import__("contextvars").ContextVar("_prefer_fast_app_lookup", default=False)
+
+
 def _has_installed_desktop_app(name):
     """True when this exact app is installed on the machine.
 
@@ -419,8 +422,11 @@ def _has_installed_desktop_app(name):
     if not clean or clean in COMMON_APP_STOPWORDS or len(clean) <= 1:
         return False
     clean = _APP_NAME_ALIASES.get(clean, clean)
+    if clean in _WEB_ONLY_NO_DESKTOP:
+        return False
     wanted = _normalized_name(clean)
     try:
+        from assistant import tasks_apps
         from assistant.system_tasks import (
             _find_installed_app, _get_windows_start_apps, get_os,
         )
@@ -430,6 +436,8 @@ def _has_installed_desktop_app(name):
                 return _store_app_installed(_WINDOWS_STORE_APPS[clean])
             if clean in _WIN32_KNOWN_APPS:
                 return True
+            if _PREFER_FAST_APP_LOOKUP.get() and tasks_apps._STARTAPPS_CACHE is None:
+                return wanted in tasks_apps._get_windows_start_shortcuts()
             for item in _get_windows_start_apps():
                 if _normalized_name(item.get("Name")) == wanted:
                     return True
@@ -437,30 +445,6 @@ def _has_installed_desktop_app(name):
         return bool(path) and _normalized_name(display) == wanted
     except Exception:
         return False
-
-
-def _has_installed_desktop_app_fast(name):
-    """Non-blocking routing check that avoids cold PowerShell Get-StartApps scans."""
-    clean = _APP_NAME_ALIASES.get(str(name or "").lower().strip(), str(name or "").lower().strip())
-    if not clean or clean in COMMON_APP_STOPWORDS or len(clean) <= 1:
-        return False
-    if clean in _WEB_ONLY_NO_DESKTOP:
-        return False
-    if clean in _WINDOWS_STORE_APPS:
-        return _store_app_installed(_WINDOWS_STORE_APPS[clean])
-    if clean in _WIN32_KNOWN_APPS:
-        return True
-    try:
-        from assistant import tasks_apps
-        from assistant.system_tasks import get_os
-        if get_os() == "windows":
-            if tasks_apps._STARTAPPS_CACHE is not None:
-                wanted = _normalized_name(clean)
-                return any(_normalized_name(item.get("Name")) == wanted for item in tasks_apps._STARTAPPS_CACHE)
-            return _normalized_name(clean) in tasks_apps._get_windows_start_shortcuts()
-    except Exception:
-        logger.debug("Fast desktop app lookup skipped for %s", clean, exc_info=True)
-    return _has_installed_desktop_app(clean)
 
 
 def _site_for(text):
@@ -495,8 +479,13 @@ def _site_for(text):
     if candidates:
         candidates.sort(key=lambda item: (item[0], item[1], item[2]))
         _position, _specificity, name, url, owner = candidates[0]
-        if not explicit_web and _has_installed_desktop_app_fast(owner):
-            return None
+        if not explicit_web:
+            _tok = _PREFER_FAST_APP_LOOKUP.set(True)
+            try:
+                if _has_installed_desktop_app(owner):
+                    return None
+            finally:
+                _PREFER_FAST_APP_LOOKUP.reset(_tok)
         return name, url
 
     match = re.search(r"\b((?:www\.)?[a-z0-9-]+\.(?:com|org|net|io|in|co))\b",
@@ -759,9 +748,13 @@ def select_tools(instruction, tools=None):
     # Service names are matched whole, never word by word: "prime video" is
     # one app, and splitting it meant a multi-word service could not count as
     # installed at all. It also stops a per-word Start-menu scan on every turn.
-    has_installed_app_named = (not explicit_web
-                               and any(_has_installed_desktop_app_fast(name)
-                                       for name in _named_web_services(text)))
+    _tok = _PREFER_FAST_APP_LOOKUP.set(True)
+    try:
+        has_installed_app_named = (not explicit_web
+                                   and any(_has_installed_desktop_app(name)
+                                           for name in _named_web_services(text)))
+    finally:
+        _PREFER_FAST_APP_LOOKUP.reset(_tok)
     is_web = (not uses_existing_browser_window) and (
         bool(_site_for(text)) or (not has_installed_app_named and any(g[1] == "web" for g in scored if g[0] > 0))
     )
