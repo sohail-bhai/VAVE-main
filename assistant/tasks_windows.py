@@ -20,13 +20,70 @@ import platform
 import re
 import shlex
 import subprocess
+import sys
 import time
 import urllib.parse
 
+from assistant import clipboard_guard
 from assistant.desktop_execution import (
     DesktopBlocked, active_execution, check_input, desktop_window_handles,
     probe_control, record_activation, selecting_window, window_title,
 )
+from assistant.execution_result import ActionResult, ActionStatus, Verification
+
+
+class DesktopToolText(str):
+    """String return carrying canonical ``ActionResult`` metadata.
+
+    Mirrors ``BrowserToolText`` so ``execution_result.from_legacy()`` and
+    ``guard.call()`` observe exact execution status (e.g. UNCERTAIN after a
+    paste error or BLOCKED on ambiguous focus) without string-prefix guessing.
+    """
+
+    def __new__(cls, text: str, action_result: ActionResult):
+        obj = super().__new__(cls, text)
+        obj.action_result = action_result
+        return obj
+
+
+def _desktop_result(text: str, status: ActionStatus, tool: str,
+                    detail: str = "",
+                    verification: Verification = Verification.REPORTED) -> DesktopToolText:
+    return DesktopToolText(
+        text,
+        ActionResult(
+            status,
+            tool=tool,
+            summary=str(text)[:300],
+            detail=str(detail)[:300],
+            verification=verification,
+        ),
+    )
+
+
+def _verify_target_foreground(target_win, expected_handle=None):
+    """Verify the intended standalone target window still holds focus."""
+    from assistant import desktop_execution
+    try:
+        fg_handle = desktop_execution.foreground_handle()
+    except Exception:
+        return True
+    if not fg_handle:
+        return False
+    if expected_handle:
+        return int(fg_handle) == int(expected_handle)
+    try:
+        win = system_tasks._find_window(target_win)
+    except AmbiguousWindow:
+        return False
+    except Exception:
+        return True
+    if not win:
+        return False
+    handle = getattr(win, "NativeWindowHandle", None)
+    if handle:
+        return int(fg_handle) == int(handle)
+    return True
 
 # assistant.system_tasks re-exports from this module at the bottom, so the
 # import must be lazy (deferred to first attribute access) to avoid a
@@ -96,65 +153,150 @@ def move_mouse(x, y):
     return f"Moved mouse to ({int(x)}, {int(y)})."
 
 def type_text(text, window_title=None):
-    """Types the given text automatically into the active window (or specified window_title)."""
+    """Types literal text into the active window (or specified window_title).
+
+    Literal typing is deliberately separated from shortcut execution: strings
+    like "Ctrl+A" or "Ctrl+S" are typed as characters here. Use press_key() or
+    press_hotkey() to execute keyboard shortcuts.
+    """
+    from assistant import call_context, execution_result
     system_tasks._ensure_com()
-    target_win = window_title or _LAST_OPENED_APP
-    if target_win and not active_execution():
-        system_tasks.focus_window(target_win)
-        time.sleep(0.2)
-    pyautogui = system_tasks._get_pyautogui()
-    body = str(text)
-
-    # A small model reaches for the tool it knows. Asked to select all and
-    # delete, it has been observed calling this with "Ctrl+A\nCtrl+Delete" as
-    # the text, which would type those characters into the user's document
-    # instead of pressing the shortcuts. When the argument is nothing but key
-    # combinations, do the thing that was obviously meant.
-    chords = system_tasks._shortcut_sequence(body)
-    if chords:
-        return " ".join(system_tasks.press_key(chord) for chord in chords)
-
-    from assistant import call_context
     call_context.check_cancelled()
 
-    # If text contains non-ASCII characters, emojis, or symbols, use clipboard paste for 100% fidelity
-    needs_clipboard = any(ord(c) > 127 for c in body) or any(c in body for c in "@#%&~`|<>^")
+    target_win = window_title or _LAST_OPENED_APP
+    execution = active_execution()
+    if target_win and execution and execution.window and not execution.accepts(target_win):
+        return _desktop_result(
+            f"Blocked: window '{target_win}' is outside the current task.",
+            ActionStatus.BLOCKED,
+            tool="type_text",
+        )
+    if target_win and not execution:
+        focus_res = system_tasks.focus_window(target_win)
+        focus_outcome = execution_result.from_legacy("focus_window", focus_res)
+        focus_text = str(focus_res or "")
+        if not focus_outcome.ok or (
+            focus_outcome.status is ActionStatus.SUCCEEDED
+            and not focus_text.startswith("Focused the window")
+        ):
+            status = (
+                focus_outcome.status
+                if focus_outcome.status in (ActionStatus.BLOCKED, ActionStatus.UNSUPPORTED, ActionStatus.CANCELLED)
+                else (ActionStatus.BLOCKED if "match '" in focus_text and focus_text.startswith("Two windows") else ActionStatus.FAILED)
+            )
+            return _desktop_result(
+                f"Blocked typing into '{target_win}': {focus_text}",
+                status,
+                tool="type_text",
+                detail=focus_text,
+            )
+        time.sleep(0.2)
+        call_context.check_cancelled()
+        expected_handle = getattr(focus_res, "target_handle", None)
+        if not _verify_target_foreground(target_win, expected_handle=expected_handle):
+            return _desktop_result(
+                f"Blocked typing into '{target_win}': foreground window changed before input.",
+                ActionStatus.BLOCKED,
+                tool="type_text",
+            )
+
+    pyautogui = system_tasks._get_pyautogui()
+    body = str(text)
+    if body == "":
+        return _desktop_result("Typed 0 characters.", ActionStatus.SUCCEEDED, tool="type_text",
+                               verification=Verification.VERIFIED)
+
+    call_context.check_cancelled()
+
+    # If text contains non-ASCII characters, emojis, or symbols, use clipboard
+    # paste for fidelity, while preserving existing clipboard contents and
+    # refusing to fall through to write() once paste dispatch has started.
+    has_non_ascii = any(ord(c) > 127 for c in body)
+    needs_clipboard = has_non_ascii or any(c in body for c in "@#%&~`|<>^")
     if needs_clipboard:
-        prev_clip = None
+        snapshot = clipboard_guard.snapshot_clipboard()
+        if not snapshot.is_safe_to_replace:
+            if not has_non_ascii:
+                # Clipboard holds images/files/rich data or is locked; fall back
+                # to direct ASCII typing without mutating the clipboard.
+                call_context.check_cancelled()
+                check_input()
+                pyautogui.write(body, interval=0.01)
+                return _desktop_result(
+                    f"Typed {len(body)} characters.",
+                    ActionStatus.SUCCEEDED,
+                    tool="type_text",
+                )
+            reason = (
+                f"non-text clipboard data ({', '.join(snapshot.formats[:4])})"
+                if snapshot.kind == "non_text"
+                else (snapshot.error or "clipboard unavailable")
+            )
+            return _desktop_result(
+                f"Blocked typing Unicode text because existing clipboard could not be preserved safely ({reason}).",
+                ActionStatus.BLOCKED,
+                tool="type_text",
+                detail=reason,
+            )
+
         copied = False
+        copied_seq = None
+        paste_attempted = False
         try:
             import pyperclip
-            check_input()
-            try:
-                prev_clip = pyperclip.paste()
-            except Exception:
-                prev_clip = None
-            pyperclip.copy(body)
-            copied = True
             call_context.check_cancelled()
             check_input()
+            pyperclip.copy(body)
+            copied = True
+            copied_seq = clipboard_guard.current_sequence()
+            call_context.check_cancelled()
+            check_input()
+            if target_win and not execution and not _verify_target_foreground(target_win):
+                return _desktop_result(
+                    f"Blocked typing into '{target_win}': foreground window changed before paste.",
+                    ActionStatus.BLOCKED,
+                    tool="type_text",
+                )
+            paste_attempted = True
             _safe_hotkey(pyautogui, ("ctrl", "v"))
-            return f"Typed {len(body)} characters."
-        except DesktopBlocked:
+            return _desktop_result(
+                f"Typed {len(body)} characters.",
+                ActionStatus.SUCCEEDED,
+                tool="type_text",
+            )
+        except (DesktopBlocked, call_context.Cancelled):
             raise
-        except Exception:
-            if type(sys.exc_info()[1]).__name__ == "Cancelled":
-                raise
-            logger.debug("best-effort step failed (line 722)", exc_info=True)
+        except Exception as err:
+            if paste_attempted:
+                # Ctrl+V may already have delivered part or all of the text.
+                # Never retry via pyautogui.write() and risk duplicate input.
+                logger.warning("Clipboard paste failed during/after dispatch: %s", err)
+                return _desktop_result(
+                    f"Uncertain: clipboard paste raised an error ({err}); text may already have been pasted, so typing was not retried.",
+                    ActionStatus.UNCERTAIN,
+                    tool="type_text",
+                    detail=str(err),
+                )
+            if has_non_ascii:
+                return _desktop_result(
+                    f"Failed: could not copy text to clipboard before paste ({err}).",
+                    ActionStatus.FAILED,
+                    tool="type_text",
+                    detail=str(err),
+                )
+            logger.debug("Pre-paste clipboard copy failed for ASCII text; using write().", exc_info=True)
         finally:
-            if copied and prev_clip is not None:
-                try:
-                    # Only restore if the clipboard still holds what we wrote;
-                    # never clobber a newer copy the user made mid-paste.
-                    if pyperclip.paste() == body:
-                        pyperclip.copy(prev_clip)
-                except Exception:
-                    logger.debug("Clipboard restore skipped.", exc_info=True)
+            if copied:
+                clipboard_guard.restore_clipboard(
+                    snapshot,
+                    expected_text=body,
+                    expected_seq=copied_seq,
+                )
 
     call_context.check_cancelled()
     check_input()
     pyautogui.write(body, interval=0.01)
-    return f"Typed {len(body)} characters."
+    return _desktop_result(f"Typed {len(body)} characters.", ActionStatus.SUCCEEDED, tool="type_text")
 
 
 # Modifiers that make a keystroke a shortcut rather than something typeable.
@@ -823,13 +965,22 @@ def focus_window(title):
     try:
         import uiautomation as auto  # noqa: F401
     except ImportError:
-        return "ERROR: The 'uiautomation' module is missing. Please tell the user to run 'pip install uiautomation'."
+        return _desktop_result(
+            "ERROR: The 'uiautomation' module is missing. Please tell the user to run 'pip install uiautomation'.",
+            ActionStatus.UNSUPPORTED,
+            tool="focus_window",
+        )
 
     import time
+    from assistant import call_context
     try:
         win = system_tasks._find_window(title)
         if not win:
-            return f"No open window matches '{title}'. Use list_windows to see what is available."
+            return _desktop_result(
+                f"No open window matches '{title}'. Use list_windows to see what is available.",
+                ActionStatus.FAILED,
+                tool="focus_window",
+            )
 
         # If window is minimized, restore it first so coordinates and clicks become valid
         try:
@@ -852,17 +1003,29 @@ def focus_window(title):
         except Exception:
             logger.debug("ignored failure", exc_info=True)
         time.sleep(0.4)
-        from assistant import call_context
         call_context.check_cancelled()
         record_activation(handle)
         if handle and activated is False:
-            return f"Failed to verify focus moved to '{win.Name}'."
-        return f"Focused the window '{win.Name}'."
+            return _desktop_result(
+                f"Failed to verify focus moved to '{win.Name}'.",
+                ActionStatus.FAILED,
+                tool="focus_window",
+            )
+        wrapped = _desktop_result(
+            f"Focused the window '{win.Name}'.",
+            ActionStatus.SUCCEEDED,
+            tool="focus_window",
+            verification=Verification.VERIFIED if (handle and activated is True) else Verification.REPORTED,
+        )
+        wrapped.target_handle = handle
+        return wrapped
+    except call_context.Cancelled:
+        raise
     except AmbiguousWindow as e:
         # Two windows answered to the name; the question is the answer.
-        return str(e)
+        return _desktop_result(str(e), ActionStatus.BLOCKED, tool="focus_window")
     except Exception as e:
-        return f"Failed to focus window: {e}"
+        return _desktop_result(f"Failed to focus window: {e}", ActionStatus.FAILED, tool="focus_window")
 
 
 def focus_browser_tab(tab_name: str, browser: str = "brave"):

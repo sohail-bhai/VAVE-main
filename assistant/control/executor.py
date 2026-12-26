@@ -28,6 +28,15 @@ from assistant.call_context import Cancelled
 
 logger = logging.getLogger(__name__)
 
+
+class _AmbiguousStepError(RuntimeError):
+    """Raised/returned when a step fails or cancels after possible side effects."""
+
+    def __init__(self, message, effects=(), *, cancelled=False):
+        super().__init__(message)
+        self.effects = tuple(effects)
+        self.cancelled = bool(cancelled)
+
 # How long a step may wait on a user decision before we give up on it.
 DEFAULT_APPROVAL_TIMEOUT = 15 * 60
 
@@ -520,9 +529,16 @@ class TaskExecutor:
                         step.label, self._context(outcomes), agent=agent,
                         token=token, task_id=task_id, record=effects))
                 except Cancelled as stopped:
+                    detail = (
+                        f"Stopped part-way after possible side effects ({', '.join(dict.fromkeys(effects))})."
+                        if effects else "Stopped part-way."
+                    )
                     self.plane.finish_step(task_id, step.position,
-                                           detail="Stopped part-way.", failed=True)
-                    return False, stopped
+                                           detail=detail, failed=True)
+                    return False, (
+                        _AmbiguousStepError(detail, tuple(dict.fromkeys(effects)), cancelled=True)
+                        if effects else stopped
+                    )
                 except call_context.BudgetExceeded as error:
                     # A deadline is not retryable: stop the step (and, via
                     # the graph, the task) with the real reason.
@@ -572,7 +588,7 @@ class TaskExecutor:
             if fb_ok is not None:
                 if fb_ok:
                     return True, fb_out
-                if "may already have changed something" in str(fb_out):
+                if isinstance(fb_out, _AmbiguousStepError):
                     return False, fb_out
                 last_error = fb_out
 
@@ -627,6 +643,8 @@ class TaskExecutor:
                 fallback_label, self._context(outcomes), agent=fb_agent,
                 token=token, task_id=task_id, record=fb_effects))
         except Cancelled as stopped:
+            if fb_effects:
+                return self._ambiguous_failure(task_id, step, fb_effects, cancelled=True)
             return False, stopped
         except Exception as err:
             self._report_health(fb_agent, started, ok=False)
@@ -664,22 +682,24 @@ class TaskExecutor:
         if TaskExecutor._changes_things(capability):
             record.append(str(tool_name))
 
-    def _ambiguous_failure(self, task_id, step, effects):
+    def _ambiguous_failure(self, task_id, step, effects, *, cancelled=False):
         """Stop honestly when a failed attempt may already have changed things.
 
         The alternative - running the step again - could repeat a write the
         first attempt already made. The step is failed with what may have
         happened, and a person decides whether to ask again.
         """
-        tools = ", ".join(dict.fromkeys(effects))
+        unique_effects = tuple(dict.fromkeys(effects))
+        tools = ", ".join(unique_effects)
+        prefix = "Cancelled after " if cancelled else ""
         message = (
-            f"'{step.label}' may already have changed something ({tools}) "
+            f"{prefix}'{step.label}' may already have changed something ({tools}) "
             "before the problem, so it was not run again. Check what it did, "
             "then ask again if you still want it.")
         self.plane.record(message, task_id=task_id)
         self.plane.finish_step(task_id, step.position, detail=message,
                                failed=True)
-        return False, RuntimeError(message)
+        return False, _AmbiguousStepError(message, unique_effects, cancelled=cancelled)
 
     def _agent_for(self, task_id, step):
         """The agent that should do this step: the step's own, or the task's."""

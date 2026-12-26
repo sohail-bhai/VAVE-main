@@ -116,15 +116,19 @@ class DesktopInputToolsTests(unittest.TestCase):
             self.assertEqual("No key was given.", tasks_windows.press_key("   "))
 
     def test_type_text_unicode_restores_clipboard_and_preserves_literal_prose(self):
+        from assistant import clipboard_guard
         clip_state = {"val": "original owner clipboard"}
         fake_clip = types.SimpleNamespace(
             paste=lambda: clip_state["val"],
             copy=lambda v: clip_state.__setitem__("val", v),
         )
+        snap = clipboard_guard.ClipboardSnapshot(kind="text", text="original owner clipboard", seq=1)
         with mock.patch.object(system_tasks, "_get_pyautogui", return_value=self.gui), \
                 mock.patch.object(system_tasks, "_ensure_com"), \
                 mock.patch.object(tasks_windows, "check_input"), \
                 mock.patch.object(tasks_windows, "_LAST_OPENED_APP", None), \
+                mock.patch.object(clipboard_guard, "snapshot_clipboard", return_value=snap), \
+                mock.patch.object(clipboard_guard, "current_sequence", return_value=2), \
                 mock.patch.dict(sys.modules, {"pyperclip": fake_clip}):
             self.assertIn("Typed", tasks_windows.type_text("Café Ω"))
             self.assertEqual("original owner clipboard", clip_state["val"])
@@ -134,14 +138,17 @@ class DesktopInputToolsTests(unittest.TestCase):
             tasks_windows.type_text("Ctrl+A then type this")
             self.assertIn(("write", ("Ctrl+A then type this",), {"interval": 0.01}), self.gui.calls)
 
+            # DEF-31: type_text() must type literal text, never execute shortcuts.
+            # Explicit shortcut execution belongs to press_key() / press_hotkey().
             self.gui.calls.clear()
             tasks_windows.type_text("Ctrl+A\nCtrl+Delete")
             self.assertEqual(
-                [("hotkey", ("ctrl", "a"), {}), ("hotkey", ("ctrl", "delete"), {})],
+                [("write", ("Ctrl+A\nCtrl+Delete",), {"interval": 0.01})],
                 self.gui.calls,
             )
 
     def test_clipboard_not_overwritten_when_user_copies_newer_content_mid_paste(self):
+        from assistant import clipboard_guard
         clip_state = {"val": "original"}
         def _hotkey_with_user_copy(*keys):
             clip_state["val"] = "newer user copy"
@@ -150,10 +157,13 @@ class DesktopInputToolsTests(unittest.TestCase):
             paste=lambda: clip_state["val"],
             copy=lambda v: clip_state.__setitem__("val", v),
         )
+        snap = clipboard_guard.ClipboardSnapshot(kind="text", text="original", seq=1)
         with mock.patch.object(system_tasks, "_get_pyautogui", return_value=self.gui), \
                 mock.patch.object(system_tasks, "_ensure_com"), \
                 mock.patch.object(tasks_windows, "check_input"), \
                 mock.patch.object(tasks_windows, "_LAST_OPENED_APP", None), \
+                mock.patch.object(clipboard_guard, "snapshot_clipboard", return_value=snap), \
+                mock.patch.object(clipboard_guard, "current_sequence", return_value=2), \
                 mock.patch.dict(sys.modules, {"pyperclip": fake_clip}):
             tasks_windows.type_text("Café Ω")
         self.assertEqual("newer user copy", clip_state["val"])
