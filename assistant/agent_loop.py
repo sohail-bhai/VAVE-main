@@ -207,12 +207,39 @@ def _agent_loop_body(conversation, extra_messages=None, auto_confirm=False, max_
     # models treat "open netflix and open any profile" as one thing and stop
     # after the first half, so the steps go in as a checklist the model has to
     # work through.
-    planned_steps = split_steps(latest_request) if tools is not False else []
+    # Resolve unambiguous self-corrections once using the shared parser so
+    # both planning and deterministic pre-dispatch validation agree.
+    from assistant.command_chain import resolve_correction
+    from assistant.agent_tools import contradicts_discarded, discarded_targets_for
+    resolved_request, discarded_clauses = (
+        resolve_correction(latest_request) if tools is not False else (latest_request, [])
+    )
+    discarded_targets = discarded_targets_for(resolved_request, discarded_clauses)
+    planned_steps = split_steps(resolved_request) if (tools is not False and resolved_request) else []
     desktop_window = ""
     # Injected per turn rather than appended to history: the checklist belongs
     # to this request only, and short-term memory should not carry it into the
     # next one.
     injected = list(extra_messages or [])
+    if discarded_clauses:
+        if not resolved_request:
+            injected.append({
+                "role": "system",
+                "content": (
+                    "The user cancelled or discarded the preceding instruction "
+                    f"({'; '.join(discarded_clauses)}). Do NOT call any tools; "
+                    "briefly confirm nothing was done."
+                ),
+            })
+            tools = False
+        else:
+            injected.append({
+                "role": "system",
+                "content": (
+                    "The user corrected their request. Discarded (do NOT execute): "
+                    f"{'; '.join(discarded_clauses)}. Active request: {resolved_request}."
+                ),
+            })
     rehearsing = guard.dry_run_active()
     desktop = None
     desktop_used = False
@@ -603,6 +630,14 @@ def _agent_loop_body(conversation, extra_messages=None, auto_confirm=False, max_
                             if label is not None and not desktop_tools.find_control(before, label):
                                 raise desktop_tools.DesktopBlocked(f"'{label}' is not visible in the task window.")
                         matches = managed and desktop_tools.matches_step(expected, func_name, args_dict, before)
+                        if not matches and discarded_targets:
+                            conflict = contradicts_discarded(func_name, args_dict, discarded_targets)
+                            if conflict:
+                                logger.info("[VAVE] %s", conflict)
+                                performed.append((func_name, args_dict))
+                                verified.append(False)
+                                conversation.append({"role": "tool", "content": conflict, "name": func_name})
+                                continue
                         if managed and func_name in desktop_tools.SELECT_TOOLS | desktop_tools.CLOSE_TOOLS and not matches:
                             raise desktop_tools.DesktopBlocked(
                                 "The proposed window action is outside the current step.")

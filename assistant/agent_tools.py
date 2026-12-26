@@ -104,11 +104,13 @@ _STALL_LIMIT = 4
 # "do X and then Y" without letting a stubborn model spin.
 _MAX_COMPLETION_PUSHES = 2
 
-# Where one instruction ends and the next begins.
+# Where one instruction ends and the next begins (matched outside quotes via
+# command_chain.split_unquoted_clauses so literals like Type "first then open
+# Chrome" then save are never split mid-quote).
 _STEP_SPLIT = re.compile(
-    r"\s*(?:,\s*(?:and\s+)?then\s+|\s+and\s+then\s+|\s+then\s+"
+    r"(?:,\s*(?:and\s+)?then\b|\band\s+then\b|\bthen\b"
     r"|,\s*(?=(?:open|launch|focus|close|click|select|choose|pick|play|start|type|press|take)\s)"
-    r"|\s+after\s+that,?\s+|\s+and\s+also\s+|\s+and\s+|\s*;\s*)",
+    r"|\bafter\s+that\b|\band\s+also\b|\band\b|;)",
     re.IGNORECASE,
 )
 
@@ -123,40 +125,85 @@ _ACTION_WORDS = (
     "switch", "add", "check", "look", "show", "tell", "take", "lock",
 )
 
+# Stopwords ignored when deriving discarded target tokens from superseded clauses.
+_TARGET_STOPWORDS = frozenset({
+    "open", "launch", "start", "close", "focus", "switch", "use", "run",
+    "search", "find", "google", "youtube", "browse", "for", "the", "my",
+    "a", "an", "to", "in", "on", "of", "at", "and", "or", "then", "also",
+    "actually", "instead", "no", "nope", "nah", "wait", "please", "just",
+    "send", "draft", "email", "message", "mail", "text", "call", "write",
+    "rename", "move", "copy", "delete", "remove", "file", "folder", "app",
+    "window", "browser", "workspace", "site", "website", "page", "it",
+    "that", "this", "them", "me", "cancel", "stop", "never", "mind",
+})
+
+_TARGET_ARG_KEYS = (
+    "app_name", "name", "title", "window_title", "query", "url",
+    "to", "recipient", "path", "file_path", "dst", "new_name", "workspace",
+)
+
+
+def _target_tokens(text: str) -> set[str]:
+    tokens = set()
+    for tok in re.findall(r"[A-Za-z0-9@._\\/-]+", str(text or "").casefold()):
+        cleaned = tok.strip(".,;:'\"()[]{}")
+        if len(cleaned) >= 2 and cleaned not in _TARGET_STOPWORDS:
+            tokens.add(cleaned)
+    return tokens
+
+
+def discarded_targets_for(resolved_text: str, discarded_clauses: list[str]) -> frozenset[str]:
+    """Tokens named in superseded clauses that do NOT appear in the active request."""
+    if not discarded_clauses:
+        return frozenset()
+    active = _target_tokens(resolved_text)
+    discarded: set[str] = set()
+    for clause in discarded_clauses:
+        discarded.update(_target_tokens(clause))
+    return frozenset(discarded - active)
+
+
+def contradicts_discarded(tool_name: str, args_dict: dict, discarded_targets: frozenset[str]) -> str | None:
+    """Return a refusal reason if a tool call targets a superseded/discarded entity."""
+    if not discarded_targets or not isinstance(args_dict, dict):
+        return None
+    for key in _TARGET_ARG_KEYS:
+        val = args_dict.get(key)
+        if not val or not isinstance(val, str):
+            continue
+        proposed = _target_tokens(val)
+        hit = sorted(proposed & discarded_targets)
+        if hit:
+            return (
+                f"Blocked '{tool_name}': target '{hit[0]}' was superseded by the "
+                "user's correction and must not be executed."
+            )
+    return None
+
 
 def split_steps(instruction):
-    """The separate actions in one request, in the order they were asked for.
+    """The separate actions in one request, quote-aware and correction-resolved.
 
-    "open netflix and open any profile" is two steps, and a task that stops
-    after the first one has not been done. Clauses that carry no action of
-    their own stay attached to nothing - they are dropped, not counted.
+    Reuses `command_chain`'s shared lexical splitter and self-correction
+    resolver so routing and planning agree on quoted literals and superseded
+    clauses.
     """
+    from assistant.command_chain import resolve_correction, split_unquoted_clauses
+
     text = str(instruction or "").strip()
     if not text:
         return []
 
-    from assistant.command_chain import _CORRECTION
-    parts = [part.strip(" .,;:") for part in _STEP_SPLIT.split(text)]
-    # A self-correction clause ("then actually open Brave", "no, open Edge")
-    # supersedes the immediately preceding step so managed execution never
-    # forces the discarded action first or blocks the corrected one.
-    resolved_parts: list[str] = []
-    for part in parts:
-        if not part:
-            continue
-        if resolved_parts and _CORRECTION.match(part):
-            cleaned_part = _CORRECTION.sub("", part, count=1).strip(" .,;:")
-            resolved_parts.pop()
-            if cleaned_part:
-                resolved_parts.append(cleaned_part)
-            continue
-        resolved_parts.append(part)
+    resolved, _discarded = resolve_correction(text, delim_re=_STEP_SPLIT)
+    if not resolved:
+        return []
+    resolved_parts = split_unquoted_clauses(resolved, _STEP_SPLIT)
     steps = [part for part in resolved_parts
              if part and any(word in part.lower() for word in _ACTION_WORDS)]
 
     # One action, or none we recognise: the request is a single step.
     if len(steps) < 2:
-        return [steps[0]] if steps else ([text] if text else [])
+        return [steps[0]] if steps else [resolved]
     return steps
 
 
