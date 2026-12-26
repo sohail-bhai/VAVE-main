@@ -13,6 +13,8 @@ to enable offline speech recognition and Piper speech.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import shutil
 import sys
 import zipfile
@@ -66,6 +68,26 @@ def copy_packages(source: Path, target: Path) -> list:
     return copied
 
 
+def write_manifest(staged: Path, copied: list[str]) -> Path:
+    """Write deterministic SHA-256 manifest.json for the staged voice pack."""
+    files = {}
+    for path in sorted(staged.rglob("*"), key=lambda p: p.relative_to(staged).as_posix()):
+        if path.is_file() and path.name != "manifest.json":
+            digest = hashlib.sha256()
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(65536), b""):
+                    digest.update(chunk)
+            files[path.relative_to(staged).as_posix()] = digest.hexdigest()
+    manifest = {
+        "schema_version": 1,
+        "packages": sorted(copied),
+        "files": files,
+    }
+    out = staged / "manifest.json"
+    out.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return out
+
+
 def build(output: Path | None = None) -> Path:
     staged = ROOT / "build" / "voice_pack" / "voice_pack"
     if staged.exists():
@@ -76,10 +98,11 @@ def build(output: Path | None = None) -> Path:
         raise SystemExit(
             "No Voice pack packages are installed here. Install faster-whisper "
             "and piper-tts in the build venv first.")
+    write_manifest(staged, copied)
     output = Path(output or ROOT / "dist" / "VAVE-Voice-Pack.zip")
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as bundle:
-        for path in staged.rglob("*"):
+        for path in sorted(staged.rglob("*"), key=lambda p: p.relative_to(staged).as_posix()):
             if path.is_file():
                 bundle.write(path, "voice_pack/" + path.relative_to(staged).as_posix())
     print("Voice pack packages: " + ", ".join(copied))

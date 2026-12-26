@@ -10,9 +10,14 @@ libraries, and changes nothing when the pack is not installed.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
+
+MANIFEST_NAME = "manifest.json"
+MANIFEST_SCHEMA_VERSION = 1
 
 
 def candidate_dirs():
@@ -23,6 +28,60 @@ def candidate_dirs():
         dirs.append(Path(frozen).parent / "voice_pack")
     dirs.append(Path(__file__).resolve().parent.parent / "voice_pack")
     return dirs
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def manifest_status(directory: Path) -> Tuple[str, str]:
+    """Classify a voice pack as ``verified``, ``legacy_unverified``, or ``invalid``."""
+    root = Path(directory)
+    if not root.is_dir():
+        return "invalid", f"Voice pack directory missing: {root}"
+    if not (root / MANIFEST_NAME).exists():
+        return "legacy_unverified", "no manifest (legacy pack)"
+    ok, reason = verify_manifest(root)
+    return ("verified" if ok else "invalid"), reason
+
+
+def verify_manifest(directory: Path) -> Tuple[bool, str]:
+    """Validate optional manifest.json checksums and schema version.
+
+    Legacy voice packs without manifest.json remain accepted with an explicit
+    note; packs with a malformed manifest, unsupported schema, missing file,
+    or checksum mismatch fail closed.
+    """
+    root = Path(directory)
+    if not root.is_dir():
+        return False, f"Voice pack directory missing: {root}"
+    manifest_path = root / MANIFEST_NAME
+    if not manifest_path.exists():
+        return True, "no manifest (legacy pack)"
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return False, f"Corrupt voice pack manifest: {exc}"
+    if not isinstance(data, dict) or data.get("schema_version") != MANIFEST_SCHEMA_VERSION:
+        return False, f"Unsupported voice pack manifest schema: {data.get('schema_version') if isinstance(data, dict) else type(data).__name__}"
+    files = data.get("files")
+    if not isinstance(files, dict):
+        return False, "Voice pack manifest missing 'files' map"
+    for rel, expected_hash in sorted(files.items()):
+        target = (root / rel).resolve()
+        try:
+            target.relative_to(root.resolve())
+        except ValueError:
+            return False, f"Manifest path escapes voice pack root: {rel}"
+        if not target.is_file():
+            return False, f"Missing voice pack asset: {rel}"
+        if _sha256_file(target) != expected_hash:
+            return False, f"Checksum mismatch for voice pack asset: {rel}"
+    return True, f"verified {len(files)} file(s)"
 
 
 def ensure_on_path(directory: Optional[Path] = None) -> Optional[Path]:

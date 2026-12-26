@@ -20,6 +20,8 @@ VOICES = STOCK + tuple(BLENDS)
 def load(pack):
     from kokoro_onnx import Kokoro
     root = Path(pack)
+    if not (root / "kokoro-v1.0.int8.onnx").is_file() or not (root / "voices-v1.0.bin").is_file():
+        raise FileNotFoundError(f"Incomplete Kokoro voice pack at {root}")
     return Kokoro(str(root / "kokoro-v1.0.int8.onnx"), str(root / "voices-v1.0.bin"))
 
 
@@ -39,9 +41,12 @@ def style(model, voice):
 def synthesize(text, output, voice, rate=170, volume=1.0, *, adaptive=False):
     if voice not in VOICES:
         raise ValueError("Unknown voice")
+    pack = os.environ.get("ALINA_VOICE_PACK", "").strip()
+    if not pack:
+        raise FileNotFoundError("ALINA_VOICE_PACK is not configured")
     import numpy as np
     import soundfile
-    model = load(os.environ["ALINA_VOICE_PACK"])
+    model = load(pack)
     speed = rate / 170
     options = {}
     if adaptive:

@@ -353,6 +353,43 @@ def voice_status():
     return _last_voice
 
 
+def _validate_wav_file(path: str) -> bool:
+    """Validate WAV header, format, sample rate, channels, frame count & readability.
+
+    Does NOT reject intentional short pauses or quiet speech; rejects truncated,
+    empty, malformed headers, zero/out-of-range sample rates, and bad formats.
+    """
+    import wave
+
+    try:
+        if not path or not os.path.isfile(path) or os.path.getsize(path) <= 44:
+            return False
+        with wave.open(path, "rb") as wf:
+            channels = wf.getnchannels()
+            sampwidth = wf.getsampwidth()
+            framerate = wf.getframerate()
+            nframes = wf.getnframes()
+            comptype = wf.getcomptype()
+            if (
+                comptype != "NONE"
+                or channels not in (1, 2)
+                or sampwidth not in (1, 2, 3, 4)
+                or not (8000 <= framerate <= 96000)
+                or nframes <= 0
+            ):
+                return False
+            expected_bytes = nframes * channels * sampwidth
+            data_left = expected_bytes
+            while data_left > 0:
+                chunk = wf.readframes(min(4096, (data_left // (channels * sampwidth)) or 1))
+                if not chunk:
+                    return False
+                data_left -= len(chunk)
+        return True
+    except (OSError, EOFError, wave.Error, ValueError):
+        return False
+
+
 def _offline_wav(text, path, engine):
     """Return False for the system engine, including synthesis failures."""
     global _last_voice
@@ -362,6 +399,8 @@ def _offline_wav(text, path, engine):
             voice = get_setting("kokoro_voice", "af_heart")
             synthesize(text, path, voice, get_int_setting("voice_rate", 170),
                        get_float_setting("voice_volume", 1.0), adaptive=True)
+            if not _validate_wav_file(path):
+                raise ValueError("Kokoro produced invalid or truncated WAV audio")
             _last_voice = f"Kokoro · {voice}"
             return True
         except Exception as exc:
@@ -373,6 +412,8 @@ def _offline_wav(text, path, engine):
             if voice:
                 with wave.open(path, "wb") as stream:
                     voice.synthesize_wav(text, stream)
+                if not _validate_wav_file(path):
+                    raise ValueError("Piper produced invalid or truncated WAV audio")
                 _last_voice = "Piper"
                 return True
         except Exception as exc:
@@ -405,7 +446,12 @@ def _audio_worker(worker_queue=None, stop_event=None):
         cancelled = getattr(start_cb, "cancelled", _generation)
 
         def obsolete():
-            return cancelled.is_set() or stopped.is_set()
+            return (
+                cancelled.is_set()
+                or stopped.is_set()
+                or not _speech_enabled
+                or get_setting("speech_enabled", True) is False
+            )
 
         if obsolete():
             active_queue.task_done()
@@ -471,7 +517,7 @@ def _audio_worker(worker_queue=None, stop_event=None):
                 env_thread.start()
             try:
                 tick_idx = 0
-                while True:
+                while not obsolete():
                     with _pygame_lock:
                         busy = bool(pygame.mixer.get_init() and pygame.mixer.music.get_busy())
                     if not busy:
@@ -527,7 +573,10 @@ def _audio_worker(worker_queue=None, stop_event=None):
                     try:
                         import wave
                         with wave.open(temp_wav, "rb") as wav:
-                            duration = wav.getnframes() / wav.getframerate()
+                            fps = wav.getframerate()
+                            if fps <= 0:
+                                raise ValueError("Invalid WAV framerate")
+                            duration = wav.getnframes() / fps
                         with _speech_lock:
                             if obsolete():
                                 continue
@@ -575,6 +624,9 @@ def _audio_worker(worker_queue=None, stop_event=None):
                             continue
                         _set_active_pyttsx3(engine)
                         engine.say(text)
+                    if obsolete():
+                        _set_active_pyttsx3(None)
+                        continue
                     start_cb(text)
                     if cadence_thread is not None:
                         cadence_thread.start()
