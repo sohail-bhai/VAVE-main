@@ -255,14 +255,15 @@ def _result_ok(result):
         return False
     if result is None:
         return True
-    from assistant.execution_result import ActionResult, from_legacy
+    from assistant.execution_result import ActionResult, ActionStatus, from_legacy
     if isinstance(result, ActionResult):
-        return result.ok
+        return result.ok or result.status is ActionStatus.DRY_RUN
     attached = getattr(result, "action_result", None)
     if isinstance(attached, ActionResult):
-        return attached.ok
+        return attached.ok or attached.status is ActionStatus.DRY_RUN
     if isinstance(result, dict):
-        return from_legacy("", result).ok
+        adapted = from_legacy("", result)
+        return adapted.ok or adapted.status is ActionStatus.DRY_RUN
     if isinstance(result, (int, float)):
         return bool(result)
     text = str(result).strip()
