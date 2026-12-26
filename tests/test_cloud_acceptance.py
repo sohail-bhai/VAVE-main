@@ -269,21 +269,30 @@ class PrivacyEnforcementAcceptanceTests(_AcceptanceBase):
         self.assertEqual(len(local_calls), 2)
         self.assertTrue(all("127.0.0.1:11434" in u for u in local_calls))
 
-    def test_non_secret_permanent_memory_excludes_nvidia_trial(self):
-        opts = model_selection.select_cloud_options(
-            "Summarize my week",
-            messages=[
-                {"role": "system", "content": "Here are relevant permanent memories related to the user's current request:\n- Likes coffee"},
-                {"role": "user", "content": "Summarize my week"},
-            ],
-            tools=False,
+    def test_non_secret_permanent_memory_local_by_default_and_blocks_trial_when_opted_in(self):
+        msgs = [
+            {"role": "system", "content": "Here are relevant permanent memories related to the user's current request:\n- Likes coffee"},
+            {"role": "user", "content": "Summarize my week"},
+        ]
+        # Owner policy (WP-3E.1 Part 4): stored personal memories default to
+        # local-only; provider ZDR policy alone is not owner consent.
+        opts_default = model_selection.select_cloud_options(
+            "Summarize my week", messages=msgs, tools=False,
         )
-        self.assertTrue(opts["privacy_sensitive"])
-        self.assertFalse(opts["local_only_sensitive"])
+        self.assertTrue(opts_default["privacy_sensitive"])
+        self.assertTrue(opts_default["local_only_sensitive"])
+
+        # Explicit opt-in permits ZDR providers only (NVIDIA trial stays blocked).
+        self.settings["cloud_allow_personal_context"] = True
+        opts_optin = model_selection.select_cloud_options(
+            "Summarize my week", messages=msgs, tools=False,
+        )
+        self.assertTrue(opts_optin["privacy_sensitive"])
+        self.assertFalse(opts_optin["local_only_sensitive"])
         cands = cloud_brain.select_candidates(
-            tier=opts["tier"],
-            task_type=opts["task_type"],
-            privacy_sensitive=opts["privacy_sensitive"],
+            tier=opts_optin["tier"],
+            task_type=opts_optin["task_type"],
+            privacy_sensitive=opts_optin["privacy_sensitive"],
         )
         self.assertNotIn("nvidia", [c["provider"] for c in cands])
         self.assertIn("cloudflare", [c["provider"] for c in cands])

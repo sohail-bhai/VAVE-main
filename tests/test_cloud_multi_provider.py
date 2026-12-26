@@ -530,7 +530,8 @@ class ReliabilityFailoverAndConcurrencyTests(unittest.TestCase):
             with mock.patch.object(cloud_brain.urllib.request, "urlopen", side_effect=fake):
                 reply = cloud_brain.complete([{"role": "user", "content": "hi"}], tools=False)
             self.assertEqual(reply["content"], "recovered")
-            self.assertEqual(cloud_brain.provider_metrics("zai")["timeouts"], 1)
+            # DEF-28 settles every timed-out attempt (initial + 1 retry = 2).
+            self.assertEqual(cloud_brain.provider_metrics("zai")["timeouts"], 2)
 
     def test_cancellation_refunds_pre_dispatch_reservation(self):
         class _CancelledToken:
