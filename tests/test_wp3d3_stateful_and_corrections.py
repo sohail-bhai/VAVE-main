@@ -236,13 +236,12 @@ class CorrectionExecutionTests(unittest.TestCase):
             commands.execute_command_detailed("Search for cats, no, search for dogs.")
         self.assertEqual(["dogs"], searches)
 
-    def test_adversarial_single_step_correction_documents_model_boundary(self):
-        # Honest boundary: split_steps() now resolves "Open Chrome then actually
-        # open Brave." to ["open Brave"] (fixing the bug where DesktopExecution
-        # treated Chrome as step 1 and blocked Brave). Because len(planned_steps)
-        # is now 1, managed mode stays off — so unlike negated_action (tools=[]),
-        # a misbehaving model emitting open_app("chrome") is NOT deterministically
-        # vetoed on this single-step path.
+    def test_adversarial_model_calling_discarded_clause_is_deterministically_blocked(self):
+        # Historical reproduction (pre-RC5): a misbehaving model proposing
+        # open_app("chrome") on "Open Chrome then actually open Brave." launched
+        # Chrome on the single-step path. With shared resolve_correction() and
+        # agent_loop pre-dispatch validation, the superseded target "chrome" is
+        # now deterministically rejected before guard.call / external effects.
         launched = []
         open_tool = [{
             "type": "function",
@@ -257,7 +256,8 @@ class CorrectionExecutionTests(unittest.TestCase):
             {"role": "assistant", "content": "", "tool_calls": [
                 {"function": {"name": "open_app", "arguments": {"app_name": "chrome"}}},
             ]},
-            {"role": "assistant", "content": "Opened Chrome."},
+            {"role": "assistant", "content": "Did not open Chrome."},
+            {"role": "assistant", "content": "Did not open Chrome."},
         ]
         with mock.patch.object(ai_brain, "init_history"), \
                 mock.patch.object(ai_brain, "speak"), \
@@ -270,7 +270,7 @@ class CorrectionExecutionTests(unittest.TestCase):
                 mock.patch.object(guard, "tier_of", return_value="safe"), \
                 _origin("voice"):
             commands.execute_command_detailed("Open Chrome then actually open Brave.")
-        self.assertEqual(["chrome"], launched)
+        self.assertEqual([], launched)
 
 
 class LiteralFormattingPreservationTests(unittest.TestCase):
