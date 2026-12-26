@@ -480,23 +480,34 @@ def analyze_screen(prompt, image_path=None):
     return vs_analyze(prompt, image_path=image_path)
 
 def propose_new_feature(feature_name, description):
+    """Compatibility adapter routing feature proposals to canonical gap tracking.
+
+    Previously appended unredacted text directly to docs/plan.md (T-086/D-06).
+    Now delegates to `record_capability_gap`, which redacts secrets, suppresses
+    duplicates, and leaves self-evolution frozen/pending owner review.
     """
-    Appends a requested feature to the project plan (docs/plan.md).
-    """
+    clean_name = str(feature_name or "").strip()
+    clean_desc = str(description or "").strip()
+    if not clean_name and not clean_desc:
+        return "Feature proposal rejected: name and description are empty."
     try:
-        from pathlib import Path
-        plan_path = Path(__file__).resolve().parent.parent / "docs" / "plan.md"
-        
-        if not plan_path.exists():
-            return "Could not find docs/plan.md"
-            
-        with open(plan_path, "a", encoding="utf-8") as f:
-            f.write(f"\n### Auto-Requested: {feature_name}\n")
-            f.write(f"- [ ] {description}\n")
-            
-        return f"Successfully added '{feature_name}' to the project plan."
+        from assistant.self_evolution import record_capability_gap
+
+        gap = record_capability_gap(
+            task_description=clean_name or clean_desc[:200],
+            missing_capability=clean_name or "Requested feature proposal",
+            reason=clean_desc or clean_name,
+            proposed_solution=(
+                f"Review feature proposal '{clean_name or 'unnamed'}' manually; "
+                "self-evolution remains disabled by default."
+            ),
+        )
+        return (
+            f"Recorded feature proposal '{gap.missing_capability}' as capability "
+            f"gap {gap.id} (status: {gap.status}, pending owner review)."
+        )
     except Exception as e:
-        return f"Failed to add feature to plan: {e}"
+        return f"Failed to record feature proposal: {e}"
 
 
 def provide_morning_briefing():

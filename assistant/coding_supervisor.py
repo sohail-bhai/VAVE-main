@@ -181,9 +181,14 @@ class OllamaRunner:
     def propose(self, goal, name, content, evidence):
         from assistant import ai_brain
         from assistant.config import get_setting
+        from assistant.model_selection import check_local_model_eligibility
 
-        model = self.model or get_setting("llm_model", "qwen2.5:3b")
+        model = self.model or str(get_setting("llm_model", "") or "").strip() or str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
         model = str(model).removeprefix("ollama/")
+        if not model.startswith("cloud:"):
+            verdict = check_local_model_eligibility(model, purpose="text")
+            if not verdict["eligible"]:
+                return {"ok": False, "error": f"local model '{model}' rejected by <=3B policy: {verdict['reason']}"}
         try:
             message = ai_brain.query_local_llm_chat(
                 [{"role": "user", "content":
