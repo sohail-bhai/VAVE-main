@@ -1,14 +1,14 @@
 # ALINA engineering handoff
 
-Work from `feature/alina-core-stabilization-rc3` (branched from `deepai-code/stabilization-baseline` at ALINA RC2 `5dbce90`, which builds on Cloud Intelligence RC1 `1de1563`). Read [PHASE_3B_ACCEPTANCE_REPORT.md](phase3/PHASE_3B_ACCEPTANCE_REPORT.md) and [ALINA_REPORT.md](ALINA_REPORT.md) first for Phase 3B acceptance, voice/identity details, settings, rollback, evidence and release blockers. Do not overwrite personal configuration (`config.json` / `config.local.json`). **F-07 credential rotation remains open.** Cloud routing remains opt-in.
+Work from `feature/alina-browser-stabilization-wp3c1` (branched from `deepai-code/stabilization-baseline` at RC3 `6d48344`, which builds on RC2 `5dbce90` and Cloud Intelligence RC1 `1de1563`). Read [WP3C1_BROWSER_ACCEPTANCE.md](phase3/WP3C1_BROWSER_ACCEPTANCE.md), [PHASE_3B_ACCEPTANCE_REPORT.md](phase3/PHASE_3B_ACCEPTANCE_REPORT.md), and [ALINA_REPORT.md](ALINA_REPORT.md) first. Do not overwrite personal configuration (`config.json` / `config.local.json`). **F-07 credential rotation remains open.** Cloud routing remains opt-in.
 
 ## Historical RC1 handoff
 
 > **Checkpoint clarification.** RC1 at `1de1563` had 3,313 tests in the clean checkout. The 3,326 result below includes 13 tests in the then-untracked `tests/test_phase3_audit.py`. Both prior runs reported three skips. Neither count is the current RC2 gate. See the [working report](ALINA_REPORT.md).
 
 Last updated: `2026-12-26`  
-Previous checkpoint: `origin/feature/alina-stabilization-rc2` @ `5dbce90` (`origin/feature/cloud-intelligence-rc1` @ `1de1563` preserved)  
-Target checkpoint branch: `origin/feature/alina-core-stabilization-rc3` (five logical commits on top of `5dbce90`)  
+Previous checkpoint: `origin/feature/alina-core-stabilization-rc3` @ `6d48344` (`RC2` @ `5dbce90`, `RC1` @ `1de1563` preserved)  
+Target checkpoint branch: `origin/feature/alina-browser-stabilization-wp3c1` (three logical commits on top of `6d48344`)  
 Default cloud state for fresh installs: **`cloud_brain_enabled: false`**, **`cloud_zero_cost_only: true`**.  
 Voice quality experimentation: **frozen** (`Kokoro v1.0` opt-in integrated; optional voice assets live outside Git via `$env:ALINA_VOICE_PACK`).
 
@@ -159,7 +159,7 @@ Pre-commit RC2 working tree (2026-12-25):
 ## 8. Development Roadmap (Upcoming Order)
 
 1. **Phase 3B consolidated checkpoint (`RC3`)** — All Phase 3B implementation packages (`3B.0A`, `3B.0B`, `3B.1`, `3B.2`, `3B.3`, `3B.4`) accepted on `feature/alina-core-stabilization-rc3` (`3B.0B`/`3B.1` previously pushed in RC2 `5dbce90`; `3B.2`/`3B.3`/`3B.4`, dev tooling, and acceptance docs committed in RC3). See [PHASE_3B_ACCEPTANCE_REPORT.md](phase3/PHASE_3B_ACCEPTANCE_REPORT.md).
-2. **Phase 3C (`WP-3C.1` Browser & Web Access, `DEF-08`)** — **next package** (not yet started).
+2. **Phase 3C (`WP-3C.1` Browser & Web Access + Reliability Addendum `DEF-21`..`DEF-25`)** — Checkpointed on `feature/alina-browser-stabilization-wp3c1` (batch DOM scan `2,245.6 ms → 44.5 ms`, `BrowserToolText` + `agent_tools._result_ok` structured propagation, capped-scan full-DOM duplicate check, in-place label mutation check, rich forms, URL/TLS/login/site-memory hardening, strict dict/bool contracts, fail-closed redaction, truthful guard audit, quote-aware command chains). See [WP3C1_BROWSER_ACCEPTANCE.md](phase3/WP3C1_BROWSER_ACCEPTANCE.md). Deferred: `DEF-26`/`DEF-27`/`DEF-28` (`WP-3E.1`), `DEF-29` (`WP-3E.4`). Next package: **`WP-3C.2 — Desktop App, Window & Input Automation`**.
 3. **Remaining Phase 3 master roadmap** — `docs/phase3/PHASE_3_MASTER_PLAN.md` (WP-3C desktop/vision, WP-3F Google/integrations, WP-3H live acceptance, owner-gated `F-07` rotation & local `safety.routine` review).
 
 ---

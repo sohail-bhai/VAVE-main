@@ -127,16 +127,17 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 ## 4. Phase 3C — Desktop automation and application control
 
 ### WP-3C.1 — Browser & Web Access
-- [ ] 3C.1-01 Replace silent first-partial match with explicit exact/unique/ambiguous result.
-- [ ] 3C.1-02 Parameterise/expose `MAX_ELEMENTS` truncation.
-- [ ] 3C.1-03 Extend `_fill_text` for select/checkbox/radio/file with typed results.
-- [ ] 3C.1-04 Decide TLS verification (loopback allowlist; no silent `verify=False` for public pages).
-- [ ] 3C.1-05 Add caller cancel/timeout control for `_BrowserThread`.
-- [ ] 3C.1-06 Add tests for all 14 browser tools including `browser_press` (`T-014`).
-- [ ] 3C.1-07 Test login heuristic and site memory (`T-097`).
-- [ ] 3C.1-08 Test web-interact `V-33`, search_web/youtube (`T-114/115`), browser worker `B-07`.
-- [ ] 3C.1-09 Record live Chromium evidence or open task in LIVE doc.
-- [ ] 3C.1-10 Gate green; commit; matrix/todo updated.
+- [x] 3C.1-01 Replace silent first-partial match with explicit exact/unique/ambiguous result (`AmbiguousElementError`, `StaleElementError`, `TargetNotActionableError`, visible text & context matching, empty-target refusal).
+- [x] 3C.1-02 Parameterise/expose `MAX_ELEMENTS` truncation (`MAX_SCAN_ELEMENTS=400`, optional `query`/`offset`/`limit`, pagination hints, page-scoped cache).
+- [x] 3C.1-03 Extend `_fill_text`/`_fill_control` for select/checkbox/radio/date/number/safe file inputs with typed results, validation, sensitive-field refusal, partial failure reporting (`PartialFormError`), and no auto-submit.
+- [x] 3C.1-04 Enforce explicit `ignore_https_errors=False` and `_validate_browser_url()` blocking `file:`/`javascript:`/`data:`/`vbscript:` and metadata hosts/IPs (loopback allowed for local fixtures).
+- [x] 3C.1-05 Add caller cancel/deadline polling in `_BrowserThread.call()`, `wait_for_content`, `wait_until_signed_in`, and remove `force=True`/JS click fallback.
+- [x] 3C.1-06 Add direct tests for all 14 browser tools including `browser_press` (`T-014`) in `tests/test_wp3c1_browser_reliability.py`.
+- [x] 3C.1-07 Hardened `looks_like_login()` (false-positive fix) and `SiteMemory` (domain isolation, secret rejection, advisory framing) (`T-097`).
+- [x] 3C.1-08 Tested web-interact `V-33` (`test_workflow_execution_fixes`), `search_web`/`search_google`/`search_youtube` (`T-112/114/115` with honest open-failure reporting), and browser worker `B-07`.
+- [x] 3C.1-08b Cross-system addendum (`DEF-21`..`DEF-25`, `3C` cancel-before-Enter, `3D` `browser_ask_site` honesty) fixed and covered by `tests/test_cross_system_addendum.py`; deferred findings `DEF-26`..`DEF-29` registered in `ROOT_CAUSE_REGISTER.md` for `WP-3E.1`/`WP-3E.4`.
+- [ ] 3C.1-09 Record public-page live Chromium evidence in Phase 3H.2/3H.3 (owner-authorized isolated profile). Local isolated Chromium fixtures verified (`10/10` probes + `WP3C1_BROWSER_ACCEPTANCE.md`).
+- [x] 3C.1-10 Checkpointed in dedicated branch `feature/alina-browser-stabilization-wp3c1` (explicit logical commits, clean-worktree strict gate).
 
 ### WP-3C.2 — Desktop App, Window & Input Automation (42 rows)
 - [ ] 3C.2-01 Build deterministic UIA/pyautogui mock harness.
