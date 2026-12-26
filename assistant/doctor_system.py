@@ -169,18 +169,26 @@ def check_speech_engine() -> Dict[str, str]:
     except Exception:
         active = "google"
     if engine == "google":
+        if active == "google":
+            return _result("Speech recognition", WARN,
+                           "Google online recogniser only (online_stt_allowed=True)",
+                           "Set stt_engine to auto and install faster-whisper for "
+                           "offline recognition.")
         return _result("Speech recognition", WARN,
-                       "Google online recogniser only",
-                       "Set stt_engine to auto and install faster-whisper for "
-                       "offline recognition.")
+                       "Google STT configured but disabled (online_stt_allowed=False or local_only)",
+                       "Install faster-whisper for offline recognition or enable online_stt_allowed explicitly.")
     if active == "whisper":
         return _result("Speech recognition", OK,
                        f"offline faster-whisper ({engine})")
+    if active == "google":
+        return _result("Speech recognition", WARN,
+                       "no offline recogniser; Google is used (online_stt_allowed=True), so audio leaves "
+                       "this machine",
+                       "pip install faster-whisper so speech stays local. Until "
+                       "then the status line says Google, online.")
     return _result("Speech recognition", WARN,
-                   "no offline recogniser; Google is used, so audio leaves "
-                   "this machine",
-                   "pip install faster-whisper so speech stays local. Until "
-                   "then the status line says Google, online.")
+                   "unavailable offline; online STT disabled (nothing sent)",
+                   "Install faster-whisper for offline recognition, or enable online_stt_allowed in Settings.")
 
 
 def check_pending_approvals() -> Dict[str, str]:

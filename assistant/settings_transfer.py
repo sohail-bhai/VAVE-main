@@ -43,6 +43,7 @@ _SECRET_EXACT_KEYS = frozenset({
     "browser_profile_dir",
     "custom_wakeword_model",
     "online_speech_allowed",
+    "online_stt_allowed",
     "microphone_index",
     "microphone_muted",
     "antigravity_cli_path",

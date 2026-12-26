@@ -389,25 +389,31 @@ class SpeechEngineTests(unittest.TestCase):
     claim offline recognition while the audio went to Google.
     """
 
-    def _engine(self, setting, installed):
+    def _engine(self, setting, installed, *, online_stt=False, routing_mode="auto"):
         from unittest import mock
         from assistant import speech
+        cfg = {"online_stt_allowed": online_stt, "cloud_routing_mode": routing_mode}
         with mock.patch.object(speech, "_stt_engine", return_value=setting), \
+                mock.patch.object(speech, "get_setting", side_effect=lambda k, d=None: cfg.get(k, d)), \
                 mock.patch("importlib.util.find_spec",
                            return_value=object() if installed else None):
             return speech.active_engine()
 
-    def test_auto_falls_back_to_google_without_whisper(self):
-        self.assertEqual(self._engine("auto", False), "google")
+    def test_auto_stays_unavailable_without_whisper_and_without_online_stt(self):
+        self.assertEqual(self._engine("auto", False, online_stt=False), "unavailable")
+
+    def test_auto_falls_back_to_google_without_whisper_when_opted_in(self):
+        self.assertEqual(self._engine("auto", False, online_stt=True), "google")
 
     def test_auto_uses_whisper_when_installed(self):
         self.assertEqual(self._engine("auto", True), "whisper")
 
     def test_whisper_never_falls_back_to_google(self):
-        self.assertEqual(self._engine("whisper", False), "unavailable")
+        self.assertEqual(self._engine("whisper", False, online_stt=True), "unavailable")
 
-    def test_google_setting_is_always_google(self):
-        self.assertEqual(self._engine("google", True), "google")
+    def test_google_setting_requires_online_stt_permission(self):
+        self.assertEqual(self._engine("google", True, online_stt=False), "unavailable")
+        self.assertEqual(self._engine("google", True, online_stt=True), "google")
 
     def test_doctor_reports_what_the_microphone_will_use(self):
         from unittest import mock

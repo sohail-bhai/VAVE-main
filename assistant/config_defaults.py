@@ -16,6 +16,7 @@ DEFAULT_CONFIG = {
     "voice_engine": "system",
     "kokoro_voice": "af_heart",
     "online_speech_allowed": False,
+    "online_stt_allowed": False,
     "voice_rate": 170,
     "voice_volume": 1.0,
     "require_wake_phrase": False,
@@ -348,11 +349,10 @@ DEFAULT_CONFIG = {
     # each kind goes to its usual folder under the first shared folder.
     "downloads_inbox_folders": {},
 
-    # Speech recognition. "auto" uses faster-whisper offline when it is
-    # installed and falls back to Google's recogniser - which sends audio off
-    # this machine, so the listen status line and `vave doctor` both say which
-    # one is in use. "whisper" stays
-    # offline; "google" skips the local engine entirely.
+    # Speech recognition. "auto" uses faster-whisper offline when installed and
+    # only uses Google Web STT if the owner explicitly enables
+    # `online_stt_allowed` (independent of `online_speech_allowed` for TTS) and
+    # `cloud_routing_mode` is not "local_only". "whisper" stays strictly offline.
     "stt_engine": "auto",
     "whisper_model": "base.en",
 

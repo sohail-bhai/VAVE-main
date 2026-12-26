@@ -217,6 +217,8 @@ def _is_hard_denied(tool_name: str, args: dict) -> tuple:
             return True, "Use the explicit microphone controls."
         if base_key == "online_speech_allowed":
             return True, "Only the owner can change online speech permission in Settings."
+        if base_key == "online_stt_allowed":
+            return True, "Only the owner can change online speech recognition permission in Settings."
         if base_key.startswith("safety") or base_key.startswith("overwatch"):
             return True, f"Modifying safety/overwatch setting '{key}' is hard-denied."
         _protected_exact = frozenset({
