@@ -46,9 +46,14 @@ def _visible_control(execution, controls, label):
 
 def open_profile(execution, profile):
     controls = execution.observe()
+    labels = _labels(controls)
     if profile_is_active(controls, profile):
         execution.record_step(f"profile '{profile}'", "verified", "Observed the active profile.")
         return controls
+    # Detect sign-in walls explicitly instead of blaming a missing profile.
+    if (labels & {"sign in", "log in", "email or mobile number"}) and not (labels & _HOME):
+        if not _visible_control(execution, controls, profile) and not _visible_control(execution, controls, "Switch Profiles"):
+            raise execution.blocked("Netflix requires signing in first. Sign in directly in the browser window, then ask me again.")
     if not _visible_control(execution, controls, profile):
         switch = _visible_control(execution, controls, "Switch Profiles")
         if not switch:

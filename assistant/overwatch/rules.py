@@ -6,7 +6,7 @@ class OverwatchRule:
         self.pattern = pattern
         
     def matches(self, text: str) -> bool:
-        if not text:
+        if not text or not self.target_text or not str(self.target_text).strip():
             return False
         if self.pattern == "exact":
             return self.target_text.lower() == text.lower()

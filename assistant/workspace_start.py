@@ -85,14 +85,17 @@ def _open_app(name):
 
 
 def _open_path(path):
-    target = str(path)
+    target = Path(path)
+    if not target.exists():
+        raise FileNotFoundError(f"path not found: {target}")
+    target_str = str(target)
     if os.name == "nt":
-        os.startfile(target)  # noqa: S606 - opening a user-configured path
+        os.startfile(target_str)  # noqa: S606 - opening a user-configured path
     elif sys.platform == "darwin":
-        subprocess.Popen(["open", target])
+        subprocess.Popen(["open", target_str])
     else:
-        subprocess.Popen(["xdg-open", target])
-    return target
+        subprocess.Popen(["xdg-open", target_str])
+    return target_str
 
 
 def _open_tab(url):
@@ -102,21 +105,27 @@ def _open_tab(url):
 
 
 def _workspace_steps(spec: dict) -> list:
-    """[(label, tool_name, callable)] in the order the steps run."""
+    """[(label, tool_name, callable, target_path_or_none)] in run order."""
     steps = []
     app = str(spec.get("app") or "").strip()
     if app:
-        steps.append(("the app", "open_app", lambda value=app: _open_app(value)))
+        steps.append(("the app", "open_app", lambda value=app: _open_app(value), None))
     folder = str(spec.get("folder") or "").strip()
+    seen_paths = set()
     if folder:
         target = _resolve_path(folder)
+        key = os.path.normcase(str(target))
+        seen_paths.add(key)
         steps.append(("the folder", "open_workspace_path",
-                      lambda value=target: _open_path(value)))
+                      lambda value=target: _open_path(value), target))
     notes = str(spec.get("notes") or "").strip()
     if notes:
         target = _resolve_path(notes)
-        steps.append(("the notes", "open_workspace_path",
-                      lambda value=target: _open_path(value)))
+        key = os.path.normcase(str(target))
+        if key not in seen_paths:
+            seen_paths.add(key)
+            steps.append(("the notes", "open_workspace_path",
+                          lambda value=target: _open_path(value), target))
     tabs = spec.get("tabs", spec.get("urls", [])) or []
     if isinstance(tabs, str):
         tabs = [tabs]
@@ -127,21 +136,41 @@ def _workspace_steps(spec: dict) -> list:
             continue
         seen.add(text.lower())
         steps.append((f"tab {text}", "open_website",
-                      lambda value=text: _open_tab(value)))
+                      lambda value=text: _open_tab(value), None))
     return steps
 
 
-def run_workspace(name: str) -> list:
+def run_workspace(name: str, *, skip_completed=None) -> list:
     """Run every configured step once through the guard, collecting outcomes."""
+    from assistant import call_context, execution_result
+
     key = str(name or "").strip().lower()
     spec = workspaces().get(key)
     if spec is None:
         return []
+    already_done = {str(s) for s in (skip_completed or ())}
     results = []
-    for label, tool_name, action in _workspace_steps(spec):
+    for step_tuple in _workspace_steps(spec):
+        label, tool_name, action = step_tuple[:3]
+        target_path = step_tuple[3] if len(step_tuple) > 3 else None
+        if label in already_done and (target_path is None or Path(target_path).exists()):
+            results.append({"step": label, "ok": True, "detail": "already completed", "skipped": True})
+            continue
         try:
-            guard.call(action, _tool_name=tool_name)
-            results.append({"step": label, "ok": True, "detail": ""})
+            call_context.check_cancelled()
+            out = guard.call(action, _tool_name=tool_name)
+            outcome = execution_result.from_legacy(tool_name, out)
+            if not outcome.ok:
+                results.append({
+                    "step": label,
+                    "ok": False,
+                    "detail": (outcome.summary or str(out))[:160],
+                })
+            else:
+                results.append({"step": label, "ok": True, "detail": ""})
+        except call_context.Cancelled:
+            results.append({"step": label, "ok": False, "detail": "cancelled"})
+            break
         except guard.ToolDenied:
             logger.info("[Workspace] %s refused for %s", label, key)
             results.append({"step": label, "ok": False,

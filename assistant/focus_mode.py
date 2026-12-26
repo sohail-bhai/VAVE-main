@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -51,13 +53,28 @@ def _read_raw(path: Optional[Path] = None) -> Dict[str, object]:
 
 def _write_raw(payload: Dict[str, object], path: Optional[Path] = None) -> None:
     target = _state_path(path)
+    tmp_name = None
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        os.replace(tmp, target)
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            dir=str(target.parent),
+        )
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2)
+            from assistant.tasks_files import _fsync_file
+            _fsync_file(handle)
+        os.replace(tmp_name, target)
+        tmp_name = None
     except OSError:
         logger.debug("Could not persist focus mode state", exc_info=True)
+    finally:
+        if tmp_name and os.path.exists(tmp_name):
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                logger.debug("Focus temp cleanup skipped for %s", tmp_name, exc_info=True)
 
 
 def start_focus(
@@ -71,8 +88,8 @@ def start_focus(
         duration_min = float(minutes)
     except (TypeError, ValueError) as err:
         raise ValueError("Focus duration must be a number of minutes.") from err
-    if duration_min <= 0:
-        raise ValueError("Focus duration must be positive.")
+    if not math.isfinite(duration_min) or duration_min <= 0:
+        raise ValueError("Focus duration must be a positive finite number.")
     duration_min = min(duration_min, MAX_FOCUS_MINUTES)
 
     ts = time.time() if now is None else float(now)
@@ -143,7 +160,10 @@ def focus_remaining_seconds(
 
 def start_focus_mode(minutes: float = 25.0, reason: str = "") -> str:
     """Tool/voice helper enabling timed Focus Mode."""
-    status = start_focus(minutes=minutes, reason=reason)
+    try:
+        status = start_focus(minutes=minutes, reason=reason)
+    except ValueError as err:
+        return f"Failed: {err}"
     mins = max(1, int(round(status["remaining_seconds"] / 60.0)))
     suffix = f" ({status['reason']})" if status.get("reason") else ""
     return f"Focus mode enabled for {mins} minute{'s' if mins != 1 else ''}{suffix}."
@@ -151,5 +171,6 @@ def start_focus_mode(minutes: float = 25.0, reason: str = "") -> str:
 
 def stop_focus_mode() -> str:
     """Tool/voice helper ending Focus Mode."""
+    was_active = is_focus_active()
     stop_focus()
-    return "Focus mode turned off."
+    return "Focus mode turned off." if was_active else "Focus mode is already off."
