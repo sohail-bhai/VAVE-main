@@ -186,20 +186,23 @@ def ocr_screen(*, within=None, cache_key=None, all_monitors=False):
     try:
         import numpy as np
         pil_shot = _grab(within, all_monitors=all_monitors)
-        if pil_shot is None or getattr(pil_shot, "width", 0) <= 0 or getattr(pil_shot, "height", 0) <= 0:
+        shot_w = getattr(pil_shot, "width", None)
+        shot_h = getattr(pil_shot, "height", None)
+        if shot_w is not None and shot_h is not None and (shot_w <= 0 or shot_h <= 0):
             return []
         scale_x, scale_y = 1.0, 1.0
-        if within is not None:
-            logic_w = float(within[2] - within[0])
-            logic_h = float(within[3] - within[1])
-            scale_x = logic_w / float(pil_shot.width)
-            scale_y = logic_h / float(pil_shot.height)
-        elif vbounds is not None:
-            logic_w = float(vbounds[2] - vbounds[0])
-            logic_h = float(vbounds[3] - vbounds[1])
-            if logic_w > 0 and logic_h > 0:
-                scale_x = logic_w / float(pil_shot.width)
-                scale_y = logic_h / float(pil_shot.height)
+        if shot_w and shot_h:
+            if within is not None:
+                logic_w = float(within[2] - within[0])
+                logic_h = float(within[3] - within[1])
+                scale_x = logic_w / float(shot_w)
+                scale_y = logic_h / float(shot_h)
+            elif vbounds is not None:
+                logic_w = float(vbounds[2] - vbounds[0])
+                logic_h = float(vbounds[3] - vbounds[1])
+                if logic_w > 0 and logic_h > 0:
+                    scale_x = logic_w / float(shot_w)
+                    scale_y = logic_h / float(shot_h)
         shot = np.asarray(pil_shot)
         call_context.check_cancelled()
         result, _elapse = engine(shot)
