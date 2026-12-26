@@ -1,6 +1,6 @@
 # ALINA engineering handoff
 
-Work from `feature/alina-desktop-stabilization-wp3c2` (built on `feature/alina-browser-stabilization-wp3c1` @ `ee71deb`, `RC3` @ `6d48344`, `RC2` @ `5dbce90`, `RC1` @ `1de1563`). Read [WP3C2_DESKTOP_ACCEPTANCE.md](phase3/WP3C2_DESKTOP_ACCEPTANCE.md), [WP3C1_BROWSER_ACCEPTANCE.md](phase3/WP3C1_BROWSER_ACCEPTANCE.md), and [ALINA_REPORT.md](ALINA_REPORT.md). Do not overwrite personal configuration (`config.json` / `config.local.json`). **F-07 credential rotation remains open.** Cloud routing remains opt-in.
+Work from `feature/alina-automation-stabilization-rc4` (built on `feature/alina-files-stabilization-wp3c4` @ `5bd0ae4`, `WP-3C.3` @ `7dc254b`, `WP-3C.2` @ `6298c93`, `WP-3C.1` @ `ee71deb`, `RC3` @ `6d48344`, `RC2` @ `5dbce90`, `RC1` @ `1de1563`). Read [PHASE_3C_RC4_READINESS.md](phase3/PHASE_3C_RC4_READINESS.md), [WP3C4_FILES_CLIPBOARD_ACCEPTANCE.md](phase3/WP3C4_FILES_CLIPBOARD_ACCEPTANCE.md), [WP3C3_VISION_ACCEPTANCE.md](phase3/WP3C3_VISION_ACCEPTANCE.md), [WP3C2_DESKTOP_ACCEPTANCE.md](phase3/WP3C2_DESKTOP_ACCEPTANCE.md), [WP3C1_BROWSER_ACCEPTANCE.md](phase3/WP3C1_BROWSER_ACCEPTANCE.md), and [ALINA_REPORT.md](ALINA_REPORT.md). Do not overwrite personal configuration (`config.json` / `config.local.json`). **F-07 credential rotation remains open.** `DEF-26..28` remain tracked for `WP-3E.1`. Cloud routing remains opt-in (`false` by default). Recommended next package: **Phase 3D** (voice/text/conversation) or **WP-3E.1**.
 
 ## Historical RC1 handoff
 

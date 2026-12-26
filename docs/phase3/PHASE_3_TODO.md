@@ -169,14 +169,14 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [x] 3C.4-07 Checkpoint WP-3C.4 committed & verified for `feature/alina-files-stabilization-wp3c4` (descending from `7dc254b`).
 
 ### WP-3C.5 — Overwatch, Netflix/Focus & Workspaces (11 rows)
-- [ ] 3C.5-01 Selector reachability for `start_overwatch`/`stop_overwatch` (`T-126/128`).
-- [ ] 3C.5-02 Engine state-machine tests with fake recognizer (`B-22`).
-- [ ] 3C.5-03 Assert every auto-click path uses `T-146` capability + approval.
-- [ ] 3C.5-04 Focus mode tests (`T-125/127`, `V-19`).
-- [ ] 3C.5-05 Workspace open/split tests (`T-145`, `V-17/24`).
-- [ ] 3C.5-06 Netflix helper tests (`V-28`).
-- [ ] 3C.5-07 Isolated desktop start/stop + guarded click evidence.
-- [ ] 3C.5-08 Gate green; commit; matrix/todo updated.
+- [x] 3C.5-01 Selector reachability verified for `start_overwatch`/`stop_overwatch` (`T-126/128`, `test_wp3b1_reachability`).
+- [x] 3C.5-02 Engine state-machine, pause/resume, backoff, dedup bounding and resource benchmark verified (`B-22`, `shutdown_ms=0.63`, `peak=46.3 KB`).
+- [x] 3C.5-03 Verified `overwatch_auto_click` (`T-146`) stays capability-only with `origin="overwatch"`, kill-switch, offscreen/disabled, pre-dispatch dedup and `ToolDenied` release guards.
+- [x] 3C.5-04 Focus mode tests incl. repeated enable/disable, `NaN`/`inf`/negative rejection, corrupt-state recovery (`T-125/127`, `V-19`).
+- [x] 3C.5-05 Workspace launch/split tests incl. `open_app` return-value failure check, missing path, dedup, `skip_completed` retry and cancellation (`T-145`, `V-17/24`).
+- [x] 3C.5-06 Netflix helper tests incl. login wall, ambiguous profile and missing controls (`V-28`).
+- [ ] 3C.5-07 Isolated interactive-desktop start/stop + guarded live UIA click & Netflix playback evidence remains pending Phase 3H.3.
+- [ ] 3C.5-08 WP-3C.5 stays uncommitted pending owner review / RC4 authorization.
 
 ## 5. Phase 3D — Voice, text and conversational functionality
 

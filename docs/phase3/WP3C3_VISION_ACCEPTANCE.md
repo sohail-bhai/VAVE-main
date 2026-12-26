@@ -40,8 +40,8 @@
 
 **Observed notes:**
 - 10/13 Latin/code/dialog/UI/blank fixtures achieve `CER=0.000, WER=0.000`; `code_snippet` clipped trailing ` b`, `low_contrast` shifted case (`Low` → `LOW`), and `accented_unicode` preserved `é` but dropped diaeresis/umlaut (`naive uber`).
-- **Multilingual limitation:** Default RapidOCR ONNX weights do **not** support Devanagari or Arabic scripts (`CER >= 0.92`); do not claim multilingual OCR support without dedicated language models.
-- **Follow-up hardening (`DEF-35`..`DEF-37`):** `_verify_target_foreground()` fails closed across Windows/macOS/Linux; `read_screen_text()` strictly preserves `region`/`active_window`/`all_monitors` boundaries across UIA, RapidOCR, and VLM fallbacks; `ocr_screen()` translates `SM_XVIRTUALSCREEN`/`SM_YVIRTUALSCREEN` negative origins and DPI scale ratios.
+- **Multilingual limitation (future work):** Default RapidOCR ONNX weights do **not** support Devanagari (Hindi), Telugu, Arabic, or full Latin diacritics (`ï`/`ü` dropped in `accented_unicode`). Do not claim multilingual OCR support without dedicated language models (no new OCR engine added in RC4).
+- **Follow-up hardening (`DEF-35`..`DEF-37`, `DEF-42`):** `_verify_target_foreground()` fails closed across Windows/macOS/Linux; `read_screen_text()` strictly preserves `region`/`active_window`/`all_monitors` boundaries across UIA, RapidOCR, and VLM fallbacks (never dumping a full UIA document when `region` is supplied alongside `active_window=True`, and discarding results if foreground switches mid-read); `ocr_screen()` translates `SM_XVIRTUALSCREEN`/`SM_YVIRTUALSCREEN` negative origins and DPI scale ratios.
 - JPEG `thumbnail((1024, 1024), q=80)` keeps VLM payloads compact (`3.4–18.5 KB` base64).
 - Traced peak memory during RapidOCR inference sits between `38.6–108.0 MB`; warm calls run ~`0.9–2.0 s` on CPU.
 
