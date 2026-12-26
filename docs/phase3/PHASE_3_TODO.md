@@ -148,16 +148,16 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [x] 3C.2-06 Destructive power actions (`shutdown_laptop`, `restart_laptop`) pinned in `DESTRUCTIVE_TOOLS` and confirmation-gated.
 - [x] 3C.2-07 Existing opt-in isolated desktop gate verified (`scripts/run_desktop_gate.py --skip-live` exit `0`).
 - [ ] 3C.2-08 Owner-authorized live interactive desktop gate (`python scripts/run_desktop_gate.py` without `--skip-live`) remains pending Phase 3H.3 (never run on owner desktop unapproved).
-- [ ] 3C.2-09 Full WP-3C.2 gate & explicit commit pending owner review (do NOT commit/push WP-3C.2 yet).
+- [x] 3C.2-09 WP-3C.2 pushed as `feature/alina-desktop-stabilization-wp3c2` @ `6298c93`; follow-up defects `DEF-30`..`DEF-34` fixed in subsequent commit.
 
 ### WP-3C.3 — Screen Vision, OCR, Point-and-Ask & Walkthrough
-- [ ] 3C.3-01 Separate OCR success from VLM generation in results (`T-003`, `T-092`).
-- [ ] 3C.3-02 Explicit unavailable result when Ollama VLM missing.
-- [ ] 3C.3-03 OCR fallback tests RapidOCR → Tesseract (`I-12`).
-- [ ] 3C.3-04 Walkthrough/teach loop fake-frame tests (`V-06`, `B-20`).
-- [ ] 3C.3-05 Region select/halo/point-and-ask tests (`G-18`, `G-19`, `V-21`).
-- [ ] 3C.3-06 Live OCR/VLM evidence in isolated desktop (3H.3).
-- [ ] 3C.3-07 Gate green; commit; matrix/todo updated.
+- [x] 3C.3-01 Separated blank-capture/OCR/VLM failures in `vision.py` (`_is_blank_image`, scoped `_grab(within, all_monitors=False)`, RGBA→RGB conversion, context-managed `Image.open`, expired-deadline check, `"Error:"` prefix) and `read_screen` invalid-line error (`T-003`, `T-092`).
+- [x] 3C.3-02 Verified explicit unavailable result when Ollama VLM missing (`test_wp3c3_vision_ocr_walkthrough`).
+- [x] 3C.3-03 Verified OCR fallback RapidOCR → Tesseract (mocked; no `tesseract.exe`), cache TTL, and measured real RapidOCR synthetic benchmark (8/10 CER=0.000) (`I-12`).
+- [x] 3C.3-04 Existing walkthrough/teach loop tests verified plus app-closed guard (`V-06`, `B-20`).
+- [x] 3C.3-05 Hardened `point_at.py` and `vision.analyze_screen` (invalid bbox handling + untrusted visual-data prompt framing + cloud `privacy_sensitive=True` check) and verified region-select/halo/point-and-ask suites (`G-18`, `G-19`, `V-21`).
+- [ ] 3C.3-06 Live OCR/VLM evidence in isolated desktop remains pending Phase 3H.3.
+- [x] 3C.3-07 Checkpoint WP-3C.3 committed & verified for `feature/alina-vision-stabilization-wp3c3`.
 
 ### WP-3C.4 — Local/Shared Files, Clipboard & Data Transforms (28 rows)
 - [ ] 3C.4-01 Sandbox allow/deny matrix (`P-11`, `T-029/047/048/070/073/088/089/121/142/143`).

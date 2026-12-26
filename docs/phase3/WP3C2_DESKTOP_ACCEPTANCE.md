@@ -1,10 +1,10 @@
 # WP-3C.2 — Desktop App, Window & Input Automation Report
 
 **Date:** 2026-12-26  
-**Base checkpoint:** `feature/alina-browser-stabilization-wp3c1` @ `996052d` (uncommitted WP-3C.2 edits on top)  
-**Work state:** Implemented & verified locally (NOT committed/pushed per instructions; `config.json` untouched)  
+**Base checkpoint:** `feature/alina-browser-stabilization-wp3c1` @ `ee71deb`
+**Work state:** Committed & pushed as `feature/alina-desktop-stabilization-wp3c2` @ `6298c93` (`config.json` untouched). Follow-up desktop defects `DEF-30`..`DEF-34` are recorded in `ROOT_CAUSE_REGISTER.md`.
 **Scope:** 42 assigned rows (`T-022`, `T-024..027`, `T-040`, `T-042`, `T-046`, `T-049..051`, `T-074`, `T-075`, `T-077..079`, `T-081`, `T-083..085`, `T-099`, `T-100`, `T-111`, `T-120`, `T-122`, `T-123`, `T-131`, `T-135`, `T-138`, `T-139`, `T-144`, `V-15`, `V-25..27`, `V-29`, `V-31`, `V-32`, `G-20`, `B-21`, `B-30`, `I-11`).  
-**Owner blockers / deferred:** `F-07` remains open; `DEF-26`/`DEF-27`/`DEF-28` stay tracked for `WP-3E.1`; `DEF-29` stays tracked for `WP-3E.4`.
+**Owner blockers / deferred:** `F-07` remains open; `DEF-26`/`DEF-27`/`DEF-28` stay tracked for `WP-3E.1`. `DEF-29` was fixed in `3264352` and hardened via typed `_AmbiguousStepError` (`DEF-34`).
 
 ## 1. Fixes Applied
 
@@ -31,4 +31,4 @@ Combined with existing suites (`test_desktop_execution`, `test_media_and_window`
 
 - Real interactive Windows desktop tests (`python scripts/run_desktop_gate.py` without `--skip-live`) require an idle authorized desktop session.
 - Real DPI/multi-monitor coordinate calibration and hardware audio/media keys require live owner-session verification.
-- `DEF-29` (`control/executor.py` `fb_effects` ambiguity handling) remains assigned to `WP-3E.4`.
+- `DEF-29` (`control/executor.py` `fb_effects` ambiguity handling) was resolved in `3264352` and further hardened with typed `_AmbiguousStepError` (`DEF-34`); no longer deferred.
