@@ -436,14 +436,22 @@ def disconnect() -> Dict[str, str]:
     return connection_state()
 
 
+def get_auth_generation() -> int:
+    """Monotonic counter incremented on every authorize() or disconnect()."""
+    with _lock:
+        return _auth_generation
+
+
 def get_google_service(service_name: str, version: str):
     """Returns a Google API client, or None when Google is not connected.
 
     Never interactive: a caller that gets None falls back to demo data and has
-    to say so.
+    to say so. Captures ``_auth_generation`` before credential lookup/build and
+    refuses to cache or return a service built for a stale generation.
     """
     cache_key = f"{service_name}_{version}"
     with _lock:
+        start_gen = _auth_generation
         cached = _services_cache.get(cache_key)
     if cached is not None:
         return cached
@@ -462,6 +470,9 @@ def get_google_service(service_name: str, version: str):
         return None
 
     with _lock:
+        if _auth_generation != start_gen:
+            logger.info("Discarding stale Google service %s built before auth change.", cache_key)
+            return None
         _services_cache[cache_key] = service
     return service
 
@@ -470,18 +481,27 @@ def get_connected_account_id() -> str:
     """Stable opaque identifier for the currently authenticated Google account.
 
     Derived strictly from authenticated Drive ``about.user`` metadata, never
-    from user- or model-supplied arguments. Returns ``""`` when disconnected
-    or when identity cannot be established (fail closed).
+    from user- or model-supplied arguments. Returns ``""`` when disconnected,
+    when identity cannot be established, or when auth generation changed during
+    lookup (fail closed).
     """
     import hashlib
 
+    with _lock:
+        gen_before = _auth_generation
     service = get_google_service("drive", "v3")
     if service is None:
         return ""
     with _lock:
+        if _auth_generation != gen_before:
+            return ""
         gen = _auth_generation
         cache_key = id(service)
-        cached = _account_id_cache.get(gen) if gen in _account_id_cache and _account_id_cache.get(-cache_key) == str(gen) else None
+        cached = (
+            _account_id_cache.get(gen)
+            if gen in _account_id_cache and _account_id_cache.get(-cache_key) == str(gen)
+            else None
+        )
     if cached:
         return cached
     try:
@@ -496,10 +516,11 @@ def get_connected_account_id() -> str:
         logger.debug("Could not resolve connected Google account identity: %s", type(error).__name__)
         return ""
     with _lock:
-        if _auth_generation == gen:
-            _account_id_cache.clear()
-            _account_id_cache[gen] = acct_id
-            _account_id_cache[-cache_key] = str(gen)
+        if _auth_generation != gen:
+            return ""
+        _account_id_cache.clear()
+        _account_id_cache[gen] = acct_id
+        _account_id_cache[-cache_key] = str(gen)
     return acct_id
 
 

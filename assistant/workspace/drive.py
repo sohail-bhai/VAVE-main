@@ -16,7 +16,7 @@ import logging
 import uuid
 from typing import Any, Dict, List
 
-from assistant.workspace.auth import get_google_service
+from assistant.workspace.auth import get_auth_generation, get_google_service
 from assistant.workspace.result import (
     STATUS_LIVE,
     WorkspaceList,
@@ -127,10 +127,17 @@ def read_drive_file(file_id: str) -> Dict[str, Any]:
     if is_cancelled():
         return cancelled_result("Google Drive", "read")
 
+    start_gen = get_auth_generation()
     service = get_google_service("drive", "v3")
     if service is not None:
         try:
             metadata = service.files().get(fileId=clean_id, fields="id, name, mimeType, size").execute()
+            if get_auth_generation() != start_gen:
+                return workspace_result(
+                    live=True, demo=False, ok=False, status="account_changed",
+                    notice="Google authentication changed during Drive read; discarding response.",
+                    error="account_changed", id=clean_id, content="",
+                )
             mime = metadata.get("mimeType", "")
             content = ""
             if "google-apps.document" in mime:
@@ -156,6 +163,12 @@ def read_drive_file(file_id: str) -> Dict[str, Any]:
                     while not done:
                         if is_cancelled():
                             return cancelled_result("Google Drive", "download")
+                        if get_auth_generation() != start_gen:
+                            return workspace_result(
+                                live=True, demo=False, ok=False, status="account_changed",
+                                notice="Google authentication changed during Drive download; discarding response.",
+                                error="account_changed", id=clean_id, content="",
+                            )
                         _, done = downloader.next_chunk()
                     fh.seek(0)
                     content = fh.read().decode("utf-8", errors="replace")[:4000]
@@ -163,8 +176,15 @@ def read_drive_file(file_id: str) -> Dict[str, Any]:
                     logger.debug("Media download failed for %s (%s)", clean_id, type(dl_err).__name__)
                     return api_error_result("Google Drive", dl_err, operation="download")
 
+            if get_auth_generation() != start_gen:
+                return workspace_result(
+                    live=True, demo=False, ok=False, status="account_changed",
+                    notice="Google authentication changed during Drive read; discarding response.",
+                    error="account_changed", id=clean_id, content="",
+                )
             metadata = dict(metadata)
             metadata["content"] = content
+            metadata["auth_generation"] = start_gen
             return workspace_result(live=True, demo=False, ok=True, status=STATUS_LIVE, **metadata)
         except Exception as e:
             logger.error("Failed to read Drive file %s: %s", clean_id, type(e).__name__)
@@ -201,6 +221,7 @@ def upload_drive_file(name: str, content: str, mime_type: str = "text/plain") ->
     if is_cancelled():
         return cancelled_result("Google Drive", "upload")
 
+    start_gen = get_auth_generation()
     service = get_google_service("drive", "v3")
     if service is not None:
         try:
@@ -209,12 +230,23 @@ def upload_drive_file(name: str, content: str, mime_type: str = "text/plain") ->
             media = MediaInMemoryUpload(str(content or "").encode("utf-8"), mimetype=mime_type)
             file = service.files().create(body=file_metadata, media_body=media, fields="id, name, webViewLink").execute()
             logger.info("Uploaded file to Google Drive: %s (ID: %s)", clean_name, file.get("id"))
+            if get_auth_generation() != start_gen:
+                return workspace_result(
+                    live=True,
+                    demo=False,
+                    ok=False,
+                    status="account_changed",
+                    uncertain=True,
+                    notice=f"Upload dispatched for '{clean_name}' (ID: {file.get('id')}), but auth state changed before completion. Do not retry automatically.",
+                    **dict(file),
+                )
             return workspace_result(
                 live=True,
                 demo=False,
                 ok=True,
                 status="created",
                 notice=f"Uploaded '{clean_name}' to Google Drive (ID: {file.get('id')}).",
+                auth_generation=start_gen,
                 **dict(file),
             )
         except Exception as e:
@@ -248,6 +280,7 @@ def list_drive_files(limit: int = 10) -> WorkspaceList:
         env = cancelled_result("Google Drive", "list")
         return WorkspaceList((), live=False, demo=False, ok=False, status=env["status"], notice=env["notice"], error=env["error"])
 
+    start_gen = get_auth_generation()
     service = get_google_service("drive", "v3")
     if service is not None:
         try:
@@ -255,9 +288,16 @@ def list_drive_files(limit: int = 10) -> WorkspaceList:
                 pageSize=max(1, int(limit)),
                 fields="nextPageToken, files(id, name, mimeType, modifiedTime, size, webViewLink)"
             ).execute()
+            if get_auth_generation() != start_gen:
+                return WorkspaceList(
+                    (), live=True, demo=False, ok=False, status="account_changed",
+                    notice="Google authentication changed during Drive listing; discarding response.",
+                    error="account_changed",
+                )
             items = results.get("files", [])
             next_token = str(results.get("nextPageToken") or "")
             wl = WorkspaceList(items, live=True, demo=False, ok=True, status=STATUS_LIVE)
+            wl.auth_generation = start_gen
             wl.next_page_token = next_token
             wl.truncated = bool(next_token)
             return wl

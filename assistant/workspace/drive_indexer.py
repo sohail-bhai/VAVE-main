@@ -114,6 +114,50 @@ def _resolve_trusted_account_id() -> str:
     return str(ws_auth.get_connected_account_id() or "").strip()
 
 
+def _auth_session_changed(start_gen: int, expected_account: str) -> bool:
+    """True if auth generation bumped OR resolved account identity changed."""
+    if ws_auth.get_auth_generation() != start_gen:
+        return True
+    current = _resolve_trusted_account_id()
+    return current != expected_account
+
+
+def _prune_stale_chunks_after_upsert(collection, file_id: str, account_id: str,
+                                     keep_ids: List[str], old_count: int) -> bool:
+    """Delete leftover chunks for ``(file_id, account_id)`` not in ``keep_ids``.
+
+    Works across outage recovery even if SQLite recorded ``chunk_count=0`` while
+    ChromaDB still held older chunks from a prior version. Returns True if clean.
+    """
+    if collection is None:
+        return True
+    keep_set = set(keep_ids)
+    stale_ids: List[str] = [
+        f"drive_{file_id}_chunk_{i}"
+        for i in range(len(keep_ids), max(len(keep_ids), int(old_count or 0)))
+        if f"drive_{file_id}_chunk_{i}" not in keep_set
+    ]
+    if hasattr(collection, "get"):
+        try:
+            existing = collection.get(where={"$and": [
+                {"file_id": {"$eq": file_id}},
+                {"account_id": {"$eq": account_id}},
+            ]})
+            for cid in (existing or {}).get("ids") or ():
+                if cid not in keep_set and cid not in stale_ids:
+                    stale_ids.append(cid)
+        except Exception as err:
+            logger.debug("Could not enumerate existing chunks for %s: %s", file_id, type(err).__name__)
+    if not stale_ids:
+        return True
+    try:
+        collection.delete(ids=stale_ids)
+        return True
+    except Exception as err:
+        logger.warning("Failed deleting stale tail chunks for %s: %s", file_id, err)
+        return False
+
+
 class DriveSemanticIndexer:
     """Orchestrates bi-directional synchronization and semantic querying for Google Drive."""
 
@@ -351,6 +395,7 @@ class DriveSemanticIndexer:
                 unvisited_preserved=len(self.store.list_drive_sync_files()),
             )
 
+        start_gen = ws_auth.get_auth_generation()
         req_limit = max(1, int(limit))
         drive_files = list_drive_files(limit=req_limit)
         if not getattr(drive_files, "ok", True):
@@ -369,12 +414,26 @@ class DriveSemanticIndexer:
         if is_demo:
             return self._sync_demo_ephemeral(drive_files, full_reindex=full_reindex)
 
-        # Live path: require trusted authenticated account identity (fail closed).
+        # Live path: require unchanged auth generation and trusted account identity (fail closed).
+        if ws_auth.get_auth_generation() != start_gen:
+            return self._empty_sync_result(
+                live=True, demo=False, ok=False, status="account_changed",
+                notice="Google authentication changed during Drive listing; sync aborted.",
+                discovered=len(drive_files),
+                unvisited_preserved=len(self.store.list_drive_sync_files(include_legacy=True)),
+            )
         current_account = _resolve_trusted_account_id()
         if not current_account:
             return self._empty_sync_result(
                 live=True, demo=False, ok=False, status="account_identity_unavailable",
                 notice="Could not verify connected Google account identity; Drive index unchanged.",
+                discovered=len(drive_files),
+                unvisited_preserved=len(self.store.list_drive_sync_files(include_legacy=True)),
+            )
+        if _auth_session_changed(start_gen, current_account):
+            return self._empty_sync_result(
+                live=True, demo=False, ok=False, status="account_changed",
+                notice="Google authentication changed while resolving account identity; sync aborted.",
                 discovered=len(drive_files),
                 unvisited_preserved=len(self.store.list_drive_sync_files(include_legacy=True)),
             )
@@ -433,10 +492,14 @@ class DriveSemanticIndexer:
         skipped_files: List[str] = []
         seen_file_ids = set()
         cancelled = False
+        account_changed_midflight = False
 
         for file_meta in drive_files:
             if is_cancelled():
                 cancelled = True
+                break
+            if _auth_session_changed(start_gen, current_account):
+                account_changed_midflight = True
                 break
             file_id = file_meta.get("id")
             if not file_id:
@@ -451,9 +514,12 @@ class DriveSemanticIndexer:
 
             existing_record = active_records.get(file_id)
             is_new = existing_record is None
+            existing_status = str((existing_record or {}).get("sync_status") or "active")
+            needs_vector_recovery = existing_status in ("metadata_only", "partial")
             has_changed = (
                 is_new
                 or full_reindex
+                or needs_vector_recovery
                 or (modified_time and modified_time != existing_record.get("modified_time"))
             )
             if not has_changed:
@@ -468,7 +534,13 @@ class DriveSemanticIndexer:
                     logger.error("Failed reading Drive file %s: %s", file_id, type(read_err).__name__)
                     failed_files.append(str(file_id))
                     continue
+                if _auth_session_changed(start_gen, current_account):
+                    account_changed_midflight = True
+                    break
                 if isinstance(file_data, dict) and file_data.get("ok") is False:
+                    if str(file_data.get("status") or "") == "account_changed":
+                        account_changed_midflight = True
+                        break
                     logger.warning(
                         "Skipping Drive file %s after read failure (%s); preserving prior index.",
                         file_id, file_data.get("status"),
@@ -489,6 +561,11 @@ class DriveSemanticIndexer:
 
             if not chunks:
                 logger.warning("No indexable text chunks extracted for Drive file %s (%s)", file_id, name)
+
+            # Final auth check BEFORE mutating vector store or SQLite.
+            if _auth_session_changed(start_gen, current_account):
+                account_changed_midflight = True
+                break
 
             upserted_chunk_ids: List[str] = []
             upsert_failed = False
@@ -520,30 +597,44 @@ class DriveSemanticIndexer:
             if upsert_failed:
                 continue
 
-            # Prune extra stale tail chunks AFTER upsert succeeded.
+            # Prune ALL stale chunks not in upserted_chunk_ids (handles empty replacement
+            # and outage recovery where SQLite previously recorded chunk_count=0).
             tail_failed = False
             if collection is not None and not is_new:
                 old_count = int(existing_record.get("chunk_count") or 0)
-                if old_count > len(chunks):
-                    stale_tail = [f"drive_{file_id}_chunk_{i}" for i in range(len(chunks), old_count)]
+                if not _prune_stale_chunks_after_upsert(
+                    collection, file_id, current_account, upserted_chunk_ids, old_count
+                ):
+                    tail_failed = True
+                    stale_cleanup_failed.append(str(file_id))
+
+            # Verify auth generation once more before committing SQLite metadata.
+            if _auth_session_changed(start_gen, current_account):
+                if collection is not None and is_new and upserted_chunk_ids:
                     try:
-                        collection.delete(ids=stale_tail)
-                    except Exception as e:
-                        tail_failed = True
-                        stale_cleanup_failed.append(str(file_id))
-                        logger.warning("Failed deleting stale tail chunks for %s: %s", file_id, e)
+                        collection.delete(ids=upserted_chunk_ids)
+                    except Exception:
+                        logger.debug("Rollback delete failed after auth change for %s.", file_id, exc_info=True)
+                account_changed_midflight = True
+                break
 
             # NEVER count generated chunks as persisted when ChromaDB is unavailable.
             if collection is not None:
                 persisted_for_file = len(upserted_chunk_ids)
-                row_status = "partial" if tail_failed else "active"
+                if tail_failed:
+                    row_status = "partial"
+                elif not chunks:
+                    row_status = "empty"
+                else:
+                    row_status = "active"
             else:
                 persisted_for_file = 0
-                if chunks:
+                if chunks or not is_new:
                     row_status = "metadata_only"
                     had_metadata_only = True
                 else:
-                    row_status = "active"
+                    row_status = "metadata_only"
+                    had_metadata_only = True
 
             try:
                 self.store.save_drive_sync_file(
@@ -575,24 +666,26 @@ class DriveSemanticIndexer:
                 updated_count += 1
             chunks_persisted += persisted_for_file
 
-        # Deletion queue: ALWAYS retry existing pending_delete records for this account,
-        # plus any new authoritative deletions.
-        to_delete: List[str] = list(pending_delete_records.keys())
-        if deleted_ids:
-            to_delete.extend(str(fid) for fid in deleted_ids if fid in active_records)
-        elif (authoritative_delete and not is_truncated
-              and not cancelled and not failed_files):
-            to_delete.extend(fid for fid in active_records if fid not in seen_file_ids)
+        # Deletion queue: skip if auth changed mid-flight.
+        to_delete: List[str] = []
+        if not account_changed_midflight:
+            to_delete.extend(pending_delete_records.keys())
+            if deleted_ids:
+                to_delete.extend(str(fid) for fid in deleted_ids if fid in active_records)
+            elif (authoritative_delete and not is_truncated
+                  and not cancelled and not failed_files):
+                to_delete.extend(fid for fid in active_records if fid not in seen_file_ids)
 
         for stale_file_id in dict.fromkeys(to_delete):
             if is_cancelled():
                 cancelled = True
                 break
+            if _auth_session_changed(start_gen, current_account):
+                account_changed_midflight = True
+                break
             stale_record = all_acct_records.get(stale_file_id)
             if stale_record is None:
                 continue
-            # Mark pending_delete durably FIRST so crashes/failures hide the record
-            # from active searches while preserving retry metadata.
             self.store.mark_drive_sync_pending_delete(stale_file_id, account_id=current_account)
             old_count = int(stale_record.get("chunk_count") or 0)
             if self._delete_vector_chunks(collection, stale_file_id, current_account, old_count):
@@ -607,7 +700,10 @@ class DriveSemanticIndexer:
         )
         summary = self.store.get_drive_sync_summary(account_id=current_account)
 
-        if cancelled:
+        if account_changed_midflight:
+            status = "account_changed"
+            ok = False
+        elif cancelled:
             status = "cancelled"
             ok = False
         elif failed_files and (indexed_count + updated_count == 0) and not deleted_count:
@@ -739,6 +835,7 @@ class DriveSemanticIndexer:
             return []
         max_hits = max(1, int(limit))
 
+        start_gen = ws_auth.get_auth_generation()
         current_account = _resolve_trusted_account_id()
         if not current_account:
             # Disconnected: NEVER expose cached live vectors or metadata.
@@ -755,7 +852,12 @@ class DriveSemanticIndexer:
                 include_legacy=False,
             )
         }
-        active_ids = set(active_records.keys())
+        # Vector search ONLY serves records whose vector state is currently active
+        # (never stale v1 chunks behind a metadata_only/partial/empty row).
+        vector_ready_ids = {
+            fid for fid, r in active_records.items()
+            if str(r.get("sync_status") or "active") == "active"
+        }
 
         collection = _get_drive_collection()
         if collection is not None and collection.count() > 0:
@@ -772,6 +874,8 @@ class DriveSemanticIndexer:
                     n_results=min(max_hits, collection.count()),
                     where=where_filter,
                 )
+                if _auth_session_changed(start_gen, current_account):
+                    return []
                 docs = results.get("documents", [[]])[0]
                 metas = results.get("metadatas", [[]])[0]
                 distances = results.get("distances", [[]])[0] if "distances" in results else []
@@ -785,7 +889,7 @@ class DriveSemanticIndexer:
                         continue
                     if meta.get("source_mode") != "live":
                         continue
-                    if fid not in active_ids:
+                    if fid not in vector_ready_ids:
                         continue
                     distance = distances[idx] if idx < len(distances) else 0.0
                     score = round(max(0.0, 1.0 - float(distance)), 3)
@@ -865,12 +969,14 @@ class DriveSemanticIndexer:
         """Uploads a file to Google Drive and indexes it safely without demo/live cross-contamination."""
         from assistant.secret_redaction import sanitize_text
 
+        start_gen = ws_auth.get_auth_generation()
+        start_account = _resolve_trusted_account_id()
         uploaded = upload_drive_file(name=name, content=content, mime_type=mime_type)
         file_id = uploaded.get("id")
         is_demo = bool(uploaded.get("demo", False))
         is_live = bool(uploaded.get("live", False)) and not is_demo
 
-        if not file_id or uploaded.get("ok") is False:
+        if not file_id or (uploaded.get("ok") is False and str(uploaded.get("status") or "") != "account_changed"):
             return {
                 "live": is_live,
                 "demo": is_demo,
@@ -932,9 +1038,29 @@ class DriveSemanticIndexer:
                 "indexed": True,
             }
 
-        # Live export: verify trusted account identity before modifying local index.
-        # Upload already succeeded; NEVER retry the upload if local indexing fails.
-        current_account = _resolve_trusted_account_id()
+        # Live export: verify auth generation & account identity remained stable.
+        # Upload already succeeded; NEVER retry the upload if auth changed or indexing fails.
+        if (str(uploaded.get("status") or "") == "account_changed"
+                or ws_auth.get_auth_generation() != start_gen
+                or (start_account and _resolve_trusted_account_id() != start_account)):
+            return {
+                "live": is_live,
+                "demo": False,
+                "ok": False,
+                "uploaded": True,
+                "status": "account_changed",
+                "notice": f"Uploaded '{name}' (ID: {file_id}), but Google authentication changed before local indexing; upload not retried.",
+                "file_id": file_id,
+                "name": name,
+                "mime_type": mime_type,
+                "chunks_generated": len(chunks),
+                "chunks_persisted": 0,
+                "chunks_indexed": 0,
+                "web_view_link": web_view_link,
+                "indexed": False,
+            }
+
+        current_account = start_account or _resolve_trusted_account_id()
         if not current_account:
             return {
                 "live": is_live,
