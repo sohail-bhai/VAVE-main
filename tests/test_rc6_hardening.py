@@ -85,7 +85,8 @@ class DriveIndexerPrivacyTests(unittest.TestCase):
                 return None
 
         secret_body = "Notes\napi_key=sk-supersecretvalue987654\npassword: MySecretPass123\n"
-        with mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=_Col()), \
+        with mock.patch("assistant.workspace.auth.get_connected_account_id", return_value="acct_priv_test"), \
+                mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=_Col()), \
                 mock.patch("assistant.workspace.drive_indexer.upload_drive_file", return_value={
                     "id": "drv-1", "name": "secret.md", "mimeType": "text/markdown",
                     "live": True, "demo": False, "ok": True, "status": "created",
@@ -99,7 +100,8 @@ class DriveIndexerPrivacyTests(unittest.TestCase):
         self.assertTrue(all(m.get("untrusted") and m.get("redacted_secrets") for m in captured["metas"]))
 
         captured.clear()
-        with mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=_Col()), \
+        with mock.patch("assistant.workspace.auth.get_connected_account_id", return_value="acct_priv_test"), \
+                mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=_Col()), \
                 mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=[{
                     "id": "drv-2", "name": "cfg.txt", "mimeType": "text/plain",
                     "modifiedTime": "2026-12-27T00:00:00Z", "content": secret_body,

@@ -282,12 +282,38 @@ def directory_manifest(directory: Path | str) -> dict:
 def diff_directory_manifests(before: dict, after: dict, ignore=None) -> dict:
     """Compare two recursive directory manifests (added, modified, deleted)."""
     ignored = set(ignore or ())
-    before_keys = {k for k in before if k not in ignored}
-    after_keys = {k for k in after if k not in ignored}
+    def _is_ignored(rel: str) -> bool:
+        leaf = rel.rsplit("/", 1)[-1]
+        return rel in ignored or leaf in ignored or leaf.endswith(ALLOWED_DATA_SUFFIXES)
+    before_keys = {k for k in before if not _is_ignored(k)}
+    after_keys = {k for k in after if not _is_ignored(k)}
     return {
         "added": sorted(after_keys - before_keys),
         "modified": sorted(k for k in (before_keys & after_keys) if before[k] != after[k]),
         "deleted": sorted(before_keys - after_keys),
+    }
+
+
+def evaluate_isolation_diff(manifest_diff: dict, *, config_changed: bool = False) -> dict:
+    """Enforce zero unexpected added, modified, or deleted entries in data/."""
+    added = list(manifest_diff.get("added") or ())
+    modified = list(manifest_diff.get("modified") or ())
+    deleted = list(manifest_diff.get("deleted") or ())
+    reasons = []
+    if config_changed:
+        reasons.append("real configuration modified")
+    if added:
+        reasons.append(f"unexpected added files: {', '.join(added)}")
+    if modified:
+        reasons.append(f"unexpected modified files: {', '.join(modified)}")
+    if deleted:
+        reasons.append(f"unexpected deleted files: {', '.join(deleted)}")
+    return {
+        "ok": not reasons,
+        "unexpected_added": added,
+        "unexpected_modified": modified,
+        "unexpected_deleted": deleted,
+        "reasons": reasons,
     }
 
 
@@ -707,12 +733,19 @@ def main(argv=None) -> int:
         before_manifest, after_manifest,
         ignore=ALLOWED_DATA_NAMES | {"test_history.json"},
     )
+    if manifest_diff["added"]:
+        print("[tests] FAIL: this run added files to the real data folder: "
+              + ", ".join(manifest_diff["added"]), flush=True)
+    if manifest_diff["modified"]:
+        print("[tests] FAIL: this run modified files in the real data folder: "
+              + ", ".join(manifest_diff["modified"]), flush=True)
     if manifest_diff["deleted"]:
-        print("[tests] note: this run deleted files from the real data folder: "
+        print("[tests] FAIL: this run deleted files from the real data folder: "
               + ", ".join(manifest_diff["deleted"]), flush=True)
 
     config_after = config_fingerprint()
     config_changed = config_after != config_before
+    isolation = evaluate_isolation_diff(manifest_diff, config_changed=config_changed)
     if config_changed:
         changed = sorted(
             name for name in set(config_before) | set(config_after)
@@ -778,8 +811,8 @@ def main(argv=None) -> int:
         if not args.allow_teardown_noise and status == 0:
             status = 1  # green suite, leaked resource: not a pass
 
-    if config_changed:
-        status = 1  # a config write is never quarantinable
+    if config_changed or not isolation["ok"]:
+        status = 1  # config writes and unexpected data/ mutations are never quarantinable
     runs = record_run(label, ran, failed, status=status,
                       note=dead_run_note(lines, status),
                       details=failure_details(lines),

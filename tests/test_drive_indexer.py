@@ -50,12 +50,14 @@ class DriveIndexerTests(VaveTestCase):
         self.assertFalse(result["live"])
         self.assertGreater(result["total_files"], 0)
         self.assertGreater(result["total_chunks"], 0)
+        self.assertEqual(0, result["chunks_persisted"])
+        self.assertGreater(result["chunks_ephemeral"], 0)
 
-        # Verify SQLite store holds the indexed records
-        indexed_files = self.store.list_drive_sync_files()
-        self.assertGreater(len(indexed_files), 0)
+        # DEF-54: Demo sync must NEVER pollute live persistent SQLite state.
+        self.assertEqual([], self.store.list_drive_sync_files(include_legacy=True))
+        self.assertGreater(len(self.indexer._demo_records), 0)
 
-        first_file = indexed_files[0]
+        first_file = next(iter(self.indexer._demo_records.values()))
         self.assertTrue(first_file["file_id"])
         self.assertTrue(first_file["name"])
         self.assertGreater(first_file["chunk_count"], 0)
@@ -87,12 +89,13 @@ class DriveIndexerTests(VaveTestCase):
         self.assertTrue(res["indexed"])
         self.assertGreater(res["chunks_indexed"], 0)
 
-        # Check it can be immediately found in store
-        file_record = self.store.get_drive_sync_file(res["file_id"])
-        self.assertIsNotNone(file_record)
-        self.assertEqual("New_Feature_Spec.md", file_record["name"])
+        # DEF-54: Demo export lives strictly in ephemeral demo store, not live SQLite.
+        self.assertIsNone(self.store.get_drive_sync_file(res["file_id"]))
+        self.assertEqual(0, res["chunks_persisted"])
+        self.assertIn(res["file_id"], self.indexer._demo_records)
+        self.assertEqual("New_Feature_Spec.md", self.indexer._demo_records[res["file_id"]]["name"])
 
-        # Check it appears in search results
+        # Check it appears in demo search results
         search_hits = self.indexer.semantic_search("automated background indexing", limit=5)
         matched_names = [hit["name"] for hit in search_hits]
         self.assertIn("New_Feature_Spec.md", matched_names)

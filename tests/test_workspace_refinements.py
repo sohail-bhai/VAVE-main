@@ -62,15 +62,18 @@ class WorkspaceRefinementsTests(VaveTestCase):
         indexer = DriveSemanticIndexer(store=store)
         collection = _get_drive_collection()
 
-        # Mock save_drive_sync_file to simulate SQLite failure (explicit demo opt-in for offline fixture)
-        with mock.patch("assistant.config.get_setting", side_effect=lambda k, d=None: True if k == "demo_commands_enabled" else d), \
+        # Mock save_drive_sync_file to simulate SQLite failure during a live authenticated sync.
+        fake_live = [{"id": "live_doc_001", "name": "Live.txt", "mimeType": "text/plain",
+                      "modifiedTime": "2026-12-01T00:00:00Z", "content": "Live rollback content"}]
+        with mock.patch("assistant.workspace.auth.get_connected_account_id", return_value="acct_test_r3"), \
+                mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=fake_live), \
                 mock.patch.object(store, "save_drive_sync_file", side_effect=sqlite3.OperationalError("disk I/O failure")):
             with self.assertRaises(sqlite3.OperationalError):
                 indexer.sync_drive_index()
 
         # If ChromaDB collection is active, ensure newly added chunks are not left orphaned
         if collection is not None:
-            mock_res = collection.get(where={"file_id": {"$eq": "mock_doc_001"}})
+            mock_res = collection.get(where={"file_id": {"$eq": "live_doc_001"}})
             self.assertEqual(0, len(mock_res.get("ids", [])))
 
         store.close()
@@ -88,12 +91,13 @@ class WorkspaceRefinementsTests(VaveTestCase):
                 "content": "",
             }
         ]
-        with mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=fake_files):
+        with mock.patch("assistant.workspace.auth.get_connected_account_id", return_value="acct_test_r4"), \
+                mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=fake_files):
             with mock.patch("assistant.workspace.drive_indexer.read_drive_file", return_value={"id": "unreadable_001", "content": "", "unreadable": True}):
                 res = indexer.sync_drive_index()
 
                 self.assertEqual("success", res["status"])
-                record = store.get_drive_sync_file("unreadable_001")
+                record = store.get_drive_sync_file("unreadable_001", account_id="acct_test_r4")
                 self.assertIsNotNone(record)
                 self.assertEqual(0, record["chunk_count"])
 

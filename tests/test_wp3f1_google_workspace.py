@@ -177,6 +177,7 @@ class DriveIndexerAndApiHonestyTests(unittest.TestCase):
         self.store.save_drive_sync_file(
             file_id="real-1", name="RealDoc.txt", mime_type="text/plain",
             modified_time="2026-12-01T00:00:00Z", last_indexed_at=1.0, chunk_count=1,
+            account_id="acct-owner-1",
         )
         with mock.patch("assistant.config.get_setting", side_effect=lambda k, d=None: False if k == "demo_commands_enabled" else d), \
                 mock.patch("assistant.workspace.drive.get_google_service", return_value=None), \
@@ -185,7 +186,7 @@ class DriveIndexerAndApiHonestyTests(unittest.TestCase):
             sync_res = self.indexer.sync_drive_index()
             self.assertFalse(sync_res["ok"])
             self.assertEqual(sync_res["status"], "not_configured")
-            self.assertEqual(len(self.store.list_drive_sync_files()), 1)
+            self.assertEqual(len(self.store.list_drive_sync_files(account_id="acct-owner-1")), 1)
 
         empty_store = ControlStore(Path(self.tmp) / "empty.db")
         self.addCleanup(empty_store.close)

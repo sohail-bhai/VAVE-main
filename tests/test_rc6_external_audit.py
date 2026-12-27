@@ -88,14 +88,16 @@ class RC6_03_04_08_11_12_DriveIndexerTests(unittest.TestCase):
         self.store.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def _seed_two_live_files(self):
+    def _seed_two_live_files(self, account_id="acct-1"):
         self.store.save_drive_sync_file(
             file_id="A", name="DocA.txt", mime_type="text/plain",
             modified_time="2026-12-01T00:00:00Z", last_indexed_at=1.0, chunk_count=1,
+            account_id=account_id,
         )
         self.store.save_drive_sync_file(
             file_id="B", name="DocB.txt", mime_type="text/plain",
             modified_time="2026-12-01T00:00:00Z", last_indexed_at=1.0, chunk_count=1,
+            account_id=account_id,
         )
 
     def test_limited_listing_and_empty_demo_never_delete_cached_live_files(self):
@@ -104,7 +106,8 @@ class RC6_03_04_08_11_12_DriveIndexerTests(unittest.TestCase):
             [{"id": "A", "name": "DocA.txt", "mimeType": "text/plain", "modifiedTime": "2026-12-01T00:00:00Z"}],
             live=True, demo=False, ok=True, status="live",
         )
-        with mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=limited), \
+        with mock.patch.object(ws_auth, "get_connected_account_id", return_value="acct-1"), \
+                mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=limited), \
                 mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=None):
             res = self.indexer.sync_drive_index(limit=1)
         ids = {r["file_id"] for r in self.store.list_drive_sync_files()}
@@ -123,6 +126,7 @@ class RC6_03_04_08_11_12_DriveIndexerTests(unittest.TestCase):
         self.store.save_drive_sync_file(
             file_id="A", name="DocA.txt", mime_type="text/plain",
             modified_time="2026-12-01T00:00:00Z", last_indexed_at=1.0, chunk_count=1,
+            account_id="acct-1",
         )
         deleted_calls = []
 
@@ -138,7 +142,8 @@ class RC6_03_04_08_11_12_DriveIndexerTests(unittest.TestCase):
               "modifiedTime": "2026-12-02T00:00:00Z", "content": "New updated content"}],
             live=True, demo=False, ok=True, status="live",
         )
-        with mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=updated), \
+        with mock.patch.object(ws_auth, "get_connected_account_id", return_value="acct-1"), \
+                mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=updated), \
                 mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=_BrokenUpsertCol()):
             res = self.indexer.sync_drive_index()
         self.assertFalse(res["ok"])
@@ -151,8 +156,10 @@ class RC6_03_04_08_11_12_DriveIndexerTests(unittest.TestCase):
             self.store.save_drive_sync_file(
                 file_id=f"f-{i}", name=f"Project_{i}.txt", mime_type="text/plain",
                 modified_time="2026-12-01T00:00:00Z", last_indexed_at=1.0, chunk_count=1,
+                account_id="acct-1",
             )
-        with mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=None), \
+        with mock.patch.object(ws_auth, "get_connected_account_id", return_value="acct-1"), \
+                mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=None), \
                 mock.patch("assistant.workspace.drive_indexer.read_drive_file",
                            return_value={"id": "f-0", "content": "unrelated"}) as rdf:
             hits = self.indexer.semantic_search("Project_19", limit=1)
@@ -169,7 +176,8 @@ class RC6_03_04_08_11_12_DriveIndexerTests(unittest.TestCase):
         )
         paged.next_page_token = "page-2"
         paged.truncated = True
-        with mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=paged), \
+        with mock.patch.object(ws_auth, "get_connected_account_id", return_value="acct-1"), \
+                mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=paged), \
                 mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=None):
             res_p = self.indexer.sync_drive_index(limit=50, authoritative_delete=True)
         self.assertTrue(res_p["truncated"])
@@ -180,7 +188,8 @@ class RC6_03_04_08_11_12_DriveIndexerTests(unittest.TestCase):
             [{"id": "A", "name": "DocA.txt", "mimeType": "text/plain", "modifiedTime": "2026-12-03T00:00:00Z"}],
             live=True, demo=False, ok=True, status="live",
         )
-        with mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=updated), \
+        with mock.patch.object(ws_auth, "get_connected_account_id", return_value="acct-1"), \
+                mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=updated), \
                 mock.patch("assistant.workspace.drive_indexer.read_drive_file",
                            return_value={"ok": False, "status": "permission_denied", "content": ""}), \
                 mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=None):
@@ -189,11 +198,11 @@ class RC6_03_04_08_11_12_DriveIndexerTests(unittest.TestCase):
         self.assertIn("A", res_r["failed_files"])
         self.assertEqual(self.store.get_drive_sync_file("A")["modified_time"], "2026-12-01T00:00:00Z")
 
-        # 3. Account change refuses to touch prior account index.
-        with mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=updated), \
+        # 3. Account change refuses to touch prior account index (derived from trusted auth identity).
+        with mock.patch.object(ws_auth, "get_connected_account_id", return_value="acct-2"), \
+                mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=updated), \
                 mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=None):
-            self.indexer._last_account_id = "acct-1"
-            res_ac = self.indexer.sync_drive_index(limit=50, account_id="acct-2")
+            res_ac = self.indexer.sync_drive_index(limit=50)
         self.assertFalse(res_ac["ok"])
         self.assertEqual(res_ac["status"], "account_changed")
         self.assertEqual({r["file_id"] for r in self.store.list_drive_sync_files()}, {"A", "B"})
@@ -204,15 +213,16 @@ class RC6_03_04_08_11_12_DriveIndexerTests(unittest.TestCase):
         self.assertEqual(res_c["status"], "cancelled")
         self.assertEqual({r["file_id"] for r in self.store.list_drive_sync_files()}, {"A", "B"})
 
-        # 5. Authoritative deletion removes ONLY explicitly missing/deleted file B.
+        # 5. Authoritative deletion removes ONLY explicitly missing/deleted file B once vector delete succeeds.
         complete = WorkspaceList(
             [{"id": "A", "name": "DocA.txt", "mimeType": "text/plain", "modifiedTime": "2026-12-01T00:00:00Z"}],
             live=True, demo=False, ok=True, status="live",
         )
-        with mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=complete), \
-                mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=None):
-            self.indexer._last_account_id = "acct-1"
-            res_d = self.indexer.sync_drive_index(limit=50, authoritative_delete=True, account_id="acct-1")
+        ok_col = mock.MagicMock()
+        with mock.patch.object(ws_auth, "get_connected_account_id", return_value="acct-1"), \
+                mock.patch("assistant.workspace.drive_indexer.list_drive_files", return_value=complete), \
+                mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=ok_col):
+            res_d = self.indexer.sync_drive_index(limit=50, authoritative_delete=True)
         self.assertTrue(res_d["ok"])
         self.assertEqual(res_d["deleted"], 1)
         self.assertEqual({r["file_id"] for r in self.store.list_drive_sync_files()}, {"A"})
@@ -228,8 +238,10 @@ class RC6_03_04_08_11_12_DriveIndexerTests(unittest.TestCase):
                         st.save_drive_sync_file(
                             file_id=f"s-{i}", name=f"File_{i}.txt", mime_type="text/plain",
                             modified_time="2026-12-01T00:00:00Z", last_indexed_at=1.0, chunk_count=1,
+                            account_id="acct-1",
                         )
-                    with mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=None), \
+                    with mock.patch.object(ws_auth, "get_connected_account_id", return_value="acct-1"), \
+                            mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=None), \
                             mock.patch("assistant.workspace.drive_indexer.read_drive_file",
                                        return_value={"ok": True, "content": "miss"}) as rdf:
                         idx.semantic_search("no_such_token", limit=1)
@@ -268,8 +280,10 @@ class RC6_05_06_CredentialRedactionTests(unittest.TestCase):
             store.save_drive_sync_file(
                 file_id="s-1", name="CredsNotes.txt", mime_type="text/plain",
                 modified_time="2026-12-01T00:00:00Z", last_indexed_at=1.0, chunk_count=1,
+                account_id="acct-1",
             )
-            with mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=None), \
+            with mock.patch.object(ws_auth, "get_connected_account_id", return_value="acct-1"), \
+                    mock.patch("assistant.workspace.drive_indexer._get_drive_collection", return_value=None), \
                     mock.patch("assistant.workspace.drive_indexer.read_drive_file",
                                return_value={"id": "s-1", "content": 'deploy {"password": "leak me please"}'}):
                 hits = idx.semantic_search("CredsNotes", limit=1, allow_remote_fetch=True)
