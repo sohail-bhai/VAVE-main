@@ -679,6 +679,10 @@ def main(argv=None) -> int:
     parser.add_argument("--strict-warnings", action="store_true",
                         help="fail the run on an unclosed file or socket "
                              "warning (PYTHONWARNINGS=error::ResourceWarning)")
+    parser.add_argument("--json-report", default="",
+                        help="optional path to write a machine-readable JSON "
+                             "summary including skip reasons, failures and "
+                             "isolation status (DEF-15)")
     parser.add_argument("extra", nargs="*",
                         help="extra arguments passed to unittest")
     args = parser.parse_args(argv)
@@ -823,6 +827,29 @@ def main(argv=None) -> int:
               "passed now:", flush=True)
         for test in flaky[:5]:
             print(f"[tests]   {test}", flush=True)
+    if args.json_report:
+        report = {
+            "when": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "set": label,
+            "ran": int(ran),
+            "status": int(status),
+            "failed": list(failed),
+            "skipped": [
+                {"test": str(item.get("test") or ""),
+                 "reason": str(item.get("reason") or "")}
+                for item in (skipped or [])
+                if isinstance(item, dict) and item.get("test")
+            ],
+            "flaky": list(flaky),
+            "teardown_noise_count": len(noise),
+            "config_unchanged": not bool(config_changed),
+            "isolation": isolation,
+        }
+        report_path = Path(args.json_report)
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_tmp = report_path.with_name(report_path.name + ".tmp")
+        report_tmp.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        os.replace(report_tmp, report_path)
     return status
 
 
