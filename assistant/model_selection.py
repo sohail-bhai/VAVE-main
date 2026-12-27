@@ -61,13 +61,25 @@ _DISABLE_AFTER_MISSES = 3
 # look like two, so an identical line is logged once per couple of seconds.
 _LAST_ROUTE_LOG = {"key": None, "ts": 0.0}
 
-# Owner hardware constraint: maximum local text LLM size is nominal 3B
-# (`qwen2.5:3b` is reported by Ollama as ~3.1B parameters / 1.80 GB Q4_K_M).
+# Owner hardware constraint: maximum local text LLM size is nominal 3B.
+# The 3.25B metadata tolerance applies ONLY to owner-approved `qwen2.5:3b`
+# (reported by Ollama as ~3.1B parameters / 1.80 GB Q4_K_M); all other local
+# models remain strictly capped at <= 3.0B.
 # Vision models such as `moondream:latest` are kept strictly separate.
 LOCAL_MAX_LLM_BILLIONS = 3.0
 LOCAL_METADATA_MAX_BILLIONS = 3.25
 APPROVED_LOCAL_TEXT_MODELS = frozenset({"qwen2.5:3b"})
 APPROVED_LOCAL_VISION_MODELS = frozenset({"moondream:latest", "moondream"})
+
+
+def _is_approved_text_model(norm: str) -> bool:
+    return norm in APPROVED_LOCAL_TEXT_MODELS or f"{norm}:latest" in APPROVED_LOCAL_TEXT_MODELS
+
+
+def _metadata_cap_for(norm: str, role: str) -> float:
+    if role == "text" and _is_approved_text_model(norm):
+        return LOCAL_METADATA_MAX_BILLIONS
+    return LOCAL_MAX_LLM_BILLIONS
 _KNOWN_OVER_CAP_NAMES = frozenset({
     "phi4", "phi4:latest", "qwen3:4b", "qwen3.5:9b", "mixtral", "codellama",
     "llama3:8b", "llama3.1:8b", "llama3.2:11b", "llama3.3:70b",
@@ -244,7 +256,7 @@ def check_local_model_eligibility(
     is_vision = _is_vision_model_name_or_meta(raw, meta)
 
     if role == "vision":
-        if meta_b is not None and meta_b > LOCAL_METADATA_MAX_BILLIONS:
+        if meta_b is not None and meta_b > _metadata_cap_for(norm, role):
             return {
                 "eligible": False,
                 "model": raw,
@@ -283,8 +295,10 @@ def check_local_model_eligibility(
         }
 
     # Reliable metadata always outranks model-name substring checks.
+    # Tolerance above 3.0B (up to 3.25B) applies ONLY to approved `qwen2.5:3b`.
     if meta_b is not None:
-        if meta_b > LOCAL_METADATA_MAX_BILLIONS:
+        cap_b = _metadata_cap_for(norm, role)
+        if meta_b > cap_b:
             return {
                 "eligible": False,
                 "model": raw,
@@ -300,7 +314,11 @@ def check_local_model_eligibility(
             "eligible": True,
             "model": raw,
             "purpose": role,
-            "reason": "metadata_within_3b_cap",
+            "reason": (
+                "approved_qwen25_3b_metadata_tolerance"
+                if meta_b > LOCAL_MAX_LLM_BILLIONS
+                else "metadata_within_3b_cap"
+            ),
             "parameter_billions": meta_b,
             "source": "metadata",
         }
@@ -316,7 +334,7 @@ def check_local_model_eligibility(
             "parameter_billions": name_b,
             "source": "policy_denylist",
         }
-    if name_b is not None and name_b > LOCAL_METADATA_MAX_BILLIONS:
+    if name_b is not None and name_b > LOCAL_MAX_LLM_BILLIONS:
         return {
             "eligible": False,
             "model": raw,
@@ -328,7 +346,7 @@ def check_local_model_eligibility(
             "parameter_billions": name_b,
             "source": "name_tag",
         }
-    if norm in APPROVED_LOCAL_TEXT_MODELS or f"{norm}:latest" in APPROVED_LOCAL_TEXT_MODELS:
+    if _is_approved_text_model(norm):
         return {
             "eligible": True,
             "model": raw,

@@ -1,6 +1,6 @@
 # WP-3E.2 — Memory, Documents & Folder Knowledge Acceptance Report
 
-**Status:** Implemented & verified locally (uncommitted per owner instruction).
+**Status:** Implemented, reviewed & committed locally on `work/alina-overnight-intelligence-integration` (`f4ab05a`, `e063b0a`, `16dc60d`, `7a81970`, `cce4645`).
 **Base Checkpoint:** `feature/alina-intelligence-routing-hardening-wp3e1` (`34e402f`, descending from `4e0558e`).
 **Scope:** 9 rows (`T-005`, `T-006`, `T-067`, `T-095`, `T-098`, `V-22`, `B-17`, `B-18`, `I-13`), `DEF-10` (`ingest_document`), `DEF-19` (`chat_memory` + `site_memory` schema versioning).
 **Constraints honoured:** `cloud_brain_enabled=false`, `cloud_zero_cost_only=true`, `cloud_allow_personal_context=false`, zero live hosted requests, zero owner API keys, zero personal docs ingested, `config.json` untouched (`B0BC0F15D39A5C3BEF6979AD7DB074F749B6192BB4C25AAAB1EB07F590EA0942`), `F-07` open, `T-086` assigned to `WP-3E.3`, no `WP-3E.4` work started, uncommitted & unpushed.
@@ -77,7 +77,7 @@
 - **Deterministic contradiction slot coverage:** `_subject_key_for_fact()` covers clear `project_stack:*` and `pref:*` patterns without invoking an LLM; arbitrary paraphrases still rely on manual forget or future LLM consolidation.
 - **Real ChromaDB embedding model / PyPDF2 PDF parsing:** Tested via file-backed Chroma-compatible fake (`PersistentFakeCollection`) to respect `HF_HUB_OFFLINE=1` and zero downloads; live ChromaDB + ONNX + PDF + `qwen2.5:3b` doc QA verification stays in `WP-3H.3`.
 - **Remaining `DEF-19` JSON side stores:** `chat_memory.py` and `site_memory.py` are versioned; remaining unrelated side stores remain scoped to `WP-3F.4`.
-- **No auto-commit/push:** Left uncommitted per owner instruction; Stage 1 checkpoint was pushed separately to `feature/alina-intelligence-routing-hardening-wp3e1`.
+- **Committed locally (unpushed):** Committed cleanly in `f4ab05a..cce4645` on `work/alina-overnight-intelligence-integration` during the overnight recovery/continuation run; Stage 1 checkpoint remains pushed at `feature/alina-intelligence-routing-hardening-wp3e1` (`34e402f`).
 
 ---
 

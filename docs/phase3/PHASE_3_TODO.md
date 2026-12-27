@@ -222,7 +222,7 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [x] 3E.2-04 Knowledge auto-refresh loop (`B-17`). *(Signature uncommitted on `errors`/`failed` reports so partial/failed passes retry next tick.)*
 - [x] 3E.2-05 QA unavailable-without-LLM contract; retrieval vs generation separated. *(Zero-match `_memory_message()` omits prompt injection; `ask_document()` degrades honestly with deterministic excerpts.)*
 - [ ] 3E.2-06 Live doc QA with local LLM (3H.3).
-- [ ] 3E.2-07 Gate green; commit; matrix/todo updated. *(Uncommitted per owner instruction; see `docs/phase3/WP3E2_MEMORY_KNOWLEDGE_ACCEPTANCE.md`.)*
+- [x] 3E.2-07 Gate green; commit; matrix/todo updated. *(Committed locally `f4ab05a..cce4645` on `work/alina-overnight-intelligence-integration`; see `docs/phase3/WP3E2_MEMORY_KNOWLEDGE_ACCEPTANCE.md`.)*
 
 ### WP-3E.3 — Coding Workflow, Swarm, Project Manager & Self-Evolution
 - [ ] 3E.3-01 Workflow/swarm state-machine tests with fake agents (`T-101/102/103/106`, `T-028`, `T-037`).

@@ -162,6 +162,36 @@ class Part1LocalModel3BConstraintTests(_FollowupBase):
         self.assertFalse(unknown["eligible"])
         self.assertEqual(unknown["source"], "unverified")
 
+    def test_325b_metadata_tolerance_scoped_strictly_to_approved_qwen25_3b(self):
+        # Owner-approved qwen2.5:3b passes with ~3.1B metadata, still rejected >3.25B.
+        qwen_ok = model_selection.check_local_model_eligibility(
+            "qwen2.5:3b", metadata={"parameter_size": "3.1B", "family": "qwen2"}
+        )
+        self.assertTrue(qwen_ok["eligible"])
+        self.assertEqual(qwen_ok["reason"], "approved_qwen25_3b_metadata_tolerance")
+        qwen_over = model_selection.check_local_model_eligibility(
+            "qwen2.5:3b", metadata={"parameter_size": "3.3B", "family": "qwen2"}
+        )
+        self.assertFalse(qwen_over["eligible"])
+
+        # Unrelated unapproved models stay strictly capped at <=3.0B.
+        other_31 = model_selection.check_local_model_eligibility(
+            "other-llm:3b", metadata={"parameter_size": "3.1B", "family": "llama"}
+        )
+        self.assertFalse(other_31["eligible"])
+        other_32_tag = model_selection.check_local_model_eligibility("other-llm:3.2b", metadata=None)
+        self.assertFalse(other_32_tag["eligible"])
+        self.assertEqual(other_32_tag["source"], "name_tag")
+        other_30 = model_selection.check_local_model_eligibility(
+            "other-llm:3b", metadata={"parameter_size": "3.0B", "family": "llama"}
+        )
+        self.assertTrue(other_30["eligible"])
+        self.assertEqual(other_30["reason"], "metadata_within_3b_cap")
+        vision_31 = model_selection.check_local_model_eligibility(
+            "llava:3b", purpose="vision", metadata={"parameter_size": "3.1B", "family": "llava"}
+        )
+        self.assertFalse(vision_31["eligible"])
+
     def test_vision_model_separated_from_text_routing(self):
         self.assertTrue(model_selection.check_local_model_eligibility("moondream:latest", purpose="vision")["eligible"])
         self.assertFalse(model_selection.check_local_model_eligibility("moondream:latest", purpose="text")["eligible"])
