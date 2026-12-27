@@ -1,0 +1,25 @@
+# ALINA Overnight Engineering Progress
+
+- **Updated:** 2026-12-27 (all eligible packages complete through WP-3F.1 + handoff report)
+- **Active worktree:** `C:\Users\shaik sohail ahmed\.deepai-code\worktrees\JarvisAssistant_V1_2_Config\t3-dc591636`
+- **Active branch:** `work/alina-overnight-intelligence-integration` (local only — NOT pushed, NOT merged to `main`, NO RC6)
+- **Remote baseline preserved:** `origin/feature/alina-intelligence-routing-hardening-wp3e1` @ `34e402f1315b86258b4554988dc63a34098ed501` (`4e0558e`, `cc6fa37`, `main` @ `c94f218` untouched)
+- **Owner `config.json` SHA-256:** `B0BC0F15D39A5C3BEF6979AD7DB074F749B6192BB4C25AAAB1EB07F590EA0942` (verified unchanged; NEVER stage/commit/revert)
+- **Hard constraints:** local text LLM `<=3B` (`qwen2.5:3b` only), cloud routing disabled, zero live hosted inference, zero owner creds/docs/screen/audio, self-evolution disabled by default, `F-07` open.
+
+## Package Status
+
+| Package | Scope | Status | Commits | Evidence |
+|---|---|---|---|---|
+| WP-3E.1 Follow-Up | Runtime `<=3B`, benchmark costs, root budget, opt-in executor | **DONE & PUSHED** | `38acf5b`, `3cdeef8`, `c6ea153`, `34e402f` | Clean worktree gate `3662` OK (`skipped=3`) |
+| WP-3E.2 | 9 rows (`T-005/006/067/095/098`, `V-22`, `B-17/18`, `I-13`), `DEF-10`, `DEF-19`, `3.25B` scoping | **DONE (local)** | `f4ab05a`, `e063b0a`, `16dc60d`, `7a81970`, `cce4645`, `449d08a` | `114/114` focused OK + `WP3E2_MEMORY_KNOWLEDGE_ACCEPTANCE.md` |
+| WP-3E.4 | 19 rows (`A-089..099`, `B-24/25`, `P-06..09`, `P-21/23`) | **DONE (local)** | `284c4e0`, `6744d93`, `334e36a` | `18/18` + `113/113` focused OK + `WP3E4_CONTROL_ACCEPTANCE.md` |
+| WP-3E.3 | 17 rows + `T-086` + `F-11` | **DONE (local)** | `d5d07eb`, `9117e88`, `219abce` | `170/170` + `8/8` focused OK + `WP3E3_CODING_SWARM_ACCEPTANCE.md` |
+| WP-3F.1 | 36 Google Workspace rows (`DEF-04`) | **DONE (local)** | `5f6b495`, `d796737` | `90/90` updated + `8/8` new OK + `WP3F1_GOOGLE_WORKSPACE_ACCEPTANCE.md` |
+| Final Verification & Handoff | `compileall`, smoke, capability sheet, phase3 audit, full strict-warnings gate, report | **DONE (local)** | — (docs commit next) | `COMPILEALL=0`, `SMOKE=11/11`, `CAP_SHEET=0`, `PHASE3_AUDIT=0`, `3703` run (`139/139` proxy-free loopback rerun OK, `3` expected skips) |
+
+## Resume / Owner Morning Review Instructions
+1. Review `docs/phase3/OVERNIGHT_ENGINEERING_REPORT.md` and commit log `34e402f..HEAD` in worktree `C:\Users\shaik sohail ahmed\.deepai-code\worktrees\JarvisAssistant_V1_2_Config\t3-dc591636`.
+2. Re-run `python scripts/run_tests.py --strict-warnings` without `HTTP_PROXY`/`HTTPS_PROXY` (or with `NO_PROXY=127.0.0.1,localhost,::1`) if you want a single uninterrupted green exit code.
+3. Address morning audit priorities (Workspace `select_tools` read/summarize keywords, `VAVE_DATA_DIR` test-leakage check in `WP-3F.4`, and owner-gated `WP-3H` live tests).
+4. Never stage or commit `config.json`. Do not push or create RC6 without explicit owner approval.
