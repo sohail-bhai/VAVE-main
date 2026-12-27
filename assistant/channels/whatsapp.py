@@ -8,12 +8,20 @@ answers Meta's subscribe handshake when the verify token matches.
 
 import json
 import logging
+import queue
+import threading
 import urllib.parse
 import urllib.request
 
 logger = logging.getLogger(__name__)
 
 GRAPH_URL = "https://graph.facebook.com"
+MAX_INBOUND_QUEUE = 128
+
+_inbound_queue: "queue.Queue[tuple]" = queue.Queue(maxsize=MAX_INBOUND_QUEUE)
+_worker_lock = threading.Lock()
+_worker_thread: threading.Thread | None = None
+_worker_stop = threading.Event()
 
 
 def _config():
@@ -64,8 +72,8 @@ def send(chat_id, text):
         return False
 
 
-def parse_inbound(payload):
-    """[(sender, text)] from a Cloud API webhook payload."""
+def parse_inbound_events(payload):
+    """[(message_id, sender, text)] from a Cloud API webhook payload."""
     out = []
     for entry in (payload or {}).get("entry", []) or []:
         for change in entry.get("changes", []) or []:
@@ -73,11 +81,75 @@ def parse_inbound(payload):
             for message in value.get("messages", []) or []:
                 if message.get("type") != "text":
                     continue
+                msg_id = str(message.get("id", "")).strip()
                 sender = str(message.get("from", "")).strip()
                 body = str((message.get("text") or {}).get("body", "")).strip()
                 if sender and body:
-                    out.append((sender, body))
+                    out.append((msg_id, sender, body))
     return out
+
+
+def parse_inbound(payload):
+    """[(sender, text)] from a Cloud API webhook payload."""
+    return [(sender, body) for _msg_id, sender, body in parse_inbound_events(payload)]
+
+
+def _inbound_worker_loop():
+    while not _worker_stop.is_set():
+        try:
+            handler, sender, text = _inbound_queue.get(timeout=0.25)
+        except queue.Empty:
+            continue
+        try:
+            handler(sender, text)
+        except Exception:
+            logger.exception("Async WhatsApp inbound handler failed")
+        finally:
+            _inbound_queue.task_done()
+
+
+def _ensure_inbound_worker():
+    global _worker_thread
+    with _worker_lock:
+        if _worker_thread is not None and _worker_thread.is_alive():
+            return
+        _worker_stop.clear()
+        _worker_thread = threading.Thread(
+            target=_inbound_worker_loop, daemon=True, name="vave-whatsapp-inbound"
+        )
+        _worker_thread.start()
+
+
+def enqueue_inbound(sender: str, text: str, handler) -> bool:
+    """Queue inbound WhatsApp work so webhooks return immediately (2H-14)."""
+    _ensure_inbound_worker()
+    try:
+        _inbound_queue.put_nowait((handler, sender, text))
+        return True
+    except queue.Full:
+        logger.warning("WhatsApp inbound queue full (%d); dropping excess message.", MAX_INBOUND_QUEUE)
+        return False
+
+
+def drain_inbound_queue(timeout: float = 5.0) -> bool:
+    """Wait until queued inbound messages finish (used by shutdown/tests)."""
+    import time as _time
+    deadline = _time.monotonic() + max(0.0, float(timeout))
+    while _time.monotonic() < deadline:
+        if _inbound_queue.unfinished_tasks == 0:
+            return True
+        _time.sleep(0.01)
+    return _inbound_queue.unfinished_tasks == 0
+
+
+def stop_inbound_worker(timeout: float = 2.0) -> None:
+    global _worker_thread
+    with _worker_lock:
+        _worker_stop.set()
+        thread = _worker_thread
+        _worker_thread = None
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=timeout)
 
 
 def check_verify_token(mode, token, challenge, expected=None):

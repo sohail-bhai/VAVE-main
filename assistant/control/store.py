@@ -1033,6 +1033,50 @@ class ControlStore:
             )
             self._connection.commit()
 
+    # -- webhook idempotency (WP-3F.3 / DEF-12) -----------------------------
+
+    def claim_webhook_event(self, provider: str, event_id: str, ttl_seconds: float = 86400.0) -> bool:
+        """Atomically claim ``(provider, event_id)``. Returns True only on first sighting."""
+        clean_provider = str(provider or "").strip().lower()
+        clean_id = str(event_id or "").strip()
+        if not clean_provider or not clean_id:
+            return True
+        now = time.time()
+        expires_at = now + max(1.0, float(ttl_seconds))
+        with self._lock:
+            self._connection.execute(
+                "DELETE FROM webhook_idempotency WHERE expires_at <= ?", (now,)
+            )
+            cursor = self._connection.execute(
+                "INSERT OR IGNORE INTO webhook_idempotency (provider, event_id, created_at, expires_at) "
+                "VALUES (?, ?, ?, ?)",
+                (clean_provider, clean_id, now, expires_at),
+            )
+            self._connection.commit()
+            return cursor.rowcount == 1
+
+    def release_webhook_event(self, provider: str, event_id: str) -> None:
+        """Remove a claimed event id (e.g. if caller failed before execution)."""
+        clean_provider = str(provider or "").strip().lower()
+        clean_id = str(event_id or "").strip()
+        if not clean_provider or not clean_id:
+            return
+        with self._lock:
+            self._connection.execute(
+                "DELETE FROM webhook_idempotency WHERE provider = ? AND event_id = ?",
+                (clean_provider, clean_id),
+            )
+            self._connection.commit()
+
+    def prune_webhook_events(self, now: float | None = None) -> int:
+        cutoff = time.time() if now is None else float(now)
+        with self._lock:
+            cursor = self._connection.execute(
+                "DELETE FROM webhook_idempotency WHERE expires_at <= ?", (cutoff,)
+            )
+            self._connection.commit()
+            return max(0, int(cursor.rowcount or 0))
+
 
 # -- row -> dataclass -------------------------------------------------------
 

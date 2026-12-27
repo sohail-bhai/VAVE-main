@@ -621,7 +621,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
     @app.post("/api/webhooks/whatsapp", tags=["channels"])
     async def whatsapp_inbound(request: Request):
-        """One inbound WhatsApp message -> the shared chat router -> a reply."""
+        """One inbound WhatsApp message -> dedupe -> async queue -> fast 200 ack (DEF-12, 2H-14)."""
         from assistant.channels import route_text, whatsapp
         if not get_setting("whatsapp_enabled", False):
             raise HTTPException(status_code=403, detail="WhatsApp is off.")
@@ -631,11 +631,26 @@ def create_app(control=None, executor=None, security=None, notifier=None):
             payload = json.loads(raw_body.decode("utf-8"))
         except Exception:
             raise HTTPException(status_code=400, detail="Expected JSON.")
-        for sender, text in whatsapp.parse_inbound(payload):
+
+        def _process_one(sender, text):
             reply = route_text("whatsapp", sender, text)
             if reply:
                 whatsapp.send(sender, reply)
-        return {"ok": True}
+
+        queued = 0
+        duplicates = 0
+        dropped = 0
+        for msg_id, sender, text in whatsapp.parse_inbound_events(payload):
+            if msg_id and not plane.store.claim_webhook_event("whatsapp", msg_id):
+                duplicates += 1
+                continue
+            if whatsapp.enqueue_inbound(sender, text, _process_one):
+                queued += 1
+            else:
+                if msg_id:
+                    plane.store.release_webhook_event("whatsapp", msg_id)
+                dropped += 1
+        return {"ok": dropped == 0, "queued": queued, "duplicates": duplicates, "dropped": dropped}
 
     @app.post("/api/webhooks/sms", tags=["channels"])
     async def sms_inbound(request: Request):
@@ -651,6 +666,10 @@ def create_app(control=None, executor=None, security=None, notifier=None):
             raise HTTPException(status_code=403, detail="SMS is off.")
         form = await _twilio_form(request)
         _check_twilio_signature(request, form)
+        msg_sid = str(form.get("MessageSid") or form.get("SmsMessageSid") or "").strip()
+        if msg_sid and not plane.store.claim_webhook_event("sms", msg_sid):
+            return Response(content='<?xml version="1.0" encoding="UTF-8"?><Response/>',
+                            media_type="application/xml")
         reply = ""
         for sender, text in sms_twilio.parse_inbound(form):
             reply = route_text("sms", sender, text) or reply

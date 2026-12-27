@@ -315,4 +315,17 @@ MIGRATIONS = [
         ("drive_sync_state", "source_mode",
          "ALTER TABLE drive_sync_state ADD COLUMN source_mode TEXT NOT NULL DEFAULT 'live'"),
     ]),
+    # WP-3F.3 (DEF-12): durable webhook deduplication keyed by provider + event id
+    # with TTL expiry so retried Twilio/WhatsApp webhooks never execute twice.
+    ("0028_webhook_idempotency", """
+        CREATE TABLE IF NOT EXISTS webhook_idempotency (
+            provider TEXT NOT NULL,
+            event_id TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            expires_at REAL NOT NULL,
+            PRIMARY KEY (provider, event_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_webhook_idempotency_expires
+            ON webhook_idempotency (expires_at);
+    """),
 ]
