@@ -180,7 +180,9 @@ def index_folder(folder: Path | str, max_files: int | None = None,
             report["skipped"] += 1
             continue
 
-        spans = _chunk_spans(text)
+        from assistant.memory import _redact_secret_values
+        redacted_text, had_redaction = _redact_secret_values(text)
+        spans = _chunk_spans(redacted_text)
         if not spans:
             report["skipped"] += 1
             continue
@@ -192,7 +194,8 @@ def index_folder(folder: Path | str, max_files: int | None = None,
         metadatas = [{"source": str(path), "folder": str(folder),
                       "file": relative,
                       "untrusted": True,
-                      "line": text.count("\n", 0, start) + 1}
+                      "redacted_secrets": had_redaction,
+                      "line": redacted_text.count("\n", 0, start) + 1}
                      for start, _ in spans]
         try:
             if hasattr(collection, "upsert"):

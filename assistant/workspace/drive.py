@@ -176,9 +176,13 @@ def read_drive_file(file_id: str) -> Dict[str, Any]:
     for f in _mock_drive_files:
         if f["id"] == clean_id:
             return demo_dict("Google Drive", f"Example file '{f['name']}'.", **dict(f))
-    return demo_dict(
-        "Google Drive",
-        f"Example placeholder; file '{clean_id}' not found in demo fixtures.",
+    return workspace_result(
+        live=False,
+        demo=True,
+        ok=False,
+        status="not_found",
+        notice=f"[Demo Mode] File '{clean_id}' not found in demo fixtures.",
+        error=f"File '{clean_id}' not found in demo fixtures.",
         id=clean_id,
         name="Unknown File",
         content="",

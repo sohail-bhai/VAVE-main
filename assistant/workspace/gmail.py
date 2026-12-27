@@ -177,9 +177,13 @@ def read_email(message_id: str) -> Dict[str, Any]:
     for m in _mock_emails:
         if m["id"] == clean_id:
             return demo_dict("Gmail", f"Example email '{m['subject']}'.", **dict(m))
-    return demo_dict(
-        "Gmail",
-        f"Example placeholder; message '{clean_id}' not found in demo fixtures.",
+    return workspace_result(
+        live=False,
+        demo=True,
+        ok=False,
+        status="not_found",
+        notice=f"[Demo Mode] Message '{clean_id}' not found in demo fixtures.",
+        error=f"Message '{clean_id}' not found in demo fixtures.",
         id=clean_id,
         subject="",
         body="",

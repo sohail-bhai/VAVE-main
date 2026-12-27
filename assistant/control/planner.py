@@ -122,12 +122,13 @@ class Planner:
 
         # Imported late so the control plane stays importable without the
         # assistant's heavier runtime dependencies.
+        from assistant import cloud_brain
         from assistant.ai_brain import query_local_llm_chat
         from assistant.config import get_setting
         from assistant.model_selection import check_local_model_eligibility, select_model
 
         chosen = str(get_setting("llm_model", "") or "").strip() or select_model(prompt) or str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
-        if not chosen.startswith("cloud:"):
+        if not cloud_brain.is_cloud_model(chosen):
             verdict = check_local_model_eligibility(chosen, purpose="text")
             if not verdict["eligible"]:
                 raise RuntimeError(f"Planner model '{chosen}' rejected by <=3B policy: {verdict['reason']}")

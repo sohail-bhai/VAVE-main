@@ -67,15 +67,33 @@ import smtplib
 from email.message import EmailMessage
 
 def draft_email(to_address, subject, body):
-    """Drafts an email via Google Workspace Gmail."""
+    """Drafts an email via Google Workspace Gmail with honest failure/demo reporting."""
     try:
         from assistant.workspace.gmail import draft_email as ws_draft_email
         res = ws_draft_email(to_address, subject, body)
+        if not isinstance(res, dict):
+            return f"Error drafting email: unexpected response ({type(res).__name__})."
+        if res.get("ok") is False:
+            return f"Error: {res.get('notice') or res.get('error') or res.get('status') or 'draft failed'}"
+        if res.get("demo") and not res.get("live"):
+            return f"[Demo Mode] {res.get('notice') or 'Simulated draft only; Google is not connected.'}"
         if res.get("verified"):
             return f"Draft successfully created and verified: '{subject}' to {to_address}"
-        return f"Draft created: {res.get('notice', '')}"
+        return f"Draft submitted: {res.get('notice', '')}"
     except Exception as e:
         return f"Error drafting email: {e}"
+
+
+def _format_workspace_send_result(to_address, res):
+    if not isinstance(res, dict):
+        return f"Error sending email: unexpected response ({type(res).__name__})."
+    if res.get("ok") is False:
+        return f"Error: {res.get('notice') or res.get('error') or res.get('status') or 'send failed'}"
+    if res.get("demo") and not res.get("live"):
+        return f"[Demo Mode] {res.get('notice') or 'Simulated send only; Google is not connected.'}"
+    if res.get("verified"):
+        return f"Successfully sent and verified email to {to_address} (ID: {res.get('id')})"
+    return f"Email submitted to {to_address}: {res.get('notice') or 'Sent label could not be independently verified.'}"
 
 
 def send_email(to_address, subject, body):
@@ -86,9 +104,7 @@ def send_email(to_address, subject, body):
         if is_workspace_live():
             from assistant.workspace.gmail import send_email as ws_send_email
             res = ws_send_email(to_address, subject, body)
-            if res.get("verified"):
-                return f"Successfully sent and verified email to {to_address} (ID: {res.get('id')})"
-            return f"Sent email to {to_address}"
+            return _format_workspace_send_result(to_address, res)
     except Exception as ws_err:
         logger.debug("Workspace send skipped, falling back to SMTP: %s", ws_err)
 
@@ -96,11 +112,11 @@ def send_email(to_address, subject, body):
     app_password = get_setting("email_app_password")
 
     if not email_address or not app_password:
-        # If no SMTP credentials, attempt workspace send (which handles demo mode)
+        # If no SMTP credentials, attempt workspace send (reports honest unavailable/demo status).
         try:
             from assistant.workspace.gmail import send_email as ws_send_email
             res = ws_send_email(to_address, subject, body)
-            return f"Email sent to {to_address}: {res.get('notice', '')}"
+            return _format_workspace_send_result(to_address, res)
         except Exception as e:
             return f"Error: Email credentials not configured and workspace unavailable: {e}"
 

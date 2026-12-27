@@ -408,48 +408,55 @@ def get_relevant_memories_text(query, n_results=3, *, session_id="", max_chars=1
         if total == 0:
             return "No permanent memories stored yet."
 
-        # Fetch slightly more than n_results so filtering superseded/foreign rows
-        # does not starve genuine matches.
-        fetch_n = min(max(int(n_results) * 3, int(n_results)), total)
-        results = memory_collection.query(
-            query_texts=[q_text],
-            n_results=fetch_n,
-        )
+        # Fetch more than n_results so filtering superseded/foreign rows does
+        # not starve genuine matches; expand once if still under-filled.
+        target_n = max(1, int(n_results))
+        fetch_n = min(max(target_n * 3, target_n), total)
 
-        documents = (results.get("documents") or [[]])[0]
-        distances = (results.get("distances") or [[]])[0]
-        metadatas = (results.get("metadatas") or [[]])[0]
-        if not metadatas:
-            metadatas = [{} for _ in documents]
+        def _collect_from_query(n_fetch: int) -> list[str]:
+            results = memory_collection.query(
+                query_texts=[q_text],
+                n_results=n_fetch,
+            )
+            documents = (results.get("documents") or [[]])[0]
+            distances = (results.get("distances") or [[]])[0]
+            metadatas = (results.get("metadatas") or [[]])[0]
+            if not metadatas:
+                metadatas = [{} for _ in documents]
+            if not documents:
+                return []
+            out_lines = []
+            seen = set()
+            used_chars = 0
+            for doc, dist, meta in zip(documents, distances, metadatas):
+                if dist is not None and float(dist) > max_distance:
+                    continue
+                em = meta if isinstance(meta, dict) else {}
+                if em.get("superseded"):
+                    continue
+                row_sess = str(em.get("session_id") or "").strip()
+                if row_sess and row_sess != sess:
+                    continue
+                norm = _normalize_fact(doc)
+                if not norm or norm in seen:
+                    continue
+                seen.add(norm)
+                line = f"- {doc}"
+                if include_source and em.get("source"):
+                    line += f" [source={em.get('source')}]"
+                if out_lines and used_chars + len(line) + 1 > max_chars:
+                    break
+                out_lines.append(line)
+                used_chars += len(line) + 1
+                if len(out_lines) >= target_n:
+                    break
+            return out_lines
 
-        if not documents:
-            return "No relevant permanent memories found."
-
-        kept = []
-        seen = set()
-        used_chars = 0
-        for doc, dist, meta in zip(documents, distances, metadatas):
-            if dist is not None and float(dist) > max_distance:
-                continue
-            em = meta if isinstance(meta, dict) else {}
-            if em.get("superseded"):
-                continue
-            row_sess = str(em.get("session_id") or "").strip()
-            if row_sess and row_sess != sess:
-                continue
-            norm = _normalize_fact(doc)
-            if not norm or norm in seen:
-                continue
-            seen.add(norm)
-            line = f"- {doc}"
-            if include_source and em.get("source"):
-                line += f" [source={em.get('source')}]"
-            if kept and used_chars + len(line) + 1 > max_chars:
-                break
-            kept.append(line)
-            used_chars += len(line) + 1
-            if len(kept) >= max(1, int(n_results)):
-                break
+        kept = _collect_from_query(fetch_n)
+        if len(kept) < target_n and fetch_n < total:
+            expanded_n = min(total, max(fetch_n * 4, 50))
+            if expanded_n > fetch_n:
+                kept = _collect_from_query(expanded_n)
         if not kept:
             return "No relevant permanent memories found."
         out = "\n".join(kept)

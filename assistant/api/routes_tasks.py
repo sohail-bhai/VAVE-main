@@ -139,6 +139,8 @@ def register_task_routes(app, plane, runner):
         task = plane.get_task(task_id)
         if task is None:
             raise HTTPException(status_code=404, detail="No such task.")
+        if task.status.value == "completed":
+            raise HTTPException(status_code=409, detail="Cannot modify a step on an already completed task.")
         if not request.failed and task.status.value in ("cancelled", "failed"):
             raise HTTPException(status_code=409, detail="Cannot finish a step as done on a cancelled or failed task.")
         step = plane.finish_step(task_id, request.position,

@@ -248,9 +248,13 @@ class TaskMethods:
     def finish_step(self, task_id, position, detail="", failed=False,
                     artifacts=None):
         task = self.store.get_task(task_id)
-        if task is not None and not failed and task.status in (TaskStatus.CANCELLED, TaskStatus.FAILED):
-            # Never record a step as succeeded after the task was cancelled or failed.
-            return None
+        if task is not None:
+            if task.status == TaskStatus.COMPLETED:
+                # Completed task history is immutable; reject late step writes.
+                return None
+            if not failed and task.status in (TaskStatus.CANCELLED, TaskStatus.FAILED):
+                # Never record a step as succeeded after the task was cancelled or failed.
+                return None
         steps = self.store.list_steps(task_id)
         target = next((step for step in steps if step.position == position), None)
         if target is None:

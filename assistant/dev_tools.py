@@ -101,6 +101,7 @@ def scaffold_code(prompt, filename):
     """
     Uses an eligible model to generate code based on a prompt and saves it to a file.
     """
+    from assistant import cloud_brain
     from assistant.ai_brain import query_local_llm_chat
     from assistant.model_selection import check_local_model_eligibility, select_model
 
@@ -111,7 +112,7 @@ def scaffold_code(prompt, filename):
         return "Failed to scaffold code: prompt is required."
 
     chosen = str(get_setting("llm_model", "") or "").strip() or select_model(prompt) or str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
-    if not chosen.startswith("cloud:"):
+    if not cloud_brain.is_cloud_model(chosen):
         verdict = check_local_model_eligibility(chosen, purpose="text")
         if not verdict["eligible"]:
             return f"Failed to scaffold code: '{chosen}' rejected by <=3B policy ({verdict['reason']})."
@@ -186,8 +187,9 @@ def scrape_project_ideas(project_path="."):
         "boilerplates, or architectural references to improve this project."
     )
 
+    from assistant import cloud_brain
     chosen = str(get_setting("llm_model", "") or "").strip() or select_model("architectural references") or str(get_setting("llm_model_fast", "qwen2.5:3b") or "qwen2.5:3b")
-    if not chosen.startswith("cloud:"):
+    if not cloud_brain.is_cloud_model(chosen):
         verdict = check_local_model_eligibility(chosen, purpose="text")
         if not verdict["eligible"]:
             return f"Failed to scrape ideas: '{chosen}' rejected by <=3B policy ({verdict['reason']})."
