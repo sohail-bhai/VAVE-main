@@ -58,7 +58,7 @@ class Verification(str, Enum):
 # ("Could not capture screenshot.", "Failed to send ...", swarm's
 # "Agent failed." / "Agent reached maximum steps.").
 _FAILURE_PREFIXES = (
-    "error:", "error -", "failed", "could not", "couldn't", "unable to",
+    "error:", "error -", "error ", "failed", "could not", "couldn't", "unable to",
     "i could not", "i couldn't", "cannot ", "can't ", "agent failed",
     "agent reached maximum steps", "refused:", "denied:", "exception",
     "traceback", "permission denied", "access denied",
@@ -71,8 +71,14 @@ _APPROVAL_PREFIXES = (
     "pending approval",
 )
 _UNCERTAIN_PREFIXES = (
-    "timed out", "timeout", "may already have",
+    "timed out", "timeout", "may already have", "error (uncertain)",
 )
+MAX_STRUCTURED_TEXT_LEN = 32768
+_STRUCTURED_ENVELOPE_KEYS = frozenset({
+    "status", "ok", "demo", "live", "error", "timeout", "partial",
+    "uncertain", "dry_run", "cancelled", "verified", "outcome",
+})
+_MALFORMED_ENVELOPE_HINT_RE = None
 _UNSUPPORTED_PREFIXES = (
     "not configured", "is not configured", "not available",
     "unsupported", "not installed", "no llm model available",
@@ -229,15 +235,22 @@ def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResu
         return ActionResult(ActionStatus.BLOCKED, tool=tool,
                             summary=_summary_of(value),
                             verification=Verification.NONE)
-    if raw_status in ("timeout", "timed_out", "uncertain", "partial") or value.get("timeout") or value.get("partial"):
+    if (raw_status in ("timeout", "timed_out", "uncertain", "partial")
+            or value.get("timeout") or value.get("partial") or value.get("uncertain")):
         return ActionResult(ActionStatus.UNCERTAIN, tool=tool,
                             summary=_summary_of(value),
                             detail=_redact_text(value.get("detail") or value.get("reason") or "")[:300],
-                            verification=verification)
+                            verification=Verification.NONE if value.get("uncertain") else verification)
     if raw_status in ("failed", "failure", "error", "errored", "quota_exceeded", "rate_limited"):
         return ActionResult(ActionStatus.FAILED, tool=tool,
                             summary=_summary_of(value) or _redact_text(value.get("error") or raw_status)[:300],
                             verification=verification)
+    if raw_status in ("submitted", "draft_submitted"):
+        # Provider accepted request, independent verification NOT confirmed.
+        return ActionResult(ActionStatus.SUCCEEDED, tool=tool,
+                            summary=_summary_of(value) or raw_status,
+                            detail="provider accepted submission; independent verification pending",
+                            verification=Verification.REPORTED)
     if "outcome" in value:  # agent_loop dialect
         return from_agent_outcome(tool, value)
     if value.get("error"):
@@ -277,28 +290,55 @@ def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResu
                         summary=_summary_of(value), verification=verification)
 
 
-def _parse_structured_dict_text(value: str) -> Optional[dict]:
-    """Safely parse serialized Python dict strings carrying result-envelope keys."""
+def _looks_like_malformed_envelope(value: str) -> bool:
+    import re as _re
+    global _MALFORMED_ENVELOPE_HINT_RE
+    if _MALFORMED_ENVELOPE_HINT_RE is None:
+        _MALFORMED_ENVELOPE_HINT_RE = _re.compile(
+            r'^\s*\{\s*["\'](?:ok|status|error|uncertain|timeout|partial|demo|live|outcome|cancelled)["\']\s*:'
+        )
+    return bool(_MALFORMED_ENVELOPE_HINT_RE.search(value[:256]))
+
+
+def _parse_structured_dict_text(value: str) -> tuple[Optional[dict], bool]:
+    """Safely parse bounded JSON or Python dict strings carrying envelope keys.
+
+    Returns ``(parsed_dict, is_malformed_envelope)``.
+    """
     stripped = value.strip()
-    if not (stripped.startswith("{") and stripped.endswith("}")):
-        return None
+    if not stripped.startswith("{"):
+        return None, False
+    if len(stripped) > MAX_STRUCTURED_TEXT_LEN:
+        return None, _looks_like_malformed_envelope(stripped)
+    import json as _json
     import ast as _ast
-    try:
-        parsed = _ast.literal_eval(stripped)
-    except (ValueError, SyntaxError, MemoryError, RecursionError):
-        return None
-    if not isinstance(parsed, dict):
-        return None
-    envelope_keys = {"status", "ok", "demo", "live", "error", "timeout", "partial", "uncertain", "dry_run", "cancelled"}
-    if not (envelope_keys & set(parsed.keys())):
-        return None
-    return parsed
+    if stripped.endswith("}"):
+        try:
+            parsed = _json.loads(stripped)
+            if isinstance(parsed, dict) and (_STRUCTURED_ENVELOPE_KEYS & set(parsed.keys())):
+                return parsed, False
+        except (ValueError, TypeError, RecursionError):
+            pass
+        try:
+            parsed = _ast.literal_eval(stripped)
+            if isinstance(parsed, dict) and (_STRUCTURED_ENVELOPE_KEYS & set(parsed.keys())):
+                return parsed, False
+        except (ValueError, SyntaxError, MemoryError, RecursionError):
+            pass
+    return None, _looks_like_malformed_envelope(stripped)
 
 
 def _from_string(tool: str, value: str, verification: Verification) -> ActionResult:
-    parsed_dict = _parse_structured_dict_text(value)
+    parsed_dict, malformed = _parse_structured_dict_text(value)
     if parsed_dict is not None:
         return _from_dict(tool, parsed_dict, verification)
+    if malformed:
+        return ActionResult(
+            ActionStatus.UNCERTAIN, tool=tool,
+            summary=_redact_text(value.strip())[:300],
+            detail="malformed structured result envelope; outcome unknown",
+            verification=Verification.NONE,
+        )
     text = _redact_text(value.strip())
     if not text:
         return ActionResult(ActionStatus.UNCERTAIN, tool=tool,

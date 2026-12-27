@@ -253,9 +253,14 @@ def list_drive_files(limit: int = 10) -> WorkspaceList:
         try:
             results = service.files().list(
                 pageSize=max(1, int(limit)),
-                fields="files(id, name, mimeType, modifiedTime, size, webViewLink)"
+                fields="nextPageToken, files(id, name, mimeType, modifiedTime, size, webViewLink)"
             ).execute()
-            return WorkspaceList(results.get("files", []), live=True, demo=False, ok=True, status=STATUS_LIVE)
+            items = results.get("files", [])
+            next_token = str(results.get("nextPageToken") or "")
+            wl = WorkspaceList(items, live=True, demo=False, ok=True, status=STATUS_LIVE)
+            wl.next_page_token = next_token
+            wl.truncated = bool(next_token)
+            return wl
         except Exception as e:
             logger.error("Drive list error: %s", type(e).__name__)
             return api_error_list("Google Drive", e, operation="list")

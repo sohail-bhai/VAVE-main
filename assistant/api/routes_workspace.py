@@ -241,16 +241,24 @@ def register_workspace_routes(app, plane):
             dry = _dry_result(result)
             demo = _demo_result(result)
             failed = _failed_result(result)
-            status = "dry_run" if dry else ("demo" if demo else (str(result.get("status")) if failed else "drafted"))
+            verified = bool(result.get("verified")) if isinstance(result, dict) else False
+            status = (
+                "dry_run" if dry
+                else ("demo" if demo
+                      else (str(result.get("status")) if failed
+                            else ("drafted" if verified else "draft_submitted")))
+            )
             if dry:
                 plane.record(f"Rehearsed drafting an email to {body.to}.", result="dry_run")
             elif demo:
                 plane.record(f"[Demo Mode] Simulated drafting an email to {body.to}.", result="demo")
             elif failed:
                 plane.record(f"Could not draft email to {body.to}: {result.get('notice') or status}", result=status)
+            elif verified:
+                plane.record(f"Drafted and verified email to {body.to}.", result="drafted")
             else:
-                plane.record(f"Drafted an email to {body.to}.", result="drafted")
-            return {"live": _google_live_for(result), "demo": demo, "status": status, "draft": result}
+                plane.record(f"Submitted draft to {body.to} (not independently verified).", result="draft_submitted")
+            return {"live": _google_live_for(result), "demo": demo, "verified": verified, "status": status, "draft": result}
         except ValueError as err:
             raise HTTPException(status_code=400, detail=str(err))
 
@@ -275,16 +283,24 @@ def register_workspace_routes(app, plane):
             dry = _dry_result(result)
             demo = _demo_result(result)
             failed = _failed_result(result)
-            status = "dry_run" if dry else ("demo" if demo else (str(result.get("status")) if failed else "sent"))
+            verified = bool(result.get("verified")) if isinstance(result, dict) else False
+            status = (
+                "dry_run" if dry
+                else ("demo" if demo
+                      else (str(result.get("status")) if failed
+                            else ("sent" if verified else "submitted")))
+            )
             if dry:
                 plane.record(f"Rehearsed sending an email to {body.to}.", result="dry_run")
             elif demo:
                 plane.record(f"[Demo Mode] Simulated sending an email to {body.to}.", result="demo")
             elif failed:
                 plane.record(f"Could not send email to {body.to}: {result.get('notice') or status}", result=status)
+            elif verified:
+                plane.record(f"Sent and verified email to {body.to}.", result="sent")
             else:
-                plane.record(f"Sent an email to {body.to}.", result="sent")
-            return {"live": _google_live_for(result), "demo": demo, "status": status, "message": result}
+                plane.record(f"Submitted email to {body.to} (not independently verified).", result="submitted")
+            return {"live": _google_live_for(result), "demo": demo, "verified": verified, "status": status, "message": result}
         except ValueError as err:
             raise HTTPException(status_code=400, detail=str(err))
 

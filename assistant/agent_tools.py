@@ -331,6 +331,12 @@ def _result_ok(result):
     text = str(result).strip()
     if not text:
         return False
+    low = text.lower()
+    if (text.startswith("{")
+            or low.startswith(("[demo mode]", "error ", "error:", "error (", "timed out", "timeout"))
+            or "because google is not connected" in low[:160]):
+        adapted = from_legacy("", text)
+        return adapted.ok or adapted.status is ActionStatus.DRY_RUN
     return not _FAILURE_OPENER.search(text)
 
 # Tools whose success can be checked on disk instead of trusted.
