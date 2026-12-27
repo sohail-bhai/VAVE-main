@@ -611,8 +611,14 @@ def reset_shared_store():
                 logger.debug("Best-effort step failed; continuing.", exc_info=True)
 
 
-def redact_if_initialized(text):
-    """Best-effort vault redaction using the existing shared store only."""
+def redact_if_initialized(text, *, fail_closed: bool = False):
+    """Best-effort vault redaction using the existing shared store only.
+
+    When ``store is None`` the optional vault is intentionally uninitialized and
+    ``text`` is returned unchanged. When ``store`` *is* initialized and
+    ``store.redact()`` fails, setting ``fail_closed=True`` propagates the error
+    so callers like ``secret_redaction.sanitize_text()`` can fail closed.
+    """
     with _shared_lock:
         store = _shared_store
     if store is None or not text:
@@ -620,4 +626,6 @@ def redact_if_initialized(text):
     try:
         return store.redact(text)
     except Exception:
+        if fail_closed:
+            raise
         return text

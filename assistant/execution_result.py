@@ -230,7 +230,8 @@ def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResu
         return ActionResult(ActionStatus.CANCELLED, tool=tool,
                             summary=_summary_of(value),
                             verification=verification)
-    if raw_status in ("approval_required", "pending_approval") or value.get("approval_required"):
+    if raw_status in ("approval_required", "pending_approval", "waiting_approval",
+                      "awaiting_approval", "needs_approval", "held_for_approval") or value.get("approval_required"):
         return ActionResult(ActionStatus.APPROVAL_REQUIRED, tool=tool,
                             summary=_summary_of(value),
                             verification=Verification.NONE)
@@ -253,6 +254,11 @@ def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResu
         return ActionResult(ActionStatus.SUCCEEDED, tool=tool,
                             summary=_summary_of(value) or raw_status,
                             detail="provider accepted submission; independent verification pending",
+                            verification=Verification.REPORTED)
+    if raw_status == "metadata_only":
+        return ActionResult(ActionStatus.SUCCEEDED, tool=tool,
+                            summary=_summary_of(value) or raw_status,
+                            detail="remote/metadata succeeded; local vector index unavailable",
                             verification=Verification.REPORTED)
     if "outcome" in value:  # agent_loop dialect
         return from_agent_outcome(tool, value)
@@ -298,9 +304,19 @@ def _looks_like_malformed_envelope(value: str) -> bool:
     global _MALFORMED_ENVELOPE_HINT_RE
     if _MALFORMED_ENVELOPE_HINT_RE is None:
         _MALFORMED_ENVELOPE_HINT_RE = _re.compile(
-            r'^\s*\{\s*["\'](?:ok|status|error|uncertain|timeout|partial|demo|live|outcome|cancelled)["\']\s*:'
+            r'^\s*\{\s*["\'](?:ok|status|error|uncertain|timeout|partial|demo|live|outcome|'
+            r'cancelled|message|detail|notice|summary|result|approval|verified|indexed|uploaded)["\']\s*:'
         )
-    return bool(_MALFORMED_ENVELOPE_HINT_RE.search(value[:256]))
+    if _MALFORMED_ENVELOPE_HINT_RE.search(value[:256]):
+        return True
+    # Bounded scan of head and tail for truncated/oversized JSON envelopes
+    # that start with another key (e.g. {"message": "...", "ok": false}).
+    tail_key_re = _re.compile(
+        r'["\'](?:ok|status|error|uncertain|timeout|partial|outcome|cancelled)["\']\s*:'
+    )
+    window_head = value[:4096]
+    window_tail = value[-4096:] if len(value) > 4096 else ""
+    return bool(tail_key_re.search(window_head) or (window_tail and tail_key_re.search(window_tail)))
 
 
 def _parse_structured_dict_text(value: str) -> tuple[Optional[dict], bool]:

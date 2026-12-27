@@ -32,6 +32,11 @@ _QUOTED_KEY_QUOTED_VAL_RE = re.compile(
     rf'(?i)(?P<prefix>["\'](?:{_KEY_NAMES})["\']\s*[:=]\s*)(?P<val>"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\')'
 )
 
+# 2b. JSON / quoted credential key + unquoted numeric scalar (e.g. {"pin":1234}).
+_QUOTED_KEY_NUMERIC_VAL_RE = re.compile(
+    rf'(?i)(?P<prefix>["\'](?:{_KEY_NAMES})["\']\s*[:=]\s*)(?P<val>-?\d+(?:\.\d+)?)(?=\s*[,}}\]\r\n]|$)'
+)
+
 # 3. Unquoted key + quoted value (allows spaces and escaped quotes).
 _KEY_QUOTED_VAL_RE = re.compile(
     rf'(?i)\b(?P<prefix>(?:{_KEY_NAMES})\s*(?:is|are|was|:|=)\s*)(?P<val>"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\')'
@@ -57,6 +62,7 @@ _UNQUOTED_SECRET_RE = re.compile(
 _PATTERNS = (
     _PEM_PRIVATE_KEY_RE,
     _QUOTED_KEY_QUOTED_VAL_RE,
+    _QUOTED_KEY_NUMERIC_VAL_RE,
     _KEY_QUOTED_VAL_RE,
     _UNQUOTED_SECRET_RE,
 )
@@ -87,6 +93,12 @@ def sanitize_text(text: str, *, placeholder: str = "[REDACTED_SECRET]") -> tuple
         if n_qq:
             changed = True
 
+        cleaned, n_qn = _QUOTED_KEY_NUMERIC_VAL_RE.subn(
+            lambda m: f'{m.group("prefix")}"{placeholder}"', cleaned
+        )
+        if n_qn:
+            changed = True
+
         cleaned, n_kq = _KEY_QUOTED_VAL_RE.subn(
             lambda m: f'{m.group("prefix")}"{placeholder}"', cleaned
         )
@@ -97,14 +109,14 @@ def sanitize_text(text: str, *, placeholder: str = "[REDACTED_SECRET]") -> tuple
         if n_uq:
             changed = True
 
-        try:
-            from assistant.control.secrets import redact_if_initialized
-            after_vault = redact_if_initialized(cleaned)
-            if after_vault != cleaned:
-                cleaned = after_vault
-                changed = True
-        except Exception:
-            logger.debug("Vault secret scrubber unavailable during sanitize_text", exc_info=True)
+        # Optional vault scrubber: when the vault is uninitialized (None),
+        # redact_if_initialized returns text untouched; when initialized and
+        # store.redact() fails, fail_closed=True raises so we fail closed.
+        from assistant.control.secrets import redact_if_initialized
+        after_vault = redact_if_initialized(cleaned, fail_closed=True)
+        if after_vault != cleaned:
+            cleaned = after_vault
+            changed = True
 
         return cleaned, changed
     except Exception:
