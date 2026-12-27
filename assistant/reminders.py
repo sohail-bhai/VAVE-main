@@ -193,9 +193,16 @@ def _path():
 
 def _read():
     try:
-        with open(_path(), "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-        return [e for e in data if isinstance(e, dict) and e.get("id")]
+        from pathlib import Path
+        from assistant import store_recovery
+        raw = store_recovery.read_json(Path(_path()), None)
+        if isinstance(raw, dict) and "reminders" in raw:
+            data = raw.get("reminders")
+        elif isinstance(raw, list):
+            data = raw  # legacy flat list migrated transparently on next write
+        else:
+            return []
+        return [e for e in (data or []) if isinstance(e, dict) and e.get("id")]
     except Exception:
         return []
 
@@ -204,9 +211,15 @@ def _write(entries):
     try:
         path = _path()
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        tmp = f"{path}.{os.getpid()}.tmp"
+        payload = {"schema_version": 1, "reminders": list(entries)}
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
         with open(tmp, "w", encoding="utf-8") as handle:
-            json.dump(entries, handle, ensure_ascii=False)
+            json.dump(payload, handle, ensure_ascii=False)
+            handle.flush()
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                logger.debug("fsync unsupported for reminders", exc_info=True)
         os.replace(tmp, path)
     except Exception:
         logger.debug("Could not write reminders", exc_info=True)

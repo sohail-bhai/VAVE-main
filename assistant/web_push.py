@@ -99,7 +99,20 @@ def ensure_vapid_keys():
         return None
     from assistant.config import update_setting
     update_setting("web_push_vapid_public", public_b64)
-    update_setting("web_push_vapid_private", private_pem)
+    # DEF-13: store generated VAPID private key in the encrypted vault when available.
+    try:
+        from assistant.control.service import get_control_plane
+        plane = get_control_plane()
+        plane.secrets.put(
+            "web_push_vapid_private",
+            private_pem,
+            description="Web Push VAPID private key.",
+            allowed_capabilities="push.*",
+        )
+        update_setting("web_push_vapid_private", "secret://web_push_vapid_private")
+    except Exception:
+        logger.warning("Vault unavailable while saving VAPID private key; falling back to setting.")
+        update_setting("web_push_vapid_private", private_pem)
     return public_b64, private_pem
 
 
@@ -214,7 +227,10 @@ def _push_one(entry, data, private_pem, subject):
         logger.warning("Dropping a push subscription: it resolves to this "
                        "machine or network.")
         return "dead"
-    except Exception:
+    except Exception as error:
+        if type(error).__name__ == "BlockedAddress":
+            logger.warning("Dropping a push subscription: blocked private/metadata address.")
+            return "dead"
         return False                      # DNS is down; try again later
     try:
         import pywebpush
@@ -252,9 +268,15 @@ class WebPushChannel:
 
 def _read():
     try:
-        with open(_path(), "r", encoding="utf-8") as handle:
-            data = json.load(handle)
-        return [e for e in data if isinstance(e, dict) and e.get("endpoint")]
+        from assistant import store_recovery
+        raw = store_recovery.read_json(_path(), None)
+        if isinstance(raw, dict) and "subscriptions" in raw:
+            data = raw.get("subscriptions")
+        elif isinstance(raw, list):
+            data = raw  # legacy flat list migrated transparently on next write
+        else:
+            return []
+        return [e for e in (data or []) if isinstance(e, dict) and e.get("endpoint")]
     except Exception:
         return []
 
@@ -263,9 +285,15 @@ def _write(entries):
     target = _path()
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = f"{target}.{os.getpid()}.tmp"
+        payload = {"schema_version": 1, "subscriptions": list(entries)}
+        tmp = f"{target}.{os.getpid()}.{threading.get_ident()}.tmp"
         with open(tmp, "w", encoding="utf-8") as handle:
-            json.dump(entries, handle, ensure_ascii=False)
+            json.dump(payload, handle, ensure_ascii=False)
+            handle.flush()
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                logger.debug("fsync unsupported for push subscriptions", exc_info=True)
         os.replace(tmp, target)
     except Exception:
         logger.debug("Could not write push subscriptions", exc_info=True)
