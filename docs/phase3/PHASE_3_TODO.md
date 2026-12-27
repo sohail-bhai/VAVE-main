@@ -234,13 +234,13 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [ ] 3E.3-07 Gate green; commit; matrix/todo updated.
 
 ### WP-3E.4 — Task Control Plane & Orchestration
-- [ ] 3E.4-01 Control store migration up/rollback tests on temp DB (`P-06`).
-- [ ] 3E.4-02 Executor lease/retry/cancel/ambiguous-stop tests (`P-08`, `B-25`).
-- [ ] 3E.4-03 Planner guard rejection tests (`P-07`).
-- [ ] 3E.4-04 Task adapters + journal/receipts tests (`P-09`, `P-21`, `P-23`).
-- [ ] 3E.4-05 Control API A-089..A-099 + notifier loop (`B-26`) tests.
-- [ ] 3E.4-06 Isolated API submit→cancel→receipt run.
-- [ ] 3E.4-07 Gate green; commit; matrix/todo updated.
+- [x] 3E.4-01 Control store migration up/rollback tests on temp DB (`P-06`). *(Verified via `tests/test_store_migrations.py`.)*
+- [x] 3E.4-02 Executor lease/retry/cancel/ambiguous-stop tests (`P-08`, `B-25`). *(Added remote HTTP timeout ambiguous-stop, lease takeover/lost-renew, mid-workflow cancel in `tests/test_wp3e4_control_orchestration.py`.)*
+- [x] 3E.4-03 Planner guard rejection tests (`P-07`). *(Bool dep rejection, skipped-entry index remapping, prose bracket skipping, `<=3B` auto mode.)*
+- [x] 3E.4-04 Task adapters + journal/receipts tests (`P-09`, `P-21`, `P-23`). *(Strict `StepResult.of`, `HttpAdapter` status propagation, journal/receipt suites green.)*
+- [x] 3E.4-05 Control API A-089..A-099 + notifier loop (`B-26`) tests. *(`A-096`/`A-097` upgraded to E3 TestClient; notifier event-id dedupe + honest `delivery_stats`.)*
+- [x] 3E.4-06 Isolated API submit→cancel→receipt run. *(Verified late `finish_step(failed=False)` rejected 409, honest `TASK_CANCELLED` event timeline.)*
+- [x] 3E.4-07 Gate green; commit; matrix/todo updated. *(Commits `284c4e0`, `6744d93`, plus WP-3E.4 completion commit; see `docs/phase3/WP3E4_CONTROL_ACCEPTANCE.md`.)*
 
 ## 7. Phase 3F — External integrations and background services
 

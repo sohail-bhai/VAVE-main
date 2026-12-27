@@ -136,6 +136,11 @@ def register_task_routes(app, plane, runner):
 
     @app.post("/api/tasks/{task_id}/steps/finish", tags=["tasks"])
     def finish_step(task_id: str, request: StepUpdateRequest):
+        task = plane.get_task(task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="No such task.")
+        if not request.failed and task.status.value in ("cancelled", "failed"):
+            raise HTTPException(status_code=409, detail="Cannot finish a step as done on a cancelled or failed task.")
         step = plane.finish_step(task_id, request.position,
                                  detail=request.detail, failed=request.failed)
         if step is None:

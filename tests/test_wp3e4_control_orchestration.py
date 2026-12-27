@@ -250,6 +250,77 @@ class ControlApiA096A097Tests(_ControlBase):
         again = client.post(f"/api/tasks/{tid}/run")
         self.assertEqual(again.status_code, 409)
 
+    def test_api_submit_cancel_late_finish_rejected_and_receipt_honest(self):
+        from fastapi.testclient import TestClient
+        from assistant import confirm as _confirm
+        from assistant.api.app import create_app
+        from assistant.api.auth import ApiSecurity
+        from assistant.safety_stop import reset_hard_stop
+
+        orig_bus = _confirm._broker._bus
+        _confirm._broker._bus = None
+        self.addCleanup(setattr, _confirm._broker, "_bus", orig_bus)
+        self.addCleanup(reset_hard_stop)
+
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_runner(inst, ctx, authorize=None, token=None):
+            started.set()
+            release.wait(timeout=3)
+            token.check()
+            return "ok"
+
+        ex = TaskExecutor(plane=self.plane, runner=slow_runner, backoff=0)
+        sec = ApiSecurity(self.store, require_auth=False, rate_limit_per_minute=10000)
+        app = create_app(control=self.plane, executor=ex, security=sec)
+        client = TestClient(app)
+
+        created = client.post("/api/tasks", json={"goal": "Cancelable job", "steps": ["Work", "Cleanup"]})
+        self.assertEqual(created.status_code, 201)
+        tid = created.json()["id"]
+
+        self.assertEqual(client.post(f"/api/tasks/{tid}/run").status_code, 202)
+        self.assertTrue(started.wait(timeout=3))
+        cancelled = client.post(f"/api/tasks/{tid}/cancel")
+        self.assertEqual(cancelled.status_code, 200)
+        release.set()
+        ex.wait(tid, timeout=3)
+
+        detail = client.get(f"/api/tasks/{tid}").json()
+        self.assertEqual(detail["status"], "cancelled")
+        # Late success update on a cancelled task must be rejected with 409.
+        late = client.post(f"/api/tasks/{tid}/steps/finish", json={"position": 1, "detail": "late ok", "failed": False})
+        self.assertEqual(late.status_code, 409)
+        self.assertIsNone(self.plane.finish_step(tid, 1, detail="late ok", failed=False))
+        # Terminal event recorded honestly as cancelled, never completed.
+        events = [e for e in self.store.list_events(task_id=tid)]
+        types = [e.type for e in events]
+        self.assertIn(EventType.TASK_CANCELLED, types)
+        self.assertNotIn(EventType.TASK_COMPLETED, types)
+
+    def test_lease_expiry_and_approval_preserved_across_resume(self):
+        task = self.plane.create_task("Lease and approval", steps=["Guarded step"])
+        # Owner A claims with expired lease; Owner B steals; Owner A cannot renew lost lease.
+        self.assertTrue(self.plane.claim_task(task.id, "owner-a", -1))
+        self.assertTrue(self.plane.claim_task(task.id, "owner-b", 30))
+        self.assertFalse(self.plane.renew_claim(task.id, "owner-a", 30))
+        self.plane.release_claim(task.id, "owner-b")
+
+        # Approval stays persisted while task waits for owner answer.
+        from assistant.control.models import Approval, ApprovalStatus, RiskLevel
+        approval = Approval(
+            task_id=task.id, action="send_email", question="Send mail?",
+            reason="outbound", impact="external", capability="google.gmail.send",
+            risk=RiskLevel.HIGH, status=ApprovalStatus.PENDING,
+        )
+        self.store.save_approval(approval)
+        self.plane.store.transition_task(task.id, TaskStatus.WAITING_APPROVAL)
+        pending = self.store.list_approvals(pending_only=True)
+        self.assertTrue(any(a.id == approval.id and a.task_id == task.id for a in pending))
+        resumable = self.plane.interrupted_tasks()
+        self.assertTrue(any(t.id == task.id for t in resumable))
+
 
 if __name__ == "__main__":
     unittest.main()
