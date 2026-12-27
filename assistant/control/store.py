@@ -700,37 +700,125 @@ class ControlStore:
     # -- drive sync state ---------------------------------------------------
 
     def save_drive_sync_file(self, file_id, name, mime_type, modified_time, last_indexed_at,
-                             chunk_count=0, etag="", web_view_link=""):
+                             chunk_count=0, etag="", web_view_link="", *,
+                             account_id="", pending_delete=0, sync_status="active",
+                             source_mode="live"):
+        clean_account = str(account_id or "").strip()
+        clean_mode = str(source_mode or "live").strip().lower()
+        existing = self.get_drive_sync_file(file_id)
+        if existing is not None:
+            existing_acct = str(existing.get("account_id") or "").strip()
+            if existing_acct and clean_account and existing_acct != clean_account:
+                raise PermissionError(
+                    f"Drive sync record '{file_id}' belongs to a different Google account."
+                )
+            if existing_acct and not clean_account:
+                raise PermissionError(
+                    f"Cannot overwrite account-owned Drive sync record '{file_id}' without ownership."
+                )
         self._write(
             "INSERT INTO drive_sync_state (file_id, name, mime_type, modified_time, "
-            "last_indexed_at, chunk_count, etag, web_view_link) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "last_indexed_at, chunk_count, etag, web_view_link, "
+            "account_id, pending_delete, sync_status, source_mode) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(file_id) DO UPDATE SET name=excluded.name, "
             "mime_type=excluded.mime_type, modified_time=excluded.modified_time, "
             "last_indexed_at=excluded.last_indexed_at, chunk_count=excluded.chunk_count, "
-            "etag=excluded.etag, web_view_link=excluded.web_view_link",
+            "etag=excluded.etag, web_view_link=excluded.web_view_link, "
+            "account_id=excluded.account_id, pending_delete=excluded.pending_delete, "
+            "sync_status=excluded.sync_status, source_mode=excluded.source_mode",
             (file_id, name, mime_type, modified_time, float(last_indexed_at),
-             int(chunk_count), str(etag or ""), str(web_view_link or "")),
+             int(chunk_count), str(etag or ""), str(web_view_link or ""),
+             clean_account, int(bool(pending_delete)), str(sync_status or "active"), clean_mode),
         )
         return self.get_drive_sync_file(file_id)
 
-    def get_drive_sync_file(self, file_id):
+    def get_drive_sync_file(self, file_id, *, account_id=None):
         row = self._row("SELECT * FROM drive_sync_state WHERE file_id = ?", (file_id,))
-        return dict(row) if row is not None else None
+        if row is None:
+            return None
+        rec = dict(row)
+        if account_id is not None and str(rec.get("account_id") or "") != str(account_id or ""):
+            return None
+        return rec
 
-    def list_drive_sync_files(self):
-        return [dict(r) for r in self._rows("SELECT * FROM drive_sync_state ORDER BY name ASC")]
+    def list_drive_sync_files(self, *, account_id=None, include_pending_delete=False,
+                              include_legacy=False, include_demo=False):
+        clauses = []
+        params = []
+        if not include_demo:
+            clauses.append("source_mode = 'live'")
+        if not include_pending_delete:
+            clauses.append("pending_delete = 0 AND sync_status != 'pending_delete'")
+        if account_id is not None:
+            clean_acct = str(account_id or "").strip()
+            if clean_acct:
+                clauses.append("account_id = ?")
+                params.append(clean_acct)
+            elif not include_legacy:
+                return []
+        elif not include_legacy:
+            clauses.append("account_id != ''")
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        return [dict(r) for r in self._rows(
+            f"SELECT * FROM drive_sync_state{where} ORDER BY name ASC", tuple(params)
+        )]
 
-    def delete_drive_sync_file(self, file_id):
-        existing = self.get_drive_sync_file(file_id)
+    def mark_drive_sync_pending_delete(self, file_id, *, account_id=None):
+        existing = self.get_drive_sync_file(file_id, account_id=account_id)
+        if existing is None:
+            return None
+        self._write(
+            "UPDATE drive_sync_state SET pending_delete = 1, sync_status = 'pending_delete' "
+            "WHERE file_id = ?",
+            (file_id,),
+        )
+        return self.get_drive_sync_file(file_id, account_id=account_id)
+
+    def delete_drive_sync_file(self, file_id, *, account_id=None):
+        existing = self.get_drive_sync_file(file_id, account_id=account_id)
         if existing:
             self._write("DELETE FROM drive_sync_state WHERE file_id = ?", (file_id,))
         return existing
 
-    def get_drive_sync_summary(self):
-        row = self._row("SELECT COUNT(*) as total_files, COALESCE(SUM(chunk_count), 0) as total_chunks, "
-                        "COALESCE(MAX(last_indexed_at), 0.0) as last_sync_at FROM drive_sync_state")
-        return dict(row) if row is not None else {"total_files": 0, "total_chunks": 0, "last_sync_at": 0.0}
+    def distinct_drive_accounts(self):
+        rows = self._rows(
+            "SELECT DISTINCT account_id FROM drive_sync_state "
+            "WHERE account_id != '' AND source_mode = 'live' ORDER BY account_id ASC"
+        )
+        return [str(r["account_id"]) for r in rows]
+
+    def get_drive_sync_summary(self, *, account_id=None, include_legacy=False):
+        clauses = ["source_mode = 'live'", "pending_delete = 0", "sync_status != 'pending_delete'"]
+        params = []
+        if account_id is not None:
+            clean_acct = str(account_id or "").strip()
+            if clean_acct:
+                clauses.append("account_id = ?")
+                params.append(clean_acct)
+            elif not include_legacy:
+                clauses.append("1 = 0")
+        elif not include_legacy:
+            clauses.append("account_id != ''")
+        where = " WHERE " + " AND ".join(clauses)
+        row = self._row(
+            f"SELECT COUNT(*) as total_files, COALESCE(SUM(chunk_count), 0) as total_chunks, "
+            f"COALESCE(MAX(last_indexed_at), 0.0) as last_sync_at FROM drive_sync_state{where}",
+            tuple(params),
+        )
+        summary = dict(row) if row is not None else {"total_files": 0, "total_chunks": 0, "last_sync_at": 0.0}
+        pending_row = self._row(
+            "SELECT COUNT(*) as cnt FROM drive_sync_state "
+            "WHERE source_mode = 'live' AND (pending_delete = 1 OR sync_status = 'pending_delete')"
+            + (" AND account_id = ?" if account_id else ""),
+            (str(account_id).strip(),) if account_id else (),
+        )
+        legacy_row = self._row(
+            "SELECT COUNT(*) as cnt FROM drive_sync_state WHERE account_id = '' AND source_mode = 'live'"
+        )
+        summary["pending_delete_count"] = int(pending_row["cnt"]) if pending_row else 0
+        summary["legacy_unowned_count"] = int(legacy_row["cnt"]) if legacy_row else 0
+        return summary
 
     # -- policy rules -------------------------------------------------------
 

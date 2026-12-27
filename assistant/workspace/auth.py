@@ -40,6 +40,7 @@ OAUTH_SECRET_NAME = "google_workspace_oauth"
 OAUTH_SECRET_SCOPES = "google.*"
 
 _services_cache: Dict[str, Any] = {}
+_account_id_cache: Dict[int, str] = {}
 _lock = threading.Lock()
 _auth_generation = 0
 _refresh_breaker = None
@@ -397,6 +398,7 @@ def authorize(open_browser: bool = True) -> Dict[str, str]:
                         "detail": "Sign-in token could not be stored securely."}
             _reset_refresh_circuit()
             _services_cache.clear()
+            _account_id_cache.clear()
     except Exception as error:
         logger.error("Google authorization failed (%s)", type(error).__name__)
         return {"state": NEEDS_AUTHORIZATION, "detail": "Google sign-in failed."}
@@ -429,6 +431,7 @@ def disconnect() -> Dict[str, str]:
             return {"state": NEEDS_AUTHORIZATION,
                     "detail": "Disconnect incomplete: could not remove the vaulted token."}
         _services_cache.clear()
+        _account_id_cache.clear()
         _reset_refresh_circuit()
     return connection_state()
 
@@ -461,6 +464,43 @@ def get_google_service(service_name: str, version: str):
     with _lock:
         _services_cache[cache_key] = service
     return service
+
+
+def get_connected_account_id() -> str:
+    """Stable opaque identifier for the currently authenticated Google account.
+
+    Derived strictly from authenticated Drive ``about.user`` metadata, never
+    from user- or model-supplied arguments. Returns ``""`` when disconnected
+    or when identity cannot be established (fail closed).
+    """
+    import hashlib
+
+    service = get_google_service("drive", "v3")
+    if service is None:
+        return ""
+    with _lock:
+        gen = _auth_generation
+        cache_key = id(service)
+        cached = _account_id_cache.get(gen) if gen in _account_id_cache and _account_id_cache.get(-cache_key) == str(gen) else None
+    if cached:
+        return cached
+    try:
+        about = service.about().get(fields="user(permissionId,emailAddress)").execute()
+        user = (about or {}).get("user") or {}
+        raw_identity = str(user.get("permissionId") or "").strip() or str(user.get("emailAddress") or "").strip().lower()
+        if not raw_identity:
+            return ""
+        digest = hashlib.sha256(f"google-workspace:{raw_identity}".encode("utf-8")).hexdigest()[:24]
+        acct_id = f"acct_{digest}"
+    except Exception as error:
+        logger.debug("Could not resolve connected Google account identity: %s", type(error).__name__)
+        return ""
+    with _lock:
+        if _auth_generation == gen:
+            _account_id_cache.clear()
+            _account_id_cache[gen] = acct_id
+            _account_id_cache[-cache_key] = str(gen)
+    return acct_id
 
 
 def get_oauth_credentials():

@@ -302,4 +302,17 @@ MIGRATIONS = [
             PRIMARY KEY (operation_id, name)
         );
     """),
+    # RC6 final integrity (DEF-53 / DEF-55): durable Google account ownership,
+    # live/demo source marker, sync status, and pending-delete state so failed
+    # vector deletions never masquerade as deleted or remain searchable.
+    ("0027_drive_sync_ownership", [
+        ("drive_sync_state", "account_id",
+         "ALTER TABLE drive_sync_state ADD COLUMN account_id TEXT NOT NULL DEFAULT ''"),
+        ("drive_sync_state", "pending_delete",
+         "ALTER TABLE drive_sync_state ADD COLUMN pending_delete INTEGER NOT NULL DEFAULT 0"),
+        ("drive_sync_state", "sync_status",
+         "ALTER TABLE drive_sync_state ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'active'"),
+        ("drive_sync_state", "source_mode",
+         "ALTER TABLE drive_sync_state ADD COLUMN source_mode TEXT NOT NULL DEFAULT 'live'"),
+    ]),
 ]

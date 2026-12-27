@@ -95,6 +95,7 @@ def register_workspace_routes(app, plane):
             str(value.get("status") or "").lower() in (
                 "not_configured", "needs_auth", "auth_expired", "permission_denied",
                 "quota_exceeded", "timeout", "error", "partial", "cancelled", "unavailable",
+                "account_changed", "account_identity_unavailable", "demo_isolated",
             )
         ))
 
@@ -434,13 +435,20 @@ def register_workspace_routes(app, plane):
         dry = _dry_result(res)
         demo = _demo_result(res)
         failed = _failed_result(res)
-        status = "dry_run" if dry else ("demo" if demo else (str(res.get("status")) if failed else "success"))
+        status = (
+            "dry_run" if dry
+            else ("demo" if demo
+                  else (str(res.get("status")) if failed
+                        else ("metadata_only" if str(res.get("status") or "") == "metadata_only" else "success")))
+        )
         if dry:
             plane.record("Rehearsed synchronizing Google Drive files.", result="dry_run")
         elif demo:
             plane.record("[Demo Mode] Simulated synchronizing Google Drive files.", result="demo")
         elif failed:
             plane.record(f"Could not synchronize Google Drive: {res.get('notice') or status}", result=status)
+        elif status == "metadata_only":
+            plane.record("Synchronized Google Drive metadata only (vector index unavailable).", result="metadata_only")
         else:
             plane.record("Synchronized Google Drive files into semantic index.", result="success")
         return {"live": _google_live_for(res), "demo": demo, "status": status, "sync": res}
@@ -471,13 +479,20 @@ def register_workspace_routes(app, plane):
         dry = _dry_result(res)
         demo = _demo_result(res)
         failed = _failed_result(res)
-        status = "dry_run" if dry else ("demo" if demo else (str(res.get("status")) if failed else "success"))
+        status = (
+            "dry_run" if dry
+            else ("demo" if demo
+                  else (str(res.get("status")) if failed
+                        else ("metadata_only" if str(res.get("status") or "") == "metadata_only" else "success")))
+        )
         if dry:
             plane.record(f"Rehearsed exporting \"{body.name}\" to Google Drive.", result="dry_run")
         elif demo:
             plane.record(f"[Demo Mode] Simulated exporting \"{body.name}\" to Google Drive.", result="demo")
         elif failed:
             plane.record(f"Could not export \"{body.name}\" to Google Drive: {res.get('notice') or status}", result=status)
+        elif status == "metadata_only":
+            plane.record(f"Uploaded \"{body.name}\" to Google Drive (metadata saved; vector index unavailable).", result="metadata_only")
         else:
             plane.record(f"Exported and indexed \"{body.name}\" to Google Drive.", result="success")
         return {"live": _google_live_for(res), "demo": demo, "status": status, "export": res}
