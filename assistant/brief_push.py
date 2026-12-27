@@ -37,17 +37,16 @@ def _state_path() -> Path:
 
 def _load_state() -> Dict[str, Any]:
     from assistant import store_recovery
-    data = store_recovery.read_json(_state_path(), {})
+    data = store_recovery.read_versioned_json(
+        _state_path(), "state", expected_version=1, default_factory=dict
+    )
     return data if isinstance(data, dict) else {}
 
 
 def _save_state(state: Dict[str, Any]) -> None:
-    path = _state_path()
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
-        os.replace(tmp, path)
+        from assistant import store_recovery
+        store_recovery.write_versioned_json(_state_path(), "state", dict(state), schema_version=1, indent=2)
     except OSError:
         logger.warning("Could not save brief push state", exc_info=True)
 

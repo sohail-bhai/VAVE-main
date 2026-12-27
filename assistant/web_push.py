@@ -269,31 +269,17 @@ class WebPushChannel:
 def _read():
     try:
         from assistant import store_recovery
-        raw = store_recovery.read_json(_path(), None)
-        if isinstance(raw, dict) and "subscriptions" in raw:
-            data = raw.get("subscriptions")
-        elif isinstance(raw, list):
-            data = raw  # legacy flat list migrated transparently on next write
-        else:
-            return []
-        return [e for e in (data or []) if isinstance(e, dict) and e.get("endpoint")]
+        data = store_recovery.read_versioned_json(
+            _path(), "subscriptions", expected_version=1, default_factory=list
+        )
+        return [e for e in (data if isinstance(data, list) else []) if isinstance(e, dict) and e.get("endpoint")]
     except Exception:
         return []
 
 
 def _write(entries):
-    target = _path()
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"schema_version": 1, "subscriptions": list(entries)}
-        tmp = f"{target}.{os.getpid()}.{threading.get_ident()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False)
-            handle.flush()
-            try:
-                os.fsync(handle.fileno())
-            except OSError:
-                logger.debug("fsync unsupported for push subscriptions", exc_info=True)
-        os.replace(tmp, target)
+        from assistant import store_recovery
+        store_recovery.write_versioned_json(_path(), "subscriptions", list(entries), schema_version=1)
     except Exception:
         logger.debug("Could not write push subscriptions", exc_info=True)

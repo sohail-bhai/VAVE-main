@@ -193,33 +193,18 @@ def _path():
 
 def _read():
     try:
-        from pathlib import Path
         from assistant import store_recovery
-        raw = store_recovery.read_json(Path(_path()), None)
-        if isinstance(raw, dict) and "reminders" in raw:
-            data = raw.get("reminders")
-        elif isinstance(raw, list):
-            data = raw  # legacy flat list migrated transparently on next write
-        else:
-            return []
-        return [e for e in (data or []) if isinstance(e, dict) and e.get("id")]
+        data = store_recovery.read_versioned_json(
+            _path(), "reminders", expected_version=1, default_factory=list
+        )
+        return [e for e in (data if isinstance(data, list) else []) if isinstance(e, dict) and e.get("id")]
     except Exception:
         return []
 
 
 def _write(entries):
     try:
-        path = _path()
-        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        payload = {"schema_version": 1, "reminders": list(entries)}
-        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False)
-            handle.flush()
-            try:
-                os.fsync(handle.fileno())
-            except OSError:
-                logger.debug("fsync unsupported for reminders", exc_info=True)
-        os.replace(tmp, path)
+        from assistant import store_recovery
+        store_recovery.write_versioned_json(_path(), "reminders", list(entries), schema_version=1)
     except Exception:
         logger.debug("Could not write reminders", exc_info=True)

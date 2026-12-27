@@ -7,13 +7,24 @@ A missing file is normal (first run), and a file that cannot be read because
 of permissions is left where it is: moving it would not repair anything.
 """
 
+import errno
 import json
 import logging
 import os
+import threading
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 
 logger = logging.getLogger(__name__)
+
+_UNSUPPORTED_FSYNC_ERRNOS = {
+    code for code in (
+        getattr(errno, "EINVAL", None),
+        getattr(errno, "ENOSYS", None),
+        getattr(errno, "ENOTSUP", None),
+        getattr(errno, "EOPNOTSUPP", None),
+    ) if code is not None
+}
 
 # Sentence per store, kept for this process, so a Settings card or the doctor
 # can still say "could not be read" after the bad file has been moved away.
@@ -81,3 +92,69 @@ def kept_copies(path) -> List[Path]:
     found = set(path.parent.glob(path.name + ".bad*"))
     found.update(path.parent.glob(path.name + ".corrupt"))
     return sorted(found)
+
+
+def read_versioned_json(
+    path,
+    key: str,
+    *,
+    expected_version: int = 1,
+    default_factory: Callable[[], Any] = list,
+) -> Any:
+    """Read ``{"schema_version": N, key: payload}`` or migrate a legacy flat payload.
+
+    Logs a warning when ``schema_version > expected_version`` (forward skew) and
+    quarantines corrupt JSON files via ``read_json()`` instead of wiping them.
+    """
+    raw = read_json(path, None)
+    if raw is None:
+        return default_factory()
+    if isinstance(raw, dict) and "schema_version" in raw and key in raw:
+        try:
+            ver = int(raw.get("schema_version") or 0)
+        except (TypeError, ValueError):
+            logger.warning("Invalid schema_version in %s; using default.", Path(path).name)
+            return default_factory()
+        if ver > expected_version:
+            logger.warning(
+                "Store %s has newer schema_version=%d (expected <= %d); reading defensively.",
+                Path(path).name, ver, expected_version,
+            )
+        return raw.get(key)
+    return raw
+
+
+def write_versioned_json(
+    path,
+    key: str,
+    payload: Any,
+    *,
+    schema_version: int = 1,
+    indent: int | None = None,
+) -> None:
+    """Atomically persist ``{"schema_version": schema_version, key: payload}``.
+
+    Uses a PID+thread-scoped temp file, flushes, fsyncs (ignoring only
+    explicitly unsupported fsync errnos), and replaces atomically.
+    """
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    envelope = {"schema_version": int(schema_version), key: payload}
+    tmp = target.with_name(f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(envelope, handle, ensure_ascii=False, indent=indent)
+            handle.flush()
+            try:
+                os.fsync(handle.fileno())
+            except OSError as err:
+                if err.errno not in _UNSUPPORTED_FSYNC_ERRNOS:
+                    raise
+        os.replace(tmp, target)
+    except Exception:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            logger.debug("Could not remove temp file %s", tmp, exc_info=True)
+        raise
