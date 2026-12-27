@@ -28,6 +28,7 @@ class GmailVerificationUnitTests(unittest.TestCase):
             mock.patch.object(workspace_auth, "load_saved_credentials", return_value=None),
             mock.patch("assistant.workspace.gmail.get_google_service", return_value=None),
             mock.patch.object(workspace_auth, "get_google_service", return_value=None),
+            mock.patch("assistant.config.get_setting", side_effect=lambda k, d=None: True if k == "demo_commands_enabled" else d),
         ]
         for p in self.patchers:
             p.start()
@@ -48,8 +49,10 @@ class GmailVerificationUnitTests(unittest.TestCase):
 
     def test_draft_email_verified_returns_confirmation(self):
         res = draft_email(to="alex@example.com", subject="Project Update", body="Here are notes.")
-        self.assertEqual("drafted", res["status"])
-        self.assertTrue(res["verified"])
+        self.assertEqual("demo", res["status"])
+        self.assertTrue(res["demo"])
+        self.assertFalse(res["live"])
+        self.assertFalse(res["verified"])
         self.assertEqual("alex@example.com", res["to"])
         self.assertTrue(res["draft_id"].startswith("draft_") or res["id"])
 
@@ -59,8 +62,10 @@ class GmailVerificationUnitTests(unittest.TestCase):
 
     def test_send_email_verified_returns_confirmation(self):
         res = send_email(to="alex@example.com", subject="Approved Deliverable", body="All tests green.")
-        self.assertEqual("sent", res["status"])
-        self.assertTrue(res["verified"])
+        self.assertEqual("demo", res["status"])
+        self.assertTrue(res["demo"])
+        self.assertFalse(res["live"])
+        self.assertFalse(res["verified"])
         self.assertEqual("alex@example.com", res["to"])
         self.assertTrue(res["message_id"] or res["id"])
 
@@ -75,6 +80,7 @@ class GmailApiVerificationTests(unittest.TestCase):
             mock.patch.object(workspace_auth, "load_saved_credentials", return_value=None),
             mock.patch("assistant.workspace.gmail.get_google_service", return_value=None),
             mock.patch.object(workspace_auth, "get_google_service", return_value=None),
+            mock.patch("assistant.config.get_setting", side_effect=lambda k, d=None: True if k == "demo_commands_enabled" else d),
         ]
         for p in self.patchers:
             p.start()
@@ -99,7 +105,9 @@ class GmailApiVerificationTests(unittest.TestCase):
                                 json={"to": "partner@corp.com", "subject": "Hi", "body": "text"})
         self.assertEqual(201, good.status_code)
         body = good.json()
-        self.assertTrue(body["draft"]["verified"])
+        self.assertTrue(body["draft"]["demo"])
+        self.assertFalse(body["draft"]["verified"])
+        self.assertEqual("demo", body["status"])
         self.assertEqual("partner@corp.com", body["draft"]["to"])
 
     def test_send_endpoint_waits_for_approval_and_verifies_on_release(self):
@@ -117,8 +125,9 @@ class GmailApiVerificationTests(unittest.TestCase):
         allowed = self.client.post("/api/google/gmail/send", json=payload)
         self.assertEqual(200, allowed.status_code)
         body = allowed.json()
-        self.assertEqual("sent", body["status"])
-        self.assertTrue(body["message"]["verified"])
+        self.assertEqual("demo", body["status"])
+        self.assertTrue(body["demo"])
+        self.assertFalse(body["message"]["verified"])
         self.assertEqual("investor@venture.com", body["message"]["to"])
 
 

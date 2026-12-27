@@ -24,6 +24,9 @@ class DriveIndexerTests(VaveTestCase):
         patcher = mock.patch("assistant.workspace.drive.get_google_service", return_value=None)
         patcher.start()
         self.addCleanup(patcher.stop)
+        demo_patcher = mock.patch("assistant.config.get_setting", side_effect=lambda k, d=None: True if k == "demo_commands_enabled" else d)
+        demo_patcher.start()
+        self.addCleanup(demo_patcher.stop)
 
     def tearDown(self):
         if hasattr(self, "store") and self.store:
@@ -42,7 +45,9 @@ class DriveIndexerTests(VaveTestCase):
     def test_sync_drive_index_ingests_and_records_state(self):
         result = self.indexer.sync_drive_index()
 
-        self.assertEqual("success", result["status"])
+        self.assertEqual("demo", result["status"])
+        self.assertTrue(result["demo"])
+        self.assertFalse(result["live"])
         self.assertGreater(result["total_files"], 0)
         self.assertGreater(result["total_chunks"], 0)
 
@@ -76,7 +81,9 @@ class DriveIndexerTests(VaveTestCase):
             mime_type="text/markdown"
         )
 
-        self.assertEqual("success", res["status"])
+        self.assertEqual("demo", res["status"])
+        self.assertTrue(res["demo"])
+        self.assertFalse(res["live"])
         self.assertTrue(res["indexed"])
         self.assertGreater(res["chunks_indexed"], 0)
 

@@ -33,6 +33,7 @@ class GoogleApiTestCase(unittest.TestCase):
             mock.patch("assistant.workspace.docs_sheets.get_google_service", return_value=None),
             mock.patch("assistant.workspace.slides.get_google_service", return_value=None),
             mock.patch.object(workspace_auth, "get_google_service", return_value=None),
+            mock.patch("assistant.config.get_setting", side_effect=lambda k, d=None: True if k == "demo_commands_enabled" else d),
         ]
         for p in self.patchers:
             p.start()
@@ -66,8 +67,9 @@ class HonestyTests(GoogleApiTestCase):
         body = self.client.get("/api/google/drive").json()
 
         self.assertFalse(body["live"])
-        self.assertIn("isn't connected", body["notice"])
-        # There is still something to render, which is the point of demo data.
+        self.assertTrue(body["demo"])
+        self.assertIn("not connected", body["notice"].lower())
+        # There is still something to render when demo mode is explicitly enabled.
         self.assertTrue(body["items"])
 
     def test_gmail_and_calendar_say_the_same(self):
@@ -112,7 +114,9 @@ class ApprovalTests(GoogleApiTestCase):
 
         allowed = self.client.post("/api/google/gmail/send", json=payload)
         self.assertEqual(200, allowed.status_code)
-        self.assertEqual("sent", allowed.json()["status"])
+        self.assertEqual("demo", allowed.json()["status"])
+        self.assertTrue(allowed.json()["demo"])
+        self.assertFalse(allowed.json()["live"])
 
         # The grant is spent, so the identical call has to ask again.
         again = self.client.post("/api/google/gmail/send", json=payload)

@@ -245,14 +245,14 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 ## 7. Phase 3F — External integrations and background services
 
 ### WP-3F.1 — Google Workspace Integrations (P1)
-- [ ] 3F.1-01 Define single Workspace result shape `live`/`demo`/`notice`/`status`.
-- [ ] 3F.1-02 Make mock fallback set `demo: true` + notice at source (Gmail, Calendar, Docs/Sheets, Slides, Drive).
-- [ ] 3F.1-03 Disconnected workspace returns explicit needs-auth/unavailable, not fake mail/events/links.
-- [ ] 3F.1-04 Gate demo fixtures behind explicit opt-in; verify `demo_commands_enabled` default.
-- [ ] 3F.1-05 Direct tests for 24 rows incl. 9 zero-test Google tools (`T-045/053/090/093/113/116`, `T-032/034/041`, `T-129` etc.).
-- [ ] 3F.1-06 Selection reachability for Drive tools.
+- [x] 3F.1-01 Define single Workspace result shape `live`/`demo`/`notice`/`status`. *(Added `assistant/workspace/result.py` + `WorkspaceList`.)*
+- [x] 3F.1-02 Make mock fallback set `demo: true` + notice at source (Gmail, Calendar, Docs/Sheets, Slides, Drive). *(Also updated `drive_indexer.py`, `gateway.py`, `routes_workspace.py`.)*
+- [x] 3F.1-03 Disconnected workspace returns explicit needs-auth/unavailable, not fake mail/events/links. *(Verified default-off returns `not_configured`/`needs_auth`/`auth_expired`.)*
+- [x] 3F.1-04 Gate demo fixtures behind explicit opt-in; verify `demo_commands_enabled` default. *(Default verified `False` in `config_defaults.py`.)*
+- [x] 3F.1-05 Direct tests for 24 rows incl. 9 zero-test Google tools (`T-045/053/090/093/113/116`, `T-032/034/041`, `T-129` etc.). *(Added `tests/test_wp3f1_google_workspace.py` and updated 5 existing suites to opt into demo explicitly.)*
+- [x] 3F.1-06 Selection reachability for Drive tools. *(Probed and logged read/summarize selector gaps in `WP3F1_GOOGLE_WORKSPACE_ACCEPTANCE.md` for morning audit.)*
 - [ ] 3F.1-07 Owner OAuth/read-only live evidence (3H.2); never send live email without explicit owner ask.
-- [ ] 3F.1-08 Gate green; commit; matrix/todo updated.
+- [x] 3F.1-08 Gate green; commit; matrix/todo updated. *(See `docs/phase3/WP3F1_GOOGLE_WORKSPACE_ACCEPTANCE.md`.)*
 
 ### WP-3F.2 — Developer, Smart-Home & Generic REST (P1)
 - [ ] 3F.2-01 Central hardened HTTP opener with cross-host auth redirect refusal.

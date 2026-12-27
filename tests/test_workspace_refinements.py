@@ -62,8 +62,9 @@ class WorkspaceRefinementsTests(VaveTestCase):
         indexer = DriveSemanticIndexer(store=store)
         collection = _get_drive_collection()
 
-        # Mock save_drive_sync_file to simulate SQLite failure
-        with mock.patch.object(store, "save_drive_sync_file", side_effect=sqlite3.OperationalError("disk I/O failure")):
+        # Mock save_drive_sync_file to simulate SQLite failure (explicit demo opt-in for offline fixture)
+        with mock.patch("assistant.config.get_setting", side_effect=lambda k, d=None: True if k == "demo_commands_enabled" else d), \
+                mock.patch.object(store, "save_drive_sync_file", side_effect=sqlite3.OperationalError("disk I/O failure")):
             with self.assertRaises(sqlite3.OperationalError):
                 indexer.sync_drive_index()
 

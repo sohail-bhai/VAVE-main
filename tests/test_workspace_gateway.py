@@ -37,6 +37,7 @@ class TestGoogleWorkspaceGateway(unittest.TestCase):
             mock.patch("assistant.workspace.calendar.get_google_service", return_value=None),
             mock.patch("assistant.workspace.docs_sheets.get_google_service", return_value=None),
             mock.patch("assistant.workspace.slides.get_google_service", return_value=None),
+            mock.patch("assistant.config.get_setting", side_effect=lambda k, d=None: True if k == "demo_commands_enabled" else d),
         ]
         for p in self.patchers:
             p.start()
@@ -96,14 +97,18 @@ class TestGoogleWorkspaceGateway(unittest.TestCase):
         summary = summarize_emails(limit=2)
         self.assertIn("unread email", summary)
 
-        # 4. Draft
+        # 4. Draft (explicit demo opt-in never claims live/verified)
         draft = draft_email("judge@hackwave.dev", "Submission Ready", "Here is our project link.")
-        self.assertEqual(draft.get("status"), "drafted")
+        self.assertEqual(draft.get("status"), "demo")
+        self.assertTrue(draft.get("demo"))
+        self.assertFalse(draft.get("live"))
         self.assertEqual(draft.get("to"), "judge@hackwave.dev")
 
-        # 5. Send
+        # 5. Send (explicit demo opt-in never claims live/verified)
         sent = send_email("team@hackwave.dev", "Test Ping", "Ping from unit test.")
-        self.assertEqual(sent.get("status"), "sent")
+        self.assertEqual(sent.get("status"), "demo")
+        self.assertTrue(sent.get("demo"))
+        self.assertFalse(sent.get("live"))
 
     def test_calendar_operations(self):
         # 1. Upcoming events
