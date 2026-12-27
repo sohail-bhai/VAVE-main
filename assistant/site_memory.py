@@ -124,7 +124,8 @@ class SiteMemory:
         text = " ".join(str(note).split())[:MAX_NOTE_CHARS]
         if not site or not text:
             return []
-        if _SECRET_NOTE_RE.search(text):
+        from assistant.secret_redaction import contains_secret
+        if contains_secret(text) or _SECRET_NOTE_RE.search(text):
             raise ValueError(
                 "Refused to save credential-like content in site memory. "
                 "Do not store passwords, tokens, API keys, or cookies."

@@ -43,7 +43,9 @@ _SECRET_TURN_RE = re.compile(
 
 
 def _redact_turn_text(text: str) -> str:
-    return _SECRET_TURN_RE.sub("[REDACTED_SECRET]", str(text or ""))
+    from assistant.secret_redaction import sanitize_text
+    cleaned, _ = sanitize_text(str(text or ""))
+    return cleaned
 
 _RECALL_MARKERS = (
     "what did i ask", "what did i say", "what did i tell you",

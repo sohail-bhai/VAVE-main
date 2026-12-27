@@ -65,8 +65,9 @@ def _bump_cache() -> None:
 
 def _detect_sensitive_fact(text: str) -> str:
     """Return reason tag if text contains credentials/auth codes/sensitive clipboard data."""
+    from assistant.secret_redaction import contains_secret
     raw = str(text or "")
-    if _SECRET_FACT_RE.search(raw):
+    if contains_secret(raw):
         return "credential_or_secret"
     if _CLIPBOARD_SENSITIVE_RE.search(raw):
         return "sensitive_clipboard"
@@ -74,10 +75,9 @@ def _detect_sensitive_fact(text: str) -> str:
 
 
 def _redact_secret_values(text: str) -> tuple[str, bool]:
-    """Redact matched secret patterns before persisting document chunks."""
-    raw = str(text or "")
-    redacted, count = _SECRET_FACT_RE.subn("[REDACTED_SECRET]", raw)
-    return redacted, count > 0
+    """Redact credentials, JSON/quoted secrets with spaces, and PEM keys before persistence."""
+    from assistant.secret_redaction import sanitize_text
+    return sanitize_text(text)
 
 
 def _subject_key_for_fact(text: str) -> str:
@@ -389,6 +389,10 @@ def get_relevant_memories_text(query, n_results=3, *, session_id="", max_chars=1
     if not _memory_enabled:
         return ""
 
+    max_chars_i = int(max_chars)
+    if max_chars_i <= 0:
+        return ""
+
     try:
         from assistant.config import get_setting
         max_distance = float(get_setting("memory_max_distance", 0.9))
@@ -397,16 +401,20 @@ def get_relevant_memories_text(query, n_results=3, *, session_id="", max_chars=1
 
     q_text = str(query or "").strip()
     sess = str(session_id or "").strip()
-    cache_key = (id(memory_collection), q_text, int(n_results), sess, int(max_chars), bool(include_source), round(max_distance, 4))
+    col_ref = memory_collection
+    start_col_id = id(col_ref)
+    cache_key = (start_col_id, q_text, int(n_results), sess, max_chars_i, bool(include_source), round(max_distance, 4))
     with _cache_lock:
+        start_gen = _cache_generation
         hit = _recall_cache.get(cache_key)
-        if hit is not None and hit[0] == _cache_generation:
+        if hit is not None and hit[0] == start_gen:
             return hit[1]
 
     try:
-        total = memory_collection.count()
+        total = col_ref.count()
         if total == 0:
-            return "No permanent memories stored yet."
+            msg = "No permanent memories stored yet."
+            return msg if len(msg) <= max_chars_i else ""
 
         # Fetch more than n_results so filtering superseded/foreign rows does
         # not starve genuine matches; expand once if still under-filled.
@@ -414,7 +422,7 @@ def get_relevant_memories_text(query, n_results=3, *, session_id="", max_chars=1
         fetch_n = min(max(target_n * 3, target_n), total)
 
         def _collect_from_query(n_fetch: int) -> list[str]:
-            results = memory_collection.query(
+            results = col_ref.query(
                 query_texts=[q_text],
                 n_results=n_fetch,
             )
@@ -437,17 +445,21 @@ def get_relevant_memories_text(query, n_results=3, *, session_id="", max_chars=1
                 row_sess = str(em.get("session_id") or "").strip()
                 if row_sess and row_sess != sess:
                     continue
-                norm = _normalize_fact(doc)
+                safe_doc, _ = _redact_secret_values(str(doc or ""))
+                norm = _normalize_fact(safe_doc)
                 if not norm or norm in seen:
                     continue
                 seen.add(norm)
-                line = f"- {doc}"
+                line = f"- {safe_doc}"
                 if include_source and em.get("source"):
                     line += f" [source={em.get('source')}]"
-                if out_lines and used_chars + len(line) + 1 > max_chars:
-                    break
+                sep = 1 if out_lines else 0
+                if used_chars + sep + len(line) > max_chars_i:
+                    # Strictly honor max_chars even for the very first entry;
+                    # never emit an oversized or negation-corrupted truncation.
+                    continue
                 out_lines.append(line)
-                used_chars += len(line) + 1
+                used_chars += sep + len(line)
                 if len(out_lines) >= target_n:
                     break
             return out_lines
@@ -458,16 +470,21 @@ def get_relevant_memories_text(query, n_results=3, *, session_id="", max_chars=1
             if expanded_n > fetch_n:
                 kept = _collect_from_query(expanded_n)
         if not kept:
-            return "No relevant permanent memories found."
+            msg = "No relevant permanent memories found."
+            return msg if len(msg) <= max_chars_i else ""
         out = "\n".join(kept)
+        # Write to cache ONLY if no invalidation, delete, supersede, or
+        # collection reset happened while retrieval was in flight (RC6-07).
         with _cache_lock:
-            if len(_recall_cache) > 64:
-                _recall_cache.clear()
-            _recall_cache[cache_key] = (_cache_generation, out)
+            if _cache_generation == start_gen and id(memory_collection) == start_col_id:
+                if len(_recall_cache) > 64:
+                    _recall_cache.clear()
+                _recall_cache[cache_key] = (start_gen, out)
         return out
     except Exception as e:
         logger.info(f"[Memory Error] Failed to query ChromaDB: {e}")
-        return "Memory retrieval failed."
+        msg = "Memory retrieval failed."
+        return msg if len(msg) <= max_chars_i else ""
 
 
 def recall_memories(query="", *, session_id="", include_source=False):
@@ -717,10 +734,15 @@ def query_document(question, n_results=5, *, max_chars=2400, include_sources=Tru
     if not _memory_enabled:
         return "Memory is disabled."
 
+    max_chars_i = int(max_chars)
+    if max_chars_i <= 0:
+        return ""
+
     try:
         count = document_collection.count()
         if count == 0:
-            return "No documents ingested yet."
+            msg = "No documents ingested yet."
+            return msg if len(msg) <= max_chars_i else ""
 
         results = document_collection.query(
             query_texts=[str(question or "")],
@@ -732,13 +754,14 @@ def query_document(question, n_results=5, *, max_chars=2400, include_sources=Tru
         if not metas:
             metas = [{} for _ in docs]
         if not docs:
-            return "No relevant information found in documents."
+            msg = "No relevant information found in documents."
+            return msg if len(msg) <= max_chars_i else ""
 
         seen = set()
         parts = []
         used = 0
         for text, meta in zip(docs, metas):
-            clean = str(text or "").strip()
+            clean, _ = _redact_secret_values(str(text or "").strip())
             norm = _normalize_fact(clean)
             if not clean or norm in seen:
                 continue
@@ -751,15 +774,18 @@ def query_document(question, n_results=5, *, max_chars=2400, include_sources=Tru
                 entry = f"[source: {loc} (untrusted document excerpt)]\n{clean}"
             else:
                 entry = clean
-            if parts and used + len(entry) + 5 > max_chars:
-                break
+            sep = 5 if parts else 0  # len("\n...\n") == 5
+            if used + sep + len(entry) > max_chars_i:
+                continue
             parts.append(entry)
-            used += len(entry) + 5
+            used += sep + len(entry)
         if not parts:
-            return "No relevant information found in documents."
+            msg = "No relevant information found in documents."
+            return msg if len(msg) <= max_chars_i else ""
         return "\n...\n".join(parts)
     except Exception as e:
-        return f"Error querying documents: {e}"
+        msg = f"Error querying documents: {e}"
+        return msg if len(msg) <= max_chars_i else ""
 
 
 def main(argv=None):
