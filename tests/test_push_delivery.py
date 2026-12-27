@@ -91,7 +91,9 @@ class PushDeliveryTests(VaveTestCase):
         stored = Path(os.environ["VAVE_DATA_DIR"]) / "push_subscriptions.json"
 
         self.assertTrue(stored.exists())
-        self.assertEqual(1, len(json.loads(stored.read_text(encoding="utf-8"))))
+        raw = json.loads(stored.read_text(encoding="utf-8"))
+        self.assertEqual(1, raw["schema_version"])
+        self.assertEqual(1, len(raw["subscriptions"]))
 
     def test_unsubscribing_stops_delivery(self):
         self._subscribe()
