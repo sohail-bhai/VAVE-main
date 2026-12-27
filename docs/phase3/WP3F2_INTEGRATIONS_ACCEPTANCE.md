@@ -20,7 +20,14 @@
 
 ## 2. Verification Evidence
 - **RC6 Closure checkpoint (`8582d8c6cb4520456b5b04d0a742750cb57f94be`):** Clean detached-worktree gate `3,747` tests `OK (skipped=3)` in `1255.471s`, `GATE_EXIT=0`, `compileall=0`, `smoke=11/11`, `capability_sheet=current`, `phase3_audit=CHECK OK`, `CFG_UNCHANGED=True`, `SENTINEL_HASH_MATCH=True`, `0` secret hits.
-- **WP-3F.2 clean detached-worktree gate:** *pending update after gate run*.
+- **WP-3F.2 clean detached-worktree gate (`163d302bd172dca420c0a6e9fb519c243bab2bca`, `E:\tmp` isolation, proxy cleared):**
+  - `python -m compileall -q main.py assistant gui vave_gui.py`: exit `0`
+  - `python main.py --smoke-test`: `11/11 passed.` (exit `0`)
+  - `python -m assistant.capability_sheet --check`: `current` (exit `0`)
+  - `python scripts/phase3_audit.py --check`: `CHECK OK` (`rows=467`, `E0=14, E1=124, E2=266, E3=63`, `VERIFIED WORKING=256`, `PARTIALLY WORKING=31`, `UNVERIFIED=86`, `BLOCKED BY OWNER ACTION=49`, `BLOCKED BY ENVIRONMENT=39`, `DECOMMISSIONED=5`, `BROKEN=1`; exit `0`)
+  - `python scripts/run_tests.py --strict-warnings`: `276` modules, **`Ran 3755 tests in 1173.983s`**, **`OK (skipped=3)`** (exit `0`)
+  - Isolation & config: `real config unchanged: True`, `SENTINEL_HASH_MATCH=True`, zero unexpected `added`/`modified`/`deleted` files in `data/` (only allow-listed `startup.json`).
+  - Secret scan (`8582d8c..163d302`): `3` commits, `13` unique files, `0` forbidden paths, `0` secret hits.
 
 ## 3. Required Future Owner-Gated Live Tests (`WP-3H.2`)
 1. GitHub/GitLab read-only issue list with vault-stored `github_token`/`gitlab_token` (no merge/push).
