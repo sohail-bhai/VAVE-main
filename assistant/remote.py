@@ -112,7 +112,7 @@ class RemoteControlPlane:
             request.add_header("Authorization", f"Bearer {self.token}")
 
         try:
-            from assistant.web_api import open_checked, sanitize_http_error
+            from assistant.web_api import open_checked, read_bounded, sanitize_http_error
             with open_checked(
                 request,
                 timeout=timeout,
@@ -121,28 +121,34 @@ class RemoteControlPlane:
                 reject_cross_origin_credentials=True,
                 allowed_hosts=(urllib.parse.urlparse(url).hostname,),
             ) as response:
-                text = response.read().decode()
+                text = read_bounded(response).decode("utf-8")
                 return json.loads(text) if text else None
         except urllib.error.HTTPError as error:
-            raise self._from_http_error(error) from None
+            raise self._from_http_error(error, secret=self.token) from None
         except urllib.error.URLError as error:
             raise RemoteError(f"Could not reach the server at {self.host}. ({sanitize_http_error(error.reason, self.token)})") from None
         except Exception as error:
+            from assistant.call_context import Cancelled
+            if isinstance(error, Cancelled):
+                raise
             raise RemoteError(f"Could not reach the server at {self.host}. ({sanitize_http_error(error, self.token)})") from None
 
     @staticmethod
-    def _from_http_error(error):
+    def _from_http_error(error, secret=""):
         """Turn the API's one error envelope into one exception."""
+        from assistant.web_api import sanitize_http_error
         status = error.code
         message = f"The server returned {status}."
         kind = "internal_error"
 
         try:
-            envelope = json.loads(error.read().decode()).get("error", {})
-            message = envelope.get("message", message)
+            envelope = json.loads(error.read(4096).decode("utf-8", errors="replace")).get("error", {})
+            message = sanitize_http_error(envelope.get("message", message), secret)
             kind = envelope.get("kind", kind)
         except Exception:
             logger.debug("Best-effort step failed; continuing.", exc_info=True)
+        finally:
+            error.close()
 
         return RemoteError(message, status=status, kind=kind)
 

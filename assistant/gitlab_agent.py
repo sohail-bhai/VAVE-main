@@ -73,7 +73,7 @@ def _request(method, path, payload=None, params=None, transport=None):
     request.add_header("Content-Type", "application/json")
 
     try:
-        from assistant.web_api import open_checked, sanitize_http_error
+        from assistant.web_api import open_checked, read_bounded, sanitize_http_error
         with open_checked(
             request,
             timeout=TIMEOUT,
@@ -82,9 +82,14 @@ def _request(method, path, payload=None, params=None, transport=None):
             reject_cross_origin_credentials=True,
             allowed_hosts=(urllib.parse.urlparse(url).hostname,),
         ) as response:
-            text = response.read().decode("utf-8")
+            text = read_bounded(response).decode("utf-8")
     except Exception as error:
+        from assistant.call_context import Cancelled
         from assistant.web_api import sanitize_http_error
+        if isinstance(error, Cancelled):
+            raise
+        if isinstance(error, TimeoutError) and method.upper() not in ("GET", "HEAD", "OPTIONS"):
+            raise GitLabError("GitLab write timed out; outcome uncertain. Do not retry automatically.") from None
         raise GitLabError(f"GitLab said no: {sanitize_http_error(error, token)}") from None
 
     return json.loads(text) if text else {}

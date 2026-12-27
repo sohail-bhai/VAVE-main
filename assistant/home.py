@@ -88,7 +88,7 @@ def _request(method, path, base_url, token, payload=None, transport=None):
         req.add_header("Content-Type", "application/json")
 
     try:
-        from assistant.web_api import open_checked, sanitize_http_error
+        from assistant.web_api import open_checked, read_bounded, sanitize_http_error
         with open_checked(
             req,
             timeout=TIMEOUT,
@@ -97,10 +97,13 @@ def _request(method, path, base_url, token, payload=None, transport=None):
             reject_cross_origin_credentials=True,
             allowed_hosts=(urllib.parse.urlparse(url).hostname,),
         ) as resp:
-            body = resp.read().decode("utf-8")
+            body = read_bounded(resp).decode("utf-8")
             return json.loads(body) if body else {}
     except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", errors="replace")
+        try:
+            detail = error.read(4096).decode("utf-8", errors="replace")
+        finally:
+            error.close()
         try:
             parsed = json.loads(detail)
             detail = parsed.get("message", detail)
@@ -108,8 +111,15 @@ def _request(method, path, base_url, token, payload=None, transport=None):
             logger.debug("Best-effort step failed; continuing.", exc_info=True)
         raise HomeAssistantError(f"Home Assistant {error.code}: {sanitize_http_error(detail, token)}")
     except urllib.error.URLError as error:
+        if isinstance(error.reason, TimeoutError) and method.upper() not in ("GET", "HEAD", "OPTIONS"):
+            raise HomeAssistantError("Home Assistant write timed out; outcome uncertain. Do not retry automatically.")
         raise HomeAssistantError(f"Cannot reach Home Assistant: {sanitize_http_error(error.reason, token)}")
     except Exception as error:
+        from assistant.call_context import Cancelled
+        if isinstance(error, Cancelled):
+            raise
+        if isinstance(error, TimeoutError) and method.upper() not in ("GET", "HEAD", "OPTIONS"):
+            raise HomeAssistantError("Home Assistant write timed out; outcome uncertain. Do not retry automatically.")
         raise HomeAssistantError(f"Cannot reach Home Assistant: {sanitize_http_error(error, token)}")
 
 

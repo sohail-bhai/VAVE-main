@@ -15,6 +15,7 @@ import json
 import logging
 import re
 import socket
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -31,6 +32,27 @@ TIMEOUT = 30
 
 # Enough of a response to reason about, not so much that it floods the model.
 MAX_RESPONSE_CHARS = 4000
+MAX_RESPONSE_BYTES = 262_144  # 256 KiB ceiling for REST JSON reads
+
+
+def read_bounded(response, max_bytes: int = MAX_RESPONSE_BYTES) -> bytes:
+    """Read at most ``max_bytes`` from an HTTP response to prevent memory blowup."""
+    import inspect
+    cap = max(1, int(max_bytes))
+    read_fn = response.read
+    try:
+        params = list(inspect.signature(read_fn).parameters.values())
+        accepts_size = any(
+            p.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.POSITIONAL_ONLY,
+                       inspect.Parameter.POSITIONAL_OR_KEYWORD)
+            for p in params
+        )
+    except (TypeError, ValueError):
+        accepts_size = True
+    data = read_fn(cap + 1) if accepts_size else read_fn()
+    if len(data) > cap:
+        raise WebApiError(f"Response exceeded {cap}-byte limit.")
+    return data
 
 # How different services expect their credential to be presented.
 AUTH_STYLES = {
@@ -108,6 +130,8 @@ class _CheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
             raise BlockedAddress(f"Refused redirect outside allowed hosts: {host or '<empty>'}")
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        from assistant.call_context import check_cancelled
+        check_cancelled()
         try:
             old = urllib.parse.urlparse(req.get_full_url())
             new = urllib.parse.urlparse(newurl)
@@ -175,6 +199,10 @@ def open_checked(
     if urllib.request.urlopen is not _STDLIB_URLOPEN:
         return urllib.request.urlopen(request, timeout=timeout)
 
+    from assistant.call_context import bounded_timeout, check_cancelled
+    check_cancelled()
+    effective_timeout = bounded_timeout(timeout)
+
     target_url = request.get_full_url() if hasattr(request, "get_full_url") else str(request)
     check_address(target_url, allow_private=allow_private)
     if allowed_hosts:
@@ -194,8 +222,10 @@ def open_checked(
     _Handler.max_redirections = int(max_redirections)
     _Handler.max_repeats = int(max_repeats)
 
-    opener = urllib.request.build_opener(_Handler)
-    return opener.open(request, timeout=timeout)
+    tls_ctx = ssl.create_default_context()
+    https_handler = urllib.request.HTTPSHandler(context=tls_ctx)
+    opener = urllib.request.build_opener(_Handler, https_handler)
+    return opener.open(request, timeout=effective_timeout)
 
 
 def _open(request):
@@ -380,16 +410,28 @@ def call(method, url, body=None, params=None, auth_secret="", auth_style="bearer
         request.add_header(name, value)
 
     try:
-        with _open(request) as response:
-            text = response.read().decode("utf-8", errors="replace")
+        with open_checked(
+            request,
+            timeout=TIMEOUT,
+            allow_private=False,
+            block_downgrade=True,
+            reject_cross_origin_credentials=True,
+        ) as response:
+            text = read_bounded(response).decode("utf-8", errors="replace")
             status = response.status
     except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", errors="replace")[:500]
-        raise WebApiError(f"{error.code} from {url}: {detail}") from error
+        try:
+            detail = error.read(2048).decode("utf-8", errors="replace")[:500]
+        except Exception:
+            detail = ""
+        raise WebApiError(f"{error.code} from {sanitize_http_error(url)}: {sanitize_http_error(detail)}") from error
     except BlockedAddress:
         raise
     except Exception as error:
-        raise WebApiError(f"Could not reach {url}: {error}") from error
+        from assistant.call_context import Cancelled
+        if isinstance(error, Cancelled):
+            raise
+        raise WebApiError(f"Could not reach {sanitize_http_error(url)}: {sanitize_http_error(error)}") from error
 
     try:
         return status, json.loads(text) if text else {}
