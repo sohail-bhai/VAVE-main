@@ -260,6 +260,37 @@ def data_state(directory=None) -> dict:
     return state
 
 
+def directory_manifest(directory: Path | str) -> dict:
+    """Recursive manifest mapping relative POSIX path -> (size, sha256)."""
+    import hashlib
+    root = Path(directory)
+    out = {}
+    if not root.exists():
+        return out
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        try:
+            rel = path.relative_to(root).as_posix()
+            data = path.read_bytes()
+            out[rel] = (len(data), hashlib.sha256(data).hexdigest())
+        except OSError:
+            continue
+    return out
+
+
+def diff_directory_manifests(before: dict, after: dict, ignore=None) -> dict:
+    """Compare two recursive directory manifests (added, modified, deleted)."""
+    ignored = set(ignore or ())
+    before_keys = {k for k in before if k not in ignored}
+    after_keys = {k for k in after if k not in ignored}
+    return {
+        "added": sorted(after_keys - before_keys),
+        "modified": sorted(k for k in (before_keys & after_keys) if before[k] != after[k]),
+        "deleted": sorted(before_keys - after_keys),
+    }
+
+
 def unexpected_changed_files(before, after) -> list:
     """Files in the data folder that existed before and a run rewrote.
 
@@ -662,6 +693,7 @@ def main(argv=None) -> int:
 
     before = data_snapshot()
     before_state = data_state()
+    before_manifest = directory_manifest(data_dir())
     config_before = config_fingerprint()
     try:
         with test_run_lock():
@@ -670,6 +702,14 @@ def main(argv=None) -> int:
         shutil.rmtree(state_root, ignore_errors=True)
     after = data_snapshot()
     after_state = data_state()
+    after_manifest = directory_manifest(data_dir())
+    manifest_diff = diff_directory_manifests(
+        before_manifest, after_manifest,
+        ignore=ALLOWED_DATA_NAMES | {"test_history.json"},
+    )
+    if manifest_diff["deleted"]:
+        print("[tests] note: this run deleted files from the real data folder: "
+              + ", ".join(manifest_diff["deleted"]), flush=True)
 
     config_after = config_fingerprint()
     config_changed = config_after != config_before

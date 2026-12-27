@@ -17,7 +17,9 @@
 | WP-3E.3 | 17 rows + `T-086` + `F-11` | **DONE (local)** | `d5d07eb`, `9117e88`, `219abce` | `170/170` + `8/8` focused OK + `WP3E3_CODING_SWARM_ACCEPTANCE.md` |
 | WP-3F.1 | 36 Google Workspace rows (`DEF-04`) | **DONE (local)** | `5f6b495`, `d796737` | `90/90` updated + `8/8` new OK + `WP3F1_GOOGLE_WORKSPACE_ACCEPTANCE.md` |
 | Final Verification & Handoff | `compileall`, smoke, capability sheet, phase3 audit, full strict-warnings gate, report | **DONE (local)** | `7570146` | Superseded by clean-worktree audit gate below |
-| Independent Post-Overnight Audit | Diff audit `34e402f..7570146`, 6 fixes (`P0` `email_tasks`, `P1` `folder_knowledge` redaction, 4× `P2`), clean-worktree gate | **DONE (local)** | `09cb0ae` | Clean detached worktree `09cb0ae`: `COMPILEALL=0`, `SMOKE=11/11`, `CAP_SHEET=0`, `PHASE3_AUDIT=0`, `3,709/3,709` `--strict-warnings` **`GATE_EXIT=0`** (`skipped=3`). See `docs/phase3/POST_OVERNIGHT_AUDIT.md` |
+| Independent Post-Overnight Audit | Diff audit `34e402f..7570146`, 6 fixes (`P0` `email_tasks`, `P1` `folder_knowledge` redaction, 4× `P2`), clean-worktree gate | **DONE (local)** | `09cb0ae`, `be1af4b` | Clean detached worktree `09cb0ae`: `3,709/3,709` `--strict-warnings` `GATE_EXIT=0` |
+| RC6 Final Hardening (1A-1E) | Result propagation, Drive redaction, `VAVE_DATA_DIR`, tool selection, `executor` signature dispatch | **DONE (local)** | `e726663`, `1592ebd` | Clean detached worktree `1592ebd`: `3,715/3,715` `--strict-warnings` `GATE_EXIT=0` |
+| RC6 External Audit Corrections (`RC6-01..13` / `DEF-43..52`) | False success, duplicate email, Drive deletion/isolation, central redaction, cache race, bounded fallback, `max_chars`, unverified `"submitted"`, upsert integrity, manifest diff | **VERIFYING** | — (committing next) | `14/14` failing-first→passing + `145/145` impacted OK; clean-worktree gate + secret scan + push to `origin/feature/alina-rc6-independent-review` next |
 
 ## Resume / Owner Morning Review Instructions
 1. Review `docs/phase3/OVERNIGHT_ENGINEERING_REPORT.md` and commit log `34e402f..HEAD` in worktree `C:\Users\shaik sohail ahmed\.deepai-code\worktrees\JarvisAssistant_V1_2_Config\t3-dc591636`.
