@@ -3,6 +3,7 @@
 - **Date:** 2026-12-27
 - **Branch:** `work/alina-overnight-intelligence-integration` (review branch target: `origin/feature/alina-rc6-independent-review`)
 - **Base Checkpoint Preserved:** `1592ebd132b0f9df271154f4e24745d38d035d10` (descending from `34e402f`)
+- **Verified Code SHA:** `82966fd2eb79f2e5b8a74533b32a4ce1e2e7e04f` (commits `91c8c69`, `e5a8c3d`, `f98c240`, `82966fd`)
 - **Owner `config.json` SHA-256:** `B0BC0F15D39A5C3BEF6979AD7DB074F749B6192BB4C25AAAB1EB07F590EA0942` (verified unchanged)
 - **Constraints Honoured:** Local text LLM `<=3B` (`qwen2.5:3b` only), cloud routing disabled, zero live integrations/accounts/desktop/audio, self-evolution disabled by default, `F-07` open, no merge to `main`, no RC6 tag, WP-3F.2 not started.
 
@@ -32,7 +33,15 @@
   - `100` records: `100` → **`0`** (default) / `<=3` (opt-in)
   - `1000` records: `1000` → **`0`** (default) / `<=3` (opt-in)
 - **Memory `max_chars=64` enforcement (`RC6-09`):** `1002` chars → **`<=64`** chars (`max_chars=0` → `""`).
-- **Focused regression suites:** `14/14` in `test_rc6_external_audit.py` (`3.266s`) and `145/145` across 12 impacted suites (`10.978s`).
+- **Focused regression suites:** `14/14` in `test_rc6_external_audit.py` (`3.266s`), `22/22` in `test_site_memory` + `test_chat_memory` (`2.972s`), `145/145` across 12 impacted suites (`10.978s`), and `55/55` after `82966fd` debug-logging fix (`test_no_new_silent_handlers` + `test_execution_result*` + `test_rc6_external_audit`).
+- **Clean detached-worktree full gate (`82966fd2eb79f2e5b8a74533b32a4ce1e2e7e04f`, `E:\tmp` isolation, proxy cleared):**
+  - `python -m compileall -q main.py assistant gui vave_gui.py`: exit `0`
+  - `python main.py --smoke-test`: `11/11 passed.` (exit `0`)
+  - `python -m assistant.capability_sheet --check`: `current` (exit `0`)
+  - `python scripts/phase3_audit.py --check`: `CHECK OK` (`rows=467`, `E0=14, E1=124, E2=266, E3=63`, `VERIFIED WORKING=256`, `PARTIALLY WORKING=31`, `UNVERIFIED=86`, `BLOCKED BY OWNER ACTION=49`, `BLOCKED BY ENVIRONMENT=39`, `DECOMMISSIONED=5`, `BROKEN=1`; exit `0`)
+  - `python scripts/run_tests.py --strict-warnings`: `273` modules, **`Ran 3729 tests in 1178.226s`**, **`OK (skipped=3)`** (exit `0`)
+  - Isolation & config: `real config unchanged: True`, `SENTINEL_HASH_MATCH=True`, zero unexpected new/modified/deleted files in `data/` (only allow-listed `startup.json` appeared in the detached worktree's `data/`; `6` temp files written inside isolated `E:\tmp` `VAVE_DATA_DIR`, removed after gate).
+- **Note on `82966fd`:** The initial gate on `f98c240` passed `3,728/3,729`; the sole failure was `test_no_new_bare_except_pass_handlers` on two new `except ...: pass` handlers in `assistant/execution_result.py`. `82966fd` logs only the exception type at `debug` level (never raw values) and resolved the ratchet cleanly.
 
 ## 3. Safe Index Rebuild Guidance (No Owner Indexes Touched)
 
@@ -40,6 +49,7 @@ Pre-fix ChromaDB indexes for opted-in local folders (`folder_knowledge`) and cac
 
 ## 4. Remaining Limitations
 
+- `DriveSemanticIndexer._last_account_id` is currently tracked in memory rather than persisted in SQLite across process restarts.
 - `F-07` remains open pending owner credential rotation.
 - Live Google Workspace OAuth, real ChromaDB ONNX embeddings, PDF extraction, `qwen2.5:3b` doc QA, and external coding CLIs remain owner-gated `WP-3H` checks.
 - Cross-process durable `notifier` event-ID deduplication and future `schema_version > 1` skew warning remain `P3` items.
