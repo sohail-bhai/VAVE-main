@@ -189,13 +189,27 @@ class Phase3AuditAndJsonReportTests(unittest.TestCase):
             env = dict(os.environ)
             env["PYTHONPATH"] = td + os.pathsep + env.get("PYTHONPATH", "")
             env["VAVE_DATA_DIR"] = str(Path(td) / "data")
-            # Invoke run_tests.main() via a tiny helper so we test the exact
-            # --json-report writer without executing the entire 3,700+ suite.
+            # Capture the synthetic run_tests output so it never pollutes the
+            # parent runner's stdout summary parser, and isolate the run lock
+            # so calling main() under run_tests.py can never self-deadlock.
+            import contextlib
             import scripts.run_tests as rt
 
+            env["VAVE_TEST_RUN_LOCK"] = str(Path(td) / "nested-run.lock")
             with mock.patch.object(rt, "modules", return_value=["test_sample_skip"]), \
                  mock.patch.object(rt, "record_run", return_value=[]), \
-                 mock.patch.dict(os.environ, env, clear=False):
+                 mock.patch.object(rt, "test_run_lock", return_value=contextlib.nullcontext()), \
+                 mock.patch.object(rt, "run_suite", side_effect=lambda cmd, env=None: (
+                     0,
+                     [
+                         "test_ok (test_sample_skip.S.test_ok) ... ok",
+                         "test_skip (test_sample_skip.S.test_skip) ... skipped 'synthetic reason'",
+                         "Ran 2 tests in 0.001s",
+                         "OK (skipped=1)",
+                     ],
+                 )), \
+                 mock.patch.dict(os.environ, env, clear=False), \
+                 mock.patch("sys.stdout"):
                 code = rt.main(["--json-report", str(report_file)])
             self.assertEqual(0, code)
             data = json.loads(report_file.read_text(encoding="utf-8"))
