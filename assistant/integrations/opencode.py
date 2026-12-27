@@ -109,11 +109,15 @@ def run_opencode(
 
     from assistant import guard
 
+    from assistant.call_context import Cancelled, check_cancelled
+    from assistant.secret_redaction import sanitize_text
+
     if guard.dry_run_active():
         work_dir = os.path.abspath(directory or os.getcwd())
         return {
             "ok": True,
             "dry_run": True,
+            "status": "dry_run",
             "output": (
                 f"DRY RUN: would launch OpenCode in {work_dir} for a "
                 f"{len(prompt)}-character task. No process was started."
@@ -122,10 +126,22 @@ def run_opencode(
             "error": "",
         }
 
+    try:
+        check_cancelled()
+    except Cancelled:
+        return {
+            "ok": False,
+            "status": "cancelled",
+            "output": "",
+            "exit_code": -1,
+            "error": "OpenCode task cancelled before execution.",
+        }
+
     cli = find_opencode_cli()
     if not cli:
         return {
             "ok": False,
+            "status": "not_installed",
             "output": "",
             "exit_code": -1,
             "error": "OpenCode CLI is not installed or could not be found.",
@@ -144,6 +160,7 @@ def run_opencode(
     except ValueError as exc:
         return {
             "ok": False,
+            "status": "invalid_input",
             "output": "",
             "exit_code": -1,
             "error": f"OpenCode task rejected: {exc}",
@@ -153,6 +170,7 @@ def run_opencode(
     if not os.path.isdir(work_dir):
         return {
             "ok": False,
+            "status": "invalid_input",
             "output": "",
             "exit_code": -1,
             "error": f"OpenCode working directory does not exist: {work_dir}",
@@ -176,30 +194,57 @@ def run_opencode(
             check=False,
         )
 
-        output = proc.stdout.strip()
-        err = proc.stderr.strip()
-        ok = proc.returncode == 0
-
+        output = (proc.stdout or "").strip()
+        err = (proc.stderr or "").strip()
+        if proc.returncode == 0:
+            if not output:
+                return {
+                    "ok": False,
+                    "status": "empty_output",
+                    "output": "",
+                    "exit_code": 0,
+                    "error": "OpenCode exited cleanly with empty output.",
+                }
+            safe_out, _ = sanitize_text(output)
+            return {
+                "ok": True,
+                "status": "success",
+                "output": safe_out,
+                "exit_code": 0,
+                "error": "",
+            }
+        low = f"{err}\n{output}".lower()
+        status = (
+            "needs_auth" if any(t in low for t in ("invalid api key", "unauthorized", "not logged in", "authentication", "login required"))
+            else ("unsupported" if any(t in low for t in ("unsupported version", "unknown flag", "unrecognized option")) else "failed")
+        )
+        safe_out, _ = sanitize_text(output)
+        safe_err, _ = sanitize_text(err or output)
         return {
-            "ok": ok,
-            "output": output,
+            "ok": False,
+            "status": status,
+            "output": safe_out,
             "exit_code": proc.returncode,
-            "error": err if not ok else "",
+            "error": safe_err,
         }
     except subprocess.TimeoutExpired:
         return {
             "ok": False,
+            "status": "timeout",
+            "uncertain": True,
             "output": "",
             "exit_code": -1,
-            "error": f"OpenCode task timed out after {timeout} seconds.",
+            "error": f"OpenCode task timed out after {timeout} seconds; outcome uncertain.",
         }
     except Exception as exc:
         logger.exception("OpenCode execution failed")
+        safe_err, _ = sanitize_text(str(exc))
         return {
             "ok": False,
+            "status": "failed",
             "output": "",
             "exit_code": -1,
-            "error": str(exc),
+            "error": safe_err,
         }
 
 

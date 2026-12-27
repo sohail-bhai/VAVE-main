@@ -168,22 +168,76 @@ def search_web(query):
     return "No results found on the web."
 
 def get_weather(city):
-    """Fetches the current live weather for a given city."""
+    """Fetches current weather for a given city without ever inventing data (T-054)."""
+    import datetime as _dt
+    import re as _re
+    import urllib.parse as _urlparse
+    from assistant.call_context import Cancelled, bounded_timeout, check_cancelled
+    from assistant.web_api import sanitize_http_error
+
+    clean_city = str(city or "").strip()
+    if not clean_city or len(clean_city) > 100 or not _re.fullmatch(r"[\w\s,.'\-]+", clean_city, flags=_re.UNICODE):
+        return "Could not fetch weather: please provide a valid city or location name."
+
+    try:
+        check_cancelled()
+    except Cancelled:
+        return "Cancelled weather lookup."
+
     try:
         import requests
-        # We use wttr.in because it is free and requires no API key.
-        response = requests.get(f"https://wttr.in/{city}?format=j1", timeout=5)
-        if response.status_code == 200:
-            data = response.json()
-            current = data['current_condition'][0]
-            temp = current['temp_C']
-            desc = current['weatherDesc'][0]['value']
-            feels = current['FeelsLikeC']
-            return f"The current weather in {city} is {desc} at {temp}°C, feels like {feels}°C."
-        else:
-            return f"Could not fetch weather for {city}. (Status code {response.status_code})"
+        url = f"https://wttr.in/{_urlparse.quote(clean_city, safe='')}?format=j1"
+        response = requests.get(url, timeout=bounded_timeout(5))
+    except Cancelled:
+        return "Cancelled weather lookup."
     except Exception as e:
-        return f"Error fetching weather: {e}"
+        name = type(e).__name__
+        if "Timeout" in name:
+            return f"Could not fetch weather for {clean_city}: request timed out."
+        return f"Error fetching weather for {clean_city}: {sanitize_http_error(e)}"
+
+    if response.status_code == 404:
+        return f"Could not find weather location '{clean_city}'."
+    if response.status_code != 200:
+        return f"Could not fetch weather for {clean_city}. (Status code {response.status_code})"
+
+    try:
+        data = response.json()
+    except Exception:
+        return f"Could not fetch weather for {clean_city}: malformed response."
+
+    if not isinstance(data, dict):
+        return f"Could not fetch weather for {clean_city}: malformed response."
+    conditions = data.get("current_condition")
+    if not isinstance(conditions, list) or not conditions or not isinstance(conditions[0], dict):
+        return f"Could not fetch weather for {clean_city}: incomplete weather data."
+
+    current = conditions[0]
+    temp = current.get("temp_C")
+    feels = current.get("FeelsLikeC")
+    desc_list = current.get("weatherDesc")
+    desc = (
+        desc_list[0].get("value")
+        if isinstance(desc_list, list) and desc_list and isinstance(desc_list[0], dict)
+        else None
+    )
+    if temp is None or desc is None or feels is None or str(temp).strip() == "" or str(desc).strip() == "":
+        return f"Could not fetch weather for {clean_city}: incomplete weather data."
+
+    # Flag explicitly stale observations instead of presenting them as current.
+    obs_raw = str(current.get("observed_at") or "").strip()
+    if obs_raw:
+        try:
+            obs_dt = _dt.datetime.fromisoformat(obs_raw.replace("Z", "+00:00"))
+            if obs_dt.tzinfo is None:
+                obs_dt = obs_dt.replace(tzinfo=_dt.timezone.utc)
+            age_seconds = (_dt.datetime.now(_dt.timezone.utc) - obs_dt).total_seconds()
+            if age_seconds > 6 * 3600:
+                return f"Weather data for {clean_city} is stale (last observed {obs_raw}): {desc} at {temp}°C, feels like {feels}°C."
+        except ValueError:
+            return f"Could not verify freshness of weather data for {clean_city}."
+
+    return f"The current weather in {clean_city} is {desc} at {temp}°C, feels like {feels}°C."
 
 def tell_battery():
     try:

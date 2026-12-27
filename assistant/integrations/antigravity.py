@@ -66,11 +66,14 @@ def run_antigravity_task(
         return {"ok": False, "error": "Antigravity task prompt is empty."}
 
     from assistant import guard
+    from assistant.call_context import Cancelled, check_cancelled
+    from assistant.secret_redaction import sanitize_text
 
     if guard.dry_run_active():
         return {
             "ok": True,
             "dry_run": True,
+            "status": "dry_run",
             "output": (
                 f"DRY RUN: would delegate prompt ({len(prompt)} chars) to "
                 f"Antigravity model {model}. No process was started."
@@ -80,11 +83,25 @@ def run_antigravity_task(
             "model": model,
         }
 
+    try:
+        check_cancelled()
+    except Cancelled:
+        return {
+            "ok": False,
+            "status": "cancelled",
+            "error": "Antigravity task cancelled before execution.",
+            "exit_code": -1,
+            "engine": "antigravity",
+        }
+
     cli = get_agentapi_path()
     if not cli:
         return {
             "ok": False,
+            "status": "not_installed",
             "error": "Antigravity Agent API CLI (agentapi.bat) not found.",
+            "exit_code": -1,
+            "engine": "antigravity",
         }
 
     valid_models = ("flash_lite", "flash", "pro")
@@ -98,11 +115,12 @@ def run_antigravity_task(
             prompt,
         )
     except ValueError as exc:
-        return {"ok": False, "error": f"Antigravity task rejected: {exc}"}
+        return {"ok": False, "status": "invalid_input", "error": f"Antigravity task rejected: {exc}"}
     target_dir = os.path.abspath(directory)
     if not os.path.isdir(target_dir):
         return {
             "ok": False,
+            "status": "invalid_input",
             "error": f"Antigravity working directory does not exist: {target_dir}",
         }
 
@@ -124,11 +142,40 @@ def run_antigravity_task(
             errors="replace",
             check=False,
         )
-        output = (proc.stdout + "\n" + proc.stderr).strip()
-        ok = proc.returncode == 0
+        stdout = (proc.stdout or "").strip()
+        stderr = (proc.stderr or "").strip()
+        combined = f"{stdout}\n{stderr}".strip()
+        if proc.returncode == 0:
+            if not combined:
+                return {
+                    "ok": False,
+                    "status": "empty_output",
+                    "output": "",
+                    "exit_code": 0,
+                    "error": "Antigravity exited cleanly with empty output.",
+                    "engine": "antigravity",
+                    "model": chosen_model,
+                }
+            safe_out, _ = sanitize_text(combined)
+            return {
+                "ok": True,
+                "status": "success",
+                "output": safe_out,
+                "exit_code": 0,
+                "engine": "antigravity",
+                "model": chosen_model,
+            }
+        low = combined.lower()
+        status = (
+            "needs_auth" if any(t in low for t in ("invalid api key", "unauthorized", "not logged in", "authentication", "login required"))
+            else ("unsupported" if any(t in low for t in ("unsupported version", "unknown flag", "unrecognized option")) else "failed")
+        )
+        safe_out, _ = sanitize_text(combined)
         return {
-            "ok": ok,
-            "output": output,
+            "ok": False,
+            "status": status,
+            "output": safe_out,
+            "error": safe_out,
             "exit_code": proc.returncode,
             "engine": "antigravity",
             "model": chosen_model,
@@ -136,14 +183,18 @@ def run_antigravity_task(
     except subprocess.TimeoutExpired:
         return {
             "ok": False,
-            "error": f"Antigravity task timed out after {timeout} seconds.",
+            "status": "timeout",
+            "uncertain": True,
+            "error": f"Antigravity task timed out after {timeout} seconds; outcome uncertain.",
             "exit_code": -1,
             "engine": "antigravity",
         }
     except Exception as exc:
+        safe_err, _ = sanitize_text(str(exc))
         return {
             "ok": False,
-            "error": f"Antigravity execution failed: {exc}",
+            "status": "failed",
+            "error": f"Antigravity execution failed: {safe_err}",
             "exit_code": -1,
             "engine": "antigravity",
         }

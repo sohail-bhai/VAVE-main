@@ -58,6 +58,15 @@ def is_openclaw_available() -> bool:
     return find_openclaw_cli() is not None
 
 
+def _classify_cli_failure(exit_code: int, text: str) -> str:
+    low = (text or "").lower()
+    if any(tok in low for tok in ("invalid api key", "unauthorized", "not logged in", "authentication", "auth token", "login required")):
+        return "needs_auth"
+    if any(tok in low for tok in ("unsupported version", "unknown flag", "unrecognized option", "requires version", "too old")):
+        return "unsupported"
+    return "failed"
+
+
 def run_openclaw(
     subcommand: str,
     args: Optional[List[str]] = None,
@@ -73,12 +82,16 @@ def run_openclaw(
         directory: Working directory.
 
     Returns:
-        Dict with keys: ok (bool), output (str), exit_code (int), error (str).
+        Dict with keys: ok (bool), status (str), output (str), exit_code (int), error (str).
     """
+    from assistant.call_context import Cancelled, bounded_timeout, check_cancelled
+    from assistant.secret_redaction import sanitize_text
+
     subcommand = str(subcommand or "").strip()
     if not _SUBCOMMAND_RE.fullmatch(subcommand):
         return {
             "ok": False,
+            "status": "invalid_input",
             "output": "",
             "exit_code": -1,
             "error": "OpenClaw subcommand is empty or invalid.",
@@ -91,6 +104,7 @@ def run_openclaw(
         return {
             "ok": True,
             "dry_run": True,
+            "status": "dry_run",
             "output": (
                 f"DRY RUN: would run OpenClaw subcommand '{subcommand}' with "
                 f"{len(args or [])} argument(s) in {work_dir}. No process was started."
@@ -99,10 +113,22 @@ def run_openclaw(
             "error": "",
         }
 
+    try:
+        check_cancelled()
+    except Cancelled:
+        return {
+            "ok": False,
+            "status": "cancelled",
+            "output": "",
+            "exit_code": -1,
+            "error": "OpenClaw command cancelled before execution.",
+        }
+
     cli = find_openclaw_cli()
     if not cli:
         return {
             "ok": False,
+            "status": "not_installed",
             "output": "",
             "exit_code": -1,
             "error": "OpenClaw / Clawdbot CLI is not installed or could not be found.",
@@ -114,6 +140,7 @@ def run_openclaw(
     except ValueError as exc:
         return {
             "ok": False,
+            "status": "invalid_input",
             "output": "",
             "exit_code": -1,
             "error": f"OpenClaw command rejected: {exc}",
@@ -123,6 +150,7 @@ def run_openclaw(
     if not os.path.isdir(work_dir):
         return {
             "ok": False,
+            "status": "invalid_input",
             "output": "",
             "exit_code": -1,
             "error": f"OpenClaw working directory does not exist: {work_dir}",
@@ -145,33 +173,58 @@ def run_openclaw(
             cwd=work_dir,
             capture_output=True,
             text=True,
-            timeout=timeout,
+            timeout=bounded_timeout(timeout),
             encoding="utf-8",
             errors="replace",
             check=False,
         )
 
-        ok = proc.returncode == 0
+        stdout = (proc.stdout or "").strip()
+        stderr = (proc.stderr or "").strip()
+        if proc.returncode == 0:
+            if not stdout:
+                return {
+                    "ok": False,
+                    "status": "empty_output",
+                    "output": "",
+                    "exit_code": 0,
+                    "error": "OpenClaw exited cleanly with empty output.",
+                }
+            safe_out, _ = sanitize_text(stdout)
+            return {
+                "ok": True,
+                "status": "success",
+                "output": safe_out,
+                "exit_code": 0,
+                "error": "",
+            }
+        safe_err, _ = sanitize_text(stderr or stdout)
+        safe_out, _ = sanitize_text(stdout)
         return {
-            "ok": ok,
-            "output": proc.stdout.strip(),
+            "ok": False,
+            "status": _classify_cli_failure(proc.returncode, f"{stderr}\n{stdout}"),
+            "output": safe_out,
             "exit_code": proc.returncode,
-            "error": proc.stderr.strip() if not ok else "",
+            "error": safe_err,
         }
     except subprocess.TimeoutExpired:
         return {
             "ok": False,
+            "status": "timeout",
+            "uncertain": True,
             "output": "",
             "exit_code": -1,
-            "error": f"OpenClaw command timed out after {timeout} seconds.",
+            "error": f"OpenClaw command timed out after {timeout} seconds; outcome uncertain.",
         }
     except Exception as exc:
         logger.exception("OpenClaw command execution failed")
+        safe_err, _ = sanitize_text(str(exc))
         return {
             "ok": False,
+            "status": "failed",
             "output": "",
             "exit_code": -1,
-            "error": str(exc),
+            "error": safe_err,
         }
 
 
