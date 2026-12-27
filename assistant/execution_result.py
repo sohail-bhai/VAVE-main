@@ -131,7 +131,7 @@ class ActionResult:
 
 def _summary_of(value: Any) -> str:
     if isinstance(value, dict):
-        for key in ("output", "report", "summary", "message", "result"):
+        for key in ("output", "report", "summary", "message", "result", "notice"):
             text = str(value.get(key) or "").strip()
             if text:
                 return _redact_text(text)[:300]
@@ -192,7 +192,14 @@ def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResu
                             summary=_summary_of(value),
                             detail="dry run: no action was executed",
                             verification=Verification.NONE)
-    if raw_status == "unsupported":
+    if value.get("demo") and not value.get("live"):
+        return ActionResult(
+            ActionStatus.DRY_RUN, tool=tool,
+            summary=_summary_of(value),
+            detail="demo mode: example data only, not executed against Google",
+            verification=Verification.NONE,
+        )
+    if raw_status in ("unsupported", "not_configured", "unavailable"):
         return ActionResult(ActionStatus.UNSUPPORTED, tool=tool,
                             summary=_summary_of(value),
                             verification=Verification.NONE)
@@ -204,7 +211,7 @@ def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResu
         return ActionResult(ActionStatus.APPROVAL_REQUIRED, tool=tool,
                             summary=_summary_of(value),
                             verification=Verification.NONE)
-    if raw_status in ("blocked", "denied", "rejected"):
+    if raw_status in ("blocked", "denied", "rejected", "needs_auth", "needs_authorization", "auth_expired", "permission_denied"):
         return ActionResult(ActionStatus.BLOCKED, tool=tool,
                             summary=_summary_of(value),
                             verification=Verification.NONE)
@@ -213,7 +220,7 @@ def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResu
                             summary=_summary_of(value),
                             detail=_redact_text(value.get("detail") or value.get("reason") or "")[:300],
                             verification=verification)
-    if raw_status in ("failed", "failure", "error", "errored"):
+    if raw_status in ("failed", "failure", "error", "errored", "quota_exceeded", "rate_limited"):
         return ActionResult(ActionStatus.FAILED, tool=tool,
                             summary=_summary_of(value) or _redact_text(value.get("error") or raw_status)[:300],
                             verification=verification)

@@ -2,6 +2,13 @@
 
 Handles searching messages, reading/summarizing emails, drafting messages,
 and sending emails with safety controls.
+
+WP-3F.1 / DEF-04 contract:
+- Live API failures NEVER fall back to example data.
+- Disconnected Gmail returns explicit ``not_configured``/``needs_auth``/``auth_expired``
+  unless ``demo_commands_enabled`` is explicitly ``True``.
+- Demo fixtures set ``live=False, demo=True, status="demo", verified=False``
+  with an explicit notice.
 """
 
 import base64
@@ -10,9 +17,23 @@ import re
 import time
 import uuid
 from email.mime.text import MIMEText
-from typing import List, Dict, Any
+from typing import Any, Dict, List
 
 from assistant.workspace.auth import get_google_service
+from assistant.workspace.result import (
+    STATUS_LIVE,
+    WorkspaceList,
+    api_error_list,
+    api_error_result,
+    cancelled_result,
+    demo_dict,
+    demo_list,
+    disconnected_list,
+    disconnected_result,
+    is_cancelled,
+    is_demo_enabled,
+    workspace_result,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,15 +75,23 @@ _mock_emails: List[Dict[str, Any]] = [
 ]
 
 
-def search_emails(query: str = "is:unread", max_results: int = 5) -> List[Dict[str, Any]]:
+def search_emails(query: str = "is:unread", max_results: int = 5) -> WorkspaceList:
     """Searches Gmail messages using standard Gmail query syntax."""
+    if is_cancelled():
+        env = cancelled_result("Gmail", "search")
+        return WorkspaceList((), live=False, demo=False, ok=False, status=env["status"], notice=env["notice"], error=env["error"])
+
+    limit = max(1, int(max_results))
     service = get_google_service("gmail", "v1")
     if service is not None:
         try:
-            results = service.users().messages().list(userId="me", q=query, maxResults=max_results).execute()
+            results = service.users().messages().list(userId="me", q=query, maxResults=limit).execute()
             messages = results.get("messages", [])
             output = []
             for msg_meta in messages:
+                if is_cancelled():
+                    env = cancelled_result("Gmail", "search")
+                    return WorkspaceList((), live=True, demo=False, ok=False, status=env["status"], notice=env["notice"], error=env["error"])
                 msg = service.users().messages().get(userId="me", id=msg_meta["id"], format="full").execute()
                 headers = {h["name"].lower(): h["value"] for h in msg.get("payload", {}).get("headers", [])}
                 output.append({
@@ -70,36 +99,48 @@ def search_emails(query: str = "is:unread", max_results: int = 5) -> List[Dict[s
                     "sender": headers.get("from", "Unknown"),
                     "subject": headers.get("subject", "(No Subject)"),
                     "snippet": msg.get("snippet", ""),
-                    "unread": "UNREAD" in msg.get("labelIds", [])
+                    "unread": "UNREAD" in msg.get("labelIds", []),
                 })
-            return output
+            return WorkspaceList(output, live=True, demo=False, ok=True, status=STATUS_LIVE)
         except Exception as e:
-            logger.error(f"Gmail search error: {e}")
+            logger.error("Gmail search error: %s", type(e).__name__)
+            return api_error_list("Gmail", e, operation="search")
 
-    # Fallback to demo mock emails
-    q_lower = query.lower().strip()
-    is_unread_query = ("unread" in q_lower)
+    if not is_demo_enabled():
+        return disconnected_list("Gmail", action="search messages")
+
+    q_lower = str(query or "").lower().strip()
+    is_unread_query = "unread" in q_lower
     matches = []
     for m in _mock_emails:
         if is_unread_query and not m.get("unread"):
             continue
-        if not is_unread_query:
+        if not is_unread_query and q_lower:
             if (
                 q_lower not in m["subject"].lower()
                 and q_lower not in m["sender"].lower()
                 and q_lower not in m.get("body", "").lower()
             ):
                 continue
-        matches.append(m)
-    return [dict(m) for m in matches[:max_results]] or [dict(m) for m in _mock_emails[:max_results]]
+        matches.append(dict(m, live=False, demo=True))
+    return demo_list("Gmail", matches[:limit])
 
 
 def read_email(message_id: str) -> Dict[str, Any]:
     """Reads full content of a message."""
+    clean_id = str(message_id or "").strip()
+    if not clean_id:
+        return workspace_result(
+            live=False, demo=False, ok=False, status="error",
+            notice="Message ID is required.", error="Message ID is required.",
+        )
+    if is_cancelled():
+        return cancelled_result("Gmail", "read")
+
     service = get_google_service("gmail", "v1")
     if service is not None:
         try:
-            msg = service.users().messages().get(userId="me", id=message_id, format="full").execute()
+            msg = service.users().messages().get(userId="me", id=clean_id, format="full").execute()
             headers = {h["name"].lower(): h["value"] for h in msg.get("payload", {}).get("headers", [])}
             body = ""
             payload = msg.get("payload", {})
@@ -115,29 +156,52 @@ def read_email(message_id: str) -> Dict[str, Any]:
                         if part.get("mimeType") == "text/html" and "data" in part.get("body", {}):
                             raw_html = base64.urlsafe_b64decode(part["body"]["data"]).decode("utf-8", errors="replace")
                             body += re.sub(r"<[^>]+>", " ", raw_html).strip()
-            return {
-                "id": message_id,
-                "sender": headers.get("from", ""),
-                "subject": headers.get("subject", ""),
-                "snippet": msg.get("snippet", ""),
-                "body": body or msg.get("snippet", "")
-            }
+            return workspace_result(
+                live=True,
+                demo=False,
+                ok=True,
+                status=STATUS_LIVE,
+                id=clean_id,
+                sender=headers.get("from", ""),
+                subject=headers.get("subject", ""),
+                snippet=msg.get("snippet", ""),
+                body=body or msg.get("snippet", ""),
+            )
         except Exception as e:
-            logger.error(f"Failed to read email {message_id}: {e}")
+            logger.error("Failed to read email %s: %s", clean_id, type(e).__name__)
+            return api_error_result("Gmail", e, operation="read")
+
+    if not is_demo_enabled():
+        return disconnected_result("Gmail", action="read messages")
 
     for m in _mock_emails:
-        if m["id"] == message_id:
-            return dict(m)
-    return {"id": message_id, "subject": "Email", "body": "Content simulated for demo."}
+        if m["id"] == clean_id:
+            return demo_dict("Gmail", f"Example email '{m['subject']}'.", **dict(m))
+    return demo_dict(
+        "Gmail",
+        f"Example placeholder; message '{clean_id}' not found in demo fixtures.",
+        id=clean_id,
+        subject="",
+        body="",
+    )
 
 
 def summarize_emails(limit: int = 5) -> str:
     """Retrieves recent unread emails and formats a concise executive summary."""
     emails = search_emails("is:unread", max_results=limit)
+    if not emails.ok:
+        return emails.notice
     if not emails:
-        return "You have no unread emails."
+        prefix = "[Demo Mode] " if emails.demo else ""
+        return f"{prefix}You have no unread emails."
 
-    summary = f"You have {len(emails)} unread email(s):\n"
+    header = (
+        f"[Demo Mode] Example data only — Google is not connected.\n"
+        f"You have {len(emails)} example unread email(s):\n"
+        if emails.demo
+        else f"You have {len(emails)} unread email(s):\n"
+    )
+    summary = header
     for idx, em in enumerate(emails, start=1):
         summary += f"\n{idx}. From: {em['sender']}\n   Subject: {em['subject']}\n   Summary: {em['snippet']}\n"
     return summary
@@ -148,6 +212,8 @@ def draft_email(to: str, subject: str, body: str) -> Dict[str, Any]:
     to_clean = (to or "").strip()
     if not validate_email_recipient(to_clean):
         raise ValueError(f"Invalid recipient email address: '{to}'")
+    if is_cancelled():
+        return cancelled_result("Gmail", "draft")
 
     service = get_google_service("gmail", "v1")
     if service is not None:
@@ -159,43 +225,52 @@ def draft_email(to: str, subject: str, body: str) -> Dict[str, Any]:
             draft = service.users().drafts().create(userId="me", body={"message": {"raw": raw_msg}}).execute()
             draft_id = draft.get("id")
 
-            # Verify draft existence
             verified = False
             if draft_id:
                 try:
                     verified_draft = service.users().drafts().get(userId="me", id=draft_id).execute()
                     verified = bool(verified_draft and verified_draft.get("id") == draft_id)
                 except Exception as verify_err:
-                    logger.warning("Could not verify draft %s: %s", draft_id, verify_err)
+                    logger.warning("Could not verify draft %s: %s", draft_id, type(verify_err).__name__)
 
-            logger.info(f"Created and verified draft in Gmail: '{subject}' to {to_clean} (ID: {draft_id})")
-            return {
-                "id": draft_id,
-                "draft_id": draft_id,
-                "status": "drafted",
-                "to": to_clean,
-                "subject": subject,
-                "body": body,
-                "verified": verified,
-                "notice": f"Draft created in Gmail (ID: {draft_id}) and verified."
-            }
+            logger.info("Created draft in Gmail (ID: %s, verified=%s)", draft_id, verified)
+            notice = (
+                f"Draft created in Gmail (ID: {draft_id}) and verified."
+                if verified
+                else f"Draft created in Gmail (ID: {draft_id}); verification could not be confirmed."
+            )
+            return workspace_result(
+                live=True,
+                demo=False,
+                ok=True,
+                status="drafted",
+                notice=notice,
+                id=draft_id,
+                draft_id=draft_id,
+                to=to_clean,
+                subject=subject,
+                body=body,
+                verified=verified,
+            )
         except Exception as e:
-            logger.error(f"Failed to create draft: {e}")
+            logger.error("Failed to create draft: %s", type(e).__name__)
+            return api_error_result("Gmail", e, operation="draft", uncertain=isinstance(e, TimeoutError))
 
-    # Demo mode fallback
+    if not is_demo_enabled():
+        return disconnected_result("Gmail", action="draft email")
+
     draft_id = f"draft_{uuid.uuid4().hex[:8]}"
-    logger.info(f"[Demo Mode] Created draft '{subject}' to {to_clean} (ID: {draft_id})")
-    return {
-        "id": draft_id,
-        "draft_id": draft_id,
-        "to": to_clean,
-        "subject": subject,
-        "body": body,
-        "status": "drafted",
-        "verified": True,
-        "demo": True,
-        "notice": f"[Demo Mode] Draft created (ID: {draft_id}) and verified."
-    }
+    logger.info("[Demo Mode] Created simulated draft (ID: %s)", draft_id)
+    return demo_dict(
+        "Gmail",
+        f"Simulated draft (ID: {draft_id}); nothing saved in Gmail.",
+        id=draft_id,
+        draft_id=draft_id,
+        to=to_clean,
+        subject=subject,
+        body=body,
+        verified=False,
+    )
 
 
 def send_email(to: str, subject: str, body: str) -> Dict[str, Any]:
@@ -203,6 +278,8 @@ def send_email(to: str, subject: str, body: str) -> Dict[str, Any]:
     to_clean = (to or "").strip()
     if not validate_email_recipient(to_clean):
         raise ValueError(f"Invalid recipient email address: '{to}'")
+    if is_cancelled():
+        return cancelled_result("Gmail", "send")
 
     service = get_google_service("gmail", "v1")
     if service is not None:
@@ -214,40 +291,50 @@ def send_email(to: str, subject: str, body: str) -> Dict[str, Any]:
             sent = service.users().messages().send(userId="me", body={"raw": raw_msg}).execute()
             msg_id = sent.get("id")
 
-            # Verify that message was recorded in Sent
             verified = False
             if msg_id:
                 try:
                     verified_msg = service.users().messages().get(userId="me", id=msg_id, format="minimal").execute()
                     labels = verified_msg.get("labelIds", [])
-                    verified = "SENT" in labels or bool(verified_msg.get("id"))
+                    verified = "SENT" in labels
                 except Exception as verify_err:
-                    logger.warning("Could not verify sent message %s: %s", msg_id, verify_err)
+                    logger.warning("Could not verify sent message %s: %s", msg_id, type(verify_err).__name__)
 
-            logger.info(f"Sent and verified email: '{subject}' to {to_clean} (ID: {msg_id})")
-            return {
-                "id": msg_id,
-                "message_id": msg_id,
-                "status": "sent",
-                "to": to_clean,
-                "subject": subject,
-                "verified": verified,
-                "sent_at": time.time(),
-                "notice": f"Email sent and verified in Gmail (ID: {msg_id})."
-            }
+            logger.info("Sent email via Gmail (ID: %s, verified=%s)", msg_id, verified)
+            notice = (
+                f"Email sent and verified in Gmail (ID: {msg_id})."
+                if verified
+                else f"Email submitted to Gmail (ID: {msg_id}); Sent label could not be independently verified."
+            )
+            return workspace_result(
+                live=True,
+                demo=False,
+                ok=True,
+                status="sent",
+                notice=notice,
+                id=msg_id,
+                message_id=msg_id,
+                to=to_clean,
+                subject=subject,
+                verified=verified,
+                sent_at=time.time(),
+            )
         except Exception as e:
-            logger.error(f"Failed to send email: {e}")
+            logger.error("Failed to send email: %s", type(e).__name__)
+            return api_error_result("Gmail", e, operation="send", uncertain=isinstance(e, TimeoutError))
+
+    if not is_demo_enabled():
+        return disconnected_result("Gmail", action="send email")
 
     sent_id = f"sent_{uuid.uuid4().hex[:8]}"
-    logger.info(f"[Demo Mode] Sent email '{subject}' to {to_clean} (ID: {sent_id})")
-    return {
-        "id": sent_id,
-        "message_id": sent_id,
-        "to": to_clean,
-        "subject": subject,
-        "status": "sent",
-        "verified": True,
-        "demo": True,
-        "sent_at": time.time(),
-        "notice": f"[Demo Mode] Sent email '{subject}' to {to_clean} (ID: {sent_id}) and verified."
-    }
+    logger.info("[Demo Mode] Simulated email send (ID: %s)", sent_id)
+    return demo_dict(
+        "Gmail",
+        f"Simulated sending '{subject}' to {to_clean} (ID: {sent_id}); no email left your computer.",
+        id=sent_id,
+        message_id=sent_id,
+        to=to_clean,
+        subject=subject,
+        verified=False,
+        sent_at=time.time(),
+    )

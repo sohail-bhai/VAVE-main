@@ -75,18 +75,24 @@ class WorkspaceGateway:
 
     def get_status(self) -> Dict[str, Any]:
         """Connection state in the words a screen can show directly."""
+        from assistant.workspace.result import is_demo_enabled
+
         state = auth.connection_state()
         live = state["state"] == auth.LIVE
+        demo_on = (not live) and is_demo_enabled()
+        mode = "live" if live else ("demo" if demo_on else "unavailable")
+        svc_status = "online" if live else ("demo" if demo_on else state["state"])
         return {
             "connected": live,
             "state": state["state"],
             "revoked": bool(state.get("revoked")),
             "reason": str(state.get("reason") or ""),
             "detail": state["detail"],
-            "mode": "live" if live else "demo",
+            "mode": mode,
+            "demo_enabled": demo_on,
             "account": self.account_email() if live else "",
             "services": {
-                key: {"status": "online" if live else "demo", "label": label}
+                key: {"status": svc_status, "label": label}
                 for key, label in SERVICE_LABELS.items()
             },
             "capabilities": list(self._capabilities.keys()),
@@ -118,14 +124,19 @@ class WorkspaceGateway:
 
         from assistant import guard
         if guard.dry_run_active() and capability in _MUTATING_CAPABILITIES:
+            summary = (
+                f"DRY RUN: would execute {capability} with fields "
+                f"{sorted(kwargs)}. No Google Workspace data changed."
+            )
             return {
                 "ok": True,
+                "live": False,
+                "demo": False,
                 "dry_run": True,
+                "status": "dry_run",
+                "notice": summary,
                 "capability": capability,
-                "summary": (
-                    f"DRY RUN: would execute {capability} with fields "
-                    f"{sorted(kwargs)}. No Google Workspace data changed."
-                ),
+                "summary": summary,
             }
 
         handler = self._capabilities[capability]

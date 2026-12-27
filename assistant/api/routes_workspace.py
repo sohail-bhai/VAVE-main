@@ -62,20 +62,49 @@ def register_workspace_routes(app, plane):
 
     def _google_payload(items, **extra):
         """Every Google answer says which it is, so no screen has to guess."""
-        body = {"live": _google_live(), "items": items}
-        if not body["live"]:
-            body["notice"] = ("Google isn't connected yet. These are examples, "
-                              "not your data.")
+        has_env = hasattr(items, "live") and hasattr(items, "demo")
+        live = bool(items.live) if has_env else _google_live()
+        demo = bool(items.demo) if has_env else False
+        status = str(getattr(items, "status", "live" if live else "unavailable"))
+        notice = str(getattr(items, "notice", "") or "")
+        body = {
+            "live": live,
+            "demo": demo,
+            "status": status,
+            "items": items,
+        }
+        if not live:
+            if notice:
+                body["notice"] = notice
+            elif demo:
+                body["notice"] = ("Google isn't connected yet. These are examples, "
+                                  "not your data.")
+            else:
+                body["notice"] = "Google isn't connected yet."
         body.update(extra)
         return body
 
     def _dry_result(value):
         return isinstance(value, dict) and bool(value.get("dry_run"))
 
+    def _demo_result(value):
+        return isinstance(value, dict) and bool(value.get("demo")) and not bool(value.get("live"))
+
+    def _failed_result(value):
+        return isinstance(value, dict) and (value.get("ok") is False or (
+            str(value.get("status") or "").lower() in (
+                "not_configured", "needs_auth", "auth_expired", "permission_denied",
+                "quota_exceeded", "timeout", "error", "partial", "cancelled", "unavailable",
+            )
+        ))
+
     def _google_live_for(value):
-        # A rehearsal must not load or refresh OAuth credentials merely to
-        # decorate its response.
-        return False if _dry_result(value) else _google_live()
+        # A rehearsal or demo/error result must not claim live execution.
+        if _dry_result(value):
+            return False
+        if isinstance(value, dict) and "live" in value:
+            return bool(value["live"])
+        return _google_live()
 
     def _fingerprint(action, arguments):
         """Bind an approval to one specific action.
@@ -209,12 +238,19 @@ def register_workspace_routes(app, plane):
         try:
             result = _google().execute_capability(
                 "google.gmail.draft", to=body.to, subject=body.subject, body=body.body)
-            plane.record(
-                f"Rehearsed drafting an email to {body.to}."
-                if _dry_result(result)
-                else f"Drafted an email to {body.to}."
-            )
-            return {"live": _google_live_for(result), "draft": result}
+            dry = _dry_result(result)
+            demo = _demo_result(result)
+            failed = _failed_result(result)
+            status = "dry_run" if dry else ("demo" if demo else (str(result.get("status")) if failed else "drafted"))
+            if dry:
+                plane.record(f"Rehearsed drafting an email to {body.to}.", result="dry_run")
+            elif demo:
+                plane.record(f"[Demo Mode] Simulated drafting an email to {body.to}.", result="demo")
+            elif failed:
+                plane.record(f"Could not draft email to {body.to}: {result.get('notice') or status}", result=status)
+            else:
+                plane.record(f"Drafted an email to {body.to}.", result="drafted")
+            return {"live": _google_live_for(result), "demo": demo, "status": status, "draft": result}
         except ValueError as err:
             raise HTTPException(status_code=400, detail=str(err))
 
@@ -237,12 +273,18 @@ def register_workspace_routes(app, plane):
         try:
             result = _google().execute_capability("google.gmail.send", **arguments)
             dry = _dry_result(result)
-            plane.record(
-                f"Rehearsed sending an email to {body.to}."
-                if dry else f"Sent an email to {body.to}.",
-                result="dry_run" if dry else "sent",
-            )
-            return {"live": _google_live_for(result), "status": "dry_run" if dry else "sent", "message": result}
+            demo = _demo_result(result)
+            failed = _failed_result(result)
+            status = "dry_run" if dry else ("demo" if demo else (str(result.get("status")) if failed else "sent"))
+            if dry:
+                plane.record(f"Rehearsed sending an email to {body.to}.", result="dry_run")
+            elif demo:
+                plane.record(f"[Demo Mode] Simulated sending an email to {body.to}.", result="demo")
+            elif failed:
+                plane.record(f"Could not send email to {body.to}: {result.get('notice') or status}", result=status)
+            else:
+                plane.record(f"Sent an email to {body.to}.", result="sent")
+            return {"live": _google_live_for(result), "demo": demo, "status": status, "message": result}
         except ValueError as err:
             raise HTTPException(status_code=400, detail=str(err))
 
@@ -270,36 +312,56 @@ def register_workspace_routes(app, plane):
             end_iso=body.start_time_iso or "") if body.start_time_iso and not guard.dry_run_active() else []
         result = _google().execute_capability("google.calendar.write", **arguments)
         dry = _dry_result(result)
-        plane.record(
-            f"Rehearsed adding \"{body.summary}\" to your calendar."
-            if dry else f"Added \"{body.summary}\" to your calendar.",
-            result="dry_run" if dry else "created",
-        )
-        return {"live": _google_live_for(result), "event": result, "conflicts": conflicts}
+        demo = _demo_result(result)
+        failed = _failed_result(result)
+        status = "dry_run" if dry else ("demo" if demo else (str(result.get("status")) if failed else "created"))
+        if dry:
+            plane.record(f"Rehearsed adding \"{body.summary}\" to your calendar.", result="dry_run")
+        elif demo:
+            plane.record(f"[Demo Mode] Simulated adding \"{body.summary}\" to your calendar.", result="demo")
+        elif failed:
+            plane.record(f"Could not add \"{body.summary}\" to calendar: {result.get('notice') or status}", result=status)
+        else:
+            plane.record(f"Added \"{body.summary}\" to your calendar.", result="created")
+        return {"live": _google_live_for(result), "demo": demo, "status": status, "event": result, "conflicts": conflicts}
 
     @app.post("/api/google/docs", status_code=201, tags=["google"])
     def google_create_doc(body: NewDocRequest):
         """A new document in your own Drive. Nothing is shared by creating it."""
         result = _google().execute_capability(
             "google.docs.create", title=body.title, content=body.content)
-        plane.record(
-            f"Rehearsed creating the document \"{body.title}\"."
-            if _dry_result(result)
-            else f"Created the document \"{body.title}\"."
-        )
-        return {"live": _google_live_for(result), "document": result}
+        dry = _dry_result(result)
+        demo = _demo_result(result)
+        failed = _failed_result(result)
+        status = "dry_run" if dry else ("demo" if demo else (str(result.get("status")) if failed else "created"))
+        if dry:
+            plane.record(f"Rehearsed creating the document \"{body.title}\".", result="dry_run")
+        elif demo:
+            plane.record(f"[Demo Mode] Simulated creating the document \"{body.title}\".", result="demo")
+        elif failed:
+            plane.record(f"Could not create document \"{body.title}\": {result.get('notice') or status}", result=status)
+        else:
+            plane.record(f"Created the document \"{body.title}\".", result="created")
+        return {"live": _google_live_for(result), "demo": demo, "status": status, "document": result}
 
     @app.post("/api/google/slides", status_code=201, tags=["google"])
     def google_create_slides(body: NewDeckRequest):
         """Turn an outline into a presentation."""
         result = _google().execute_capability(
             "google.slides.create", title=body.title, slides=body.slides)
-        plane.record(
-            f"Rehearsed creating the presentation \"{body.title}\"."
-            if _dry_result(result)
-            else f"Created the presentation \"{body.title}\"."
-        )
-        return {"live": _google_live_for(result), "presentation": result}
+        dry = _dry_result(result)
+        demo = _demo_result(result)
+        failed = _failed_result(result)
+        status = "dry_run" if dry else ("demo" if demo else (str(result.get("status")) if failed else "created"))
+        if dry:
+            plane.record(f"Rehearsed creating the presentation \"{body.title}\".", result="dry_run")
+        elif demo:
+            plane.record(f"[Demo Mode] Simulated creating the presentation \"{body.title}\".", result="demo")
+        elif failed:
+            plane.record(f"Could not create presentation \"{body.title}\": {result.get('notice') or status}", result=status)
+        else:
+            plane.record(f"Created the presentation \"{body.title}\".", result="created")
+        return {"live": _google_live_for(result), "demo": demo, "status": status, "presentation": result}
 
     @app.post("/api/google/drive/upload", status_code=201, tags=["google"])
     def google_upload(body: DriveUploadRequest, request: Request):
@@ -318,12 +380,19 @@ def register_workspace_routes(app, plane):
                 "detail": "Approve this, then upload it again."})
 
         result = _google().execute_capability("google.drive.write", **arguments)
-        plane.record(
-            f"Rehearsed uploading \"{body.name}\" to your Google Drive."
-            if _dry_result(result)
-            else f"Uploaded \"{body.name}\" to your Google Drive."
-        )
-        return {"live": _google_live_for(result), "file": result}
+        dry = _dry_result(result)
+        demo = _demo_result(result)
+        failed = _failed_result(result)
+        status = "dry_run" if dry else ("demo" if demo else (str(result.get("status")) if failed else "uploaded"))
+        if dry:
+            plane.record(f"Rehearsed uploading \"{body.name}\" to your Google Drive.", result="dry_run")
+        elif demo:
+            plane.record(f"[Demo Mode] Simulated uploading \"{body.name}\" to Google Drive.", result="demo")
+        elif failed:
+            plane.record(f"Could not upload \"{body.name}\" to Drive: {result.get('notice') or status}", result=status)
+        else:
+            plane.record(f"Uploaded \"{body.name}\" to your Google Drive.", result="uploaded")
+        return {"live": _google_live_for(result), "demo": demo, "status": status, "file": result}
 
     @app.post("/api/google/drive/sync", tags=["google"])
     def google_drive_sync(request: Request, full_reindex: bool = False, limit: int = 50):
@@ -346,12 +415,19 @@ def register_workspace_routes(app, plane):
 
         res = _google().execute_capability(
             "google.drive.sync", full_reindex=full_reindex, limit=limit)
-        plane.record(
-            "Rehearsed synchronizing Google Drive files."
-            if _dry_result(res)
-            else "Synchronized Google Drive files into semantic index."
-        )
-        return {"live": _google_live_for(res), "sync": res}
+        dry = _dry_result(res)
+        demo = _demo_result(res)
+        failed = _failed_result(res)
+        status = "dry_run" if dry else ("demo" if demo else (str(res.get("status")) if failed else "success"))
+        if dry:
+            plane.record("Rehearsed synchronizing Google Drive files.", result="dry_run")
+        elif demo:
+            plane.record("[Demo Mode] Simulated synchronizing Google Drive files.", result="demo")
+        elif failed:
+            plane.record(f"Could not synchronize Google Drive: {res.get('notice') or status}", result=status)
+        else:
+            plane.record("Synchronized Google Drive files into semantic index.", result="success")
+        return {"live": _google_live_for(res), "demo": demo, "status": status, "sync": res}
 
     @app.get("/api/google/drive/semantic-search", tags=["google"])
     def google_drive_semantic_search(query: str, limit: int = 5, mime_type: str = None):
@@ -376,11 +452,19 @@ def register_workspace_routes(app, plane):
                 "detail": "Approve this, then export it again."})
 
         res = _google().execute_capability("google.drive.export", **arguments)
-        plane.record(
-            f"Rehearsed exporting \"{body.name}\" to Google Drive."
-            if _dry_result(res) else f"Exported and indexed \"{body.name}\" to Google Drive."
-        )
-        return {"live": _google_live_for(res), "export": res}
+        dry = _dry_result(res)
+        demo = _demo_result(res)
+        failed = _failed_result(res)
+        status = "dry_run" if dry else ("demo" if demo else (str(res.get("status")) if failed else "success"))
+        if dry:
+            plane.record(f"Rehearsed exporting \"{body.name}\" to Google Drive.", result="dry_run")
+        elif demo:
+            plane.record(f"[Demo Mode] Simulated exporting \"{body.name}\" to Google Drive.", result="demo")
+        elif failed:
+            plane.record(f"Could not export \"{body.name}\" to Google Drive: {res.get('notice') or status}", result=status)
+        else:
+            plane.record(f"Exported and indexed \"{body.name}\" to Google Drive.", result="success")
+        return {"live": _google_live_for(res), "demo": demo, "status": status, "export": res}
 
 
     @app.get("/api/home/devices", tags=["home"])

@@ -132,6 +132,22 @@ class DriveSemanticIndexer:
         Returns a detailed sync summary dictionary.
         """
         drive_files = list_drive_files(limit=limit)
+        if not getattr(drive_files, "ok", True):
+            return {
+                "live": bool(getattr(drive_files, "live", False)),
+                "demo": bool(getattr(drive_files, "demo", False)),
+                "ok": False,
+                "status": str(getattr(drive_files, "status", "unavailable")),
+                "notice": str(getattr(drive_files, "notice", "")),
+                "error": str(getattr(drive_files, "error", "")),
+                "indexed": 0,
+                "updated": 0,
+                "deleted": 0,
+                "chunks_added": 0,
+                "total_files": self.store.get_drive_sync_summary().get("total_files", 0),
+                "total_chunks": self.store.get_drive_sync_summary().get("total_chunks", 0),
+                "last_sync_at": self.store.get_drive_sync_summary().get("last_sync_at", 0.0),
+            }
         current_sync_files = {f["file_id"]: f for f in self.store.list_drive_sync_files()}
 
         collection = _get_drive_collection()
@@ -261,8 +277,14 @@ class DriveSemanticIndexer:
                 deleted_count += 1
 
         summary = self.store.get_drive_sync_summary()
+        is_demo = bool(getattr(drive_files, "demo", False))
+        is_live = bool(getattr(drive_files, "live", True)) and not is_demo
         return {
-            "status": "success",
+            "live": is_live,
+            "demo": is_demo,
+            "ok": True,
+            "status": "demo" if is_demo else "success",
+            "notice": str(getattr(drive_files, "notice", "")),
             "indexed": indexed_count,
             "updated": updated_count,
             "deleted": deleted_count,
@@ -308,11 +330,13 @@ class DriveSemanticIndexer:
             except Exception as e:
                 logger.error("ChromaDB semantic search failed: %s", e)
 
-        # Fallback keyword match across mock or indexed files if ChromaDB is not populated
+        # Fallback keyword match across indexed files (and mock fixtures ONLY when demo opt-in is enabled).
+        from assistant.workspace.result import is_demo_enabled
+
         q_lower = query.lower()
         fallback_matches = []
         indexed_files = self.store.list_drive_sync_files()
-        candidate_files = indexed_files if indexed_files else _mock_drive_files
+        candidate_files = indexed_files if indexed_files else (_mock_drive_files if is_demo_enabled() else [])
 
         for f in candidate_files:
             name = f.get("name", "")
@@ -340,7 +364,15 @@ class DriveSemanticIndexer:
         file_id = uploaded.get("id")
 
         if not file_id:
-            return {"error": uploaded.get("error", "Upload failed"), "indexed": False}
+            return {
+                "live": bool(uploaded.get("live", False)),
+                "demo": bool(uploaded.get("demo", False)),
+                "ok": False,
+                "status": str(uploaded.get("status") or "error"),
+                "notice": str(uploaded.get("notice") or ""),
+                "error": uploaded.get("error", "Upload failed"),
+                "indexed": False,
+            }
 
         now = time.time()
         modified_time = uploaded.get("modifiedTime") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
@@ -390,8 +422,14 @@ class DriveSemanticIndexer:
             logger.error("Failed saving exported file record in store: %s", e)
             raise
 
+        is_demo = bool(uploaded.get("demo", False))
+        is_live = bool(uploaded.get("live", False)) and not is_demo
         return {
-            "status": "success",
+            "live": is_live,
+            "demo": is_demo,
+            "ok": True,
+            "status": "demo" if is_demo else "success",
+            "notice": str(uploaded.get("notice") or ""),
             "file_id": file_id,
             "name": name,
             "mime_type": mime_type,
