@@ -255,14 +255,14 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [x] 3F.1-08 Gate green; commit; matrix/todo updated. *(See `docs/phase3/WP3F1_GOOGLE_WORKSPACE_ACCEPTANCE.md`.)*
 
 ### WP-3F.2 — Developer, Smart-Home & Generic REST (P1)
-- [ ] 3F.2-01 Central hardened HTTP opener with cross-host auth redirect refusal.
-- [ ] 3F.2-02 Apply to `github_agent`, `gitlab_agent`, `home`, `remote` (`DEF-05`).
-- [ ] 3F.2-03 Redirect policy tests (same-host, cross-host, https→http header stripping).
-- [ ] 3F.2-04 GitHub/GitLab/Home Assistant/REST tool tests with local fake servers.
-- [ ] 3F.2-05 Weather/error path tests (`T-054`).
-- [ ] 3F.2-06 CLI-missing explicit results for OpenClaw/OpenCode/Antigravity.
+- [x] 3F.2-01 Central hardened HTTP opener with cross-host auth redirect refusal. *(Added verified `ssl.create_default_context()`, `read_bounded()`, `check_cancelled()`, `bounded_timeout()`, and error redaction in `assistant/web_api.py`.)*
+- [x] 3F.2-02 Apply to `github_agent`, `gitlab_agent`, `home`, `remote` (`DEF-05`). *(All four use `open_checked()`, `read_bounded()`, `Cancelled` propagation, `uncertain` on mutating timeout, and sanitized errors.)*
+- [x] 3F.2-03 Redirect policy tests (same-host, cross-host, https→http header stripping). *(`tests/test_redirect_credentials.py` + `tests/test_wp3f2_integrations.py` loopback fixtures.)*
+- [x] 3F.2-04 GitHub/GitLab/Home Assistant/REST tool tests with local fake servers. *(`tests/test_wp3f2_integrations.py`.)*
+- [x] 3F.2-05 Weather/error path tests (`T-054`). *(`assistant/system_tasks.py::get_weather()` hardened; deterministic fixture suite in `tests/test_wp3f2_integrations.py`.)*
+- [x] 3F.2-06 CLI-missing explicit results for OpenClaw/OpenCode/Antigravity. *(Explicit `not_installed`/`needs_auth`/`unsupported`/`empty_output`/`cancelled`/`timeout+uncertain` statuses + stderr secret redaction.)*
 - [ ] 3F.2-07 Owner read-only live evidence; no live merge/push/actuation without owner (3H.2).
-- [ ] 3F.2-08 Gate green; commit; matrix/todo updated.
+- [x] 3F.2-08 Gate green; commit; matrix/todo updated. *(Acceptance: `docs/phase3/WP3F2_INTEGRATIONS_ACCEPTANCE.md`.)*
 
 ### WP-3F.3 — Channels, Notifications, Briefs & Reminders
 - [ ] 3F.3-01 Webhook signature validation where provider supports it.
