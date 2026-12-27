@@ -58,7 +58,7 @@ def approve_and_implement_gap_tool(gap_id: str) -> str:
             "ok": False,
             "error": (
                 f"Gap '{gap_id}' requires explicit approval in the GUI or "
-                "the mobile app before implementation (current status: '{gap.status}')."
+                f"the mobile app before implementation (current status: '{gap.status}')."
             ),
         })
     impl_res = implement_capability(gap_id)

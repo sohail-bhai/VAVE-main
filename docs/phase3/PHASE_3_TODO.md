@@ -61,7 +61,7 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [ ] 2H-13 Owner-authorized live hardware/desktop/model verification (WP-3H.3 checklist).
 - [ ] 2H-14 Remaining technical debt accepted/closed (webhook robustness, WhatsApp sync route, background items).
 - [ ] F-09 residual credential-store residue closed (`DEF-13`, `DEF-19`).
-- [ ] F-11 `coding_supervisor` unwired decision/canonical replacement recorded (`DEF-11`).
+- [x] F-11 `coding_supervisor` unwired decision/canonical replacement recorded (`DEF-11`). *(Kept as isolated sandbox harness; `coding_workflow.py` is canonical — see `docs/phase3/WP3E3_CODING_SWARM_ACCEPTANCE.md`.)*
 - [ ] F-12 Phase 2H pending item reviewed and recorded.
 
 ## 3. Phase 3B — Core command routing and execution
@@ -225,13 +225,13 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [x] 3E.2-07 Gate green; commit; matrix/todo updated. *(Committed locally `f4ab05a..cce4645` on `work/alina-overnight-intelligence-integration`; see `docs/phase3/WP3E2_MEMORY_KNOWLEDGE_ACCEPTANCE.md`.)*
 
 ### WP-3E.3 — Coding Workflow, Swarm, Project Manager & Self-Evolution
-- [ ] 3E.3-01 Workflow/swarm state-machine tests with fake agents (`T-101/102/103/106`, `T-028`, `T-037`).
-- [ ] 3E.3-02 Gap record/list/approve gate tests (`T-068/096/004`); no live code writes.
-- [ ] 3E.3-03 Self-evolution freeze assertions (`DEF-16`, `T-004`, `B-32`).
-- [ ] 3E.3-04 Project-manager adapter states incl. antigravity unavailable labels (`T-076`, `T-069`, `I-28..I-30`, `T-104/105`).
-- [ ] 3E.3-05 Selection/reachability for `scrape_project_ideas` (`T-110`) and `propose_new_feature` canonical path.
-- [ ] 3E.3-06 Record `F-11` `coding_supervisor` decision.
-- [ ] 3E.3-07 Gate green; commit; matrix/todo updated.
+- [x] 3E.3-01 Workflow/swarm state-machine tests with fake agents (`T-101/102/103/106`, `T-028`, `T-037`). *(Added `T-028` stats & path-traversal tests in `tests/test_wp3e3_coding_self_evolution.py`.)*
+- [x] 3E.3-02 Gap record/list/approve gate tests (`T-068/096/004`); no live code writes. *(Fixed missing f-string in `approve_and_implement_gap_tool` status message.)*
+- [x] 3E.3-03 Self-evolution freeze assertions (`DEF-16`, `T-004`, `B-32`). *(Verified fail-closed default.)*
+- [x] 3E.3-04 Project-manager adapter states incl. antigravity unavailable labels (`T-076`, `T-069`, `I-28..I-30`, `T-104/105`).
+- [x] 3E.3-05 Selection/reachability for `scrape_project_ideas` (`T-110`) and `propose_new_feature` canonical path. *(`T-086` delegates to `record_capability_gap` with redaction & dedupe.)*
+- [x] 3E.3-06 Record `F-11` `coding_supervisor` decision. *(See `docs/phase3/WP3E3_CODING_SWARM_ACCEPTANCE.md`.)*
+- [x] 3E.3-07 Gate green; commit; matrix/todo updated. *(Commits `d5d07eb`, `9117e88`, plus WP-3E.3 completion commit.)*
 
 ### WP-3E.4 — Task Control Plane & Orchestration
 - [x] 3E.4-01 Control store migration up/rollback tests on temp DB (`P-06`). *(Verified via `tests/test_store_migrations.py`.)*

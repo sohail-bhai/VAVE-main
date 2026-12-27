@@ -121,6 +121,42 @@ class CodingSupervisorAndSelfEvolutionFreezeTests(unittest.TestCase):
             self.assertFalse(res["ok"])
             self.assertIn("not found", res["error"].lower())
 
+    def test_coding_workflow_stats_and_safe_project_path_t028(self):
+        from assistant import coding_workflow
+        with tempfile.TemporaryDirectory(prefix="alina-wp3e3-cw-") as td:
+            lessons_file = Path(td) / "coding_lessons.jsonl"
+            coding_workflow.record_lesson({"ok": True, "failures": []}, path=lessons_file)
+            coding_workflow.record_lesson({"ok": False, "failures": ["AssertionError: expected 4"]}, path=lessons_file)
+            with mock.patch("assistant.coding_workflow.lessons_path", return_value=lessons_file):
+                text = coding_workflow.coding_workflow_stats_text()
+            self.assertIn("2 run", text)
+            self.assertIn("1 succeeded", text)
+            self.assertIn("1 incomplete", text)
+            self.assertIn("AssertionError: expected 4", text)
+
+            # Path traversal outside project root must be refused.
+            self.assertIsNone(coding_workflow._safe_project_path(td, "../outside.py"))
+            self.assertIsNotNone(coding_workflow._safe_project_path(td, "src/app.py"))
+
+    def test_approve_and_implement_gap_tool_formats_status_and_blocks_pending_t004(self):
+        import json
+        import assistant.self_evolution.gaps as gaps_mod
+        with tempfile.TemporaryDirectory(prefix="alina-wp3e3-t004-") as td:
+            orig = gaps_mod.GAPS_FILE
+            gaps_mod.GAPS_FILE = str(Path(td) / "capability_gaps.json")
+            self.addCleanup(setattr, gaps_mod, "GAPS_FILE", orig)
+            gap = self_evolution.record_capability_gap(
+                task_description="Need CSV parser",
+                missing_capability="csv_parser",
+                reason="not built",
+                proposed_solution="manual review",
+            )
+            raw = self_evolution.approve_and_implement_gap_tool(gap.id)
+            parsed = json.loads(raw)
+            self.assertFalse(parsed["ok"])
+            self.assertIn("current status: 'pending'", parsed["error"])
+            self.assertNotIn("{gap.status}", parsed["error"])
+
 
 if __name__ == "__main__":
     unittest.main()
