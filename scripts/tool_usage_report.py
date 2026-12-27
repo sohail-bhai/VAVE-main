@@ -1,6 +1,7 @@
 """Which tools the model reaches for, and which it never does.
 
-The tool surface is 138 entries in the schema and 49 capabilities. Every one
+The tool surface is 142 entries in the schema and 144 capability mappings
+(see `assistant/capability_sheet.py` for the generated live sheet). Every one
 of them costs prompt budget on every request and one more thing the model can
 pick wrongly, so "which of these has ever been used" is the question that
 decides what to merge or retire. The audit ledger already answers it: every

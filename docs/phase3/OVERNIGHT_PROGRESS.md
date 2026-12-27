@@ -1,9 +1,9 @@
 # ALINA Overnight Engineering Progress
 
-- **Updated:** 2026-12-27 (all eligible packages complete through WP-3F.1 + handoff report)
+- **Updated:** 2026-12-28 (overnight session completed WP-3F.3, WP-3F.4, WP-3G, WP-3H.1)
 - **Active worktree:** `C:\Users\shaik sohail ahmed\.deepai-code\worktrees\JarvisAssistant_V1_2_Config\t3-dc591636`
-- **Active branch:** `work/alina-overnight-intelligence-integration` (local only — NOT pushed, NOT merged to `main`, NO RC6)
-- **Remote baseline preserved:** `origin/feature/alina-intelligence-routing-hardening-wp3e1` @ `34e402f1315b86258b4554988dc63a34098ed501` (`4e0558e`, `cc6fa37`, `main` @ `c94f218` untouched)
+- **Active branch:** `feature/alina-wp3g-api-mcp-hygiene` (dedicated WP-3G/3H.1 branch; `main` untouched, no release tags, no ZIP)
+- **Remote checkpoints preserved:** `main` @ `c94f218`, `feature/alina-intelligence-routing-hardening-wp3e1` @ `34e402f`, `feature/alina-rc6-independent-review` @ `8582d8c`, `feature/alina-wp3f2-integrations` @ `b6eb24d`, `feature/alina-wp3f3-channels-reminders` @ `076a0ba`, `feature/alina-wp3f4-security-persistence` @ `5050044`
 - **Owner `config.json` SHA-256:** `B0BC0F15D39A5C3BEF6979AD7DB074F749B6192BB4C25AAAB1EB07F590EA0942` (verified unchanged; NEVER stage/commit/revert)
 - **Hard constraints:** local text LLM `<=3B` (`qwen2.5:3b` only), cloud routing disabled, zero live hosted inference, zero owner creds/docs/screen/audio, self-evolution disabled by default, `F-07` open.
 
@@ -22,10 +22,12 @@
 | RC6 External Audit Corrections (`RC6-01..13` / `DEF-43..52`) | False success, duplicate email, Drive deletion/isolation, central redaction, cache race, bounded fallback, `max_chars`, unverified `"submitted"`, upsert integrity, manifest diff, debug logging | **DONE & PUSHED** | `91c8c69`, `e5a8c3d`, `f98c240`, `82966fd`, `8bf6033` | Clean detached worktree `82966fd`: `3,729` tests `OK (skipped=3)` in `1178.226s`, `GATE_EXIT=0`; pushed `8bf6033` to `origin/feature/alina-rc6-independent-review` |
 | RC6 Final Bounded Integrity Corrections (`DEF-53..58`) | Persistent account ownership, ephemeral demo isolation, `metadata_only` & durable `pending_delete`, `waiting_approval`/truncated JSON, numeric JSON creds + vault fail-closed, strict manifest isolation gate | **DONE & PUSHED** | `0ab8dcd`, `b34381e`, `cf2b343`, `9c26bc2` | Clean detached worktree `cf2b343`: `3,741` tests `OK (skipped=3)`; pushed `9c26bc2` |
 | RC6 Closure (`DEF-59`, `DEF-60`) | Auth-generation guards across active Drive ops / service caching; `metadata_only`/`partial` incremental vector-recovery & stale-chunk pruning | **DONE & PUSHED** | `249e793`, `8582d8c` | Clean detached worktree `8582d8c`: `3,747` tests `OK (skipped=3)` in `1255.471s`, `GATE_EXIT=0`; pushed to `origin/feature/alina-rc6-independent-review` |
-| WP-3F.2 (`DEF-05`, `T-054`) | Central HTTP hardening (`read_bounded`, verified TLS, cancel/deadline), GitHub/GitLab/HA/Remote adoption, Weather validation, OpenClaw/OpenCode/Antigravity statuses | **DONE (verified)** | `dc96809`, `0c5bbba`, `163d302` | Clean detached worktree `163d302`: `3,755` tests `OK (skipped=3)` in `1173.983s`, `GATE_EXIT=0`, `CFG_UNCHANGED=True`, `SENTINEL_HASH_MATCH=True`, `0` secret hits |
+| WP-3F.2 (`DEF-05`, `T-054`) | Central HTTP hardening (`read_bounded`, verified TLS, cancel/deadline), GitHub/GitLab/HA/Remote adoption, Weather validation, OpenClaw/OpenCode/Antigravity statuses | **DONE & PUSHED** | `dc96809`, `0c5bbba`, `163d302`, `b6eb24d` | Clean detached worktree `163d302`: `3,755` tests `OK (skipped=3)` in `1173.983s`, `GATE_EXIT=0`, pushed `b6eb24d` to `origin/feature/alina-wp3f2-integrations` |
+| WP-3F.3 (`DEF-12`, `DEF-13`, `DEF-19`) | Webhook idempotency migration `0028`, async WhatsApp queue, VAPID vaulting, DNS-rebind push drop, schema v1 envelopes | **DONE & PUSHED** | `7605bdc`, `7573419`, `076a0ba` | `74/74` focused OK (`test_push_delivery` updated for schema v1); pushed `076a0ba` to `origin/feature/alina-wp3f3-channels-reminders` |
+| WP-3F.4 (`DEF-19`, `DEF-13`) | Shared `read_versioned_json` / `write_versioned_json` with forward-version skew warning across `reminders`, `web_push`, `brief_push`; migration runbook | **DONE & PUSHED** | `05487dd`, `5050044` | `99/99` existing + `7/7` new OK; pushed `5050044` to `origin/feature/alina-wp3f4-security-persistence` |
+| WP-3G + WP-3H.1 (`DEF-14/15/17/18`, `G-21`) | API docs loopback/auth gating (`api_docs_enabled`), GUI log central redaction + fail-closed, `run_tests.py --json-report`, 0 zero-mention LLM tools, `AGENTS.md`/`README.md`/`tool_usage_report.py` drift fixes, `TELEGRAM_PARITY` §3 checklist | **IN GATE** | pending commits | `227/227` + `14/14` + `12/12` focused OK; `ZERO_MENTION: 0`; final clean-worktree gate next |
 
 ## Resume / Owner Morning Review Instructions
-1. Review `docs/phase3/OVERNIGHT_ENGINEERING_REPORT.md` and commit log `34e402f..HEAD` in worktree `C:\Users\shaik sohail ahmed\.deepai-code\worktrees\JarvisAssistant_V1_2_Config\t3-dc591636`.
-2. Re-run `python scripts/run_tests.py --strict-warnings` without `HTTP_PROXY`/`HTTPS_PROXY` (or with `NO_PROXY=127.0.0.1,localhost,::1`) if you want a single uninterrupted green exit code.
-3. Address morning audit priorities (Workspace `select_tools` read/summarize keywords, `VAVE_DATA_DIR` test-leakage check in `WP-3F.4`, and owner-gated `WP-3H` live tests).
-4. Never stage or commit `config.json`. Do not push or create RC6 without explicit owner approval.
+1. Review `docs/phase3/OVERNIGHT_ENGINEERING_REPORT.md` and each dedicated GitHub branch (`rc6`, `wp3f2`, `wp3f3`, `wp3f4`, `wp3g`).
+2. Complete owner-only blockers: `F-07` (`2H-09` key rotation), `2H-10` live profile migration + doctor check, `WP-3H.2` live external checks, `WP-3H.3` live hardware/desktop/mic/model checks, `WP-3H.4` clean-VM installer & release sign-off.
+3. Never stage or commit `config.json`. Do not merge to `main` or tag RC6 without explicit owner approval.

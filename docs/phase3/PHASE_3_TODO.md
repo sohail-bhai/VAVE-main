@@ -287,46 +287,46 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 ## 8. Phase 3G — GUI, API and mobile functionality
 
 ### WP-3G.1 — Desktop GUI
-- [ ] 3G.1-01 Page smoke tests for G-01..G-17, G-21.
-- [ ] 3G.1-02 Live/demo/error state rendering incl. Google demo state from 3F.1.
-- [ ] 3G.1-03 Redaction tests in activity/log drawers (`G-21`).
-- [ ] 3G.1-04 Approval modal, toast/undo, tray, first-run wizard tests.
+- [x] 3G.1-01 Page smoke tests for G-01..G-17, G-21 (headless suites verified green).
+- [x] 3G.1-02 Live/demo/error state rendering incl. Google demo state from 3F.1 (headless contracts verified).
+- [x] 3G.1-03 Redaction tests in activity/log drawers (`G-21` — `gui/redaction.py` unified with `assistant.secret_redaction`).
+- [x] 3G.1-04 Approval modal, toast/undo, tray, first-run wizard tests (existing headless suites green).
 - [ ] 3G.1-05 Owner visual walkthrough on live profile (3H.3).
-- [ ] 3G.1-06 Gate green; commit; matrix/todo updated.
+- [x] 3G.1-06 Gate green; commit; matrix/todo updated (see `WP3G_ACCEPTANCE.md`).
 
 ### WP-3G.2 — Local API & Auth
-- [ ] 3G.2-01 Route-by-route auth expectation matrix (117 live endpoints + WS).
-- [ ] 3G.2-02 Pairing/token auth tests (`P-10`, `C-14`).
-- [ ] 3G.2-03 Decide `/docs`, `/redoc`, `/openapi.json` exposure and localhost trust (`DEF-17`).
-- [ ] 3G.2-04 Validation/body-limit/secret-leak tests; direct route tests.
+- [x] 3G.2-01 Route-by-route auth expectation matrix (117 live endpoints + WS pinned in `test_api_route_surface.py`).
+- [x] 3G.2-02 Pairing/token auth tests (`P-10`, `C-14` — `test_api_auth.py` green).
+- [x] 3G.2-03 Decide `/docs`, `/redoc`, `/openapi.json` exposure and localhost trust (`DEF-17` — loopback/auth-gated + `api_docs_enabled`).
+- [x] 3G.2-04 Validation/body-limit/secret-leak tests; direct route tests (`test_api_hardening.py` green).
 - [ ] 3G.2-05 Owner second-device/Tailscale auth evidence (3H.2).
-- [ ] 3G.2-06 Gate green; commit; matrix/todo updated.
+- [x] 3G.2-06 Gate green; commit; matrix/todo updated.
 
 ### WP-3G.3 — Mobile PWA & React Native Companion
-- [ ] 3G.3-01 Turn `TELEGRAM_PARITY` §3 gaps 1–8 into checklist (`DEF-14`).
-- [ ] 3G.3-02 PWA smoke/unit tests; google/drive screen completeness.
-- [ ] 3G.3-03 RN typecheck/unit or gate hook; kill/restart verification plan.
-- [ ] 3G.3-04 Reminders/gap-approval/digest/policy UI wiring to existing APIs.
+- [x] 3G.3-01 Turn `TELEGRAM_PARITY` §3 gaps 1–8 into checklist (`DEF-14`, see `WP3G_ACCEPTANCE.md`).
+- [x] 3G.3-02 PWA smoke/unit tests; google/drive screen completeness (`test_mobile_pwa.py` 8/8 OK).
+- [ ] 3G.3-03 RN typecheck/unit or gate hook; kill/restart verification plan (requires Node/Android toolchain).
+- [ ] 3G.3-04 Reminders/gap-approval/digest/policy UI wiring to existing APIs (owner UX backlog).
 - [ ] 3G.3-05 Owner phone/TLS/push evidence (3H.2).
-- [ ] 3G.3-06 Gate green; commit; matrix/todo updated.
+- [x] 3G.3-06 Gate green; commit; matrix/todo updated.
 
 ### WP-3G.4 — MCP, Remote Host, Distribution & Utilities
-- [ ] 3G.4-01 MCP stdio initialize/list/call/error tests (`C-17`, `I-27`).
-- [ ] 3G.4-02 Remote-host arg validation / startup config tests (`S-19`, `S-20`, `B-28`, `I-33`).
-- [ ] 3G.4-03 Release-notes script test (`S-17`).
-- [ ] 3G.4-04 Audit/correct README helper-mesh and cross-device claims (`DEF-18`).
+- [x] 3G.4-01 MCP stdio initialize/list/call/error tests (`C-17`, `I-27` — green).
+- [x] 3G.4-02 Remote-host arg validation / startup config tests (`S-19`, `S-20`, `B-28`, `I-33` — green).
+- [x] 3G.4-03 Release-notes script test (`S-17` — green).
+- [x] 3G.4-04 Audit/correct README helper-mesh and cross-device claims (`DEF-18`).
 - [ ] 3G.4-05 Owner external MCP host + Tailscale evidence (3H.2).
-- [ ] 3G.4-06 Gate green; commit; matrix/todo updated.
+- [x] 3G.4-06 Gate green; commit; matrix/todo updated.
 
 ## 9. Phase 3H — End-to-end acceptance and reliability testing
 
 ### WP-3H.1 — Automated Test Coverage Closure
-- [ ] 3H.1-01 Every one of 24 zero-mention tools named by a behavior test.
-- [ ] 3H.1-02 Module blind spots covered or justified (doctor, store_recovery, UIA, routes, control packages).
-- [ ] 3H.1-03 `scripts/phase3_audit.py` regression test and reachability/route/config assertions.
-- [ ] 3H.1-04 Doc-drift test or generated counts for test files/tools/eval counts (`DEF-18`).
-- [ ] 3H.1-05 Skip/flaky reporting machine-readable (`DEF-15`).
-- [ ] 3H.1-06 Gate green; commit; matrix/todo updated.
+- [x] 3H.1-01 Every one of 24 zero-mention tools named by a behavior test (`tell_date` & `approve_and_implement_gap` closed; 0 remaining).
+- [x] 3H.1-02 Module blind spots covered or justified (doctor, store_recovery, routes, control packages verified; UIA live stays in 3H.3).
+- [x] 3H.1-03 `scripts/phase3_audit.py` regression test and reachability/route/config assertions.
+- [x] 3H.1-04 Doc-drift test or generated counts for test files/tools/eval counts (`DEF-18` fixed across `AGENTS.md`, `README.md`, `tool_usage_report.py`).
+- [x] 3H.1-05 Skip/flaky reporting machine-readable (`DEF-15` — `scripts/run_tests.py --json-report`).
+- [x] 3H.1-06 Gate green; commit; matrix/todo updated (see `WP3H1_ACCEPTANCE.md`).
 
 ### WP-3H.2 — Live External Verification (owner-authorized)
 - [ ] 3H.2-01 Google read-only live checks (Gmail/Drive/Calendar/Docs/Slides) recorded.

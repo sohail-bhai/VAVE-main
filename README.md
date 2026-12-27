@@ -98,8 +98,8 @@ ALINA is architected as a modular, resilient, and framework-agnostic control fab
 | **1. Goal Ingestion** | **Omni-Channel Interface** | Accepts human goals via natural voice (`faster-whisper` + `pyttsx3`), desktop GUI (`customtkinter`), the paired mobile app / PWA, or CLI. |
 | **2. Control Core** | **Brain & Intent Engine** | Powered by local LLMs (Ollama `qwen2.5`) with multi-step recursive reasoning, dynamic tool selection, and short/long-term ChromaDB vector memory. |
 | **3. Safety & Policy** | **Zero-Trust Guard (`guard.py`)** | Strict interception boundary evaluating every tool call against permission tiers (`safe`, `sensitive`, `destructive`). Emits append-only redacted audit logs. |
-| **4. Helper Network** | **Framework-Agnostic Mesh** | Coordinates native sub-agents, OpenClaw nodes, LangGraph pipelines, CrewAI swarms, and MCP servers without vendor lock-in. |
-| **5. Device Fabric** | **Cross-Machine Execution** | Dynamically routes workloads to local desktop, remote cloud GPUs, secondary laptops, or mobile endpoints based on task needs. |
+| **4. Helper Network** | **Adapter-Based Registry** | Coordinates native sub-agents, HTTP helper endpoints, MCP stdio tools, and guarded CLI adapters (`OpenClaw`, `OpenCode`, `Antigravity`). *(Custom LangGraph/CrewAI wrappers require user-supplied HTTP/MCP adapters.)* |
+| **5. Device Fabric** | **Host & Paired Clients** | Runs on the local desktop with authenticated API access for paired mobile/PWA clients and registered HTTP helpers. *(Live multi-machine routing is unverified in offline builds.)* |
 | **6. Workspace Layer** | **Google Ecosystem Engine** | First-class OAuth 2.0 integration with Google Drive (semantic search), Gmail (draft/summary), Calendar, and Docs/Sheets. |
 | **7. Physical Layer** | **Overwatch & Vision Engine** | Real-time UIAutomation & PyAutoGUI scanning with rate-limited autonomous background screen inspection and auto-approval rules. |
 
@@ -107,11 +107,11 @@ ALINA is architected as a modular, resilient, and framework-agnostic control fab
 
 ## 🚀 Core Capabilities
 
-### 1. 🤖 Framework-Agnostic AI Helper Mesh
-Never be locked into a single AI agent ecosystem. ALINA abstracts agent frameworks into a unified **AI Helper Registry**:
-- **Capability-Based Discovery**: Don't pick servers or protocols—tell ALINA *"Train this model"*, and it automatically discovers and assigns the ML Helper.
-- **Inter-Helper Handoff**: A coding helper needing a GPU passes context to an ML Helper on a remote machine, collects the output, and continues its task.
-- **Actor-Critic Research Swarms**: Spawns concurrent research, review, and verification sub-agents that autonomously critique and refine deliverables.
+### 1. 🤖 Adapter-Based AI Helper Registry
+ALINA decouples the core control plane from external agent tools through a unified **AI Helper Registry**:
+- **Capability-Based Registration**: Register native workers, external HTTP endpoints, or MCP-backed tools with declared capabilities and scoped bearer tokens.
+- **Guarded CLI Integrations**: Launches supported coding CLIs (`OpenClaw`, `OpenCode`, `Antigravity`) through argv-only process adapters with explicit approval gates and bounded timeouts.
+- **Structured Multi-Agent Coding Workflows**: Runs planner/coder/test-writer/fixer/reviewer waves with shared execution budgets and honest test-result reporting. *(See `docs/phase3/FEATURE_HEALTH_MATRIX.md` for verified vs. deferred live integrations.)*
 
 ### 2. 🛡️ Zero-Trust Safety & Human-in-the-Loop
 Autonomous agents should never have blanket access to your life or filesystem.
@@ -134,7 +134,7 @@ Built for intense multi-tasking workflows (e.g. hackathons, CI builds, software 
 
 ### 4. 🌐 Unified Google Workspace & Cross-Device Fabric
 - **Natural Language Workspace Actions**: *"Find my Hackwave presentation and turn the research notes into a Google Doc."*
-- **Cross-Device File Resolution**: Searches across local drives, secondary laptops, connected storage, and Google Drive simultaneously.
+- **Scoped File Access**: Searches configured local shared folders (`file_shares`) and indexed Google Drive files with account isolation and explicit live/demo/unavailable reporting.
 - **Context-Preserving Remote Sync**: Tasks, approvals and chat/remote state stay in sync between the desktop and your paired phone (mobile app / PWA) without losing state.
 
 ### 5. 📜 The "System Log": Observable, Non-Opaque AI
@@ -276,8 +276,8 @@ sequenceDiagram
 | Capability | Traditional Chatbots | Single-Agent Tools | OpenClaw Alone | ⚡ ALINA Control Plane |
 | :--- | :---: | :---: | :---: | :---: |
 | **Paradigm** | Question / Answer | Single Task Execution | Gateway / Node Transport | **Goal-Oriented Control Plane** |
-| **Framework Independence** | ❌ None | ❌ Framework Locked | ❌ Custom Protocol | **✅ Agnostic (OpenClaw/CrewAI/MCP)** |
-| **Multi-Device File & Execution** | ❌ No | ❌ Host Only | ⚠️ Manual SSH/Transfer | **✅ Automated Cross-Device Mesh** |
+| **Framework Independence** | ❌ None | ❌ Framework Locked | ❌ Custom Protocol | **✅ Adapter-Based (Native / HTTP / MCP / CLI)** |
+| **Multi-Device File & Execution** | ❌ No | ❌ Host Only | ⚠️ Manual SSH/Transfer | **✅ Host API + Paired Mobile / PWA** |
 | **Google Workspace Native** | ❌ No | ⚠️ Partial Plugins | ❌ No | **✅ Full Workspace OAuth Fabric** |
 | **Human-in-the-Loop Safety** | ❌ No | ⚠️ Basic Prompts | ❌ Host Level | **✅ Zero-Trust Gate + Hard Kill-Switch** |
 | **Autonomous UI Overwatch** | ❌ No | ❌ No | ❌ No | **✅ Real-Time Screen Auto-Action** |
