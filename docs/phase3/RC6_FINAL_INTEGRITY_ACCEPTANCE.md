@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-27
 - **Base Checkpoint Preserved:** `8bf603347ad2aa346edf38a8fd41f3462a4708c3` (on `origin/feature/alina-rc6-independent-review`)
+- **Verified Code SHA:** `cf2b343a6ee5b6fa0605d7038c4bc3b714940fba` (commits `0ab8dcd`, `b34381e`, `cf2b343`)
 - **Owner `config.json` SHA-256:** `B0BC0F15D39A5C3BEF6979AD7DB074F749B6192BB4C25AAAB1EB07F590EA0942` (verified unchanged)
 - **Constraints Honoured:** Local text LLM `<=3B` (`qwen2.5:3b` only), zero-cost cloud policy (disabled until manually enabled), self-evolution disabled by default, `F-07` open, no live Google/cloud/audio/desktop operations, no owner data indexing or migration, no merge to `main`, no RC6 tag, `WP-3F.2` not started.
 
@@ -19,7 +20,14 @@
 ## 2. Verification Summary
 - **Failing-first reproduction (`tests/test_rc6_final_integrity.py`):** `Ran 12 tests — FAILED (failures=13, errors=3)`.
 - **Focused post-fix regression (13 suites, `PYTHONWARNINGS=error::ResourceWarning`):** `Ran 202 tests in 16.978s — OK`.
-- **Clean detached-worktree gate:** *pending update after gate run on committed code SHA*.
+- **Clean detached-worktree gate (`cf2b343a6ee5b6fa0605d7038c4bc3b714940fba`, `E:\tmp` isolation, proxy cleared):**
+  - `python -m compileall -q main.py assistant gui vave_gui.py`: exit `0`
+  - `python main.py --smoke-test`: `11/11 passed.` (exit `0`)
+  - `python -m assistant.capability_sheet --check`: `current` (exit `0`)
+  - `python scripts/phase3_audit.py --check`: `CHECK OK` (`rows=467`, `E0=14, E1=124, E2=266, E3=63`, `VERIFIED WORKING=256`, `PARTIALLY WORKING=31`, `UNVERIFIED=86`, `BLOCKED BY OWNER ACTION=49`, `BLOCKED BY ENVIRONMENT=39`, `DECOMMISSIONED=5`, `BROKEN=1`; exit `0`)
+  - `python scripts/run_tests.py --strict-warnings`: `274` modules, **`Ran 3741 tests in 1189.702s`**, **`OK (skipped=3)`** (exit `0`)
+  - Recursive isolation & config: `real config unchanged: True`, `SENTINEL_HASH_MATCH=True` (`nested/sentinel.txt`), zero unexpected `added`/`modified`/`deleted` files in `data/` (only allow-listed `startup.json` appeared in detached worktree `data/`; `6` temp files written in isolated `E:\tmp` `VAVE_DATA_DIR`, removed after gate).
+  - Incremental secret scan (`8bf6033..cf2b343`): `3` commits, `18` unique files, `0` forbidden paths, `0` secret hits.
 
 ## 3. Remaining Limitations
 - Existing pre-fix SQLite rows with `account_id = ''` are quarantined (excluded from active live searches/counts/deletions) and were **not** inspected or migrated automatically.
