@@ -275,14 +275,14 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 - [x] 3F.3-08 Gate green; commit; matrix/todo updated. *(Acceptance: `docs/phase3/WP3F3_CHANNELS_ACCEPTANCE.md`.)*
 
 ### WP-3F.4 — Background Services, Credentials, Backup, Doctor & Persistence
-- [ ] 3F.4-01 Push subscription storage hardening/decision (`DEF-13`).
-- [ ] 3F.4-02 JSON store schema version + migration helper where missing (`DEF-19`).
-- [ ] 3F.4-03 Backup/restore round-trip tests (`P-14`).
-- [ ] 3F.4-04 Health sweep + reliability supervisor tests (`B-04/05`).
-- [ ] 3F.4-05 Doctor checks tests incl. shared-secret WARN/FAIL policy (`P-12`); do not flip severity silently.
-- [ ] 3F.4-06 Migration dry-run/rollback on temp profile (`P-28`); issue owner runbook.
+- [x] 3F.4-01 Push subscription storage hardening/decision (`DEF-13`). *(VAPID private key vaulted; `BlockedAddress` dropped; `schema_version: 1`.)*
+- [x] 3F.4-02 JSON store schema version + migration helper where missing (`DEF-19`). *(`store_recovery.read_versioned_json` / `write_versioned_json` with forward-skew warning; wired into `reminders`, `web_push`, `brief_push`.)*
+- [x] 3F.4-03 Backup/restore round-trip tests (`P-14`). *(`test_backup_publish`, `test_backup_restore_drill`, `test_secrets_backup` green.)*
+- [x] 3F.4-04 Health sweep + reliability supervisor tests (`B-04/05`). *(`test_health_sweep`, `test_reliability_runtime` green.)*
+- [x] 3F.4-05 Doctor checks tests incl. shared-secret WARN/FAIL policy (`P-12`); do not flip severity silently. *(Pinned in `test_wp3f4_security_persistence.py`.)*
+- [x] 3F.4-06 Migration dry-run/rollback on temp profile (`P-28`); issue owner runbook. *(Runbook in `WP3F4_SECURITY_PERSISTENCE_ACCEPTANCE.md`.)*
 - [ ] 3F.4-07 Owner executes 2H-09 rotation and 2H-10 migration (owner-only; stays open until evidence).
-- [ ] 3F.4-08 Gate green; commit; matrix/todo updated.
+- [x] 3F.4-08 Gate green; commit; matrix/todo updated. *(Acceptance: `docs/phase3/WP3F4_SECURITY_PERSISTENCE_ACCEPTANCE.md`.)*
 
 ## 8. Phase 3G — GUI, API and mobile functionality
 
