@@ -32,7 +32,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+import logging
 from typing import Any, Iterable, Optional
+
+logger = logging.getLogger(__name__)
 
 
 class ActionStatus(str, Enum):
@@ -317,14 +320,14 @@ def _parse_structured_dict_text(value: str) -> tuple[Optional[dict], bool]:
             parsed = _json.loads(stripped)
             if isinstance(parsed, dict) and (_STRUCTURED_ENVELOPE_KEYS & set(parsed.keys())):
                 return parsed, False
-        except (ValueError, TypeError, RecursionError):
-            pass
+        except (ValueError, TypeError, RecursionError) as exc:
+            logger.debug("structured result JSON parse failed: %s", type(exc).__name__)
         try:
             parsed = _ast.literal_eval(stripped)
             if isinstance(parsed, dict) and (_STRUCTURED_ENVELOPE_KEYS & set(parsed.keys())):
                 return parsed, False
-        except (ValueError, SyntaxError, MemoryError, RecursionError):
-            pass
+        except (ValueError, SyntaxError, MemoryError, RecursionError) as exc:
+            logger.debug("structured result literal parse failed: %s", type(exc).__name__)
     return None, _looks_like_malformed_envelope(stripped)
 
 
