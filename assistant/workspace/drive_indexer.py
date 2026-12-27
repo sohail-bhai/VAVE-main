@@ -186,7 +186,9 @@ class DriveSemanticIndexer:
                 file_data = read_drive_file(file_id)
                 content = file_data.get("content", "")
 
-            chunks = chunk_text(content)
+            from assistant.memory import _redact_secret_values
+            redacted_content, had_redaction = _redact_secret_values(content)
+            chunks = chunk_text(redacted_content)
             now = time.time()
 
             # Remove old chunks for this file if updating
@@ -217,6 +219,8 @@ class DriveSemanticIndexer:
                         "web_view_link": web_view_link,
                         "modified_time": modified_time,
                         "chunk_index": i,
+                        "untrusted": True,
+                        "redacted_secrets": had_redaction,
                     }
                     for i in range(len(chunks))
                 ]
@@ -377,7 +381,9 @@ class DriveSemanticIndexer:
         now = time.time()
         modified_time = uploaded.get("modifiedTime") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
         web_view_link = uploaded.get("webViewLink", "")
-        chunks = chunk_text(content)
+        from assistant.memory import _redact_secret_values
+        redacted_content, had_redaction = _redact_secret_values(content)
+        chunks = chunk_text(redacted_content)
 
         upserted_chunk_ids = []
         collection = _get_drive_collection()
@@ -391,6 +397,8 @@ class DriveSemanticIndexer:
                     "web_view_link": web_view_link,
                     "modified_time": modified_time,
                     "chunk_index": i,
+                    "untrusted": True,
+                    "redacted_secrets": had_redaction,
                 }
                 for i in range(len(chunks))
             ]

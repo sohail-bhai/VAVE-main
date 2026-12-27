@@ -192,7 +192,21 @@ def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResu
                             summary=_summary_of(value),
                             detail="dry run: no action was executed",
                             verification=Verification.NONE)
+    if raw_status == "not_found":
+        return ActionResult(
+            ActionStatus.FAILED, tool=tool,
+            summary=_summary_of(value) or "not found",
+            detail=("demo mode: item not found in example fixtures" if value.get("demo") and not value.get("live") else ""),
+            verification=Verification.NONE,
+        )
     if value.get("demo") and not value.get("live"):
+        if value.get("ok") is False:
+            return ActionResult(
+                ActionStatus.FAILED, tool=tool,
+                summary=_summary_of(value) or _redact_text(value.get("error") or "demo operation failed")[:300],
+                detail="demo mode: simulated operation failed",
+                verification=Verification.NONE,
+            )
         return ActionResult(
             ActionStatus.DRY_RUN, tool=tool,
             summary=_summary_of(value),
@@ -263,7 +277,28 @@ def _from_dict(tool: str, value: dict, verification: Verification) -> ActionResu
                         summary=_summary_of(value), verification=verification)
 
 
+def _parse_structured_dict_text(value: str) -> Optional[dict]:
+    """Safely parse serialized Python dict strings carrying result-envelope keys."""
+    stripped = value.strip()
+    if not (stripped.startswith("{") and stripped.endswith("}")):
+        return None
+    import ast as _ast
+    try:
+        parsed = _ast.literal_eval(stripped)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    envelope_keys = {"status", "ok", "demo", "live", "error", "timeout", "partial", "uncertain", "dry_run", "cancelled"}
+    if not (envelope_keys & set(parsed.keys())):
+        return None
+    return parsed
+
+
 def _from_string(tool: str, value: str, verification: Verification) -> ActionResult:
+    parsed_dict = _parse_structured_dict_text(value)
+    if parsed_dict is not None:
+        return _from_dict(tool, parsed_dict, verification)
     text = _redact_text(value.strip())
     if not text:
         return ActionResult(ActionStatus.UNCERTAIN, tool=tool,
@@ -271,15 +306,22 @@ def _from_string(tool: str, value: str, verification: Verification) -> ActionRes
                             detail="tool returned an empty string; outcome unknown",
                             verification=Verification.NONE)
     lowered = text.lower()
+    if lowered.startswith("[demo mode]"):
+        return ActionResult(ActionStatus.DRY_RUN, tool=tool, summary=text[:300],
+                            detail="demo mode: example data only, not executed against Google",
+                            verification=Verification.NONE)
     if lowered.startswith(_CANCELLED_PREFIXES):
         return ActionResult(ActionStatus.CANCELLED, tool=tool, summary=text[:300],
                             verification=verification)
     if lowered.startswith(_APPROVAL_PREFIXES):
         return ActionResult(ActionStatus.APPROVAL_REQUIRED, tool=tool, summary=text[:300],
                             verification=Verification.NONE)
-    if lowered.startswith(_UNCERTAIN_PREFIXES) or "may already have changed" in lowered:
+    if lowered.startswith(_UNCERTAIN_PREFIXES) or "may already have changed" in lowered or "timed out" in lowered[:120]:
         return ActionResult(ActionStatus.UNCERTAIN, tool=tool, summary=text[:300],
                             verification=verification)
+    if "because google is not connected" in lowered[:160]:
+        return ActionResult(ActionStatus.UNSUPPORTED, tool=tool, summary=text[:300],
+                            verification=Verification.NONE)
     if lowered.startswith(_FAILURE_PREFIXES):
         return ActionResult(ActionStatus.FAILED, tool=tool, summary=text[:300],
                             verification=verification)

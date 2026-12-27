@@ -54,48 +54,88 @@ from assistant.config import get_setting, update_setting
 from assistant.tool_schemas import LLM_TOOLS, WEB_TOOLS  # noqa: F401
 
 
+class _WorkspaceStr(str):
+    """String return carrying a canonical ``ActionResult`` for guard/loop/chains."""
+
+    action_result = None
+
+
+def _wrap_workspace_result(tool_name: str, raw) -> str:
+    from assistant.execution_result import ActionResult, ActionStatus, Verification, from_legacy
+
+    if hasattr(raw, "ok") and hasattr(raw, "live") and hasattr(raw, "demo") and hasattr(raw, "status") and isinstance(raw, list):
+        if raw.demo and not raw.live:
+            ar = ActionResult(
+                ActionStatus.DRY_RUN, tool=tool_name,
+                summary=str(getattr(raw, "notice", "") or f"demo {tool_name}")[:300],
+                detail="demo mode: example data only, not executed against Google",
+                verification=Verification.NONE,
+            )
+        elif not raw.ok:
+            ar = from_legacy(tool_name, {
+                "ok": False,
+                "live": raw.live,
+                "demo": raw.demo,
+                "status": raw.status,
+                "notice": getattr(raw, "notice", ""),
+                "error": getattr(raw, "error", ""),
+            })
+        else:
+            ar = ActionResult(
+                ActionStatus.SUCCEEDED, tool=tool_name,
+                summary=f"{len(raw)} item(s) returned",
+                verification=Verification.REPORTED,
+            )
+    else:
+        ar = from_legacy(tool_name, raw)
+
+    out = _WorkspaceStr(str(raw))
+    out.action_result = ar
+    return out
+
+
 def search_google_drive(query: str, limit: int = 5) -> str:
-    return str(workspace.search_drive(query, limit=int(limit)))
+    return _wrap_workspace_result("search_google_drive", workspace.search_drive(query, limit=int(limit)))
 
 
 def read_google_drive_file(file_id: str) -> str:
-    return str(workspace.read_drive_file(file_id))
+    return _wrap_workspace_result("read_google_drive_file", workspace.read_drive_file(file_id))
 
 
 def upload_google_drive_file(name: str, content: str) -> str:
-    return str(workspace.upload_drive_file(name, content))
+    return _wrap_workspace_result("upload_google_drive_file", workspace.upload_drive_file(name, content))
 
 
 def sync_google_drive(full_reindex: bool = False) -> str:
-    return str(workspace.sync_drive_index(full_reindex=bool(full_reindex)))
+    return _wrap_workspace_result("sync_google_drive", workspace.sync_drive_index(full_reindex=bool(full_reindex)))
 
 
 def semantic_search_google_drive(query: str, limit: int = 5) -> str:
-    return str(workspace.semantic_search_drive(query=query, limit=int(limit)))
+    return _wrap_workspace_result("semantic_search_google_drive", workspace.semantic_search_drive(query=query, limit=int(limit)))
 
 
 def export_to_google_drive(name: str, content: str, mime_type: str = "text/plain") -> str:
-    return str(workspace.export_to_drive(name=name, content=content, mime_type=mime_type))
+    return _wrap_workspace_result("export_to_google_drive", workspace.export_to_drive(name=name, content=content, mime_type=mime_type))
 
 
 def summarize_gmail_inbox(limit: int = 5) -> str:
-    return workspace.summarize_emails(limit=int(limit))
+    return _wrap_workspace_result("summarize_gmail_inbox", workspace.summarize_emails(limit=int(limit)))
 
 
 def draft_gmail_message(to: str, subject: str, body: str) -> str:
-    return str(workspace.draft_email(to, subject, body))
+    return _wrap_workspace_result("draft_gmail_message", workspace.draft_email(to, subject, body))
 
 
 def create_google_calendar_event(summary: str, start_time_iso: str = None, duration_minutes: int = 60, description: str = None) -> str:
-    return str(workspace.create_calendar_event(summary, start_time_iso, int(duration_minutes), description))
+    return _wrap_workspace_result("create_google_calendar_event", workspace.create_calendar_event(summary, start_time_iso, int(duration_minutes), description))
 
 
 def create_google_doc(title: str, content: str = "") -> str:
-    return str(workspace.create_google_doc(title, content))
+    return _wrap_workspace_result("create_google_doc", workspace.create_google_doc(title, content))
 
 
 def create_google_slides(title: str, slides=None) -> str:
-    return str(workspace.create_google_slides(title, slides))
+    return _wrap_workspace_result("create_google_slides", workspace.create_google_slides(title, slides))
 
 
 def open_website(url: str):

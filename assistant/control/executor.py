@@ -759,17 +759,27 @@ class TaskExecutor:
         def has_grant(capability):
             return self.plane.has_capability(capability, task_id=task_id)
 
+        import inspect as _inspect
+        kwargs = {
+            "context": context,
+            "agent": agent,
+            "token": token,
+            "authorize": self._authorizer(task_id, agent, token, record),
+            "resolve_secrets": self.plane.secrets.resolve,
+        }
+        try:
+            sig = _inspect.signature(adapter.run_step)
+            accepts_var_kw = any(
+                p.kind == _inspect.Parameter.VAR_KEYWORD
+                for p in sig.parameters.values()
+            )
+            if not accepts_var_kw:
+                kwargs = {k: v for k, v in kwargs.items() if k in sig.parameters}
+        except (TypeError, ValueError):
+            kwargs = {"context": context, "agent": agent}
+
         with call_context.task_grant_scope(has_grant):
-            try:
-                return adapter.run_step(instruction, context=context, agent=agent,
-                                        token=token,
-                                        authorize=self._authorizer(task_id, agent,
-                                                                   token, record),
-                                        resolve_secrets=self.plane.secrets.resolve)
-            except TypeError:
-                # An adapter that predates cancellation still works, it just
-                # cannot be interrupted part-way.
-                return adapter.run_step(instruction, context=context, agent=agent)
+            return adapter.run_step(instruction, **kwargs)
 
     def _authorizer(self, task_id, agent, token=None, record=None):
         """Decides, per tool, whether the running step may use it.

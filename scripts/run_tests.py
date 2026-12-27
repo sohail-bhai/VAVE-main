@@ -651,6 +651,12 @@ def main(argv=None) -> int:
     # the real files directly and are unaffected (env is child-only).
     state_root = tempfile.mkdtemp(prefix="vave-test-state-")
     child_env["VAVE_STATE_ROOT"] = state_root
+    # Always redirect the child suite's VAVE_DATA_DIR into state_root so even
+    # when the caller passed a custom VAVE_DATA_DIR, the runner's real-folder
+    # leak detector never compares a scratch directory against itself.
+    child_data_dir = os.path.join(state_root, "data")
+    os.makedirs(child_data_dir, exist_ok=True)
+    child_env["VAVE_DATA_DIR"] = child_data_dir
     if args.strict_warnings:
         child_env["PYTHONWARNINGS"] = "error::ResourceWarning"
 

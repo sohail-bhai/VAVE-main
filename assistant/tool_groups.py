@@ -51,11 +51,11 @@ TOOL_GROUPS = {
         ("email", "mail", "gmail", "inbox", "drive", "calendar", "meeting",
          "schedule", "document", "doc", "docs", "sheet", "spreadsheet", "slides",
          "presentation", "deck"),
-        ("read_unread_emails", "send_email", "summarize_gmail_inbox",
-         "draft_gmail_message", "search_google_drive", "read_google_drive_file",
-         "upload_google_drive_file", "sync_google_drive", "semantic_search_google_drive",
-         "export_to_google_drive", "create_google_doc", "create_google_slides",
-         "get_schedule", "schedule_meeting", "create_google_calendar_event"),
+        ("summarize_gmail_inbox", "read_unread_emails", "get_schedule",
+         "search_google_drive", "semantic_search_google_drive", "read_google_drive_file",
+         "draft_gmail_message", "create_google_doc", "create_google_slides",
+         "sync_google_drive", "upload_google_drive_file", "export_to_google_drive",
+         "send_email", "schedule_meeting", "create_google_calendar_event"),
     ),
     "computer": (
         ("open ", "launch", "start ", "app", "notepad", "calculator", "calc",
@@ -198,6 +198,22 @@ SEMANTIC_TOOL_ALIASES = (
     (re.compile(r"\bsemantic\s+search\b[^\n]{0,40}\bdrive\b"
                 r"|\bsearch\s+(?:my\s+)?(?:google\s+)?drive\s+semantically\b"),
      ("semantic_search_google_drive", "search_google_drive")),
+    (re.compile(r"\b(?:list|show|find|browse|search|what(?:'s| are)?|get)\b[^\n]{0,35}\b(?:google\s+)?drive\b"
+                r"|\b(?:google\s+)?drive\s+files?\b"),
+     ("search_google_drive", "semantic_search_google_drive", "read_google_drive_file")),
+    (re.compile(r"\bdraft\b[^\n]{0,25}\b(?:emails?|mails?|messages?|gmail)\b"),
+     ("draft_gmail_message",)),
+    (re.compile(r"\b(?:send|reply|forward)\b[^\n]{0,30}\b(?:emails?|mails?|gmail)\b"),
+     ("send_email",)),
+    (re.compile(r"\b(?:summarize|summary|unread|check|read|what|list|show)\b[^\n]{0,30}\b(?:emails?|mails?|gmail|inbox)\b"
+                r"|\binbox\b"),
+     ("summarize_gmail_inbox", "read_unread_emails")),
+    (re.compile(r"\b(?:schedule|book|create|add|set\s+up)\b[^\n]{0,30}\b(?:meeting|calendar|event|call)\b"),
+     ("schedule_meeting", "create_google_calendar_event", "get_schedule")),
+    (re.compile(r"\b(?:upcoming\s+events?|what(?:'s| is)\s+on\s+my\s+calendar|check\s+(?:my\s+)?(?:calendar|schedule)"
+                r"|show\s+(?:my\s+)?(?:calendar|schedule|meetings?|events?)|do\s+i\s+have\s+(?:any\s+)?(?:meetings?|events?)"
+                r"|meetings?\s+(?:today|tomorrow|this\s+week))\b"),
+     ("get_schedule",)),
     (re.compile(r"\b(?:morning\s+brief(?:ing)?|daily\s+brief(?:ing)?)\b"),
      ("provide_morning_briefing", "daily_digest")),
     # Requests the voice path answers by exact route must reach the same tool
@@ -298,12 +314,12 @@ SEMANTIC_TOOL_ALIASES = (
     (_ANALYSIS_RE, ("analyse_file",)),
     # "list the files in data" offered list_windows and the model chose it.
     (re.compile(r"\b(?:list|show|what(?:'s| is)|whats)\b.{0,25}"
-                r"\b(?:files|folders|folder|directory|directories)\b"),
+                r"\b(?:files|folders|folder|directory|directories)\b(?!.{0,15}\bdrive\b)"),
      ("list_directory",)),
     (re.compile(r"\b(search|google for|look up online|find online)\b"), ("search_web", "browse")),
     (re.compile(r"\b(window|windows|switch window|minimize|tab)\b"), ("focus_browser_tab", "list_windows", "focus_window", "close_window")),
-    (re.compile(r"\b(email|mail|inbox|gmail)\b"), ("read_unread_emails", "send_email", "summarize_gmail_inbox")),
-    (re.compile(r"\b(calendar|meeting|schedule)\b"), ("get_schedule", "schedule_meeting", "create_google_calendar_event")),
+    (re.compile(r"\b(emails?|mails?|inbox|gmail)\b"), ("summarize_gmail_inbox", "read_unread_emails")),
+    (re.compile(r"\b(calendar|meetings?|schedule|upcoming\s+events?)\b"), ("get_schedule",)),
     (re.compile(r"\b(screenshots?|screen|read screen|see screen|analyze screen|what is on my screen|wht is on my screen|describe screen|look at screen)\b"), ("analyze_screen", "read_screen", "list_windows", "take_screenshot")),
     (re.compile(
         r"\b(?:notify|alert|ping|tell)\s+(?:me\s+)?when\b"
