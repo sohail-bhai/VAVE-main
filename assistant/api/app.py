@@ -369,7 +369,40 @@ def create_app(control=None, executor=None, security=None, notifier=None):
             url_token = request.query_params.get("token", "")
         token = bearer_token(request.headers.get("authorization")) or url_token
         agent = None
-        if (path in OPEN_PATHS or path.startswith("/docs") or path.startswith("/static")
+        # API docs expose the full route and schema surface. Keep them
+        # reachable from trusted loopback callers when api_docs_enabled is
+        # true (the default), require a device token from non-loopback
+        # callers, and allow disabling them entirely (DEF-17).
+        is_docs_path = (path in ("/docs", "/redoc", "/openapi.json")
+                        or path.startswith("/docs/"))
+        if is_docs_path:
+            if not get_setting("api_docs_enabled", True):
+                return JSONResponse(
+                    status_code=404,
+                    content=error_body(404, "API documentation is disabled."))
+            if (guard.require_auth
+                    and not (guard.trust_local and guard.is_local(client_host))):
+                try:
+                    device = guard.authenticate(token, client_host)
+                except PermissionError as error:
+                    limited = _rate_limit_error(host_caller)
+                    if limited is not None:
+                        return limited
+                    return JSONResponse(status_code=401,
+                                        content=error_body(401, str(error)))
+                if device is None:
+                    limited = _rate_limit_error(host_caller)
+                    if limited is not None:
+                        return limited
+                    return JSONResponse(
+                        status_code=401,
+                        content=error_body(
+                            401, "API documentation requires authentication "
+                                 "from non-loopback callers."))
+                agent = None
+            else:
+                device = guard.device_for_token(token)
+        elif (path in OPEN_PATHS or path.startswith("/static")
                 or path.startswith("/m/") or path == "/m"
                 or path.startswith("/handoff/")):
             # Open to everyone, but a token still names the caller: pairing a

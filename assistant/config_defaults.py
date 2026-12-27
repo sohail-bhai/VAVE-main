@@ -183,6 +183,7 @@ DEFAULT_CONFIG = {
     # machine are trusted so the desktop app keeps working without a token.
     "api_require_auth": True,
     "api_trust_localhost": True,
+    "api_docs_enabled": True,
     # The embedded local server's bind address. These were read through
     # get_setting() but were missing from the defaults, so config drift could
     # not tell a typo from a supported setting. Loopback by default; `--server

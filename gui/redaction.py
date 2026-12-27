@@ -23,8 +23,19 @@ REDACTED = "[hidden]"
 
 
 def redact(message):
-    """Strip anything that looks like a credential out of a line of text."""
+    """Strip anything that looks like a credential out of a line of text.
+
+    Delegates first to the central secret sanitizer (handling JSON/quoted
+    values with spaces, numeric credential fields such as PINs, and multiline
+    PEM blocks) and then applies local defense-in-depth patterns. Fails
+    closed if sanitization raises unexpectedly.
+    """
     text = str(message)
+    try:
+        from assistant.secret_redaction import sanitize_text
+        text, _ = sanitize_text(text, placeholder=REDACTED)
+    except Exception:
+        return REDACTED
     for pattern in _SECRET_PATTERNS:
         text = pattern.sub(REDACTED, text)
     return text
