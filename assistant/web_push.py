@@ -172,22 +172,28 @@ def subscribe(subscription):
     entry = {"endpoint": endpoint, "keys": subscription.get("keys") or {},
              "added_at": time.time()}
     with _lock:
-        entries = _read()
+        entries = _read(strict=True)
         entries = [e for e in entries if e.get("endpoint") != endpoint]
         entries.append(entry)
         entries = entries[-SUBSCRIPTION_LIMIT:]
-        _write(entries)
+        _write(entries, raise_on_error=True)
     return len(entries)
 
 
 def unsubscribe(endpoint):
     with _lock:
-        entries = _read()
+        try:
+            entries = _read(strict=True)
+        except Exception as error:
+            logger.warning("Refusing to unsubscribe push endpoint: store unreadable (%s)", error)
+            return False
         kept = [e for e in entries if e.get("endpoint") != str(endpoint or "")]
         removed = len(kept) != len(entries)
-        if removed:
-            _write(kept)
-    return removed
+        if not removed:
+            return False
+        if not _write(kept):
+            return False
+    return True
 
 
 def subscriptions_count():
@@ -266,20 +272,35 @@ class WebPushChannel:
         notify(notification.as_text())
 
 
-def _read():
+def _read(strict: bool = False):
+    from assistant import store_recovery
     try:
-        from assistant import store_recovery
         data = store_recovery.read_versioned_json(
-            _path(), "subscriptions", expected_version=1, default_factory=list
+            _path(),
+            "subscriptions",
+            expected_version=1,
+            default_factory=list,
+            reject_future=strict,
+            raise_on_read_error=strict,
         )
         return [e for e in (data if isinstance(data, list) else []) if isinstance(e, dict) and e.get("endpoint")]
+    except (store_recovery.UnsupportedSchemaError, store_recovery.StoreReadError):
+        if strict:
+            raise
+        return []
     except Exception:
+        if strict:
+            raise
         return []
 
 
-def _write(entries):
+def _write(entries, *, raise_on_error: bool = False) -> bool:
     try:
         from assistant import store_recovery
         store_recovery.write_versioned_json(_path(), "subscriptions", list(entries), schema_version=1)
+        return True
     except Exception:
-        logger.debug("Could not write push subscriptions", exc_info=True)
+        logger.warning("Could not write push subscriptions", exc_info=True)
+        if raise_on_error:
+            raise
+        return False

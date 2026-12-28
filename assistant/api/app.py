@@ -666,9 +666,13 @@ def create_app(control=None, executor=None, security=None, notifier=None):
             raise HTTPException(status_code=400, detail="Expected JSON.")
 
         def _process_one(sender, text):
+            # Let route_text() exceptions bubble so on_error releases the
+            # idempotency claim for retry. Outbound send failures are NOT
+            # raised so side effects inside route_text() are never re-run (DEF-66).
             reply = route_text("whatsapp", sender, text)
-            if reply:
-                whatsapp.send(sender, reply)
+            if reply and not whatsapp.send(sender, reply):
+                whatsapp.record_outbound_failure()
+                logger.warning("WhatsApp outbound reply failed for %s (claim retained to avoid duplicate execution).", sender)
 
         queued = 0
         duplicates = 0
@@ -677,7 +681,8 @@ def create_app(control=None, executor=None, security=None, notifier=None):
             if msg_id and not plane.store.claim_webhook_event("whatsapp", msg_id):
                 duplicates += 1
                 continue
-            if whatsapp.enqueue_inbound(sender, text, _process_one):
+            on_err = (lambda mid=msg_id: plane.store.release_webhook_event("whatsapp", mid)) if msg_id else None
+            if whatsapp.enqueue_inbound(sender, text, _process_one, on_error=on_err):
                 queued += 1
             else:
                 if msg_id:
@@ -704,8 +709,13 @@ def create_app(control=None, executor=None, security=None, notifier=None):
             return Response(content='<?xml version="1.0" encoding="UTF-8"?><Response/>',
                             media_type="application/xml")
         reply = ""
-        for sender, text in sms_twilio.parse_inbound(form):
-            reply = route_text("sms", sender, text) or reply
+        try:
+            for sender, text in sms_twilio.parse_inbound(form):
+                reply = route_text("sms", sender, text) or reply
+        except Exception:
+            if msg_sid:
+                plane.store.release_webhook_event("sms", msg_sid)
+            raise
         if reply:
             xml = (f'<?xml version="1.0" encoding="UTF-8"?>'
                    f"<Response><Message>{escape(reply)}</Message></Response>")

@@ -22,6 +22,18 @@ _inbound_queue: "queue.Queue[tuple]" = queue.Queue(maxsize=MAX_INBOUND_QUEUE)
 _worker_lock = threading.Lock()
 _worker_thread: threading.Thread | None = None
 _worker_stop = threading.Event()
+_stats_lock = threading.Lock()
+_inbound_stats = {"processed": 0, "failed": 0, "dropped": 0, "outbound_failed": 0}
+
+
+def inbound_stats() -> dict:
+    with _stats_lock:
+        return dict(_inbound_stats)
+
+
+def record_outbound_failure() -> None:
+    with _stats_lock:
+        _inbound_stats["outbound_failed"] += 1
 
 
 def _config():
@@ -97,13 +109,22 @@ def parse_inbound(payload):
 def _inbound_worker_loop():
     while not _worker_stop.is_set():
         try:
-            handler, sender, text = _inbound_queue.get(timeout=0.25)
+            handler, sender, text, on_error = _inbound_queue.get(timeout=0.25)
         except queue.Empty:
             continue
         try:
             handler(sender, text)
+            with _stats_lock:
+                _inbound_stats["processed"] += 1
         except Exception:
+            with _stats_lock:
+                _inbound_stats["failed"] += 1
             logger.exception("Async WhatsApp inbound handler failed")
+            if callable(on_error):
+                try:
+                    on_error()
+                except Exception:
+                    logger.warning("WhatsApp inbound on_error callback failed", exc_info=True)
         finally:
             _inbound_queue.task_done()
 
@@ -120,13 +141,15 @@ def _ensure_inbound_worker():
         _worker_thread.start()
 
 
-def enqueue_inbound(sender: str, text: str, handler) -> bool:
+def enqueue_inbound(sender: str, text: str, handler, on_error=None) -> bool:
     """Queue inbound WhatsApp work so webhooks return immediately (2H-14)."""
     _ensure_inbound_worker()
     try:
-        _inbound_queue.put_nowait((handler, sender, text))
+        _inbound_queue.put_nowait((handler, sender, text, on_error))
         return True
     except queue.Full:
+        with _stats_lock:
+            _inbound_stats["dropped"] += 1
         logger.warning("WhatsApp inbound queue full (%d); dropping excess message.", MAX_INBOUND_QUEUE)
         return False
 

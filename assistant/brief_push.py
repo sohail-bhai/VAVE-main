@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 _thread: Optional[threading.Thread] = None
 _stop = threading.Event()
 _lock = threading.Lock()
+_push_lock = threading.Lock()
 TICK_SECONDS = 300
 
 
@@ -35,20 +36,34 @@ def _state_path() -> Path:
     return base / "brief_state.json"
 
 
-def _load_state() -> Dict[str, Any]:
+def _load_state(strict: bool = False) -> Dict[str, Any]:
     from assistant import store_recovery
-    data = store_recovery.read_versioned_json(
-        _state_path(), "state", expected_version=1, default_factory=dict
-    )
-    return data if isinstance(data, dict) else {}
-
-
-def _save_state(state: Dict[str, Any]) -> None:
     try:
-        from assistant import store_recovery
+        data = store_recovery.read_versioned_json(
+            _state_path(),
+            "state",
+            expected_version=1,
+            default_factory=dict,
+            reject_future=strict,
+            raise_on_read_error=strict,
+        )
+        return data if isinstance(data, dict) else {}
+    except (store_recovery.UnsupportedSchemaError, store_recovery.StoreReadError):
+        if strict:
+            raise
+        return {}
+
+
+def _save_state(state: Dict[str, Any]) -> bool:
+    from assistant import store_recovery
+    try:
+        # Refuse to downgrade or overwrite a future-version/unreadable file (DEF-65).
+        _load_state(strict=True)
         store_recovery.write_versioned_json(_state_path(), "state", dict(state), schema_version=1, indent=2)
-    except OSError:
-        logger.warning("Could not save brief push state", exc_info=True)
+        return True
+    except (OSError, store_recovery.UnsupportedSchemaError, store_recovery.StoreReadError) as error:
+        logger.warning("Could not save brief push state: %s", error)
+        return False
 
 
 def due(now: Optional[datetime.datetime] = None) -> bool:
@@ -89,11 +104,10 @@ def deliver_brief(
             from assistant.control.notifier import NtfyChannel
             channel = NtfyChannel()
             url = channel.target()
-            if url:
-                channel._publish(url, text, "done", "")
+            if url and channel._publish(url, text, "done", ""):
                 sent.append("ntfy")
         except Exception:
-            logger.debug("ntfy brief send failed", exc_info=True)
+            logger.warning("ntfy brief send failed", exc_info=True)
 
     return {"text": text, "sent": sent}
 
@@ -102,18 +116,25 @@ def maybe_push(
     now: Optional[datetime.datetime] = None,
     deliver: Optional[Callable[..., Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Push once when due. Returns the delivery result (empty when not due)."""
+    """Push once when due. Serialized so concurrent ticks cannot double-send (DEF-65)."""
     now = now or datetime.datetime.now()
-    if not due(now):
-        return {"sent": [], "skipped": True}
-    result = (deliver or deliver_brief)(now=now)
-    if result.get("sent"):
-        state = _load_state()
-        state["last_date"] = now.date().isoformat()
-        state["sent_at"] = time.time()
-        state["channels"] = list(result.get("sent") or [])
-        _save_state(state)
-    return result
+    with _push_lock:
+        if not due(now):
+            return {"sent": [], "skipped": True}
+        result = (deliver or deliver_brief)(now=now)
+        if result.get("sent"):
+            try:
+                state = _load_state(strict=True)
+            except Exception:
+                state = {}
+            state["last_date"] = now.date().isoformat()
+            state["sent_at"] = time.time()
+            state["channels"] = list(result.get("sent") or [])
+            saved = _save_state(state)
+            if not saved:
+                result = dict(result)
+                result["state_persisted"] = False
+        return result
 
 
 def _loop() -> None:

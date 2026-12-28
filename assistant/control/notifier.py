@@ -92,42 +92,72 @@ class NtfyChannel:
         self._server = server
         self._enabled = enabled
 
-    def deliver(self, notification):
+    def _resolved_topic(self) -> str:
         from assistant.config import get_setting
-        from assistant import notify_policy
-
-        is_enabled = bool(get_setting("ntfy_enabled", False)) if self._enabled is None else bool(self._enabled)
         from assistant.control.secrets import resolve_setting
-        topic = str(resolve_setting(self._topic if self._topic is not None else
-                                    get_setting("ntfy_topic", ""),
-                                    capability="notify.send") or "").strip().strip("/")
+        raw = self._topic if self._topic is not None else get_setting("ntfy_topic", "")
+        topic = str(resolve_setting(raw, capability="notify.send") or "").strip().strip("/")
+        return "" if topic.startswith("secret://") else topic
+
+    def target(self) -> str:
+        """Return the configured ntfy publish URL, or empty when disabled/unconfigured."""
+        from assistant.config import get_setting
+        is_enabled = bool(get_setting("ntfy_enabled", False)) if self._enabled is None else bool(self._enabled)
+        topic = self._resolved_topic()
         if not is_enabled or not topic:
-            return
-
-        if notify_policy.decide(notification.urgency) != "send":
-            notify_policy.digest_add(notification.as_text(), notification.urgency)
-            return
-
+            return ""
         server = str((self._server if self._server is not None else get_setting("ntfy_server", "https://ntfy.sh")) or "https://ntfy.sh").rstrip("/")
-        url = f"{server}/{topic}"
-        priority = "4" if notification.urgency in ("action", "problem", "security") else "3"
+        return f"{server}/{topic}"
+
+    def _send_http(self, url: str, body: str, headers: dict) -> bool:
+        import urllib.parse
+        import urllib.request
+        from assistant.web_api import open_checked, read_bounded, sanitize_http_error
+        parsed = urllib.parse.urlparse(url)
+        host = (parsed.hostname or "").lower()
+        is_local = host in ("localhost", "127.0.0.1", "::1")
+        req = urllib.request.Request(url, data=str(body).encode("utf-8"), headers=headers, method="POST")
+        try:
+            with open_checked(
+                req,
+                timeout=8,
+                allow_private=is_local,
+                block_downgrade=True,
+                reject_cross_origin_credentials=True,
+                allowed_hosts=(host,) if host else None,
+            ) as resp:
+                read_bounded(resp)
+            return True
+        except Exception as error:
+            logger.warning("ntfy publish failed: %s", sanitize_http_error(error, self._resolved_topic()))
+            return False
+
+    def _publish(self, url: str, body: str, urgency: str = "done", tags: str = "") -> bool:
+        priority = "4" if urgency in ("action", "problem", "security") else "3"
         headers = {
             "Title": "ALINA Alert",
             "Priority": priority,
-            "Tags": "robot" if notification.urgency == "done" else "warning",
+            "Tags": tags or ("robot" if urgency == "done" else "warning"),
             "Content-Type": "text/plain; charset=utf-8",
         }
-        body = notification.event.message or notification.as_text()
-
         if self._send is not None:
-            self._send(url, body, headers)
-            return
+            res = self._send(url, body, headers)
+            return True if res is None else bool(res)
+        return self._send_http(url, body, headers)
 
-        import urllib.request
+    def deliver(self, notification):
+        from assistant import notify_policy
 
-        req = urllib.request.Request(url, data=body.encode("utf-8"), headers=headers, method="POST")
-        with urllib.request.urlopen(req, timeout=8):
-            pass
+        url = self.target()
+        if not url:
+            return None
+
+        if notify_policy.decide(notification.urgency) != "send":
+            notify_policy.digest_add(notification.as_text(), notification.urgency)
+            return None
+
+        body = notification.event.message or notification.as_text()
+        return self._publish(url, body, notification.urgency)
 
 
 class Notifier:
@@ -285,9 +315,12 @@ class Notifier:
                 continue
             channel, notification = item
             try:
-                channel.deliver(notification)
+                outcome = channel.deliver(notification)
                 with self._lock:
-                    self.delivery_stats["delivered"] += 1
+                    if outcome is False:
+                        self.delivery_stats["failed"] += 1
+                    else:
+                        self.delivery_stats["delivered"] += 1
             except Exception:
                 # A channel that is down must never stop the work or claim delivered.
                 with self._lock:
