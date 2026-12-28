@@ -13,6 +13,7 @@ import os
 import re
 import threading
 import time
+import uuid
 
 logger = logging.getLogger(__name__)
 
@@ -60,15 +61,18 @@ def parse_when(text):
             text = re.sub(re.escape(word), "", text, flags=re.IGNORECASE)
             break
 
-    now = time.localtime()
+    now_epoch = _now()
+    now = time.localtime(now_epoch)
     match = _RE_IN.search(text)
     if match:
         amount = int(match.group(1))
+        if amount <= 0:
+            return None, text
         unit = match.group(2).lower()
         seconds = amount * (60 if unit.startswith(("min",)) else
                             3600 if unit.startswith(("h",)) else 86400)
         rest = (text[:match.start()] + text[match.end():]).strip(" ,.-")
-        fire_at = _now() + seconds
+        fire_at = now_epoch + seconds
         return _pack(fire_at, repeat), rest
 
     days_ahead = 1 if _RE_TOMORROW.search(text) else 0
@@ -88,7 +92,7 @@ def parse_when(text):
             fire_at = time.mktime((
                 now.tm_year, now.tm_mon, now.tm_mday + days_ahead,
                 hour, minute, 0, 0, 0, -1))
-            if not days_ahead and fire_at <= _now():
+            if not days_ahead and fire_at <= now_epoch:
                 fire_at += 24 * 3600
             rest = (text[:match.start()] + text[match.end():]).strip(" ,.-")
             return _pack(fire_at, repeat), rest
@@ -101,29 +105,49 @@ def _pack(fire_at, repeat):
 
 
 def add(chat_id, text, when, source="local"):
-    """Store one reminder. `when` is the dict parse_when returns, or an epoch."""
+    """Store one reminder. Returns the persisted entry, or None on failure.
+
+    `when` is the dict parse_when returns, or an epoch. Fails closed when the
+    store cannot be read, uses a newer schema_version, is full of active
+    reminders, or fails to persist (DEF-61, DEF-62, DEF-63).
+    """
     if isinstance(when, (int, float)):
         when = {"fire_at": float(when), "repeat": ""}
-    fire_at = float((when or {}).get("fire_at") or 0)
+    try:
+        fire_at = float((when or {}).get("fire_at") or 0)
+    except (TypeError, ValueError):
+        return None
     text = str(text or "").strip()
     if not text or fire_at <= 0:
         return None
+    now_epoch = _now()
     entry = {
-        "id": f"{int(fire_at) % 100000}{int(_now() * 1000) % 1000:03d}",
+        "id": f"{int(fire_at) % 100000}{uuid.uuid4().hex[:6]}",
         "chat_id": str(chat_id),
         "text": text[:300],
         "fire_at": fire_at,
         "repeat": (when or {}).get("repeat") or "",
         "source": source,
-        "created_at": _now(),
+        "created_at": now_epoch,
     }
     with _lock:
-        entries = _read()
+        try:
+            entries = _read(strict=True)
+        except Exception as error:
+            logger.warning("Refusing to add reminder: store unreadable (%s)", error)
+            return None
         if len(entries) >= MAX_REMINDERS:
             entries = [e for e in entries
-                       if e.get("fire_at", 0) > _now()][-MAX_REMINDERS + 1:]
+                       if float(e.get("fire_at", 0) or 0) > now_epoch and not e.get("fired")]
+            if len(entries) >= MAX_REMINDERS:
+                logger.warning("Reminder capacity (%d active) reached; refusing new reminder.", MAX_REMINDERS)
+                return None
+        existing_ids = {e.get("id") for e in entries}
+        while entry["id"] in existing_ids:
+            entry["id"] = f"{int(fire_at) % 100000}{uuid.uuid4().hex[:6]}"
         entries.append(entry)
-        _write(entries)
+        if not _write(entries):
+            return None
     return entry
 
 
@@ -136,20 +160,43 @@ def due(now=None):
 
 
 def fire(entry):
-    """Mark one as delivered: clear it, or roll a daily one to tomorrow."""
+    """Mark one as delivered: clear it, or roll a daily one to tomorrow.
+
+    Matches both ``id`` and ``chat_id`` (when supplied) so one chat can never
+    remove or advance another chat's reminder (DEF-62). Returns the updated
+    entry only when persisted; returns None if missing, unreadable, or failed
+    to write (DEF-61, DEF-63).
+    """
+    if not isinstance(entry, dict) or not entry.get("id"):
+        return None
+    target_id = str(entry.get("id"))
+    target_chat = None if entry.get("chat_id") is None else str(entry.get("chat_id"))
     with _lock:
-        entries = _read()
+        try:
+            entries = _read(strict=True)
+        except Exception as error:
+            logger.warning("Refusing to fire reminder %s: store unreadable (%s)", target_id, error)
+            return None
+        matched = None
         for e in entries:
-            if e.get("id") != entry.get("id"):
+            if str(e.get("id")) != target_id:
+                continue
+            if target_chat is not None and str(e.get("chat_id")) != target_chat:
                 continue
             if e.get("repeat") == "daily":
                 e["fire_at"] = float(e.get("fire_at", 0)) + 24 * 3600
                 while e["fire_at"] <= _now():
                     e["fire_at"] += 24 * 3600
+                matched = dict(e)
             else:
                 e["fired"] = True
-        _write([e for e in entries if not e.get("fired")])
-    return entry
+                matched = dict(e)
+            break
+        if matched is None:
+            return None
+        if not _write([e for e in entries if not e.get("fired")]):
+            return None
+    return matched
 
 
 def pending(chat_id=None):
@@ -161,19 +208,26 @@ def pending(chat_id=None):
 
 
 def cancel(reminder_id, chat_id=None):
-    """Remove one by id. Returns it, or None when it is not there."""
+    """Remove one by id. Returns it only when persisted, else None."""
     with _lock:
-        entries = _read()
+        try:
+            entries = _read(strict=True)
+        except Exception as error:
+            logger.warning("Refusing to cancel reminder %s: store unreadable (%s)", reminder_id, error)
+            return None
         kept, removed = [], None
         for e in entries:
-            if (e.get("id") == str(reminder_id)
+            if (removed is None
+                    and e.get("id") == str(reminder_id)
                     and (chat_id is None
                          or e.get("chat_id") == str(chat_id))):
                 removed = e
             else:
                 kept.append(e)
-        if removed is not None:
-            _write(kept)
+        if removed is None:
+            return None
+        if not _write(kept):
+            return None
     return removed
 
 
@@ -191,20 +245,33 @@ def _path():
     return str(paths.data_dir() / "reminders.json")
 
 
-def _read():
+def _read(strict: bool = False):
+    from assistant import store_recovery
     try:
-        from assistant import store_recovery
         data = store_recovery.read_versioned_json(
-            _path(), "reminders", expected_version=1, default_factory=list
+            _path(),
+            "reminders",
+            expected_version=1,
+            default_factory=list,
+            reject_future=strict,
+            raise_on_read_error=strict,
         )
         return [e for e in (data if isinstance(data, list) else []) if isinstance(e, dict) and e.get("id")]
+    except (store_recovery.UnsupportedSchemaError, store_recovery.StoreReadError):
+        if strict:
+            raise
+        return []
     except Exception:
+        if strict:
+            raise
         return []
 
 
-def _write(entries):
+def _write(entries) -> bool:
     try:
         from assistant import store_recovery
         store_recovery.write_versioned_json(_path(), "reminders", list(entries), schema_version=1)
+        return True
     except Exception:
-        logger.debug("Could not write reminders", exc_info=True)
+        logger.warning("Could not write reminders", exc_info=True)
+        return False

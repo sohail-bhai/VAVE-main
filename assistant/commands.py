@@ -744,6 +744,62 @@ def execute_command_detailed(command, auto_confirm=False):
                                            as_said=as_said)
 
 
+def handle_reminder_command(command: str) -> bool:
+    """Deterministic local reminder commands: create, list, cancel (WP-3F.3, 3F.3-04)."""
+    import re
+    import time
+    from assistant import reminders
+
+    raw = str(command or "").strip()
+    if not raw:
+        return False
+    low = raw.lower().rstrip(".!?")
+
+    if low in ("list reminders", "show reminders", "my reminders", "/reminders", "reminders"):
+        items = reminders.pending("local")
+        if not items:
+            speak("You have no upcoming local reminders.")
+            return True
+        lines = []
+        for item in items[:10]:
+            stamp = time.strftime("%a %H:%M", time.localtime(float(item.get("fire_at", 0))))
+            daily = " (daily)" if item.get("repeat") == "daily" else ""
+            lines.append(f"[{item['id']}] {stamp}{daily}: {item.get('text', '')}")
+        speak("Upcoming reminders: " + "; ".join(lines))
+        return True
+
+    cancel_match = re.match(r"^(?:cancel|delete|remove)\s+reminder\s+(\S+)$", raw, flags=re.IGNORECASE)
+    if not cancel_match:
+        cancel_match = re.match(r"^/remind\s+cancel\s+(\S+)$", raw, flags=re.IGNORECASE)
+    if cancel_match:
+        rid = cancel_match.group(1).strip()
+        removed = reminders.cancel(rid, chat_id="local")
+        if removed is None:
+            speak(f"Could not cancel reminder {rid} (not found or store unavailable).")
+        else:
+            speak(f"Cancelled reminder {rid}: {removed.get('text', '')}")
+        return True
+
+    if low.startswith("/remind ") or low.startswith("remind me"):
+        body = (raw.split(" ", 1)[1].strip()
+                if low.startswith("/remind ")
+                else re.sub(r"^remind me (to |that )?", "", raw, flags=re.IGNORECASE).strip())
+        when, what = reminders.parse_when(body)
+        if when is None or not what:
+            speak("Tell me when and what, like: remind me in 20 minutes stretch.")
+            return True
+        entry = reminders.add("local", what, when, source="local")
+        if entry is None:
+            speak("I could not save that reminder right now.")
+            return True
+        stamp = time.strftime("%a %H:%M", time.localtime(float(entry["fire_at"])))
+        daily = " every day" if entry.get("repeat") == "daily" else ""
+        speak(f"Reminder set for {stamp}{daily}: {entry['text']} (id {entry['id']}).")
+        return True
+
+    return False
+
+
 def execute_command(command, auto_confirm=False):
     """
     Main command router for VAVE Version 1.2.
@@ -837,6 +893,9 @@ def execute_single_command(command, auto_confirm=False, as_said=None):
         return True
 
     if handle_schedule_command(command):
+        return True
+
+    if handle_reminder_command(command):
         return True
 
     if handle_stuck_command(command):

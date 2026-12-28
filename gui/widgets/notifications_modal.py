@@ -147,6 +147,48 @@ class NotificationsModal(ctk.CTkToplevel):
                 font=theme.font(10), text_color=theme.TEXT_MUTED,
             ).pack(side="right", padx=10)
 
+        # Local reminders list with cancel action (WP-3F.3, 3F.3-04).
+        try:
+            import time as _time
+            from assistant import reminders as _reminders
+            local_reminders = _reminders.pending("local")
+        except Exception:
+            local_reminders = []
+        if local_reminders:
+            ctk.CTkLabel(
+                body, text="Reminders",
+                font=theme.font(11, "bold"), text_color=theme.TEXT_SECONDARY,
+                anchor="w",
+            ).pack(fill="x", pady=(6, 2))
+            for item in local_reminders[:10]:
+                rem_row = ctk.CTkFrame(body, fg_color=theme.MAIN_BG, corner_radius=theme.RADIUS_SM)
+                rem_row.pack(fill="x", pady=2)
+                stamp = _time.strftime("%a %H:%M", _time.localtime(float(item.get("fire_at", 0))))
+                daily = " · daily" if item.get("repeat") == "daily" else ""
+                ctk.CTkLabel(
+                    rem_row,
+                    text=f"{item.get('text', '')} ({stamp}{daily})",
+                    font=theme.font(10),
+                    text_color=theme.TEXT_PRIMARY,
+                    anchor="w",
+                    wraplength=275,
+                    justify="left",
+                ).pack(side="left", padx=10, pady=6, fill="x", expand=True)
+                rid = str(item.get("id", ""))
+
+                def _cancel_rem(target_id=rid, widget=rem_row):
+                    from assistant import reminders as _rem
+                    if _rem.cancel(target_id, chat_id="local") is not None:
+                        widget.destroy()
+
+                ctk.CTkButton(
+                    rem_row, text="Cancel", font=theme.font(9),
+                    width=54, height=22,
+                    fg_color=theme.CARD_BG, hover_color=theme.CARD_BORDER,
+                    text_color=theme.TEXT_SECONDARY, corner_radius=6,
+                    command=_cancel_rem,
+                ).pack(side="right", padx=8)
+
         # Notification Items
         for notif in store.notifications:
             card = ctk.CTkFrame(

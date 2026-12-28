@@ -94,32 +94,70 @@ def kept_copies(path) -> List[Path]:
     return sorted(found)
 
 
+class UnsupportedSchemaError(ValueError):
+    """Raised when a store uses a newer schema_version than this build supports."""
+
+
+class StoreReadError(OSError):
+    """Raised when a store exists on disk but could not be read."""
+
+
 def read_versioned_json(
     path,
     key: str,
     *,
     expected_version: int = 1,
     default_factory: Callable[[], Any] = list,
+    reject_future: bool = False,
+    raise_on_read_error: bool = False,
 ) -> Any:
     """Read ``{"schema_version": N, key: payload}`` or migrate a legacy flat payload.
 
-    Logs a warning when ``schema_version > expected_version`` (forward skew) and
-    quarantines corrupt JSON files via ``read_json()`` instead of wiping them.
+    Logs a warning when ``schema_version > expected_version`` (forward skew).
+    When ``reject_future=True``, raises ``UnsupportedSchemaError`` so writers
+    cannot silently downgrade future envelopes or drop unknown metadata (DEF-63).
+    When ``raise_on_read_error=True``, raises ``StoreReadError`` on non-ENOENT
+    ``OSError`` so writers never overwrite unreadable files with empty defaults.
+    Quarantines corrupt JSON files via ``read_json()`` instead of wiping them.
     """
-    raw = read_json(path, None)
+    target = Path(path)
+    if raise_on_read_error:
+        try:
+            text = target.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return default_factory()
+        except OSError as error:
+            logger.warning("Could not read %s", target, exc_info=True)
+            raise StoreReadError(f"Could not read {target.name}: {error}") from error
+        except ValueError as error:
+            quarantine(target, error)
+            return default_factory()
+        try:
+            raw = json.loads(text)
+        except ValueError as error:
+            quarantine(target, error)
+            return default_factory()
+    else:
+        raw = read_json(target, None)
     if raw is None:
         return default_factory()
     if isinstance(raw, dict) and "schema_version" in raw and key in raw:
         try:
             ver = int(raw.get("schema_version") or 0)
         except (TypeError, ValueError):
-            logger.warning("Invalid schema_version in %s; using default.", Path(path).name)
+            logger.warning("Invalid schema_version in %s; using default.", target.name)
+            if reject_future:
+                raise UnsupportedSchemaError(f"Invalid schema_version in {target.name}")
             return default_factory()
         if ver > expected_version:
             logger.warning(
                 "Store %s has newer schema_version=%d (expected <= %d); reading defensively.",
-                Path(path).name, ver, expected_version,
+                target.name, ver, expected_version,
             )
+            if reject_future:
+                raise UnsupportedSchemaError(
+                    f"Store {target.name} has newer schema_version={ver} (expected <= {expected_version})"
+                )
         return raw.get(key)
     return raw
 

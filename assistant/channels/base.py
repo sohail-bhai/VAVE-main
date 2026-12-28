@@ -219,6 +219,46 @@ def _command_worker():
             _command_queue.task_done()
 
 
+_delivered_unpersisted: set = set()
+_delivered_lock = threading.Lock()
+
+
+def _deliver_due_reminders(now=None) -> int:
+    """Deliver due reminders and mark fired ONLY after confirmed delivery (DEF-64).
+
+    Prevents silently deleting undelivered reminders and suppresses retry spam
+    if delivery succeeded while persisting ``fire()`` failed.
+    """
+    from assistant import reminders
+    fired_count = 0
+    for entry in reminders.due(now=now):
+        key = (str(entry.get("chat_id", "")), str(entry.get("id", "")), float(entry.get("fire_at", 0) or 0))
+        with _delivered_lock:
+            if key in _delivered_unpersisted:
+                continue
+        delivered = False
+        try:
+            delivered = bool(deliver_reply(
+                entry.get("chat_id", ""),
+                f"⏰ Reminder: {entry.get('text', '')}",
+            ))
+        except Exception:
+            logger.warning("Reminder delivery raised for %s", entry.get("id"), exc_info=True)
+        if not delivered:
+            logger.warning("Reminder %s not delivered; keeping pending for retry.", entry.get("id"))
+            continue
+        persisted = reminders.fire(entry)
+        if persisted is not None:
+            fired_count += 1
+        else:
+            logger.warning("Reminder %s delivered but fire() failed to persist; suppressing duplicate.", entry.get("id"))
+            with _delivered_lock:
+                if len(_delivered_unpersisted) > 500:
+                    _delivered_unpersisted.clear()
+                _delivered_unpersisted.add(key)
+    return fired_count
+
+
 def _reminder_worker():
     """Fire reminders the person asked for, back to the chat that asked.
 
@@ -227,13 +267,9 @@ def _reminder_worker():
     themselves - the quiet policy does not apply to promises VAVE was
     asked to keep.
     """
-    from assistant import reminders
     while not _workers_stop.is_set():
         try:
-            for entry in reminders.due():
-                deliver_reply(entry.get("chat_id", ""),
-                              f"⏰ Reminder: {entry.get('text', '')}")
-                reminders.fire(entry)
+            _deliver_due_reminders()
         except Exception:
             logger.debug("Reminder firing failed this round", exc_info=True)
         _workers_stop.wait(15)
@@ -324,9 +360,12 @@ def route_text(channel_name, sender, text):
             reply = "Tell me when and what, like: remind me in 20 minutes tea"
         else:
             entry = reminders.add(chat_id, what, when)
-            stamp = time.strftime("%a %H:%M", time.localtime(entry["fire_at"]))
-            daily = " every day" if entry.get("repeat") == "daily" else ""
-            reply = f"⏰ Reminder set for {stamp}{daily}: {what}"
+            if entry is None:
+                reply = "I could not save that reminder right now. Please try again later."
+            else:
+                stamp = time.strftime("%a %H:%M", time.localtime(entry["fire_at"]))
+                daily = " every day" if entry.get("repeat") == "daily" else ""
+                reply = f"⏰ Reminder set for {stamp}{daily}: {what}"
     elif action == "kill":
         from assistant.safety_stop import hard_stop
         hard_stop(source=str(channel_name))
