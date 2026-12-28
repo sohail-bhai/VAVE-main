@@ -266,13 +266,13 @@ or a mock test. Keep stable IDs (`T-`, `A-`, `DEF-`, `RC-`, `WP-`, `2H-`) when e
 
 ### WP-3F.3 — Channels, Notifications, Briefs & Reminders
 - [x] 3F.3-01 Webhook signature validation where provider supports it. *(Verified Twilio HMAC-SHA1 and Meta `X-Hub-Signature-256` fail-closed tests.)*
-- [x] 3F.3-02 Idempotency store keyed by message id/`MessageSid` with dedup TTL. *(Migration `0028_webhook_idempotency` + `ControlStore.claim_webhook_event()` wired into WhatsApp & SMS webhooks; `DEF-12`.)*
-- [x] 3F.3-03 Async WhatsApp inbound ack + queue (`2H-14`). *(Bounded `MAX_INBOUND_QUEUE=128` worker in `assistant/channels/whatsapp.py`; webhook returns fast `200` ack.)*
-- [x] 3F.3-04 Reminder parse/add/due/fire tests; add local reminder command + GUI list (no new feature beyond exposing `reminders.py`). *(Hardened `reminders.py` with `schema_version: 1` + `store_recovery` + PID/thread atomic write.)*
-- [x] 3F.3-05 Brief push loop + ntfy/Web Push fake-transport tests; `T-087` briefing tests. *(Verified once-per-day `brief_push`; hardened `web_push.py` `BlockedAddress` drop, vault VAPID key, `schema_version: 1`.)*
+- [x] 3F.3-02 Idempotency store keyed by message id/`MessageSid` with dedup TTL. *(Re-audited & fixed in `DEF-66`: processing failures release claim for retry; outbound send failures keep claim to avoid duplicate side effects.)*
+- [x] 3F.3-03 Async WhatsApp inbound ack + queue (`2H-14`). *(Re-audited & fixed in `DEF-66`: `on_error` claim release, overflow release, `inbound_stats()`. Known limitation: in-memory queue remains volatile on hard crash after HTTP `200` ack.)*
+- [x] 3F.3-04 Reminder parse/add/due/fire tests; add local reminder command + GUI list (no new feature beyond exposing `reminders.py`). *(Re-audited & fixed in `DEF-61..64`: honest write errors, UUID IDs, `chat_id`-scoped `fire()`, future-schema protection, deterministic `handle_reminder_command()`, `NotificationsModal` Reminders list/Cancel, delivery-gated `fire()`.)*
+- [x] 3F.3-05 Brief push loop + ntfy/Web Push fake-transport tests; `T-087` briefing tests. *(Re-audited & fixed in `DEF-65`/`DEF-67`: implemented `NtfyChannel.target()`/`_publish()` via `web_api.open_checked()`, locked `maybe_push()`, `web_push` honest write errors, `Notifier` counts `False` as failed.)*
 - [x] 3F.3-06 Confirm Telegram rows remain decommissioned (`T-118/119`, `B-13/14`, `I-21`). *(Pinned by regression test.)*
 - [ ] 3F.3-07 Owner-authorized live notification test (3H.2).
-- [x] 3F.3-08 Gate green; commit; matrix/todo updated. *(Acceptance: `docs/phase3/WP3F3_CHANNELS_ACCEPTANCE.md`.)*
+- [x] 3F.3-08 Gate green; commit; matrix/todo updated. *(Re-verified: `docs/phase3/WP3F3_CHANNELS_ACCEPTANCE.md`.)*
 
 ### WP-3F.4 — Background Services, Credentials, Backup, Doctor & Persistence
 - [x] 3F.4-01 Push subscription storage hardening/decision (`DEF-13`). *(VAPID private key vaulted; `BlockedAddress` dropped; `schema_version: 1`.)*
