@@ -51,6 +51,7 @@ class AppStore:
         
         # Notifications start empty; approvals and completions arrive live.
         self.notifications: List[Dict[str, Any]] = []
+        self.unread_notifications_count: int = 0
         
         # Devices: this computer, plus anything the local control plane
         # actually reports. No invented hardware.
@@ -153,6 +154,30 @@ class AppStore:
             self.system_logs.pop(0)
             dropped = True
         self._notify("system_log_added", {"entry": entry, "dropped": dropped})
+
+    MAX_NOTIFICATIONS = 50
+
+    def add_notification(self, title: str, message: str, *, unread: bool = True) -> bool:
+        """Append a redacted notification to the in-app inbox.
+
+        Returns True only when an active listener is attached so headless callers
+        cannot mistake an unviewed in-memory append for visible delivery.
+        """
+        now_str = datetime.datetime.now().strftime("%I:%M %p").lstrip("0")
+        entry = {
+            "title": redact(str(title or "ALINA")),
+            "message": redact(str(message or "")),
+            "time": now_str,
+            "unread": bool(unread),
+        }
+        self.notifications.insert(0, entry)
+        del self.notifications[self.MAX_NOTIFICATIONS:]
+        if unread:
+            self.unread_notifications_count = getattr(self, "unread_notifications_count", 0) + 1
+        has_listener = bool(self._listeners)
+        if has_listener:
+            self._notify("notifications_updated", entry)
+        return has_listener
 
     def trigger_approval(self, title: str, description: str, on_approve: Callable[[], None], on_reject: Optional[Callable[[], None]] = None):
         self.pending_approval = {

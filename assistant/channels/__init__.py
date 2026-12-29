@@ -26,8 +26,10 @@ from assistant.channels.base import (  # noqa: F401
 )
 
 # Adapters register themselves so deliver_reply can find them by name.
+from assistant.channels.local import LocalChannel  # noqa: E402
 from assistant.channels.whatsapp import WhatsAppChannel  # noqa: E402
 from assistant.channels.sms_twilio import SmsChannel  # noqa: E402
 
+register(LocalChannel())
 register(WhatsAppChannel())
 register(SmsChannel())

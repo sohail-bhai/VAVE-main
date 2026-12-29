@@ -137,10 +137,11 @@ def add(chat_id, text, when, source="local"):
             logger.warning("Refusing to add reminder: store unreadable (%s)", error)
             return None
         if len(entries) >= MAX_REMINDERS:
-            entries = [e for e in entries
-                       if float(e.get("fire_at", 0) or 0) > now_epoch and not e.get("fired")]
+            # Prune ONLY already-fired entries; never silently discard overdue
+            # or future undelivered reminders (WP-3F.3A).
+            entries = [e for e in entries if not e.get("fired")]
             if len(entries) >= MAX_REMINDERS:
-                logger.warning("Reminder capacity (%d active) reached; refusing new reminder.", MAX_REMINDERS)
+                logger.warning("Reminder capacity (%d undelivered) reached; refusing new reminder.", MAX_REMINDERS)
                 return None
         existing_ids = {e.get("id") for e in entries}
         while entry["id"] in existing_ids:
