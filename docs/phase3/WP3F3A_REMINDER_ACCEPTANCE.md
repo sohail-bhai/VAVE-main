@@ -27,7 +27,18 @@ Tested via real production entry points without mocking `deliver_reply()` for lo
 - Future `v2` schema with renamed `"items"` key preserved byte-for-field on failed `add()`/`cancel()`; legacy flat list still loads.
 - `AssistantController` startup/shutdown invokes `start_workers()` / `stop_workers()`; `NotificationsModal` lists `"local"` reminders and cancels via `chat_id="local"`.
 
-## 3. Remaining Limitations & Owner-Only Verification (`WP-3H.3`)
+## 3. Final Concurrency Corrections (`DEF-72` .. `DEF-76`)
+Failing-first deterministic barrier suite (`tests/test_wp3f3a_concurrency.py`): **`5/5 FAIL`** before fixes -> **`5/5 OK`** after fixes (`110/110` focused suites OK).
+
+| ID | Finding | Fix |
+|---|---|---|
+| **DEF-72** (P1) | Stale `due()` snapshot re-delivered and double-advanced an already-completed daily reminder. | Added `reminders.get_due_occurrence(entry, now=now)` revalidating `(id, chat_id, fire_at, not fired, fire_at <= now)` immediately before dispatch after claiming `_in_flight`. |
+| **DEF-73** (P1) | Cancellation between `due()` and dispatch still delivered the cancelled reminder. | Same authoritative `get_due_occurrence()` check prevents dispatch once cancelled. Already-dispatched notifications cannot be recalled. |
+| **DEF-74** (P1) | Concurrent persistence recovery (`_retry_pending_persist` + `fire()`) advanced a daily reminder twice. | Made `reminders.fire()` occurrence-idempotent (exact `fire_at` match within `1e-6`) and claimed `_in_flight` inside `_retry_pending_persist()`; no storage locks held during external notification/speech. |
+| **DEF-75** (P2) | Failed desktop toast without a GUI listener duplicated unread GUI inbox entries on every retry. | Added `dedup_key` in-place upsert in `gui/store.py::add_notification()` and `LocalChannel.send_deduped()` via `deliver_reply(..., dedup_key=...)`, keeping `unread_notifications_count` accurate (`1`) and delivery result `False`. |
+| **DEF-76** (P1) | Non-integral numeric `schema_version` (`1.5`) was truncated to `1` and overwritten. | Strict `isinstance(raw_ver, int) and not isinstance(raw_ver, bool) and raw_ver >= 0` check in `store_recovery.read_versioned_json()`. |
+
+## 4. Remaining Limitations & Owner-Only Verification (`WP-3H.3`)
 - **Exactly-once across hard process crash:** Because completion persistence lives in `reminders.json`, a hard kill *between* an external toast/channel send and the subsequent `fire()` write cannot guarantee strict exactly-once delivery across a restart (in-process retry + `"uncertain"` state handle transient failures cleanly).
 - **Physical desktop/audio confirmation (`WP-3H.3`):** Real Windows toast appearance, real TTS audio output, and visual walkthrough of `NotificationsModal` remain deferred to owner-supervised hardware testing.
 - **No matrix row promotions:** Matrix counts unchanged pending live verification.
