@@ -143,14 +143,11 @@ def read_versioned_json(
         return default_factory()
     if isinstance(raw, dict) and "schema_version" in raw:
         raw_ver = raw.get("schema_version")
-        if isinstance(raw_ver, bool):
+        if isinstance(raw_ver, bool) or not isinstance(raw_ver, int) or raw_ver < 0:
             ver = None
         else:
-            try:
-                ver = int(raw_ver)
-            except (TypeError, ValueError):
-                ver = None
-        if ver is None or ver < 0:
+            ver = raw_ver
+        if ver is None:
             logger.warning("Invalid schema_version in %s; refusing unsafe read.", target.name)
             if reject_future:
                 raise UnsupportedSchemaError(f"Invalid schema_version in {target.name}")

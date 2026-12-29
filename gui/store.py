@@ -157,19 +157,33 @@ class AppStore:
 
     MAX_NOTIFICATIONS = 50
 
-    def add_notification(self, title: str, message: str, *, unread: bool = True) -> bool:
-        """Append a redacted notification to the in-app inbox.
+    def add_notification(self, title: str, message: str, *, unread: bool = True, dedup_key: str = "") -> bool:
+        """Append (or update in-place by ``dedup_key``) a redacted inbox notification.
 
         Returns True only when an active listener is attached so headless callers
         cannot mistake an unviewed in-memory append for visible delivery.
         """
         now_str = datetime.datetime.now().strftime("%I:%M %p").lstrip("0")
+        clean_title = redact(str(title or "ALINA"))
+        clean_msg = redact(str(message or ""))
+        if dedup_key:
+            for existing in self.notifications:
+                if existing.get("dedup_key") == dedup_key:
+                    existing["title"] = clean_title
+                    existing["message"] = clean_msg
+                    existing["time"] = now_str
+                    has_listener = bool(self._listeners)
+                    if has_listener:
+                        self._notify("notifications_updated", existing)
+                    return has_listener
         entry = {
-            "title": redact(str(title or "ALINA")),
-            "message": redact(str(message or "")),
+            "title": clean_title,
+            "message": clean_msg,
             "time": now_str,
             "unread": bool(unread),
         }
+        if dedup_key:
+            entry["dedup_key"] = str(dedup_key)
         self.notifications.insert(0, entry)
         del self.notifications[self.MAX_NOTIFICATIONS:]
         if unread:

@@ -160,18 +160,50 @@ def due(now=None):
                 if not e.get("fired") and float(e.get("fire_at", 0)) <= moment]
 
 
-def fire(entry):
-    """Mark one as delivered: clear it, or roll a daily one to tomorrow.
+def get_due_occurrence(entry, now=None):
+    """Revalidate a specific reminder occurrence against authoritative store state.
 
-    Matches both ``id`` and ``chat_id`` (when supplied) so one chat can never
-    remove or advance another chat's reminder (DEF-62). Returns the updated
-    entry only when persisted; returns None if missing, unreadable, or failed
-    to write (DEF-61, DEF-63).
+    Returns the live entry only when ``(id, chat_id, fire_at)`` still exists,
+    has not been cancelled or fired, and is due at ``now``. Prevents stale
+    snapshots and pre-dispatch cancellations from triggering delivery (DEF-72/73).
     """
     if not isinstance(entry, dict) or not entry.get("id"):
         return None
     target_id = str(entry.get("id"))
     target_chat = None if entry.get("chat_id") is None else str(entry.get("chat_id"))
+    expected_fire_at = entry.get("fire_at")
+    moment = now if now is not None else _now()
+    with _lock:
+        for e in _read():
+            if str(e.get("id")) != target_id:
+                continue
+            if target_chat is not None and str(e.get("chat_id")) != target_chat:
+                continue
+            if e.get("fired"):
+                return None
+            live_fire_at = float(e.get("fire_at", 0) or 0)
+            if expected_fire_at is not None and abs(live_fire_at - float(expected_fire_at)) > 1e-6:
+                return None
+            if live_fire_at > moment:
+                return None
+            return dict(e)
+    return None
+
+
+def fire(entry):
+    """Mark one occurrence as delivered: clear it, or roll a daily one to tomorrow.
+
+    Idempotent per occurrence: matches ``id``, ``chat_id`` (when supplied), and
+    ``fire_at`` (when supplied) so concurrent or stale completions can never
+    advance a newer daily occurrence (DEF-62, DEF-74). Returns the updated
+    entry only when persisted; returns None if missing, stale, unreadable, or
+    failed to write (DEF-61, DEF-63).
+    """
+    if not isinstance(entry, dict) or not entry.get("id"):
+        return None
+    target_id = str(entry.get("id"))
+    target_chat = None if entry.get("chat_id") is None else str(entry.get("chat_id"))
+    expected_fire_at = entry.get("fire_at")
     with _lock:
         try:
             entries = _read(strict=True)
@@ -184,8 +216,13 @@ def fire(entry):
                 continue
             if target_chat is not None and str(e.get("chat_id")) != target_chat:
                 continue
+            if e.get("fired"):
+                continue
+            live_fire_at = float(e.get("fire_at", 0) or 0)
+            if expected_fire_at is not None and abs(live_fire_at - float(expected_fire_at)) > 1e-6:
+                continue
             if e.get("repeat") == "daily":
-                e["fire_at"] = float(e.get("fire_at", 0)) + 24 * 3600
+                e["fire_at"] = live_fire_at + 24 * 3600
                 while e["fire_at"] <= _now():
                     e["fire_at"] += 24 * 3600
                 matched = dict(e)

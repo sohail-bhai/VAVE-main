@@ -49,10 +49,10 @@ def _deliver_desktop_toast(title: str, body: str) -> bool:
         return False
 
 
-def _deliver_gui_inbox(title: str, body: str) -> bool:
+def _deliver_gui_inbox(title: str, body: str, dedup_key: str = "") -> bool:
     try:
         from gui.store import store as gui_store
-        return bool(gui_store.add_notification(title, body, unread=True))
+        return bool(gui_store.add_notification(title, body, unread=True, dedup_key=dedup_key))
     except Exception:
         logger.debug("Local GUI reminder inbox unavailable", exc_info=True)
         return False
@@ -74,12 +74,15 @@ class LocalChannel(CommandChannel):
     name = "local"
 
     def send(self, chat_id, text):
+        return self.send_deduped(chat_id, text, dedup_key="")
+
+    def send_deduped(self, chat_id, text, *, dedup_key: str = ""):
         body = _strip_prefix(text)
         if not body:
             return False
         title = "ALINA Reminder"
         toast_ok = _deliver_desktop_toast(title, body)
-        gui_ok = _deliver_gui_inbox(title, body)
+        gui_ok = _deliver_gui_inbox(title, body, dedup_key=dedup_key)
         delivered = toast_ok or gui_ok
         if delivered:
             _deliver_speech(body)

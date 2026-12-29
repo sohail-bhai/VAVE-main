@@ -58,7 +58,7 @@ def _channel_for(name):
         return _registry.get(str(name or ""))
 
 
-def deliver_reply(chat_id, text):
+def deliver_reply(chat_id, text, *, dedup_key: str = ""):
     """Send a reply to "channel:sender" or the reserved "local" destination.
 
     Plain unprefixed chat ids other than ``"local"`` have no channel to deliver
@@ -80,6 +80,8 @@ def deliver_reply(chat_id, text):
         logger.debug("No channel named %s; reply dropped", name)
         return False
     try:
+        if dedup_key and callable(getattr(channel, "send_deduped", None)):
+            return bool(channel.send_deduped(sender, text, dedup_key=dedup_key))
         return bool(channel.send(sender, text))
     except Exception:
         logger.exception("Channel %s failed to deliver", name)
@@ -260,45 +262,59 @@ def _reset_reminder_delivery_state() -> None:
 
 
 def _retry_pending_persist(reminders_mod) -> int:
-    """Retry persisting ``fire()`` independently of delivery (WP-3F.3A)."""
+    """Retry persisting ``fire()`` independently of delivery (WP-3F.3A, DEF-74).
+
+    Claims each occurrence in ``_in_flight`` so concurrent workers cannot race
+    on persistence recovery for the same occurrence.
+    """
     with _delivered_lock:
         snapshot = list(_pending_persist.items())
     recovered = 0
     for key, rec in snapshot:
         if rec.get("status") == "uncertain":
             continue
-        persisted = reminders_mod.fire(rec["entry"])
-        if persisted is not None:
+        with _delivered_lock:
+            if key in _in_flight or key not in _pending_persist:
+                continue
+            _in_flight.add(key)
+        try:
+            persisted = reminders_mod.fire(rec["entry"])
+            if persisted is not None:
+                with _delivered_lock:
+                    _pending_persist.pop(key, None)
+                    _reminder_stats["persisted"] += 1
+                    _reminder_stats["persist_recovered"] += 1
+                recovered += 1
+            else:
+                with _delivered_lock:
+                    current = _pending_persist.get(key)
+                    if current is not None:
+                        current["attempts"] = int(current.get("attempts", 0)) + 1
+                        current["last_attempt"] = time.time()
+                        _reminder_stats["persist_failed"] += 1
+                        if current["attempts"] >= MAX_PERSIST_RETRIES:
+                            current["status"] = "uncertain"
+                            _reminder_stats["uncertain"] += 1
+                            logger.warning(
+                                "Reminder %s exceeded %d persistence retries after delivery; marked uncertain.",
+                                rec["entry"].get("id"), MAX_PERSIST_RETRIES,
+                            )
+        finally:
             with _delivered_lock:
-                _pending_persist.pop(key, None)
-                _reminder_stats["persisted"] += 1
-                _reminder_stats["persist_recovered"] += 1
-            recovered += 1
-        else:
-            with _delivered_lock:
-                current = _pending_persist.get(key)
-                if current is not None:
-                    current["attempts"] = int(current.get("attempts", 0)) + 1
-                    current["last_attempt"] = time.time()
-                    _reminder_stats["persist_failed"] += 1
-                    if current["attempts"] >= MAX_PERSIST_RETRIES:
-                        current["status"] = "uncertain"
-                        _reminder_stats["uncertain"] += 1
-                        logger.warning(
-                            "Reminder %s exceeded %d persistence retries after delivery; marked uncertain.",
-                            rec["entry"].get("id"), MAX_PERSIST_RETRIES,
-                        )
+                _in_flight.discard(key)
     return recovered
 
 
 def _deliver_due_reminders(now=None) -> int:
-    """Deliver due reminders, retry completion persistence, and guard concurrency.
+    """Deliver due reminders, revalidate occurrences, retry persistence, and guard concurrency.
 
     - Retries ``fire()`` persistence for already-delivered reminders first
       (WITHOUT re-delivering!).
     - Claims each occurrence in ``_in_flight`` so concurrent workers cannot
       deliver the same occurrence twice.
-    - Marks fired ONLY after confirmed delivery.
+    - Revalidates each occurrence against authoritative store state immediately
+      before dispatch so stale snapshots and cancellations never dispatch (DEF-72/73).
+    - Marks fired ONLY after confirmed delivery (occurrence-idempotent).
     """
     from assistant import reminders
     completed = _retry_pending_persist(reminders)
@@ -308,28 +324,36 @@ def _deliver_due_reminders(now=None) -> int:
             str(entry.get("id", "")),
             float(entry.get("fire_at", 0) or 0),
         )
+        dedup_key = f"reminder:{key[0]}:{key[1]}:{key[2]}"
         with _delivered_lock:
             if key in _pending_persist or key in _in_flight:
                 continue
             _in_flight.add(key)
-            _reminder_stats["attempted"] += 1
         delivered = False
         try:
+            # Revalidate authoritative state after claiming in-flight and
+            # BEFORE any external notification or speech call (no lock held).
+            live_entry = reminders.get_due_occurrence(entry, now=now)
+            if live_entry is None:
+                continue
+            with _delivered_lock:
+                _reminder_stats["attempted"] += 1
             try:
                 delivered = bool(deliver_reply(
-                    entry.get("chat_id", ""),
-                    f"⏰ Reminder: {entry.get('text', '')}",
+                    live_entry.get("chat_id", ""),
+                    f"⏰ Reminder: {live_entry.get('text', '')}",
+                    dedup_key=dedup_key,
                 ))
             except Exception:
-                logger.warning("Reminder delivery raised for %s", entry.get("id"), exc_info=True)
+                logger.warning("Reminder delivery raised for %s", live_entry.get("id"), exc_info=True)
             if not delivered:
                 with _delivered_lock:
                     _reminder_stats["delivery_failed"] += 1
-                logger.warning("Reminder %s not delivered; keeping pending for retry.", entry.get("id"))
+                logger.warning("Reminder %s not delivered; keeping pending for retry.", live_entry.get("id"))
                 continue
             with _delivered_lock:
                 _reminder_stats["delivered"] += 1
-            persisted = reminders.fire(entry)
+            persisted = reminders.fire(live_entry)
             if persisted is not None:
                 with _delivered_lock:
                     _reminder_stats["persisted"] += 1
@@ -337,12 +361,11 @@ def _deliver_due_reminders(now=None) -> int:
             else:
                 logger.warning(
                     "Reminder %s delivered but fire() failed to persist; scheduling persistence-only retry.",
-                    entry.get("id"),
+                    live_entry.get("id"),
                 )
                 with _delivered_lock:
                     _reminder_stats["persist_failed"] += 1
                     if len(_pending_persist) >= _MAX_PENDING_PERSIST:
-                        # Evict oldest uncertain entry if present, otherwise keep bounded.
                         oldest = next(
                             (k for k, v in _pending_persist.items() if v.get("status") == "uncertain"),
                             next(iter(_pending_persist), None),
@@ -350,7 +373,7 @@ def _deliver_due_reminders(now=None) -> int:
                         if oldest is not None:
                             _pending_persist.pop(oldest, None)
                     _pending_persist[key] = {
-                        "entry": dict(entry),
+                        "entry": dict(live_entry),
                         "attempts": 1,
                         "status": "delivered_unpersisted",
                         "last_attempt": time.time(),
