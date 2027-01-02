@@ -328,4 +328,28 @@ MIGRATIONS = [
         CREATE INDEX IF NOT EXISTS idx_webhook_idempotency_expires
             ON webhook_idempotency (expires_at);
     """),
+    # WP-3F.3B: durable SQLite-backed inbound job queue so webhooks never return
+    # HTTP 200 before persistent acceptance, and crashes recover cleanly without
+    # re-running completed or outbound-failed side effects.
+    ("0029_channel_inbound_queue", """
+        CREATE TABLE IF NOT EXISTS channel_inbound_queue (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            provider TEXT NOT NULL,
+            event_id TEXT NOT NULL,
+            sender TEXT NOT NULL,
+            body TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            attempts INTEGER NOT NULL DEFAULT 0,
+            max_attempts INTEGER NOT NULL DEFAULT 3,
+            next_attempt_at REAL NOT NULL DEFAULT 0,
+            lease_until REAL NOT NULL DEFAULT 0,
+            last_error TEXT NOT NULL DEFAULT '',
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            expires_at REAL NOT NULL,
+            UNIQUE(provider, event_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_channel_inbound_status_next
+            ON channel_inbound_queue (provider, status, next_attempt_at);
+    """),
 ]

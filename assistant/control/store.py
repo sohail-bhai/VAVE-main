@@ -1077,6 +1077,236 @@ class ControlStore:
             self._connection.commit()
             return max(0, int(cursor.rowcount or 0))
 
+    # -- durable channel inbound queue (WP-3F.3B) ---------------------------
+
+    _INBOUND_TERMINAL = ("completed", "outbound_failed", "dead_letter")
+    _INBOUND_ACTIVE = ("pending", "processing", "retry_pending")
+
+    def enqueue_inbound_job(
+        self,
+        provider: str,
+        event_id: str,
+        sender: str,
+        body: str,
+        *,
+        max_queue: int = 128,
+        max_attempts: int = 3,
+        ttl_seconds: float = 86400.0,
+        now: float | None = None,
+    ) -> str:
+        """Atomically persist one inbound job before HTTP 200 webhook ack.
+
+        Returns ``"queued"``, ``"duplicate"``, or ``"full"``.
+        """
+        import uuid as _uuid
+
+        clean_provider = str(provider or "").strip().lower()
+        clean_id = str(event_id or "").strip() or f"anon-{_uuid.uuid4().hex}"
+        clean_sender = str(sender or "").strip()
+        clean_body = str(body or "")
+        if not clean_provider or not clean_sender:
+            raise ValueError("provider and sender are required")
+        ts = time.time() if now is None else float(now)
+        expires_at = ts + max(1.0, float(ttl_seconds))
+        with self._lock:
+            self._connection.execute(
+                "DELETE FROM channel_inbound_queue "
+                "WHERE status IN ('completed', 'outbound_failed', 'dead_letter') AND expires_at <= ?",
+                (ts,),
+            )
+            existing = self._connection.execute(
+                "SELECT status FROM channel_inbound_queue WHERE provider = ? AND event_id = ?",
+                (clean_provider, clean_id),
+            ).fetchone()
+            if existing is not None:
+                return "duplicate"
+            active_count = self._connection.execute(
+                "SELECT COUNT(*) FROM channel_inbound_queue "
+                "WHERE provider = ? AND status IN ('pending', 'processing', 'retry_pending')",
+                (clean_provider,),
+            ).fetchone()[0]
+            if int(active_count) >= max(1, int(max_queue)):
+                return "full"
+            self._connection.execute(
+                "INSERT INTO channel_inbound_queue "
+                "(provider, event_id, sender, body, status, attempts, max_attempts, "
+                "next_attempt_at, lease_until, last_error, created_at, updated_at, expires_at) "
+                "VALUES (?, ?, ?, ?, 'pending', 0, ?, 0, 0, '', ?, ?, ?)",
+                (clean_provider, clean_id, clean_sender, clean_body,
+                 max(1, int(max_attempts)), ts, ts, expires_at),
+            )
+            self._connection.commit()
+            return "queued"
+
+    def claim_next_inbound_job(
+        self,
+        provider: str,
+        *,
+        now: float | None = None,
+        lease_seconds: float = 60.0,
+    ) -> dict | None:
+        """Atomically claim the oldest eligible inbound job without holding lock during execution."""
+        clean_provider = str(provider or "").strip().lower()
+        ts = time.time() if now is None else float(now)
+        lease_until = ts + max(1.0, float(lease_seconds))
+        with self._lock:
+            if self._connection is None:
+                return None
+            row = self._connection.execute(
+                "SELECT id, provider, event_id, sender, body, status, attempts, max_attempts, "
+                "next_attempt_at, lease_until, last_error, created_at, updated_at, expires_at "
+                "FROM channel_inbound_queue "
+                "WHERE provider = ? AND ("
+                "  status = 'pending' "
+                "  OR (status = 'retry_pending' AND next_attempt_at <= ?) "
+                "  OR (status = 'processing' AND lease_until <= ?)"
+                ") ORDER BY id ASC LIMIT 1",
+                (clean_provider, ts, ts),
+            ).fetchone()
+            if row is None:
+                return None
+            job_id = int(row["id"])
+            cursor = self._connection.execute(
+                "UPDATE channel_inbound_queue "
+                "SET status = 'processing', attempts = attempts + 1, "
+                "lease_until = ?, updated_at = ? "
+                "WHERE id = ? AND status = ?",
+                (lease_until, ts, job_id, row["status"]),
+            )
+            self._connection.commit()
+            if cursor.rowcount != 1:
+                return None
+            data = dict(row)
+            data["status"] = "processing"
+            data["attempts"] = int(row["attempts"]) + 1
+            data["lease_until"] = lease_until
+            data["updated_at"] = ts
+            return data
+
+    def complete_inbound_job(
+        self,
+        job_id: int,
+        *,
+        status: str = "completed",
+        error: str = "",
+        now: float | None = None,
+    ) -> bool:
+        """Mark a processing job as ``completed`` or ``outbound_failed``."""
+        if status not in ("completed", "outbound_failed"):
+            raise ValueError(f"Invalid completion status: {status!r}")
+        ts = time.time() if now is None else float(now)
+        with self._lock:
+            cursor = self._connection.execute(
+                "UPDATE channel_inbound_queue "
+                "SET status = ?, lease_until = 0, last_error = ?, updated_at = ? "
+                "WHERE id = ? AND status = 'processing'",
+                (status, str(error or "")[:300], ts, int(job_id)),
+            )
+            self._connection.commit()
+            return cursor.rowcount == 1
+
+    def fail_inbound_job(
+        self,
+        job_id: int,
+        error: str = "",
+        *,
+        backoff_seconds: float = 5.0,
+        now: float | None = None,
+    ) -> str:
+        """Move a failed processing job to ``retry_pending`` or ``dead_letter``."""
+        ts = time.time() if now is None else float(now)
+        with self._lock:
+            if self._connection is None:
+                return None
+            row = self._connection.execute(
+                "SELECT attempts, max_attempts FROM channel_inbound_queue "
+                "WHERE id = ? AND status = 'processing'",
+                (int(job_id),),
+            ).fetchone()
+            if row is None:
+                return ""
+            attempts = int(row["attempts"])
+            max_attempts = int(row["max_attempts"])
+            new_status = "dead_letter" if attempts >= max_attempts else "retry_pending"
+            next_at = 0.0 if new_status == "dead_letter" else ts + max(0.0, float(backoff_seconds))
+            self._connection.execute(
+                "UPDATE channel_inbound_queue "
+                "SET status = ?, next_attempt_at = ?, lease_until = 0, "
+                "last_error = ?, updated_at = ? WHERE id = ?",
+                (new_status, next_at, str(error or "")[:300], ts, int(job_id)),
+            )
+            self._connection.commit()
+            return new_status
+
+    def recover_stale_inbound_jobs(
+        self,
+        provider: str | None = None,
+        *,
+        force: bool = False,
+        now: float | None = None,
+    ) -> int:
+        """Return interrupted ``processing`` jobs to ``retry_pending``.
+
+        Never touches ``completed``, ``outbound_failed``, or ``dead_letter`` rows.
+        """
+        ts = time.time() if now is None else float(now)
+        clauses = ["status = 'processing'"]
+        params: list = [ts, ts]
+        if not force:
+            clauses.append("lease_until <= ?")
+            params.append(ts)
+        if provider:
+            clauses.append("provider = ?")
+            params.append(str(provider).strip().lower())
+        sql = (
+            "UPDATE channel_inbound_queue "
+            "SET status = 'retry_pending', next_attempt_at = ?, lease_until = 0, updated_at = ? "
+            f"WHERE {' AND '.join(clauses)}"
+        )
+        with self._lock:
+            if self._connection is None:
+                return 0
+            cursor = self._connection.execute(sql, tuple(params))
+            self._connection.commit()
+            return max(0, int(cursor.rowcount or 0))
+
+    def inbound_job_stats(self, provider: str | None = None) -> dict[str, int]:
+        counts = {
+            "pending": 0,
+            "processing": 0,
+            "retry_pending": 0,
+            "completed": 0,
+            "outbound_failed": 0,
+            "dead_letter": 0,
+        }
+        sql = "SELECT status, COUNT(*) FROM channel_inbound_queue"
+        params: tuple = ()
+        if provider:
+            sql += " WHERE provider = ?"
+            params = (str(provider).strip().lower(),)
+        sql += " GROUP BY status"
+        with self._lock:
+            if self._connection is None:
+                return counts
+            rows = self._connection.execute(sql, params).fetchall()
+        for row in rows:
+            status_name = str(row[0])
+            if status_name in counts:
+                counts[status_name] = int(row[1])
+        return counts
+
+    def prune_inbound_jobs(self, now: float | None = None) -> int:
+        """Delete only expired terminal rows; active jobs are never pruned."""
+        cutoff = time.time() if now is None else float(now)
+        with self._lock:
+            cursor = self._connection.execute(
+                "DELETE FROM channel_inbound_queue "
+                "WHERE status IN ('completed', 'outbound_failed', 'dead_letter') AND expires_at <= ?",
+                (cutoff,),
+            )
+            self._connection.commit()
+            return max(0, int(cursor.rowcount or 0))
+
 
 # -- row -> dataclass -------------------------------------------------------
 

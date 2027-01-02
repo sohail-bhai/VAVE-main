@@ -174,6 +174,12 @@ def create_app(control=None, executor=None, security=None, notifier=None):
         if get_setting("auto_resume_tasks", True):
             def _auto_resume():
                 try:
+                    recovered_wa = plane.store.recover_stale_inbound_jobs("whatsapp", force=True)
+                    if recovered_wa:
+                        logger.info(f"[API] Recovered {recovered_wa} interrupted WhatsApp inbound job(s).")
+                except Exception as error:
+                    logger.debug(f"[API] WhatsApp inbound recovery skipped: {error}")
+                try:
                     resumed = runner.resume_interrupted()
                     if resumed:
                         logger.info(f"[API] Automatically resumed {len(resumed)} interrupted task(s).")
@@ -654,7 +660,7 @@ def create_app(control=None, executor=None, security=None, notifier=None):
 
     @app.post("/api/webhooks/whatsapp", tags=["channels"])
     async def whatsapp_inbound(request: Request):
-        """One inbound WhatsApp message -> dedupe -> async queue -> fast 200 ack (DEF-12, 2H-14)."""
+        """One inbound WhatsApp message -> durable SQLite queue -> fast 200 ack (WP-3F.3B)."""
         from assistant.channels import route_text, whatsapp
         if not get_setting("whatsapp_enabled", False):
             raise HTTPException(status_code=403, detail="WhatsApp is off.")
@@ -666,28 +672,34 @@ def create_app(control=None, executor=None, security=None, notifier=None):
             raise HTTPException(status_code=400, detail="Expected JSON.")
 
         def _process_one(sender, text):
-            # Let route_text() exceptions bubble so on_error releases the
-            # idempotency claim for retry. Outbound send failures are NOT
-            # raised so side effects inside route_text() are never re-run (DEF-66).
+            # Let route_text() exceptions bubble so the durable job transitions
+            # to retry_pending/dead_letter. Outbound send failures return
+            # "outbound_failed" so route_text() side effects are NEVER re-run.
             reply = route_text("whatsapp", sender, text)
             if reply and not whatsapp.send(sender, reply):
-                whatsapp.record_outbound_failure()
-                logger.warning("WhatsApp outbound reply failed for %s (claim retained to avoid duplicate execution).", sender)
+                logger.warning("WhatsApp outbound reply failed for %s (job marked outbound_failed).", sender)
+                return "outbound_failed"
+            return "completed"
 
         queued = 0
         duplicates = 0
         dropped = 0
         for msg_id, sender, text in whatsapp.parse_inbound_events(payload):
-            if msg_id and not plane.store.claim_webhook_event("whatsapp", msg_id):
-                duplicates += 1
-                continue
-            on_err = (lambda mid=msg_id: plane.store.release_webhook_event("whatsapp", mid)) if msg_id else None
-            if whatsapp.enqueue_inbound(sender, text, _process_one, on_error=on_err):
+            outcome = plane.store.enqueue_inbound_job(
+                "whatsapp",
+                msg_id,
+                sender,
+                text,
+                max_queue=whatsapp.MAX_INBOUND_QUEUE,
+            )
+            if outcome == "queued":
                 queued += 1
+            elif outcome == "duplicate":
+                duplicates += 1
             else:
-                if msg_id:
-                    plane.store.release_webhook_event("whatsapp", msg_id)
                 dropped += 1
+        if queued > 0:
+            whatsapp.ensure_durable_worker(plane.store, _process_one, provider="whatsapp")
         return {"ok": dropped == 0, "queued": queued, "duplicates": duplicates, "dropped": dropped}
 
     @app.post("/api/webhooks/sms", tags=["channels"])

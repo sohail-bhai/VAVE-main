@@ -155,24 +155,158 @@ def enqueue_inbound(sender: str, text: str, handler, on_error=None) -> bool:
 
 
 def drain_inbound_queue(timeout: float = 5.0) -> bool:
-    """Wait until queued inbound messages finish (used by shutdown/tests)."""
+    """Wait until queued inbound messages (volatile & durable) finish."""
     import time as _time
     deadline = _time.monotonic() + max(0.0, float(timeout))
     while _time.monotonic() < deadline:
-        if _inbound_queue.unfinished_tasks == 0:
+        volatile_done = _inbound_queue.unfinished_tasks == 0
+        with _durable_lock:
+            active_store = _durable_state.get("store")
+            provider = _durable_state.get("provider") or "whatsapp"
+        durable_done = True
+        if active_store is not None:
+            stats = active_store.inbound_job_stats(provider)
+            durable_done = (stats["pending"] == 0 and stats["processing"] == 0)
+        if volatile_done and durable_done:
             return True
         _time.sleep(0.01)
-    return _inbound_queue.unfinished_tasks == 0
+    volatile_done = _inbound_queue.unfinished_tasks == 0
+    with _durable_lock:
+        active_store = _durable_state.get("store")
+        provider = _durable_state.get("provider") or "whatsapp"
+    durable_done = True
+    if active_store is not None:
+        stats = active_store.inbound_job_stats(provider)
+        durable_done = (stats["pending"] == 0 and stats["processing"] == 0)
+    return volatile_done and durable_done
+
+
+_durable_wake = threading.Event()
+_durable_thread: threading.Thread | None = None
+_durable_lock = threading.Lock()
+_durable_stop = threading.Event()
+_durable_state: dict = {"store": None, "handler": None, "provider": "whatsapp"}
+
+
+def process_one_durable(
+    store,
+    handler,
+    *,
+    provider: str = "whatsapp",
+    now: float | None = None,
+    lease_seconds: float = 60.0,
+    backoff_seconds: float = 5.0,
+) -> bool:
+    """Claim and process at most one durable inbound job. Returns True if a job ran.
+
+    Does NOT hold any SQLite lock during ``handler(sender, text)``.
+    - Returning ``"outbound_failed"`` marks the job ``outbound_failed`` so
+      side effects are never re-run.
+    - Raising an exception transitions to ``retry_pending`` (with backoff) or
+      ``dead_letter`` once ``max_attempts`` is reached.
+    """
+    job = store.claim_next_inbound_job(provider, now=now, lease_seconds=lease_seconds)
+    if job is None:
+        return False
+    job_id = int(job["id"])
+    try:
+        outcome = handler(job["sender"], job["body"])
+        if outcome == "outbound_failed":
+            store.complete_inbound_job(job_id, status="outbound_failed", now=now)
+            with _stats_lock:
+                _inbound_stats["outbound_failed"] += 1
+        else:
+            store.complete_inbound_job(job_id, status="completed", now=now)
+            with _stats_lock:
+                _inbound_stats["processed"] += 1
+    except Exception as error:
+        new_status = store.fail_inbound_job(
+            job_id, error=str(error)[:300], backoff_seconds=backoff_seconds, now=now
+        )
+        with _stats_lock:
+            _inbound_stats["failed"] += 1
+        logger.warning(
+            "Durable WhatsApp inbound job %s failed (%s); status=%s",
+            job_id, type(error).__name__, new_status,
+        )
+    return True
+
+
+def _durable_worker_loop() -> None:
+    while not _durable_stop.is_set():
+        with _durable_lock:
+            store = _durable_state.get("store")
+            handler = _durable_state.get("handler")
+            provider = _durable_state.get("provider") or "whatsapp"
+        ran = False
+        if store is not None and handler is not None:
+            try:
+                ran = process_one_durable(store, handler, provider=provider)
+            except Exception:
+                logger.exception("Durable WhatsApp worker loop error")
+        if not ran:
+            _durable_wake.wait(timeout=0.5)
+            _durable_wake.clear()
+
+
+def ensure_durable_worker(store, handler, *, provider: str = "whatsapp") -> None:
+    """Start (or update) the background worker draining the durable SQLite queue."""
+    global _durable_thread
+    with _durable_lock:
+        _durable_state["store"] = store
+        _durable_state["handler"] = handler
+        _durable_state["provider"] = provider
+        if _durable_thread is not None and _durable_thread.is_alive():
+            _durable_wake.set()
+            return
+        _durable_stop.clear()
+        _durable_wake.clear()
+        _durable_thread = threading.Thread(
+            target=_durable_worker_loop, daemon=True, name="vave-whatsapp-durable"
+        )
+        _durable_thread.start()
+
+
+def wake_durable_worker() -> None:
+    _durable_wake.set()
+
+
+def drain_durable_queue(store=None, handler=None, *, provider: str = "whatsapp", timeout: float = 5.0) -> bool:
+    """Drain all immediately eligible durable inbound jobs for ``provider``."""
+    import time as _time
+    with _durable_lock:
+        active_store = store or _durable_state.get("store")
+        active_handler = handler or _durable_state.get("handler")
+    if active_store is None or active_handler is None:
+        return True
+    deadline = _time.monotonic() + max(0.0, float(timeout))
+    while _time.monotonic() < deadline:
+        stats = active_store.inbound_job_stats(provider)
+        if stats["pending"] == 0 and stats["processing"] == 0:
+            return True
+        if not process_one_durable(active_store, active_handler, provider=provider):
+            _time.sleep(0.02)
+    stats = active_store.inbound_job_stats(provider)
+    return stats["pending"] == 0 and stats["processing"] == 0
 
 
 def stop_inbound_worker(timeout: float = 2.0) -> None:
-    global _worker_thread
+    global _worker_thread, _durable_thread
     with _worker_lock:
         _worker_stop.set()
         thread = _worker_thread
         _worker_thread = None
+    with _durable_lock:
+        _durable_stop.set()
+        _durable_wake.set()
+        d_thread = _durable_thread
+        _durable_thread = None
+        _durable_state["store"] = None
+        _durable_state["handler"] = None
     if thread is not None and thread is not threading.current_thread():
         thread.join(timeout=timeout)
+    if d_thread is not None and d_thread is not threading.current_thread():
+        d_thread.join(timeout=timeout)
 
 
 def check_verify_token(mode, token, challenge, expected=None):
