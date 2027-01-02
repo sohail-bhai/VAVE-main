@@ -241,18 +241,23 @@ class WebhookEndpointTests(unittest.TestCase):
                                 headers={"content-type": "application/json", **headers})
 
     def test_whatsapp_inbound_reaches_the_router_and_replies(self):
+        from assistant.channels import whatsapp as _wa
         payload = {"entry": [{"changes": [{"value": {"messages": [
             {"from": "+100", "type": "text", "text": {"body": "hello"}}]}}]}]}
-        with mock.patch("assistant.api.app.get_setting",
-                        _settings(whatsapp_app_secret="appsecret")), \
-                mock.patch("assistant.channels.route_text",
-                        return_value="hi there") as route, \
-                mock.patch("assistant.channels.whatsapp.send",
-                           return_value=True) as send:
-            res = self._whatsapp_post(payload, secret="appsecret")
-        self.assertEqual(200, res.status_code)
-        route.assert_called_once()
-        send.assert_called_once_with("+100", "hi there")
+        try:
+            with mock.patch("assistant.api.app.get_setting",
+                            _settings(whatsapp_app_secret="appsecret")), \
+                    mock.patch("assistant.channels.route_text",
+                            return_value="hi there") as route, \
+                    mock.patch("assistant.channels.whatsapp.send",
+                               return_value=True) as send:
+                res = self._whatsapp_post(payload, secret="appsecret")
+                self.assertEqual(200, res.status_code)
+                self.assertTrue(_wa.drain_inbound_queue(timeout=3.0))
+            route.assert_called_once()
+            send.assert_called_once_with("+100", "hi there")
+        finally:
+            _wa.stop_inbound_worker(timeout=1.0)
 
     def test_whatsapp_unsigned_post_is_refused_before_routing(self):
         # Phase 2G L7: no app secret configured -> inbound disabled (503),

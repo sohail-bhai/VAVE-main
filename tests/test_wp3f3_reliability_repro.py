@@ -458,11 +458,21 @@ class WebhookReliabilityTests(unittest.TestCase):
             r1 = self.client.post("/api/webhooks/whatsapp", content=raw, headers=headers)
             self.assertEqual(200, r1.status_code)
             self.assertTrue(whatsapp.drain_inbound_queue(timeout=3.0))
-            # Retry MUST be accepted because attempt 1 threw before finishing.
+            self.assertEqual(1, self.store.inbound_job_stats("whatsapp")["retry_pending"])
+            # Duplicate webhook while retry_pending is deduplicated (no second job).
             r2 = self.client.post("/api/webhooks/whatsapp", content=raw, headers=headers)
             self.assertEqual(200, r2.status_code)
-            self.assertEqual(1, r2.json()["queued"])
-            self.assertTrue(whatsapp.drain_inbound_queue(timeout=3.0))
+            self.assertEqual(1, r2.json()["duplicates"])
+            # Once backoff passes, durable worker retries the exact same job and succeeds.
+            self.assertTrue(
+                whatsapp.process_one_durable(
+                    self.store,
+                    lambda s, t: (_flaky_route("whatsapp", s, t), "completed")[1],
+                    provider="whatsapp",
+                    now=time.time() + 60.0,
+                )
+            )
+            self.assertEqual(1, self.store.inbound_job_stats("whatsapp")["completed"])
         self.assertEqual(2, len(attempts))
 
     def test_whatsapp_outbound_send_failure_does_not_rerun_route_text(self):
@@ -536,14 +546,14 @@ class WebhookReliabilityTests(unittest.TestCase):
             return {"whatsapp_enabled": True, "whatsapp_app_secret": secret}.get(k, d)
 
         with mock.patch("assistant.api.app.get_setting", side_effect=_setting), \
-             mock.patch("assistant.channels.whatsapp.enqueue_inbound", return_value=False):
+             mock.patch.object(self.store, "enqueue_inbound_job", return_value="full"):
             resp = self.client.post("/api/webhooks/whatsapp", content=raw, headers=headers)
         self.assertEqual(200, resp.status_code)
         body = resp.json()
         self.assertFalse(body["ok"])
         self.assertEqual(1, body["dropped"])
-        # Claim MUST have been released so Meta retry can succeed.
-        self.assertTrue(self.store.claim_webhook_event("whatsapp", "wamid.DROP1"))
+        # Once capacity opens, the same event id can be durably accepted cleanly.
+        self.assertEqual("queued", self.store.enqueue_inbound_job("whatsapp", "wamid.DROP1", "15551230000", "overflow"))
 
 
 if __name__ == "__main__":
