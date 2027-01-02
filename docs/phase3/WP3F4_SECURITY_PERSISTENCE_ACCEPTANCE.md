@@ -20,4 +20,14 @@
 ## 2. Owner Safe Migration Runbook (`2H-10`, Never Run Automatically)
 1. Take an encrypted backup via `python -m assistant.data_backup` and `python -m assistant.secrets_backup` to an offline drive.
 2. Rotate any historical credentials flagged under `F-07` (`2H-09`).
-3. Run credential migration explicitly on a copy/staging profile first, then confirm `doctor_selftest.check_shared_config_secrets()` reports `PASS` without any plaintext keys remaining.
+3. Run credential migration explicitly on a copy/staging profile first, then confirm `doctor_selftest.check_shared_config_secrets()` reports `OK` without any plaintext keys remaining.
+
+## 3. Reliability Re-Audit Corrections (2027-01-02, `feature/alina-wp3f4-reliability-review`)
+Failing-first suite (`tests/test_wp3f4_reliability_review.py`): **`6/7 FAIL`** before fixes -> **`7/7 OK`** after fixes.
+
+| ID | Defect | Fix |
+|---|---|---|
+| **DEF-78** (P1) | `data_backup.py` included `token_*.json`, `client_secret*.json`, `.env`, `*.pem`, `*.key` in ordinary archives, skipped `.sqlite3`/`.db3` integrity checks, reused non-unique temp snapshot names, and did not reject ZIP symlink entries. | Expanded exclusions & SQLite suffix coverage, made temp snapshot paths unique, skipped directory entries cleanly, rejected Unix symlink entries in `restore()`, and integrity-checked all SQLite suffixes. |
+| **DEF-79** (P1) | `chat_memory.py` and `site_memory.py` bypassed `read_versioned_json(..., reject_future=True)` and overwrote future `schema_version=2` renamed-key stores as `v1`. | Routed both through `store_recovery.read_versioned_json(..., reject_future=True, raise_on_read_error=True)` and `write_versioned_json()`; mutators return `False` without overwriting unreadable or future-schema stores. |
+| **DEF-80** (P1) | `brief_push.due()` returned `True` on future/unreadable `brief_state.json`, causing repeated daily-brief sends. | Switched `due()` to `_load_state(strict=True)` failing closed (`return False`) on `UnsupportedSchemaError` or `StoreReadError`. |
+| **DEF-81** (P2) | `store_recovery.write_versioned_json()` silently truncated non-integral `schema_version` (`1.5`, `True`). | Enforced strict `isinstance(schema_version, int) and not isinstance(schema_version, bool) and schema_version >= 0` raising `ValueError`. |
