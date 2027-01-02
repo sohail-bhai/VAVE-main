@@ -188,9 +188,11 @@ def write_versioned_json(
     Uses a PID+thread-scoped temp file, flushes, fsyncs (ignoring only
     explicitly unsupported fsync errnos), and replaces atomically.
     """
+    if isinstance(schema_version, bool) or not isinstance(schema_version, int) or schema_version < 0:
+        raise ValueError(f"schema_version must be a non-negative int, got {schema_version!r}")
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    envelope = {"schema_version": int(schema_version), key: payload}
+    envelope = {"schema_version": schema_version, key: payload}
     tmp = target.with_name(f"{target.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         with open(tmp, "w", encoding="utf-8") as handle:

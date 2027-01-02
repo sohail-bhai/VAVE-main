@@ -136,36 +136,36 @@ def _path():
     return str(paths.data_dir() / "chat_memory.json")
 
 
-def _read():
-    raw = store_recovery.read_json(_path(), {})
+def _read(strict: bool = False):
+    try:
+        raw = store_recovery.read_versioned_json(
+            _path(),
+            "chats",
+            expected_version=SCHEMA_VERSION,
+            default_factory=dict,
+            reject_future=strict,
+            raise_on_read_error=strict,
+        )
+    except (store_recovery.UnsupportedSchemaError, store_recovery.StoreReadError):
+        if strict:
+            raise
+        return {}
     if not isinstance(raw, dict):
         return {}
-    if isinstance(raw.get("chats"), dict) and "schema_version" in raw:
-        return {str(k): list(v) for k, v in raw["chats"].items() if isinstance(v, list)}
-    # Transparently read legacy flat {chat_id: [...]} format (DEF-19).
     return {str(k): list(v) for k, v in raw.items() if isinstance(v, list)}
 
 
-def _write(data):
-    tmp = ""
+def _write(data) -> bool:
     try:
-        path = _path()
-        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        payload = {"schema_version": SCHEMA_VERSION, "chats": data}
-        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, ensure_ascii=False)
-            handle.flush()
-            try:
-                os.fsync(handle.fileno())
-            except OSError:
-                logger.debug("fsync unsupported for chat memory temp file", exc_info=True)
-        os.replace(tmp, path)
-        tmp = ""
+        # Guard against downgrading future-schema or unreadable files (DEF-79).
+        _read(strict=True)
+        store_recovery.write_versioned_json(
+            _path(), "chats", data, schema_version=SCHEMA_VERSION
+        )
+        return True
+    except (store_recovery.UnsupportedSchemaError, store_recovery.StoreReadError) as error:
+        logger.warning("Refusing to overwrite chat memory: %s", error)
+        return False
     except Exception:
-        logger.debug("Could not write chat memory", exc_info=True)
-        if tmp and os.path.exists(tmp):
-            try:
-                os.unlink(tmp)
-            except OSError:
-                logger.debug("Could not remove chat memory temp file", exc_info=True)
+        logger.warning("Could not write chat memory", exc_info=True)
+        return False

@@ -79,7 +79,13 @@ def due(now: Optional[datetime.datetime] = None) -> bool:
     hour = max(0, min(23, hour))
     if now.hour < hour:
         return False
-    return _load_state().get("last_date") != now.date().isoformat()
+    from assistant import store_recovery
+    try:
+        state = _load_state(strict=True)
+    except (store_recovery.UnsupportedSchemaError, store_recovery.StoreReadError) as error:
+        logger.warning("Skipping daily brief push; state unavailable (%s)", error)
+        return False
+    return state.get("last_date") != now.date().isoformat()
 
 
 def deliver_brief(

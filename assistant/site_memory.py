@@ -80,39 +80,38 @@ class SiteMemory:
         self.path = Path(path or NOTES_PATH)
         self._lock = threading.RLock()
 
-    def _load(self):
-        raw = store_recovery.read_json(self.path, {})
+    def _load(self, strict: bool = False):
+        try:
+            raw = store_recovery.read_versioned_json(
+                self.path,
+                "sites",
+                expected_version=SCHEMA_VERSION,
+                default_factory=dict,
+                reject_future=strict,
+                raise_on_read_error=strict,
+            )
+        except (store_recovery.UnsupportedSchemaError, store_recovery.StoreReadError):
+            if strict:
+                raise
+            return {}
         if not isinstance(raw, dict):
             return {}
-        if isinstance(raw.get("sites"), dict) and "schema_version" in raw:
-            return {str(k): list(v) for k, v in raw["sites"].items() if isinstance(v, list)}
-        # Transparently read legacy flat {domain: [...]} format (DEF-19).
         return {str(k): list(v) for k, v in raw.items() if isinstance(v, list)}
 
-    def _save(self, data):
+    def _save(self, data) -> bool:
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp_name = tempfile.mkstemp(dir=str(self.path.parent),
-                                            prefix=".site_notes.",
-                                            suffix=".tmp")
-            try:
-                payload = {"schema_version": SCHEMA_VERSION, "sites": data}
-                with os.fdopen(fd, "w", encoding="utf-8") as file:
-                    file.write(json.dumps(payload, indent=2))
-                    file.flush()
-                    try:
-                        os.fsync(file.fileno())
-                    except OSError:
-                        logger.debug("fsync unsupported for site notes temp file", exc_info=True)
-                os.replace(tmp_name, self.path)
-            except Exception:
-                try:
-                    os.unlink(tmp_name)
-                except OSError:
-                    pass
-                raise
+            # Guard against downgrading future-schema or unreadable files (DEF-79).
+            self._load(strict=True)
+            store_recovery.write_versioned_json(
+                self.path, "sites", data, schema_version=SCHEMA_VERSION, indent=2
+            )
+            return True
+        except (store_recovery.UnsupportedSchemaError, store_recovery.StoreReadError) as error:
+            logger.warning("Refusing to overwrite site notes: %s", error)
+            return False
         except OSError:
             logger.exception("Could not write site notes")
+            return False
 
     def remember(self, url, note):
         """Write down something that worked, so the next visit is faster.

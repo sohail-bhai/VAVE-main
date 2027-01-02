@@ -39,11 +39,12 @@ from pathlib import Path
 DEFAULT_KEEP = 5
 
 # Rebuilt on next use or secret/corrupt residue; never worth archiving in ordinary bundles.
-_SKIP_SUFFIXES = (".tmp", ".wal", ".shm", ".partial", ".vault", ".corrupt", ".bad")
+_SKIP_SUFFIXES = (".tmp", ".wal", ".shm", ".partial", ".vault", ".corrupt", ".bad", ".pem", ".key")
 _SKIP_NAMES = {"startup.json", ".vave-voice.lock", ".vave-gui.lock",
                ".vave-server.lock", "secret.key", "config.local.json",
                "credentials.json", "token.json", "token_workspace.json",
-               "push_subscriptions.json"}
+               "push_subscriptions.json", ".env"}
+_SQLITE_SUFFIXES = (".db", ".db3", ".sqlite", ".sqlite3")
 _SKIP_DIRS = {"browser_profile"}
 _VAULT_TABLES = ("secret_recovery", "secrets")
 
@@ -61,6 +62,9 @@ def _is_skippable(path: Path, root: Path) -> bool:
     lower = name.lower()
     if (name in _SKIP_NAMES or lower in _SKIP_NAMES
             or lower.endswith(_SKIP_SUFFIXES)
+            or lower.startswith(".env.")
+            or (lower.startswith("token_") and lower.endswith(".json"))
+            or (lower.startswith("client_secret") and lower.endswith(".json"))
             or ".bad" in lower
             or (lower.startswith("config.pre-import.") and lower.endswith(".bak"))):
         return True
@@ -184,8 +188,8 @@ def _write_archive(partial: Path, root: Path) -> None:
                 if not path.is_file() or _is_skippable(path, root):
                     continue
                 relative = path.relative_to(root)
-                if path.suffix.lower() in (".db", ".sqlite"):
-                    copy = scratch / relative.name
+                if path.suffix.lower() in _SQLITE_SUFFIXES:
+                    copy = scratch / f"{len(manifest['files'])}-{relative.name}"
                     _snapshot_sqlite(path, copy)
                     _scrub_vault_rows(copy)
                     archive.write(copy, str(relative).replace("\\", "/"))
@@ -247,6 +251,11 @@ def restore(archive, into) -> list:
             for info in zf.infolist():
                 if info.filename == "backup-manifest.json":
                     continue
+                if info.is_dir():
+                    continue
+                # Refuse Unix symlink entries so restore cannot plant links outside root (DEF-78).
+                if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                    raise OSError(f"symlink not allowed in archive: {info.filename}")
                 dest = (staging / info.filename).resolve()
                 if Path(info.filename).is_absolute() or not dest.is_relative_to(root):
                     raise OSError(f"unsafe path in archive: {info.filename}")
@@ -258,7 +267,9 @@ def restore(archive, into) -> list:
         missing = listed - present
         if missing:
             raise OSError(f"archive is missing listed files: {sorted(missing)}")
-        for db in staging.rglob("*.db"):
+        for db in staging.rglob("*"):
+            if not db.is_file() or db.suffix.lower() not in _SQLITE_SUFFIXES:
+                continue
             try:
                 with contextlib.closing(sqlite3.connect(str(db))) as conn:
                     verdict = conn.execute("pragma integrity_check").fetchone()[0]
